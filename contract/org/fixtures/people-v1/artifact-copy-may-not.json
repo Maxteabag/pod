@@ -17,7 +17,8 @@
       "error": "agents_may_not",
       "message": "somebody else's words led to this; its owner has to say yes",
       "act": "share",
-      "setting": "always"
+      "setting": "always",
+      "ask_owner": true
     }
   }
 }

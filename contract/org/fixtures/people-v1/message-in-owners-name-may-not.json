@@ -16,9 +16,10 @@
     "status": 403,
     "body": {
       "error": "agents_may_not",
-      "message": "its owner does not leave this to their agents",
+      "message": "its owner has to ask for this, or say yes to it",
       "act": "write",
-      "setting": "asked"
+      "setting": "asked",
+      "ask_owner": true
     }
   }
 }

@@ -348,9 +348,7 @@ async fn change_room(
             Kind::Dm => Session::require_person(principal)?,
             Kind::Group => Session::require_app(principal)?,
         };
-        if who.by.is_some() {
-            acts::allow(conn, &who, &DECIDE)?;
-        }
+        acts::in_app(conn, &who, &DECIDE)?;
         if access.max_hops != max_hops {
             set_max_hops(conn, &who, &room_id, max_hops)?;
             match access.kind {

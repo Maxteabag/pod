@@ -18,7 +18,8 @@ use org_core::auth::Session;
 use org_core::calls::Calls;
 use org_core::people::{agent_name, Profile};
 use org_core::rooms::{person_in, require_open, room_access, Since};
-use org_core::{now_ms, ApiError, AppState, Principal};
+use org_core::settings::DECIDE;
+use org_core::{acts, now_ms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -592,7 +593,11 @@ async fn consent(
             ))
         }
     };
-    let (_, call) = act(&state, &session, &id, anyway, &|who, call, around, now| {
+    let may = |conn: &Connection, who: &Principal, _: &Kept, _| match yes {
+        true => acts::only_if_asked(conn, who, &DECIDE),
+        false => acts::in_app(conn, who, &DECIDE),
+    };
+    let (_, call) = act(&state, &session, &id, may, &|who, call, around, now| {
         if yes {
             return call.agree(&who.user_id, device(who), around, now);
         }

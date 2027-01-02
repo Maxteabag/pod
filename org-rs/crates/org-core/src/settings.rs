@@ -40,7 +40,7 @@ pub const CALL: Setting = Setting::of_act("call", &["always", "asked", "never"])
 pub const SHARE: Setting = Setting::of_act("share", &["always", "asked", "never"]);
 /// To write a message in their name.
 pub const WRITE: Setting = Setting::of_act("write", &["asked", "never", "always"]);
-/// To use their app and change there what only they decide. The app goes by this one.
+/// To use their app and change there what only a person decides.
 pub const DECIDE: Setting = Setting::of_act("decide", &["always", "asked", "never"]);
 
 pub const ACTS: [&Setting; 5] = [&SEAT, &CALL, &SHARE, &WRITE, &DECIDE];

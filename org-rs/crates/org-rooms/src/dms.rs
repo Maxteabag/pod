@@ -12,7 +12,7 @@ use org_core::auth::Session;
 use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
 use org_core::rooms::{self, person_in, room_access, Kind, RoomAccess, Since};
-use org_core::settings::{self, OpenToAgents, SEAT};
+use org_core::settings::{self, OpenToAgents, DECIDE, SEAT};
 use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
@@ -494,6 +494,12 @@ struct SettingsPatch {
 }
 
 impl SettingsPatch {
+    /// Whether calls in this room may be recorded from now on without a question. What stands for
+    /// all rooms may be a yes too.
+    fn agrees(&self) -> bool {
+        matches!(self.transcribe.as_deref(), Some("always" | "default"))
+    }
+
     fn check(&self) -> Result<(), ApiError> {
         let fields: [(&Option<String>, &[&str], &str); 3] = [
             (&self.notify, &["all", "none"], "notify is 'all' or 'none'"),
@@ -541,6 +547,10 @@ async fn change_settings(
     let (settings, errands) = session.write(&state.db, |conn, who| {
         let (who, _) = person_in(conn, who, &room_id)?;
         patch.check()?;
+        match patch.agrees() {
+            true => acts::only_if_asked(conn, &who, &DECIDE)?,
+            false => acts::in_app(conn, &who, &DECIDE)?,
+        }
         let agreed = patch.transcribe.is_some();
         let before = Prefs::load(conn, &room_id, &who.user_id)?;
         let after = Prefs {

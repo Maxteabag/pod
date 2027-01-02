@@ -5,8 +5,9 @@ use axum::extract::State;
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
+use org_core::settings::DECIDE;
 use org_core::{
-    now_ms, random_token_hex, record_audit, sha256_hex, ApiError, AppState, HOST_TOKEN_TTL_MS,
+    acts, now_ms, random_token_hex, record_audit, sha256_hex, ApiError, AppState, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::params;
 use serde::Deserialize;
@@ -28,6 +29,7 @@ pub(super) async fn issue(
     state.db.write(|conn| {
         // With it somebody reads what the agents of this Host were let into.
         let who = session.person(conn)?;
+        acts::only_if_asked(conn, &who, &DECIDE)?;
         let id = &req.host_id;
         let assigned: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM managed_hosts h

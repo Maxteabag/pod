@@ -4,8 +4,10 @@ use axum::routing::patch;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_me_updated;
-use org_core::settings::{self, Setting, ACTS, AGENTS_READ_CHATS, BEFORE_SHARING, NEW_DEVICES};
-use org_core::{devices, record_audit, ApiError, AppState};
+use org_core::settings::{
+    self, Setting, ACTS, AGENTS_READ_CHATS, BEFORE_SHARING, DECIDE, NEW_DEVICES,
+};
+use org_core::{acts, devices, record_audit, ApiError, AppState};
 use org_rooms::telling_of_agents;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -27,6 +29,12 @@ struct SettingsPatch {
 }
 
 impl SettingsPatch {
+    /// Whether it is about who gets at what is the member's.
+    fn is_about_access(&self) -> bool {
+        let of_agents = self.agents_read_chats.is_some() || !self.agents_may.is_empty();
+        of_agents || self.new_devices.is_some()
+    }
+
     fn named(&self) -> Result<Vec<(&'static Setting, &str)>, ApiError> {
         let all = [
             (&NEW_DEVICES, &self.new_devices),
@@ -64,6 +72,9 @@ async fn change(
 ) -> Result<Json<Value>, ApiError> {
     let settings = state.db.write(|conn| {
         let person = session.person(conn)?;
+        if patch.is_about_access() {
+            acts::only_if_asked(conn, &person, &DECIDE)?;
+        }
         let changed = telling_of_agents(conn, &state.org_id, &person.user_id, || {
             let mut changed = Vec::new();
             for (setting, word) in patch.named()? {

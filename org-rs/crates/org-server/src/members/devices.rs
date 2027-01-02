@@ -4,7 +4,8 @@ use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::{devices, record_audit, ApiError, AppState};
+use org_core::settings::DECIDE;
+use org_core::{acts, devices, record_audit, ApiError, AppState};
 use serde_json::{json, Value};
 
 pub(super) fn router() -> Router<AppState> {
@@ -28,6 +29,7 @@ async fn approve(
 ) -> Result<Json<Value>, ApiError> {
     let device = state.db.write(|conn| {
         let person = session.person(conn)?;
+        acts::only_if_asked(conn, &person, &DECIDE)?;
         let device = devices::approve(conn, &person, &id)?;
         record_audit(
             conn,
@@ -48,6 +50,7 @@ async fn start_fresh(
 ) -> Result<Json<Value>, ApiError> {
     let device = state.db.write(|conn| {
         let person = Session::require_app(session.principal(conn)?)?;
+        acts::only_if_asked(conn, &person, &DECIDE)?;
         let (device, changed) = devices::start_fresh(conn, &person)?;
         if changed {
             org_rooms::tell_of_new_device(conn, &state.org_id, &person)?;

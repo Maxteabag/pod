@@ -8,8 +8,9 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::renewal::{self, Renewal};
+use org_core::settings::DECIDE;
 use org_core::{
-    constant_time_eq, devices, get_meta_conn, hosts, now_ms, people, random_token_hex,
+    acts, constant_time_eq, devices, get_meta_conn, hosts, now_ms, people, random_token_hex,
     random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind,
     NewDevice, Role, SignedIn, UserProfile, HOST_TOKEN_TTL_MS,
 };
@@ -416,6 +417,8 @@ async fn device_approve(
                 "external guests cannot approve pod-host devices",
             ));
         }
+        // It works for the member from then on.
+        acts::only_if_asked(conn, &principal, &DECIDE)?;
         forget_expired_device_codes(conn, now_ms())?;
 
         let row: Option<(String, String, i64, String)> = conn
@@ -480,7 +483,7 @@ async fn device_approve(
             "auth.device_approve",
             &host_id,
             "success",
-            &json!({"user_code": normalized_code}),
+            &principal.noting(json!({"user_code": normalized_code})),
         )?;
 
         Ok(host_id)

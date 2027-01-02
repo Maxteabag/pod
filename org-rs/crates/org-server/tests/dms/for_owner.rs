@@ -33,14 +33,15 @@ impl Two {
     }
 }
 
-/// The refusal says which setting it is, so that the agent can tell its owner.
+/// The refusal says which setting it is, and whether its owner can still say yes.
 #[track_caller]
 fn may_not(reply: &Reply, act: &str, word: &str) {
     reply.refused(403, "agents_may_not");
     let said = reply.json();
+    let asks = json!(word != "never");
     assert_eq!(
-        (&said["act"], &said["setting"]),
-        (&json!(act), &json!(word))
+        (&said["act"], &said["setting"], &said["ask_owner"]),
+        (&json!(act), &json!(word), &asks)
     );
 }
 
@@ -84,6 +85,8 @@ async fn an_agent_lets_agents_in_where_its_owner_leaves_that_to_it() {
     invite(ASKED).await.is(201);
     leaves(org, alice, "seat", "never").await;
     may_not(&invite(ASKED).await, "seat", "never");
+    let in_app = two.for_alice("POST", &seats, alice, ASKED);
+    may_not(&in_app.json(seat.clone()).await, "seat", "never");
     // What agents may do is for their own owner to say. bob sends this one away all the same.
     let seat = &two.listed(bob).await["agents"][0]["seat_id"];
     let path = format!("{seats}/{}", text(seat));
@@ -132,17 +135,24 @@ async fn an_agent_begins_a_chat_for_its_owner_and_answers_for_them() {
     let path = format!("/v1/rooms/{}/messages", text(&opened["room_id"]));
     org.post(&path, &host, said).await.is(201);
 
-    // Another agent asked to come, and alice has this one see to it.
+    // Another agent asked to come. This one says yes to it if alice does, and not by itself.
     let other = json!({"agent_name":"agent-alice-2"});
     let asked = org
         .post(&two.path("/agents/request"), &host, other)
         .await
         .is(201);
     let path = two.path(&format!("/agents/{}/answer", text(&asked["seat_id"])));
-    let yes = two
-        .for_alice("POST", &path, &host, ASKED)
-        .json(json!({"answer":"yes"}));
-    assert_eq!(yes.await.is(200)["state"], "active");
+    let yes = |from, turn| {
+        two.for_alice("POST", &path, from, turn)
+            .json(json!({"answer":"yes"}))
+    };
+    let seat = json!({"host_id":host.device,"agent_name":"agent-alice-2"});
+    for from in [&host, alice] {
+        may_not(&yes(from, UNASKED).await, "seat", "always");
+        let invite = two.for_alice("POST", &two.path("/agents"), from, UNASKED);
+        may_not(&invite.json(seat.clone()).await, "seat", "always");
+    }
+    assert_eq!(yes(&host, ASKED).await.is(200)["state"], "active");
 }
 
 #[tokio::test]
@@ -359,7 +369,7 @@ async fn an_agent_shares_from_a_chat_where_its_owner_leaves_that_to_it() {
     assert_eq!(log[1], copy["id"]);
     assert!(!log.to_string().contains(&two.room));
 
-    // In her app an agent is only noted, and another Host of hers does not act for her.
+    // Another Host of hers does not act for her, and in her app an agent goes by the same word.
     let strange = org.again(carol, "alice", "alice tablet", "app").await;
     let strange = org.host(&strange).await;
     two.seat(alice, &strange, "agent-alice", "all").await;
@@ -367,8 +377,11 @@ async fn an_agent_shares_from_a_chat_where_its_owner_leaves_that_to_it() {
     ask.json(json!({"scope":"org"}))
         .await
         .refused(403, "host_may_not");
-    leaves(org, alice, "share", "never").await;
-    let ask = two.for_alice("POST", &path, alice, UNASKED);
-    let copy = ask.json(json!({"scope":"private"})).await.is(201);
+    let in_app = |turn| {
+        let ask = two.for_alice("POST", &path, alice, turn);
+        ask.json(json!({"scope":"private"}))
+    };
+    may_not(&in_app(FOR_SOMEBODY_ELSE).await, "share", "always");
+    let copy = in_app(UNASKED).await.is(201);
     assert_eq!(copy["copied_from"]["by_agent"], "agent-alice");
 }

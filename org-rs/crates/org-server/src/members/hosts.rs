@@ -7,7 +7,8 @@ use axum::routing::{delete, get, patch};
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_me_updated;
-use org_core::{hosts, record_audit, ApiError, AppState, Principal};
+use org_core::settings::DECIDE;
+use org_core::{acts, hosts, record_audit, ApiError, AppState, Principal};
 use org_rooms::telling_of_agents;
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -42,6 +43,9 @@ async fn change(
 ) -> Result<Json<Value>, ApiError> {
     let host = state.db.write(|conn| {
         let person = session.person(conn)?;
+        if patch.for_owner {
+            acts::only_if_asked(conn, &person, &DECIDE)?;
+        }
         let host = telling_of_agents(conn, &state.org_id, &person.user_id, || {
             hosts::employ(conn, &person, &id, patch.for_owner)
         })?;

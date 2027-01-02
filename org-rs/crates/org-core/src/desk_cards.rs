@@ -143,7 +143,7 @@ pub fn resolve(
         "front_desk.resolve",
         id,
         decision,
-        &json!({}),
+        &p.noting(json!({})),
     )?;
     by_id(conn, id)
 }

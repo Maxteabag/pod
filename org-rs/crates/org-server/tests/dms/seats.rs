@@ -270,6 +270,11 @@ async fn only_an_approved_app_is_given_the_token_of_a_managed_host() {
         let refused = org.post(CREDENTIAL, who, asked.clone()).await;
         refused.refused(403, code);
     }
+    // Nor is an agent that uses her app, unless she wants it.
+    let agent = org.ask("POST", CREDENTIAL, alice);
+    let agent = agent.header("pod-by-agent", "agent-alice");
+    let agent = agent.header("pod-turn", "other").json(asked).await;
+    agent.refused(403, "agents_may_not");
     // The one that it has is still good.
     org.get(&two.path("/history"), &managed).await;
 }

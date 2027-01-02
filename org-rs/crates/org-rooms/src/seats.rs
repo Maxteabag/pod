@@ -421,6 +421,7 @@ pub(crate) fn let_in(
         Some(seat) if seat.is_active() => return Ok((false, seat)),
         // It had asked already. This is the answer.
         Some(seat) => {
+            acts::only_if_asked(conn, who, &SEAT)?;
             activate(conn, &seat.id, &start)?;
             seat.id
         }
@@ -602,6 +603,7 @@ async fn answer(
             ));
         }
         if yes {
+            acts::only_if_asked(conn, &who, &SEAT)?;
             let says = History::named(req.history.as_deref())?;
             let history = History::chosen(says, Some(&seat))?;
             let start = Start::of(conn, &room_id, &room, history)?;

@@ -113,6 +113,43 @@ async fn nobody_agrees_to_what_they_were_not_told() {
         .refused(400, "invalid_answer");
 }
 
+/// Nobody is recorded because of what somebody else wrote to their agent.
+#[tokio::test]
+async fn an_agent_says_yes_in_a_call_only_if_its_owner_does() {
+    let s = Scene::new().await;
+    s.answers(&s.alice, "ask").await;
+    s.answers(&s.bob, "ask").await;
+    let id = s.talks().await;
+    let agent = async |turn: &str, answer: &str| {
+        let path = format!("/v1/calls/{id}/consent");
+        let ask = s.org.ask("POST", &path, &s.alice);
+        let ask = ask.header("pod-by-agent", "agent-alice");
+        let ask = ask.header("pod-turn", turn);
+        ask.json(json!({"answer":answer})).await
+    };
+    // He wants it while they talk, and her app is told at once.
+    let mut hers = s.org.listen(EVENTS, &s.alice, "").await.opened().await;
+    s.consents(&s.bob, &id, "yes").await;
+    hers.next("call_updated").await;
+    for turn in ["person", "other"] {
+        let refused = agent(turn, "yes").await;
+        refused.refused(403, "agents_may_not");
+        assert_eq!(refused.json()["ask_owner"], true, "{turn}");
+    }
+    // It is still for her to say.
+    let yes = ("yes".to_string(), json!("call"));
+    assert_eq!(
+        s.said(&id).await,
+        [("unasked".to_string(), Value::Null), yes]
+    );
+    assert_eq!(s.text(&id).await.0, "off");
+    agent("owner", "yes").await.is(200);
+    assert_eq!(s.text(&id).await.0, "waiting");
+    // To take it back is no yes.
+    agent("other", "withdrawn").await.is(200);
+    assert_eq!(s.text(&id).await, ("off".to_string(), json!("withdrawn")));
+}
+
 #[tokio::test]
 async fn a_call_is_recorded_once_both_say_yes_and_both_see_the_sign() {
     let s = Scene::new().await;

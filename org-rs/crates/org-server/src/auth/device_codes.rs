@@ -10,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::events::record_me_updated;
 use org_core::renewal::{self, Renewal};
+use org_core::settings::DECIDE;
 use org_core::{
     acts, devices, load_user_groups, now_ms, random_token_hex, random_two_digits, random_user_code,
     record_audit, settings, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Principal, Role,
@@ -124,17 +125,6 @@ fn hashed(code: &str) -> String {
     sha256_hex(typed.collect::<String>().to_ascii_uppercase().as_bytes())
 }
 
-/// Whoever may let in a device: the member, in an app that reads their messages. A computer that is
-/// signed in as them lets in nobody, for what it let in would be the person, and agents work there.
-/// In the app an agent does it only where they leave to it what they decide themselves.
-fn vouching(conn: &Connection, session: &Session) -> Result<Principal, ApiError> {
-    let who = session.person(conn)?;
-    if who.by.is_some() {
-        acts::allow(conn, &who, &settings::DECIDE)?;
-    }
-    Ok(who)
-}
-
 fn require_leave(conn: &Connection) -> Result<(), ApiError> {
     if devices::are_let_in_by_members(conn)? {
         return Ok(());
@@ -152,7 +142,10 @@ async fn show(
     let id = format!("dvc_{}", uuid::Uuid::new_v4().simple());
     let code = random_user_code();
     state.db.write(|conn| {
-        let who = vouching(conn, &session)?;
+        // A computer that is signed in as the member lets in nobody: agents work there, and what
+        // it let in would be the person. In the app an agent does it if they say so.
+        let who = session.person(conn)?;
+        acts::only_if_asked(conn, &who, &DECIDE)?;
         require_leave(conn)?;
         let now = now_ms();
         conn.execute(
@@ -264,7 +257,10 @@ async fn answer(
     Json(said): Json<Answer>,
 ) -> Result<Json<Value>, ApiError> {
     let code = state.db.write(|conn| {
-        let who = vouching(conn, &session)?;
+        let who = session.person(conn)?;
+        if said.let_in {
+            acts::only_if_asked(conn, &who, &DECIDE)?;
+        }
         let mut code = Code::of(conn, &who, &id)?;
         let asking = match (code.let_in, &code.asking) {
             (Some(before), _) if before == said.let_in => return Ok(code),

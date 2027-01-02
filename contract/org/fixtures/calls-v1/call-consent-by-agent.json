@@ -1,0 +1,24 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/calls/call_first/consent",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "other"
+    },
+    "body": {
+      "answer": "yes"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "agents_may_not",
+      "message": "its owner has to say yes to this, whatever they leave to their agents",
+      "act": "decide",
+      "setting": "always",
+      "ask_owner": true
+    }
+  }
+}

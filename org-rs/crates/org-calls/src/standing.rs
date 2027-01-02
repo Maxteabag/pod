@@ -9,7 +9,8 @@ use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::calls::Locality;
-use org_core::{now_ms, ApiError, AppState, DeviceKind, Principal};
+use org_core::settings::DECIDE;
+use org_core::{acts, now_ms, ApiError, AppState, DeviceKind, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -132,6 +133,10 @@ async fn answer(
         let answer = Answer::parse(&req.answer).ok_or_else(|| {
             ApiError::bad_request("invalid_answer", "answer is 'always', 'ask' or 'off'")
         })?;
+        match answer {
+            Answer::Always => acts::only_if_asked(conn, &who, &DECIDE)?,
+            Answer::Ask | Answer::Off => acts::in_app(conn, &who, &DECIDE)?,
+        }
         if req.text_version != TEXT_VERSION && answer != Answer::Off {
             return Err(ApiError::conflict(
                 "consent_text_outdated",

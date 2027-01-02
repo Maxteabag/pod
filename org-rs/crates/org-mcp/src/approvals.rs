@@ -1,6 +1,6 @@
 use super::*;
 use axum::response::{IntoResponse, Response};
-use org_core::{auth::Session, desk_cards, Db};
+use org_core::{acts, auth::Session, desk_cards, settings::DECIDE, Db};
 use rusqlite::Connection;
 
 pub(super) async fn list_approvals(
@@ -90,6 +90,9 @@ pub(super) async fn resolve_approval(
         }
         return state.db.write(|conn| {
             let p = session.human(conn)?;
+            if decision == "approved" {
+                acts::only_if_asked(conn, &p, &DECIDE)?;
+            }
             desk_cards::resolve(conn, &p, &id, decision).map(Json)
         });
     }
@@ -127,6 +130,9 @@ pub(super) async fn resolve_approval(
             } else {
                 (session.human(conn)?, Card::load(conn, &id)?)
             };
+            if normalized == "approved" {
+                acts::only_if_asked(conn, &principal, &DECIDE)?;
+            }
             let Some(card) = card else {
                 return Err(ApiError::not_found(
                     "approval_not_found",
@@ -180,12 +186,12 @@ pub(super) async fn resolve_approval(
                 "mcp.approval.resolve",
                 &format!("approval:{id}"),
                 normalized,
-                &json!({
+                &principal.noting(json!({
                     "approval_id": id,
                     "server_id": server_id,
                     "tool_name": tool_name,
                     "decision": normalized,
-                }),
+                })),
             )?;
             Ok(Some((server_id, tool_name, principal.user_id, now)))
         })?

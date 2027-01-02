@@ -90,6 +90,15 @@ impl ByAgent {
     }
 }
 
+/// The owner can still say yes to it, unless they never leave it to an agent.
+fn refused(act: &Setting, word: String, why: &str) -> ApiError {
+    let may_ask = matches!(word.as_str(), "always" | "asked");
+    ApiError::forbidden("agents_may_not", why)
+        .with("act", act.name())
+        .with("setting", word)
+        .with("ask_owner", may_ask)
+}
+
 /// Refuses what the owner does not leave to their agents, or only if they ask for it. Where
 /// somebody else's words led to it, the owner says yes to it themselves, whatever they leave to
 /// their agents otherwise.
@@ -98,21 +107,48 @@ pub fn allow(conn: &Connection, who: &Principal, act: &Setting) -> Result<(), Ap
     let turn = who.by.as_ref().map_or(Turn::Person, |by| by.turn);
     let why = match (word.as_str(), turn) {
         ("always", Turn::Owner | Turn::Other) | ("asked", Turn::Owner) => return Ok(()),
-        ("always", Turn::Person) => "somebody else's words led to this; its owner has to say yes",
+        ("always" | "asked", Turn::Person) => {
+            "somebody else's words led to this; its owner has to say yes"
+        }
+        ("asked", _) => "its owner has to ask for this, or say yes to it",
         _ => "its owner does not leave this to their agents",
     };
-    let refusal = ApiError::forbidden("agents_may_not", why);
-    Err(refusal.with("act", act.name()).with("setting", word))
+    Err(refused(act, word, why))
+}
+
+/// What a person does in an app of theirs, and an agent that uses it only as far as they leave
+/// that to it.
+pub fn in_app(conn: &Connection, who: &Principal, act: &Setting) -> Result<(), ApiError> {
+    if who.by.is_some() && who.is_person() {
+        allow(conn, who, act)?;
+    }
+    Ok(())
+}
+
+/// What lets somebody get at what is the member's: a new device, a Host that works for them, and
+/// what their agents may do. Their yes to being recorded is one of these, and the one to an agent
+/// that asks for something. No setting leaves that to an agent. One does it if its owner asked for
+/// it, or said yes to it.
+pub fn only_if_asked(conn: &Connection, who: &Principal, act: &Setting) -> Result<(), ApiError> {
+    in_app(conn, who, act)?;
+    if who.by.as_ref().is_none_or(|by| by.turn == Turn::Owner) {
+        return Ok(());
+    }
+    let word = act.word(conn, &who.user_id)?;
+    let why = "its owner has to say yes to this, whatever they leave to their agents";
+    Err(refused(act, word, why))
 }
 
 /// The owner of this Host, for whom an agent of it does this. They read what they read on the
-/// device on which they approved the Host. `None`: nobody says that an agent does it for them.
+/// device on which they approved the Host. `None`: nobody says that an agent does it for them, or
+/// it does so in an app of theirs, which is signed in as them.
 pub fn owner(
     conn: &Connection,
     who: &Principal,
     act: &Setting,
 ) -> Result<Option<Principal>, ApiError> {
     if who.host_id.is_none() || who.by.is_none() {
+        in_app(conn, who, act)?;
         return Ok(None);
     }
     let from = hosts::serves_from(conn, who)?.ok_or_else(|| {

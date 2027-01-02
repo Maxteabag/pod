@@ -18,7 +18,8 @@
       "error": "agents_may_not",
       "message": "somebody else's words led to this; its owner has to say yes",
       "act": "seat",
-      "setting": "always"
+      "setting": "always",
+      "ask_owner": true
     }
   }
 }

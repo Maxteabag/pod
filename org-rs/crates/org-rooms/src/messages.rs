@@ -331,12 +331,10 @@ impl PostMessageRequest {
             turn: who.by.as_ref().map_or(Turn::Person, |by| by.turn),
             host_id,
         });
-        if let Some(owner) = acts::owner(conn, &who, &WRITE)? {
-            return Ok(owner);
+        match acts::owner(conn, &who, &WRITE)? {
+            Some(owner) => Ok(owner),
+            None => Session::require_person(who),
         }
-        let who = Session::require_person(who)?;
-        acts::allow(conn, &who, &WRITE)?;
-        Ok(who)
     }
 
     /// The message that this one was already, if the sender did not hear that it arrived.

@@ -127,6 +127,7 @@ pub async fn two_people_call(wire: &mut Wire) {
     all(
         wire,
         &[
+            "call-consent-by-agent",
             "call-consent-yes",
             "call-consent-invalid",
             "call-consent-both",
