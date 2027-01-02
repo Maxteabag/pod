@@ -327,7 +327,7 @@ impl Actor {
                 let message = self.message_at(seq)?;
                 if is_orphaned_org_room_message(&message, &self.profile.epoch) {
                     let has_spool =
-                        SpoolReader::new(&self.profile.spool_path_of(turn, attempt)).exists();
+                        SpoolReader::new(self.profile.spool_path_of(turn, attempt)).exists();
                     if !has_spool {
                         let (was, ended) =
                             self.cancel_unstarted(turn, seq, "org-room-restart", now_ms)?;
@@ -356,7 +356,7 @@ impl Actor {
                 let message = self.message_at(seq)?;
                 if is_orphaned_org_room_message(&message, &self.profile.epoch) {
                     let has_spool =
-                        SpoolReader::new(&self.profile.spool_path_of(turn, attempt)).exists();
+                        SpoolReader::new(self.profile.spool_path_of(turn, attempt)).exists();
                     let state = if has_spool {
                         RestartedState::Running
                     } else {
