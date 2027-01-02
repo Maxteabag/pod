@@ -13,9 +13,9 @@ Use `--device ID` for one app. `ios`, `android`, `desktop` and `all` include off
 
 ## Testing cards in a simulator
 
-Pair the simulator with a disposable test Host using a pairing code issued
-with that test Host’s own token and no turn header. Tap the card after the
-app has sent its receipt for any open `pod-app` command.
+To test actions requiring the user’s own pairing, issue the simulator’s
+pairing code with the disposable test Host’s own token and no turn header.
+Tap the card after the app has sent its receipt for any open `pod-app` command.
 
 ## Whose words reach the Host
 

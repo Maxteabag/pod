@@ -176,8 +176,7 @@ pub(crate) async fn scope_request(
         return next.run(request).await;
     };
     let headers = request.headers();
-    let marked = headers.contains_key("x-pod-agent-action")
-        || principal.device_id().is_some() && !principal.connector_owner(app);
+    let marked = headers.contains_key("x-pod-agent-action");
     let path = request.uri().path();
     let mut state = Control::default();
     if !matches!(

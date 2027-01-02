@@ -275,7 +275,7 @@ fn only_the_bound_app_gets_the_event_and_only_its_fetch_includes_connection_deta
 }
 
 #[test]
-fn re_pairing_a_simulator_works_without_acquiring_a_revoked_owner_registration() {
+fn an_agent_can_pair_a_phone_again_only_after_its_previous_owner_pairing_is_gone() {
     use super::super::agent_capabilities::scene;
     let place = Place::new("simulator-registrations");
     let at = scene(&place);
@@ -320,8 +320,22 @@ fn re_pairing_a_simulator_works_without_acquiring_a_revoked_owner_registration()
     assert_eq!(report(&b), 200);
     let (key, id) = pair(&at.host, "Phone", "full");
     assert_eq!(report(&key), 200);
-    assert_eq!(at.tool(&place, &["pod-admin", "pair", "revoke", &id]).0, 0);
     assert_eq!(report(&b), 403);
+    assert_eq!(at.tool(&place, &["pod-admin", "pair", "revoke", &id]).0, 0);
+    assert_eq!(report(&b), 200);
+    let cmd = dispatch(&at.host, &at.tools, "nav.open", &at.open);
+    let change=at.host.post(COMMANDS,json!({"target":APP,"action":"host.edit","params":{"host_id":"test","token":"fixture-only"}}));
+    let held = change["commands"][0]["command_id"].as_str().unwrap();
+    let (status, waiting) = at.host.ask_as(&b, "GET", PENDING, None);
+    assert_eq!(status, 200);
+    assert_eq!(waiting["commands"].as_array().unwrap().len(), 1);
+    assert_eq!(waiting["commands"][0]["command_id"], cmd);
+    assert_eq!(receipt(&at.host, &b, &cmd), 200);
+    assert_eq!(receipt(&at.host, &b, held), 403);
+    let (trusted, _) = pair(&at.host, "Phone again", "full");
+    assert_eq!(report(&trusted), 200);
+    let released = at.host.ask_as(&trusted, "GET", PENDING, None).1;
+    assert_eq!(released["commands"][0]["params"]["token"], "fixture-only");
 }
 
 #[test]

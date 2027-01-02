@@ -259,15 +259,6 @@ pub(super) async fn post_decision(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    if principal
-        .device_id()
-        .is_some_and(|id| !crate::edge::paired_by_the_user(&app, id))
-    {
-        return Err(refused(
-            StatusCode::FORBIDDEN,
-            "An agent paired this device. Pair it again yourself to answer cards here.",
-        ));
-    }
     if crate::client_control::controlled() {
         return Err(refused(
             StatusCode::FORBIDDEN,

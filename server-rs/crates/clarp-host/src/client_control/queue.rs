@@ -106,6 +106,12 @@ fn private_fields(action: &str) -> &'static [&'static str] {
 
 // The receiving device gets the original until it sends a receipt. The
 // persisted terminal row, inspection and any waiter use the same view.
+// A device can run ordinary commands without receiving credentials
+// entrusted by the user to an earlier pairing.
+fn waits_for_owner(device: &Device, from_user: bool, action: &str) -> bool {
+    !private_fields(action).is_empty() && (!device.reported || from_user && device.paired_by_agent)
+}
+
 fn public(mut command: Value) -> Value {
     let keys = private_fields(command["action"].as_str().unwrap_or_default());
     if !keys.is_empty() {
@@ -210,10 +216,18 @@ pub(super) async fn receipt(
         if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
             return Err(bad("invalid_device_state"));
         }
-        let bound = entry
-            .sign_in
-            .clone()
-            .or(device(&app, &entry.device).await?.sign_in);
+        let registration = device(&app, &entry.device).await?;
+        if waits_for_owner(
+            &registration,
+            entry.source.is_none(),
+            cmd["action"].as_str().unwrap_or_default(),
+        ) {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "This command is waiting for the user's pairing.",
+            ));
+        }
+        let bound = entry.sign_in.clone().or(registration.sign_in);
         if sign_in.is_none() || bound.is_some() && bound != sign_in {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
@@ -328,6 +342,7 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             "params":params,"actor":request.actor,"created_at_ms":now,"status":"pending",
             "result":null,"error":null,"applied_at_ms":null});
         let registration = super::device(&app, device).await?;
+        let hold = waits_for_owner(&registration, request.source.is_none(), &request.action);
         let sign_in = registration.sign_in;
         let connection = !private_fields(&request.action).is_empty();
         // Before an upgraded app reports its key, ordinary owner actions
@@ -346,9 +361,9 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             _ if draft => active_chat(&app, &target["state"]),
             _ => None,
         };
-        let recipient = sign_in.clone().filter(|_| {
-            (request.source.is_none() || delivered) && (!connection || registration.reported)
-        });
+        let recipient = sign_in
+            .clone()
+            .filter(|_| (request.source.is_none() || delivered) && !hold);
         index.0.push(Entry {
             id: id.clone(),
             device: device.into(),
@@ -453,9 +468,11 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
         .filter(|e| e.pending && e.device == device_id)
     {
         let cmd = record(app, &e.id).await?;
-        if !device.reported
-            && !private_fields(cmd["action"].as_str().unwrap_or_default()).is_empty()
-        {
+        if waits_for_owner(
+            &device,
+            e.source.is_none(),
+            cmd["action"].as_str().unwrap_or_default(),
+        ) {
             continue;
         }
         if e.source.is_some() {
@@ -506,15 +523,15 @@ pub(super) async fn controls(app: &App, key: &str, path: &str) -> Result<attribu
             continue;
         }
         let cmd = record(app, &entry.id).await?;
-        if entry.narrowed && entry.agent_id.is_none() {
-            if let Some(id) = cmd["params"]["id"].as_str()
-                && path
-                    .strip_prefix("/decisions/")
-                    .and_then(|p| p.split('/').next())
-                    != Some(id)
-            {
-                continue;
-            }
+        if entry.narrowed
+            && entry.agent_id.is_none()
+            && let Some(id) = cmd["params"]["id"].as_str()
+            && path
+                .strip_prefix("/decisions/")
+                .and_then(|p| p.split('/').next())
+                != Some(id)
+        {
+            continue;
         }
         let chat = entry.narrowed.then(|| entry.agent_id.clone()).flatten();
         result.all |= chat.is_none();
