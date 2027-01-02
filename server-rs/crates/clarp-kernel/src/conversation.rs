@@ -17,6 +17,9 @@ use crate::artifacts::decisions::WasAsked;
 use crate::journal::kind;
 use crate::turn::{Origin, Outcome, Settled};
 
+/// Display name for a local tool without an identified turn.
+pub const SCRIPT_AUTHOR: &str = "a script or tool without a turn";
+
 /// Who wrote a message that came from another agent.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Sender {

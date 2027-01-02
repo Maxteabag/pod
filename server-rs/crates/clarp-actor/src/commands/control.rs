@@ -200,9 +200,13 @@ impl Actor {
                     .or_else(|| message["text"].as_str())
                     .unwrap_or_default()
                     .to_owned();
+                let editor = if sender.agent_id.is_empty() {
+                    sender.name.clone()
+                } else {
+                    format!("{} ({})", sender.name, sender.session)
+                };
                 let label = format!(
-                    "Reworded by {} ({}). The new words are from this agent.\n{text}\n\nOriginal message (superseded):\n{original}",
-                    sender.name, sender.session
+                    "Reworded by {editor}. The new words are from the editor.\n{text}\n\nOriginal message (superseded):\n{original}"
                 );
                 message["_before_agent_edit"] = original.into();
                 message["text"] = label.into();

@@ -64,16 +64,39 @@ async fn admit(
     if !principal.is_agent_request(request.headers()) {
         return Ok((request, None));
     }
-    let Some(by) = crate::controls::personal_turn(app, principal, request.headers()).await? else {
-        eprintln!(
-            "clarp-host: refused {} {route} caller={}",
-            request.method(),
-            crate::edge::format_agent_caller(request.extensions().get::<crate::edge::ToolCaller>())
+    let chat = queue
+        || matches!(
+            route,
+            "/agent-profile" | "/agent-voice" | "/agent-heartbeat"
         );
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "Use a verified personal turn on a personal Host or the owner's sign-in.",
-        ));
+    let headers = request.headers();
+    let who = crate::turn_identity::presented(app, crate::edge::turn_of(headers)).await?;
+    let by = match who {
+        Some(member)
+            if principal.device_id().is_none() && !crate::coordination::from_a_peer(headers) =>
+        {
+            let by = Reader::agent(&member.record);
+            if !chat && !crate::controls::personal(app, &by) {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "organization_managed"));
+            }
+            by
+        }
+        None if *principal == Principal::Tools
+            && super::local_script(app)
+            && route != "/hotseat/switching" =>
+        {
+            Reader::Unknown
+        }
+        _ => {
+            eprintln!(
+                "clarp-host: refused {} {route} caller=unverified",
+                request.method()
+            );
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "Use a verified turn (X-Clarp-Turn for HTTP) or the owner's sign-in.",
+            ));
+        }
     };
     // Queue operations log the exact item and target at the mailbox.
     let Some(mut operation) = action else {
@@ -96,7 +119,7 @@ async fn admit(
         _ => None,
     };
     if let Some(member) = target
-        && (member.record.org_id.is_some() || !super::may_read(&by, &member.record))
+        && ((!chat && member.record.org_id.is_some()) || !super::may_read(&by, &member.record))
     {
         return Err(super::words_refused(&member.record.persona));
     }

@@ -172,36 +172,60 @@ fn a_personal_agent_on_a_managed_host_gets_no_personal_command_privileges() {
 }
 
 #[test]
-fn a_command_and_the_same_http_change_require_the_same_personal_turn() {
+fn legacy_personal_scripts_keep_their_scope_and_are_named_in_the_history() {
     let place = Place::new("personal-http");
     let at = scene(&place);
-    for (method, route) in [
-        ("POST", "/hotseat/switch"),
-        ("POST", "/hotseat/resume"),
-        ("POST", "/hotseat/switching"),
-        ("POST", "/heartbeat/settings"),
-        ("POST", "/agent-heartbeat"),
-        ("POST", "/send-settings"),
-        ("POST", "/tts/providers"),
-        ("POST", "/managed-skills"),
-        ("POST", "/vocab/packs"),
-        ("POST", "/vocab/terms"),
-        ("POST", "/vocab/assign"),
-        ("PATCH", "/janitors/defaults"),
-        ("GET", "/turn-queue?session=open"),
-        ("POST", "/turn-queue/resume"),
-        ("POST", "/turn-queue/nonexistent/send"),
-        ("DELETE", "/turn-queue/nonexistent"),
-        ("PUT", "/turn-queue/nonexistent"),
-        ("POST", "/turn-queue/nonexistent/steer"),
-        ("POST", "/turn-queue/nonexistent/take-over"),
-    ] {
-        assert_eq!(
-            at.from("", method, route, &json!({})).0,
-            403,
-            "{method} {route}"
-        );
-    }
+    assert_eq!(
+        at.from("", "POST", "/hotseat/switching", &json!({"enabled":true}))
+            .0,
+        403
+    );
+    let label = "a script or tool without a turn";
+    let target = at.host.new_agent("Busy");
+    at.host.send(&target, "sleep 60", "start");
+    wait_for("working", || at.host.state(&target) == "thinking");
+    at.host.send(&target, "first words", "waiting");
+    assert_eq!(
+        at.from("", "PUT", "/turn-queue/waiting", &json!({"text":"changed"}))
+            .0,
+        200
+    );
+    let (status, list) = at.from(
+        "",
+        "GET",
+        &format!("/turn-queue?session={target}"),
+        &Value::Null,
+    );
+    assert_eq!(status, 200);
+    let item = &list["items"][0];
+    assert_eq!(item["origin"], "agent");
+    assert!(
+        item["text"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("Reworded by {label}"))
+    );
+    assert_eq!(
+        at.from(
+            "",
+            "POST",
+            "/send-settings",
+            &json!({"while_busy":"after_turn"})
+        )
+        .0,
+        200
+    );
+    let history = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(history["actions"][0]["session"], label);
+    assert_eq!(history["actions"][1]["session"], label);
+    assert!(history["actions"][1]["agent_id"].is_null());
+    assert_eq!(history["actions"][1]["item_id"], "waiting");
+}
+
+#[test]
+fn a_command_and_the_same_http_change_are_recorded_once_per_action() {
+    let place = Place::new("personal-history");
+    let at = scene(&place);
     let (private, _) = at.private(&place);
     assert_eq!(
         at.ask(

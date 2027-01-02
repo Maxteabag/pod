@@ -838,5 +838,7 @@ An installation with externally managed instructions may decline the change.
 For personal commands on Host 387, use the command in a verified personal
 turn on a personal Host. The command forwards the proof. The same app
 operation checks it and records the acting agent once. Use `pod-admin actions`
-to inspect the history. A script outside a turn must use the owner’s sign-in.
+to inspect the history. A script outside a turn may still use existing routes on a personal-only Host.
+History identifies it as “a script or tool without a turn”. On a Host with
+organization agents the same script needs the owner’s sign-in.
 Never copy an owner credential into an agent or its job.

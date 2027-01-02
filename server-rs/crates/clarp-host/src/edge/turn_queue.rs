@@ -24,19 +24,7 @@ struct SessionQuery {
 async fn queue(
     State(app): State<App>,
     Query(query): Query<SessionQuery>,
-    Extension(principal): Extension<Principal>,
-    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    if principal.is_agent_request(&headers)
-        && crate::controls::personal_turn(&app, &principal, &headers)
-            .await?
-            .is_none()
-    {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "Use a verified personal turn on a personal Host or the owner's sign-in.",
-        ));
-    }
     let member = app
         .anyone(&query.session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
@@ -221,11 +209,8 @@ async fn reword(
         asked => asked,
     };
     // Never let an unidentified editor's words acquire the original author's identity.
-    let editor = if by.is_agent() {
-        let sender = by
-            .agent_id()
-            .and_then(|id| commands::sender_by_id(&app, id))
-            .ok_or_else(|| ApiError::new(StatusCode::FORBIDDEN, "verified_turn_required"))?;
+    let editor = if let Some(id) = by.agent_id() {
+        let sender = commands::sender_by_id(&app, id).ok_or_else(not_waiting)?;
         let directory = app.fleet.directory();
         let source = directory.by_id(&sender.agent_id).ok_or_else(not_waiting)?;
         let recipient = crate::bound_privacy::Reader::agent(&member.record);
@@ -233,6 +218,11 @@ async fn reword(
             return Err(crate::bound_privacy::words_refused(&source.record.persona));
         }
         Some(sender)
+    } else if by.is_agent() {
+        Some(clarp_kernel::conversation::Sender {
+            name: clarp_kernel::conversation::SCRIPT_AUTHOR.into(),
+            ..Default::default()
+        })
     } else {
         None
     };

@@ -17,7 +17,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 #[derive(Serialize, Deserialize)]
 struct Entry {
     at_ms: i64,
-    agent_id: String,
+    agent_id: Option<String>,
     session: String,
     action: String,
     target_agent_id: Option<String>,
@@ -43,16 +43,23 @@ pub(crate) async fn item(
     target: Option<&str>,
     key: Option<&str>,
 ) {
-    let Some(id) = by.agent_id() else { return };
-    if by.org_id().is_some() {
-        return;
-    }
-    let Some(session) = crate::coordination::session_of(app, id) else {
-        return;
+    let (agent_id, session) = match by {
+        Reader::Unknown => (None, clarp_kernel::conversation::SCRIPT_AUTHOR.to_owned()),
+        Reader::Agent {
+            agent_id,
+            org_id: None,
+            ..
+        } => {
+            let Some(name) = crate::coordination::session_of(app, agent_id) else {
+                return;
+            };
+            (Some(agent_id.clone()), name)
+        }
+        _ => return,
     };
     let row = Entry {
         at_ms: app.clock.now_ms(),
-        agent_id: id.to_owned(),
+        agent_id,
         session,
         action: action.to_owned(),
         target_agent_id: target.map(str::to_owned),
@@ -94,7 +101,10 @@ pub(super) async fn list(app: &App, call: &ToolCall, owner_token: bool) -> ToolA
     let entries = rows
         .into_iter()
         .rev()
-        .filter(|r| visible(&r.agent_id) && r.target_agent_id.as_deref().is_none_or(visible))
+        .filter(|r| {
+            r.agent_id.as_deref().is_none_or(visible)
+                && r.target_agent_id.as_deref().is_none_or(visible)
+        })
         .collect::<Vec<_>>();
     shown(&json!({"actions":entries}))
 }

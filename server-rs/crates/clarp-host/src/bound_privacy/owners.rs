@@ -27,8 +27,7 @@ const AS_THE_OWNER: [&str; 10] = [
 ];
 /// What sets the Host's own helpers to work, manages the owner's call or what they mean to do,
 /// takes in an agent of another Host or lets another Host in, where it is changed.
-const OVER_EVERYONE: [&str; 35] = [
-    "/agent-heartbeat",
+const OVER_EVERYONE: [&str; 34] = [
     "/agents/import",
     "/automation-settings",
     "/avatar-settings",
