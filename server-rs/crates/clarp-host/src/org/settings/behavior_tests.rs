@@ -456,7 +456,6 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
         ),
         (Method::GET, "/functions", Value::Null),
         (Method::GET, "/plugins/x/scheduled", Value::Null),
-        (Method::GET, "/dashboards/owner-board", Value::Null),
     ] {
         let (status, said) = host.agent_asks("agent-alice", method, path, body).await;
         assert_eq!(
@@ -465,6 +464,19 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
             "ON still refused {path}: {said}"
         );
     }
+    let (status, said) = host
+        .agent_asks(
+            "agent-alice",
+            Method::GET,
+            "/dashboards/owner-board",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(
+        (status, &said["error"]),
+        (403, &json!("bound_conversation")),
+        "ON still refused the owner's dashboard: {said}"
+    );
     let (af_status, af_said) = host
         .agent_asks(
             "agent-alice",
@@ -490,7 +502,7 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
         let out = host.tool("agent-alice", tool, argv).await;
         assert_ne!(out.exit, 0, "ON {tool} {argv:?} must stay refused: {out:?}");
         assert!(
-            out.said.contains("other_organization"),
+            out.err.contains("other_organization"),
             "ON {tool} {argv:?}: {out:?}"
         );
     }
