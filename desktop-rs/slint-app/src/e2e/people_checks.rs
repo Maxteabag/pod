@@ -31,6 +31,7 @@ mod copying;
 mod covered;
 mod deciding;
 mod deleting;
+#[cfg(feature = "embedded-webview")]
 mod drawn;
 mod history;
 mod joining;
@@ -99,6 +100,7 @@ pub(super) fn run(out: String) {
         "joining" => joining::walk(&out),
         "signed_out" => signed_out::walk(&out),
         "deciding" => deciding::walk(&out),
+        #[cfg(feature = "embedded-webview")]
         "drawn" => drawn::walk(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
@@ -157,6 +159,7 @@ fn when(
             let pass = std::env::var("CLARP_CHECK_PASS").unwrap_or_default();
             OUT.with_borrow(|out| {
                 let _ = headless::save_frame(&format!("{out}/stuck-{pass}.png"));
+                #[cfg(feature = "embedded-webview")]
                 drawn::stuck(out);
             });
         }

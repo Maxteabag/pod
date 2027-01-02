@@ -30,7 +30,9 @@ pub(crate) use copies::StagedCopy;
 mod downloads;
 mod html_preview;
 mod keeper;
-pub(crate) use keeper::{kept_media, kept_path, media_of};
+#[cfg(feature = "embedded-webview")]
+pub(crate) use keeper::media_of;
+pub(crate) use keeper::{kept_media, kept_path};
 mod media;
 pub(crate) use media::{cancel_video_open, current as current_media, expand_selected, publication_key, request_for_row, use_player};
 mod navigation;
