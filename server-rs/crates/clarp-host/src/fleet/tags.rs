@@ -60,7 +60,7 @@ enum Action {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Change {
+pub(super) struct Change {
     action: Action,
     tag: String,
     to: Option<String>,
@@ -78,7 +78,7 @@ pub(super) struct Edit {
 }
 
 impl Change {
-    fn edit(self, reader: Reader) -> Result<Edit, ApiError> {
+    pub(super) fn edit(self, reader: Reader) -> Result<Edit, ApiError> {
         let name = tag(&self.tag)?;
         let (targets, replacement) = match self.action {
             Action::Add | Action::Remove => {
@@ -126,6 +126,7 @@ fn list(members: &[Arc<Member>], reader: &Reader, filter: Option<&str>) -> Value
     for member in members {
         let agent = &member.record;
         if agent.tags.is_empty()
+            || member.agent.accepting_work().is_err()
             || !bound_privacy::may_read(reader, agent)
             || member.agent.view().status.moved.is_some()
         {
@@ -162,6 +163,12 @@ async fn write(
     Json(change): Json<Change>,
 ) -> Result<Json<Value>, ApiError> {
     let reader = bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+    if principal.is_agent_request(&headers) {
+        eprintln!(
+            "clarp-host: agent request: POST /agent-tags ({})",
+            reader.agent_id().unwrap_or("unattributed")
+        );
+    }
     let edit = change.edit(reader)?;
     let result = app
         .fleet
@@ -202,6 +209,13 @@ impl Fleet {
             if !bound_privacy::may_read(&edit.reader, before) {
                 if targeted {
                     return Ok(Err(bound_privacy::words_refused(&before.persona)));
+                }
+                continue;
+            }
+            // A close that timed out already wrote a tombstone. Its live row is older.
+            if let Err(why) = member.agent.accepting_work() {
+                if targeted {
+                    return Err(why);
                 }
                 continue;
             }

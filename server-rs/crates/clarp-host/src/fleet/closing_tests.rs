@@ -345,6 +345,13 @@ async fn an_agent_awaiting_removal_refuses_new_work_and_keeps_its_tombstone() {
     // Its goals cannot be retired: the tombstone alone keeps it deleted.
     place.engine.mark(HELD, |state| &mut state.cut);
     let fleet = place.start();
+    let tag = |body| {
+        let change: tags::Change = serde_json::from_value(body).unwrap();
+        let edit = change.edit(crate::bound_privacy::Reader::Owner).unwrap();
+        fleet.ask(|answer| Ask::AgentTags { edit, answer })
+    };
+    let add = serde_json::json!({"action":"add", "session":"held", "tag":"Work"});
+    tag(add).await.unwrap().unwrap();
     let old_handle = fleet.directory().by_session("held").unwrap().agent.clone();
     not_closed(fleet.remove("held".into()).await);
     let deleted_at = left_as_it_was(&place, &fleet).await;
@@ -377,6 +384,14 @@ async fn an_agent_awaiting_removal_refuses_new_work_and_keeps_its_tombstone() {
         .await
         .unwrap();
     assert!(matches!(renamed, Err(Unavailable(why, _)) if why == words));
+    let late = tag(serde_json::json!({"action":"add", "session":"held", "tag":"Other"})).await;
+    assert!(matches!(late, Err(Unavailable(why, _)) if why == words));
+    let global = tag(serde_json::json!({"action":"rename", "tag":"Work", "to":"Home"}))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(global["changed"], 0);
+    assert_eq!(stored(&fleet, HELD).await.tags, ["Work"]);
     assert_eq!(left_as_it_was(&place, &fleet).await, deleted_at);
     assert_eq!(fleet.directory().members.len(), 3);
     assert_eq!(stored(&fleet, HELD).await.persona, "held");

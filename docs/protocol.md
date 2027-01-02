@@ -3575,7 +3575,9 @@ keep them. Creating an agent, including a branch or a helper, starts with none.
 
 * `GET /agent-tags` returns `{"tags":["Work"],"agents":[{"session":"maya","agent_id":"…","name":"Maya","archived":false,"tags":["Work"]}]}`.
   The list includes readable tagged agents on this Host, including archived ones. It leaves
-  out hidden system agents, janitors and copies marked moved. `GET /agent-tags?tag=Work`
+  out hidden system agents, janitors and copies known to have moved. An archived source
+  may still appear after restart until its log opens and restores the move mark. Edit
+  the active copy on the destination. `GET /agent-tags?tag=Work`
   filters the agents to those carrying that exact tag and leaves the list of names intact.
 * `POST /agent-tags` accepts JSON. To add one membership, send
   `{"action":"add","tag":"Work","session":"maya","agent_id":"…"}`. To remove it use

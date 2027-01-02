@@ -43,6 +43,14 @@ fn tags_are_manual_and_survive_renaming_archiving_restart_and_import() {
     );
     assert_eq!(there.get(PATH)["agents"][0]["tags"], row["tags"]);
 
+    host.post(
+        "/agent-moved",
+        json!({"session":scout,"moved_to":{"host":"Here","id":"other"}}),
+    );
+    assert_eq!(host.get(PATH)["agents"], json!([]));
+    let late = json!({"action":"remove","session":scout,"tag":"Blue sky"});
+    assert_eq!(host.ask("POST", PATH, Some(&late)).0, 409);
+    host.post("/agent-moved", json!({"session":scout,"moved_to":null}));
     host.post("/agent-archive", json!({"session":scout,"archived":true}));
     drop(host);
     let host = place.start_with_token("secret");
