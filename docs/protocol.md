@@ -4729,7 +4729,9 @@ by either of its ids (contract 383).
 
 An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
 of the sender's in `framed`. So is what its commands find, and a file that came and can be read as text. The
-history of what was played gives it no titles of them. It makes and ends links only in a turn in which its
+history of what was played gives it no titles of them. What the Host itself answers, where an agent shares one
+with an organization, sends it, ends that or throws it away, stands beside the frame as for any other
+artifact. It makes and ends links only in a turn in which its
 user wrote to it. In any other it can ask for one: `pod-agent-artifacts link ID --ask [--to WHOM]` puts an
 ordinary decision card that says what, for whom and for how long. The user's own yes, and nobody's on their
 behalf, has the Host make that one link once, for the time it names from the yes on. Where the artifact was

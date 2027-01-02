@@ -34,6 +34,10 @@ const OURS: [&str; 7] = [
     "updated_at",
 ];
 
+/// What is done with an artifact that is answered in the Host's own words: how it stands with an
+/// organization, and that it was thrown away. Of its sender's there is its row at most.
+const DONE_BY_US: [&str; 3] = ["share-to-org", "org-sync", "discard"];
+
 /// What is called by this where an agent is told that something was done with it, and not what.
 pub(crate) const UNNAMED: &str = "Something that came by a link";
 
@@ -238,7 +242,7 @@ pub(crate) async fn for_agents(
     };
     let said = match named {
         // What it was, or anything else beneath it, does not say whose it is.
-        Some((artifact, what)) if !what.is_empty() => {
+        Some((artifact, what)) if !what.is_empty() && !DONE_BY_US.contains(&what) => {
             json!({ "artifact_id": artifact.artifact_id, "framed": framed(&said) })
         }
         Some((artifact, _)) => {

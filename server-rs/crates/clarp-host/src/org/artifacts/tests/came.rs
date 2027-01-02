@@ -35,6 +35,8 @@ impl Scene {
     }
 }
 
+const SHARE: [&str; 3] = ["share", "--org", "org-alpha"];
+
 #[tokio::test]
 async fn what_came_by_a_link_is_kept_together_with_what_others_there_make_of_it() {
     let scene = Scene::new("came").await;
@@ -61,4 +63,30 @@ async fn what_came_by_a_link_is_kept_together_with_what_others_there_make_of_it(
     let known: Value = serde_json::from_slice(&std::fs::read(&written).unwrap()).unwrap();
     let holder = app.fleet.directory().received().unwrap().clone();
     assert_eq!(known["agents"], json!([holder.record.agent_id]));
+}
+
+/// What the Host answers an agent about it is none of its sender's words, and is not told as such.
+#[tokio::test]
+async fn what_the_host_says_to_an_agent_about_it_is_the_hosts_own_word() {
+    let scene = Scene::new("came-words").await;
+    let id = scene.receives("One.").await;
+    scene.org.away(true);
+    let (waits, _) = scene.told(OWN, &SHARE, &id).await;
+    assert_eq!(
+        (waits.exit, &waits.out["org_sync"]["state"]),
+        (1, &json!("sending")),
+        "{waits:?}"
+    );
+    assert!(waits.out["note"].is_string() && waits.out["framed"].is_null());
+
+    let other = scene.receives("Two.").await;
+    let (gone, _) = scene.told(OWN, &["discard"], &other).await;
+    assert!(gone.exit == 0 && gone.out["changed"] == true, "{gone:?}");
+    let row = gone.out["artifact"].as_object().unwrap();
+    let theirs = |said: &Value| said.to_string().contains("The plan");
+    assert!(
+        row.iter()
+            .all(|(name, said)| theirs(said) == (name == "framed")),
+        "{row:?}"
+    );
 }
