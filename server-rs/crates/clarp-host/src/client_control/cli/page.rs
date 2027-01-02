@@ -84,7 +84,7 @@ fn meaning(error: &str) -> &'static str {
         "use_decision_command" => "answer this with the decision command and the user's own words",
         "use_composer_command" => {
             "what stands there is sent as the user's own; write it with `pod-app composer set`, \
-             which says that it is yours"
+             or send it with `pod-app do agent.prompt`: they say that it is yours"
         }
         "expired" => {
             "the app did not answer in time, and does not do it later. It may have done it without \

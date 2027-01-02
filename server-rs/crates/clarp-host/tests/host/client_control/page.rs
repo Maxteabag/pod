@@ -112,11 +112,18 @@ fn what_the_page_says_and_what_was_typed_reach_who_asked_and_are_not_kept() {
     said["ui"]["surfaces"][0]["rows"] = json!(["send"]);
     let (status, _) = host.ask_as(&key, "POST", "/client-control/state", Some(&said));
     assert_eq!(status, 200);
-    let state = kept(format!("/client-control/devices/{APP}/state"));
+    let shown = kept(format!("/client-control/devices/{APP}/state"));
     assert_eq!(
-        state["ui"]["surfaces"],
+        shown["ui"]["surfaces"],
         json!([{"id": "chat", "session": chat, "rows": ["send"]}])
     );
+    // What is no state is refused, and one that says nothing of its page is kept so.
+    let of_other = "/client-control/devices/other-app/state";
+    assert_eq!(host.ask("PUT", of_other, Some(&json!([]))).0, 400);
+    let mut bare = state("other-app", "android", "plain");
+    bare.as_object_mut().unwrap().remove("ui");
+    assert_eq!(host.ask("PUT", of_other, Some(&bare)).0, 200);
+    assert!(kept(of_other.into()).get("ui").is_none());
     // Nor are they on the disk.
     host.kill();
     for kind in ["client-control-commands", "client-control-devices"] {
@@ -146,6 +153,9 @@ fn a_press_that_no_app_did_in_time_is_over() {
     assert_eq!(waits["commands"], json!([]));
     let id = ended["command_id"].as_str().unwrap();
     assert_eq!(super::attribution::receipt(&host, &key, id), 409);
+    let failed = json!({"device_id": APP, "status": "failed", "error": "off"});
+    let path = format!("{COMMANDS}/{id}/receipt");
+    assert_eq!(host.ask_as(&key, "POST", &path, Some(&failed)).0, 409);
     // Anything else waits for it as before.
     let looks = json!({"target": APP, "action": "state.refresh"});
     assert_eq!(host.ask_as(&tools, "POST", COMMANDS, Some(&looks)).0, 200);
@@ -272,6 +282,30 @@ fn a_chat_that_an_agent_may_not_read_is_told_to_it_only_as_one() {
         (&answer["error"], &answer["result"]["ui"]),
         (&json!("off"), &of_none)
     );
+    // Its own chat is told too, with its draft, while a list beside it stays out. What came of the
+    // press is told by the list that it named, and by the front one where that is not there.
+    let beside = |own: &str, other: &str| {
+        let mut ui = page(&ben);
+        ui["active_chat"] = json!(ben);
+        ui["composer_text"] = json!("a draft");
+        ui["surfaces"][0]["id"] = json!(own);
+        let list = json!({"id": other, "rows": ["Ada, what was said last"]});
+        ui["surfaces"].as_array_mut().unwrap().push(list);
+        json!({"ui": ui, "message": "say more"})
+    };
+    for own in ["chat", "front"] {
+        let all = beside(own, "chats");
+        let (_, answer) = pressed(&ben_turn, failed("not_found", all.clone()));
+        assert_eq!(answer["error"], "not_found", "{answer}");
+        assert_eq!(answer["result"]["message"], "say more");
+        let (told, ui) = (&answer["result"]["ui"], &all["ui"]);
+        assert_eq!(told["composer_text"], ui["composer_text"]);
+        assert_eq!(told["surfaces"][0], ui["surfaces"][0]);
+        assert_eq!(told["surfaces"][1]["rows"], json!([PRIVATE]));
+    }
+    let (_, answer) = pressed(&ben_turn, failed("not_found", beside("front", "chat")));
+    assert_eq!(answer["error"], "private_chat");
+    assert_eq!(answer["result"]["message"], Value::Null);
     // Who may read every chat is told of everything, and the app of nobody to keep it from.
     let all = json!({"ui": page(&ada), "fits": [ON_PAGE]});
     let (withheld, answer) = pressed(&ada_turn, failed("ambiguous", all.clone()));
@@ -280,6 +314,25 @@ fn a_chat_that_an_agent_may_not_read_is_told_to_it_only_as_one() {
         (&answer["error"], &answer["result"]),
         (&json!("ambiguous"), &all)
     );
+
+    // An app can say beside `ui` whose chat is in front, or in its route alone.
+    for (name, chat) in [
+        ("active_chat", ada.clone()),
+        ("active_route", format!("chats/{ada}")),
+    ] {
+        let mut app = state(APP, "android", "plain");
+        app["ui"] = json!({"route": "chats", "visible_tabs": ["chats"], "composer_text": ON_PAGE});
+        app["active_route"] = json!("chats");
+        app[name] = json!(chat);
+        let (status, said) = host.ask_as(&key, "POST", "/client-control/state", Some(&app));
+        assert_eq!(status, 200, "{said}");
+        for (turn, reads) in [(&ada_turn, true), (&ben_turn, false)] {
+            let as_it = [("X-Clarp-Turn", turn.as_str())];
+            let (_, said) = read_as(&host, &as_it, "/client-control/schema");
+            let draft = if reads { ON_PAGE } else { PRIVATE };
+            assert_eq!(said["ui"]["composer_text"], draft, "{name}");
+        }
+    }
 }
 
 #[test]

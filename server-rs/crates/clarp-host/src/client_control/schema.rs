@@ -177,8 +177,10 @@ pub(super) async fn describe(app: &App, target: &str, readers: &LeftOut) -> Resu
     {
         result["device_id"] = d["device_id"].clone();
         result["device_commands"] = json!(catalog(&d["state"]));
-        result["ui"] = d["state"]["ui"].clone();
-        screen::ui_for(readers, &mut result["ui"]);
+        // Whose chat is in front stands beside `ui` too.
+        let mut state = d["state"].clone();
+        screen::state_for(readers, &mut state);
+        result["ui"] = state["ui"].take();
     }
     Ok(result)
 }

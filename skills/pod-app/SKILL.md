@@ -74,11 +74,12 @@ printed, or by how that begins. The list in front is meant; `--surface ID` names
 `.commands[0].result.ui`.
 
 `failed: ambiguous` lists the rows that fit. `ask_user` means that your user's yes is missing: ask them first.
-`use_decision_command` means that the button answers a decision card, which only your user's own words do: see
-"Whose words reach the Host". `use_composer_command` means the message field of a chat: write there with
-`pod-app composer set`. `expired` means that the app did not answer in time and will not do it later. Exit status 3 means that
-the app has not answered yet. A password or a code reads `hidden`, and what another person wrote is not shown. A chat
-that you may not read is `private chat, not shown`. Nobody else can read later what the page said or what you typed.
+`use_decision_command` means that the button answers a decision card, which only your user's own words do: see "Whose
+words reach the Host". `use_composer_command` means a field whose text goes to an agent as your user's own: write a
+chat's message with `pod-app composer set`, or send it with `agent.prompt`. `expired` means that the app did not
+answer in time and will not do it later. Exit status 3 means that the app has not answered yet. A password or a code
+reads `hidden`, and what another person wrote is not shown. A chat that you may not read is `private chat, not shown`.
+Nobody else can read later what the page said or what you typed.
 
 ### Desktop Host workspaces
 

@@ -265,7 +265,8 @@ pub(super) async fn receipt(
         // Only the public view is returned or saved as the terminal row.
         let mut cmd = record(&app, &id).await?;
         if !entry.pending {
-            if cmd["status"] != body["status"] {
+            // One that ended by itself has no receipt, whatever the app says that it did.
+            if cmd["status"] != body["status"] || cmd["error"] == "expired" {
                 return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
             }
             let kept = screen::without_words(public(cmd));

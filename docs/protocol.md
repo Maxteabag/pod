@@ -6968,9 +6968,10 @@ An app lists in its catalog which of them it knows. `error` in the receipt: `not
 the rows), `off`, `covered`, `not_on_screen`, `ask_user`, `not_allowed`, `use_decision_command`, `use_composer_command`
 or `private_chat`. `error` and `result.message` have no words of the page.
 
-What stands in some fields is sent as the user's own words. An app does not let `ui.row_write` fill them: for the message
-field of a chat it answers `use_composer_command` (`composer.set`, `composer.append` and `composer.send`, of which the
-Host knows who wrote it), and for the answer of a decision or a form `use_decision_command`.
+What stands in some fields is sent as the user's own words. An app does not let `ui.row_write` fill them. For a field
+whose text goes to an agent, as the message of a chat, it answers `use_composer_command` (`composer.set`,
+`composer.append` and `composer.send`, or `agent.prompt`: of these the Host knows who wrote it), and for the answer of a
+decision or a form `use_decision_command`.
 
 A `ui.*` command is for the page that is there now. It has `expires_at_ms`, the end of `wait_ms` (15 s without one). Then
 it is over, with `error` `expired`: an app that comes back later is not told of it, and its receipt gets `409`. The app
@@ -6978,7 +6979,7 @@ does not begin one after that time: where its clock says that it has passed, it 
 
 A caller may not be allowed to read every chat. Its `ui.*` command then has `withheld`, the sessions that it may not read.
 The app answers `private_chat`, and presses nothing, where the page in front is of one of these, or where it cannot say of
-which chat it is.
+which chat it is. A session that the app does not know counts as one of these.
 
 Those words are for the caller that waits for the receipt (`wait_ms`), and for no other:
 
@@ -6988,11 +6989,12 @@ Those words are for the caller that waits for the receipt (`wait_ms`), and for n
   worked. Only the app is told the whole command, in its event and when it fetches what waits. A receipt of a
   `state.refresh` that comes after `wait_ms` is kept without the page: ask again.
 - A caller that may not read the chat in `session` gets that surface with `private chat, not shown` as its `page` and its
-  only row, no `result.fits` and no `result.message`, and for a press that failed the one `error` `private_chat`. The same goes
-  for a surface without `session`, for a caller that may not read every chat: leave it out where the page can show
+  only row. Where that is the surface that its command named, or the front one where that is not there, it gets no
+  `result.fits` and no `result.message`, and for a press that failed the one `error` `private_chat`. The same goes for a
+  surface without `session`, for a caller that may not read every chat: leave it out where the page can show
   several chats, as a list beside an open one does. In a state it is the chat in front (`ui.active_chat`, or
   `active_chat`, `ui.route` or `active_route`) that decides, also for `ui.composer_text`, in every route that gives a
-  state out.
+  state out. In an answer that is the draft of `ui.active_chat`.
 - A state is kept, and every agent can read it. An app puts no words of a page there: of `ui.surfaces` the Host keeps
   neither `about` nor `page` nor `question`, and `rows` is for names of the app's own.
 
