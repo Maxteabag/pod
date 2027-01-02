@@ -151,3 +151,22 @@ async fn what_somebody_set_for_a_room_ends_with_their_membership() {
     comes().await.is(200);
     assert_eq!(listed(org, &new, &room).await["settings"], begins);
 }
+
+#[tokio::test]
+async fn a_guest_keeps_them_when_they_sign_in_again() {
+    let two = Two::new().await;
+    let Two { org, carol, .. } = &two;
+    let room = group(&two, json!({})).await;
+    let room = text(&room["room_id"]);
+    let guest = json!({"role":"external_guest","room_ids":[room]});
+    let guest = org.join(carol, "guest", guest).await;
+    let all = json!({"tags":[WORK],"notify":"none","muted_until":1});
+    let set = org.ask("PATCH", &settings(&room), &guest).json(all).await;
+    let set = set.is(200)["settings"].clone();
+    // So an identity provider does at each sign-in.
+    org.sql(&format!(
+        "UPDATE users SET role = 'external_guest' WHERE id = '{}'",
+        guest.id
+    ));
+    assert_eq!(listed(org, &guest, &room).await["settings"], set);
+}

@@ -378,11 +378,13 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
             "ALTER TABLE room_prefs ADD COLUMN hears TEXT",
         ],
     )?;
-    // They end with the membership, like everything else that is set for a room.
+    // What somebody set for a room ends with their membership, a yes to being recorded too.
     conn.execute_batch(
         "CREATE TRIGGER IF NOT EXISTS rooms_of_person_away AFTER UPDATE OF active, role ON users
-         WHEN NEW.active = 0 OR NEW.role = 'external_guest'
-         BEGIN UPDATE room_prefs SET tags_json = '[]', hears = NULL WHERE user_id = NEW.id; END;",
+         WHEN NEW.active = 0 OR (NEW.role = 'external_guest' AND OLD.role != 'external_guest')
+         BEGIN UPDATE room_prefs SET muted_until = NULL, notify = 'all', hears = NULL,
+             calls = 'ring', transcribe = 'default', transcribe_text_version = NULL,
+             transcribe_locality = NULL, tags_json = '[]' WHERE user_id = NEW.id; END;",
     )?;
     conn.execute_batch(
         "CREATE TRIGGER IF NOT EXISTS room_media_shown AFTER INSERT ON artifact_room_media

@@ -110,13 +110,12 @@ CREATE TABLE IF NOT EXISTS member_hosts (
 );
 
 -- All of this ends with the membership. Whoever is let in again decides anew, for by then the
--- address may be somebody else's. What a chat was set to goes with it, a yes to being recorded too.
-CREATE TRIGGER IF NOT EXISTS settings_of_person_away AFTER UPDATE OF active, role ON users
-WHEN NEW.active = 0 OR NEW.role = 'external_guest'
+-- address may be somebody else's. An identity provider writes a guest's role at each sign-in, and
+-- that ends nothing. What they set for a room goes the same way, in `rooms.rs`.
+DROP TRIGGER IF EXISTS settings_of_person_away;
+CREATE TRIGGER settings_of_person_away AFTER UPDATE OF active, role ON users
+WHEN NEW.active = 0 OR (NEW.role = 'external_guest' AND OLD.role != 'external_guest')
 BEGIN
     DELETE FROM member_settings WHERE user_id = NEW.id;
     DELETE FROM member_hosts WHERE user_id = NEW.id;
-    UPDATE room_prefs SET muted_until = NULL, notify = 'all', calls = 'ring',
-        transcribe = 'default', transcribe_text_version = NULL, transcribe_locality = NULL
-    WHERE user_id = NEW.id;
 END;
