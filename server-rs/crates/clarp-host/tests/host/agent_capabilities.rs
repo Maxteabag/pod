@@ -537,3 +537,32 @@ fn an_agent_deletes_a_recording_and_keeps_libraries_in_order() {
     library(&["delete", &shelf]);
     assert!(rows(&shelf).is_none());
 }
+
+#[test]
+fn managed_speech_settings_follow_the_same_policy_on_both_interfaces() {
+    let place = Place::new("managed-speech-settings");
+    let at = scene_with(&place, &[("POD_HOST_MODE", "managed")]);
+    let settings = ["pod-admin", "transcription", "settings", "--language", "nb"];
+    let (code, _, why) = at.tool(&place, &settings);
+    assert_eq!(code, 77, "{why}");
+    assert!(why.contains("organization_managed"), "{why}");
+    let mut command = place.host_command();
+    command
+        .arg("tool")
+        .args(settings)
+        .env_remove("CLARP_PROVIDER_TURN")
+        .env_remove("CLARP_PROVIDER_TURN_FILE")
+        .env_remove("CLARP_HOST_TOKEN")
+        .env("CLARP_TOOL_TOKEN", &at.tools)
+        .env("CLARP_HOST_ADDR", &at.host.address);
+    let answer = command.ended();
+    assert_eq!(answer.status.code(), Some(77));
+    assert!(String::from_utf8_lossy(&answer.stderr).contains("organization_managed"));
+    for path in ["/transcription-settings", "/transcription-providers"] {
+        for turn in [at.turn.as_str(), ""] {
+            let (status, body) = at.from(turn, "POST", path, &json!({"language":"nb"}));
+            assert_eq!(status, 403, "{path} {body}");
+            assert!(body.to_string().contains("organization_managed"), "{body}");
+        }
+    }
+}

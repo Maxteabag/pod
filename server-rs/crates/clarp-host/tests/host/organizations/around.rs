@@ -632,6 +632,10 @@ fn the_same_command_from_a_personal_turn_an_organization_and_the_terminal() {
         }
         Came::of_ended(&cmd.ended())
     };
+    let settings = &["pod-admin", "transcription", "settings"];
+    let read = run(&mixed, settings, Some(&personal)).done();
+    assert!(read["engines"].is_string());
+    assert!(run(&alone, settings, None).done()["engines"].is_string());
     let misplaced = [
         "pod-admin",
         "transcription",
