@@ -455,6 +455,7 @@ impl Whisper {
                 park_up_shared(&shared, &available, &reaper_wake, idle_after, running, true);
             }
             Err(why) => {
+                eprintln!("clarp-host: local speech worker failed to load: {why}");
                 let mut guard = locked(&shared);
                 guard.state = if guard.shutdown {
                     State::Down

@@ -387,3 +387,61 @@ fn a_later_payment_refusal_preserves_retry_and_a_call_warms_a_backup_without_wai
     assert_eq!(reply["stt"]["local_fallback"], true);
     assert_eq!(reply["stt"]["backup_for"], "elevenlabs:scribe_v3");
 }
+
+#[test]
+fn the_first_call_clip_loads_the_only_allowed_engine_when_cloud_speech_is_off() {
+    use super::{WHISPER_STAND_IN, pair};
+    let place = Place::new("call-local-only");
+    let worker = place.root.join("worker.sh");
+    std::fs::write(&worker, WHISPER_STAND_IN).unwrap();
+    let (scribe, requests) = scribe_stand_in(r#"{"text":"Unexpected.","words":[]}"#);
+    let host = place.start_in(
+        "admin",
+        &[
+            "--whisper-python",
+            "sh",
+            "--whisper-worker",
+            worker.to_str().unwrap(),
+            "--whisper-model",
+            "small",
+        ],
+        &[
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_SCRIBE_ENDPOINT", &scribe),
+            ("ELEVEN_API_KEY", "test-key"),
+        ],
+    );
+    let agent = host.post(
+        "/agents",
+        json!({"name":"Quiet","backend":"scripted","cloud_speech":false}),
+    );
+    let session = agent["session"].as_str().unwrap();
+    host.post(
+        "/transcription-providers",
+        json!({"engines":"elevenlabs:scribe_v3,local"}),
+    );
+    let (phone, _) = pair(&host, "Phone", "full");
+    let (_, started) = host.ask_as(&phone, "POST", "/calls", Some(&json!({"agents":[session]})));
+    let id = started["call"]["call_id"].as_str().unwrap();
+    assert_eq!(
+        host.get("/diagnostics/health")["checks"]["stt_ready"],
+        false
+    );
+    let reply = fetch(
+        &host,
+        &phone,
+        "POST",
+        "/transcribe",
+        &[
+            ("X-Transcription-Session", session),
+            ("X-Clarp-Call-Id", id),
+        ],
+        b"abc",
+    );
+    let body: Value = serde_json::from_slice(&reply.body).unwrap();
+    assert_eq!(reply.status, 200, "{body}");
+    assert_eq!(body["text"], "Open the log of 3 bytes.");
+    assert_eq!(body["stt"]["attempts"][0]["reason"], "cloud_speech_off");
+    assert_eq!(body["stt"]["effective_engine"], "faster-whisper:small");
+    assert!(requests.lock().unwrap().is_empty());
+}
