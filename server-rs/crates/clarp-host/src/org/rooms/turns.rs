@@ -149,6 +149,8 @@ struct Answering {
     /// When the agents here had their last turns in a room. A halt does not forget it: anybody may
     /// halt an agent, and let it go on.
     paces: HashMap<String, Pace>,
+    /// Up to where an agent has read what it was asked, where that could not be written down.
+    in_mind: HashMap<String, u64>,
     begun: u64,
 }
 
@@ -213,6 +215,22 @@ impl Pace {
 }
 
 impl Turns {
+    /// The agent of this seat has read what it was asked up to here, and it cannot be written down.
+    pub(super) fn keeps_in_mind(&self, key: &str, upto: u64) {
+        let mut answering = held(&self.0);
+        let known = answering.in_mind.entry(key.to_owned()).or_default();
+        *known = upto.max(*known);
+    }
+
+    /// Up to where that was. `None`: it is written down.
+    pub(super) fn has_in_mind(&self, key: &str) -> Option<u64> {
+        held(&self.0).in_mind.get(key).copied()
+    }
+
+    pub(super) fn is_written_down(&self, key: &str) {
+        held(&self.0).in_mind.remove(key);
+    }
+
     /// Has the agent of this seat read this in its next turn.
     pub(super) fn add(&self, app: &App, key: &str, asked: ToAnswer) {
         let mut answering = held(&self.0);

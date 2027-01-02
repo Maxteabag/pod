@@ -2,8 +2,10 @@
 
 use std::sync::mpsc;
 
+use clarp_org::Question;
+
 use super::*;
-use crate::org::rooms::stream;
+use crate::org::rooms::{Seat, change, held_seat, stream};
 
 /// Has the model wait with its first answer until it is let go on.
 fn waits_first(scene: &Scene) -> mpsc::Sender<()> {
@@ -282,6 +284,41 @@ async fn what_waits_is_answered_after_a_stop_too() {
     }
     stream::look_again(&scene.host.app, "org-alpha", ROOM);
     scene.stays_at(1).await;
+}
+
+/// It read a question and had nothing to say, and that could not be written down. It is not asked it
+/// again each time the room is opened anew.
+#[tokio::test]
+async fn what_it_has_read_is_not_asked_again_where_that_could_not_be_written_down() {
+    let scene = Scene::new("rooms-in-mind").await;
+    scene.answers(|_, _| says(""));
+    scene.bob("@agent-alice one?");
+    until("the model to be asked", async || scene.read().len() == 1).await;
+    let app = &scene.host.app;
+    let key = format!(
+        "org-alpha/{ROOM}/{}",
+        scene.seat().await["agent_id"].as_str().unwrap()
+    );
+    let turns = &app.org.rooms().turns;
+    until("its turn to be over", async || !turns.goes_on(&key)).await;
+    let asked = async || held_seat(app, &key).await.unwrap().unwrap().memory.asked;
+    assert_eq!(asked().await, []);
+    // As it stands on a full disk.
+    let as_before = |seat: &mut Seat| {
+        let seq = seat.memory.after_seq;
+        seat.memory.asked.push(Question { seq, hop: 1 });
+        seq
+    };
+    let seq = change(app, &key, as_before).await.unwrap().unwrap();
+    turns.keeps_in_mind(&key, seq);
+    stream::look_again(app, "org-alpha", ROOM);
+    until("it to be written down", async || asked().await.is_empty()).await;
+    settled().await;
+    assert_eq!(scene.read().len(), 1);
+    // The next question is one.
+    scene.answers(|_, _| says("Two."));
+    scene.bob("@agent-alice two?");
+    assert_eq!(scene.answered(1).await["body"], "Two.");
 }
 
 #[tokio::test]

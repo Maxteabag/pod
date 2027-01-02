@@ -109,10 +109,17 @@ fn from_whom(turn: &ToAnswer) -> Outside {
 }
 
 /// The agent of this seat has read what it was asked up to this place in the room, whatever came of
-/// it, and is not asked it again by this computer.
+/// it, and is not asked it again by this computer. Where that cannot be written down now it is kept
+/// in mind.
 pub(super) async fn has_read(app: &App, key: &str, upto: u64) {
-    if let Err(why) = change(app, key, |seat| seat.memory.has_read(upto)).await {
+    let mut heard = upto;
+    let kept = change(app, key, |seat| {
+        heard = upto.min(seat.memory.after_seq);
+        seat.memory.has_read(upto);
+    });
+    if let Err(why) = kept.await {
         app.fleet.unkept(SEATS, &why.0);
+        app.org.rooms().turns.keeps_in_mind(key, heard);
     }
 }
 

@@ -279,8 +279,15 @@ impl Hearing {
         let joined = self.member.joined();
         for seat in seats_in(app, &joined.org_id, &self.room_id).await? {
             let key = seat.key();
-            if app.org.rooms().turns.goes_on(&key) {
+            let turns = &app.org.rooms().turns;
+            if turns.goes_on(&key) {
                 continue;
+            }
+            // It is not asked again what it has read. While that cannot be written down nobody here
+            // is asked anything.
+            if let Some(upto) = turns.has_in_mind(&key) {
+                change(app, &key, |seat| seat.memory.has_read(upto)).await?;
+                turns.is_written_down(&key);
             }
             // Read after that: what a turn has read is taken out before the turn is over.
             let Some(seat) = held_seat(app, &key).await? else {
