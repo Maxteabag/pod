@@ -710,3 +710,50 @@ fn a_row_held_without_its_history_gains_it_at_the_same_revision() {
     assert_eq!(h.data_changes(), [&vec![Role::Revision]]);
     assert_eq!(h.model.rows()[0].edit_history.len(), 1);
 }
+
+/// A page read with `view=` names it, and leaves rows out between those it
+/// brings. Nothing but a fresh read of the whole chat brings them.
+#[test]
+fn a_chat_read_as_a_view_knows_that_rows_are_missing_until_it_is_read_whole() {
+    let mut h = Harness::new("rachel");
+    h.log(json!({"conversation_id": "c", "latest_revision": 9, "has_more": true, "turns": [turn("new", 9)]}), LoadKind::Tail);
+    assert!(!h.model.is_thin(), "its newest page is whole");
+    h.log(json!({"conversation_id": "c", "latest_revision": 9, "has_more": false, "view": "conversation", "turns": [turn("old", 1)]}), LoadKind::Older);
+    assert!(h.model.is_thin(), "nobody knows what stands between the two");
+    h.log(json!({"conversation_id": "c", "latest_revision": 10, "turns": [turn("next", 10)]}), LoadKind::Delta);
+    assert!(h.model.is_thin(), "what is new does not bring it");
+    h.log(json!({"conversation_id": "c", "latest_revision": 10, "has_more": true, "turns": [turn("new", 9), turn("next", 10)]}), LoadKind::Replace);
+    assert!(!h.model.is_thin());
+    assert_eq!(h.ids(), ["new", "next"]);
+}
+
+#[test]
+fn a_turns_work_goes_between_the_rows_that_are_here() {
+    let said = |id: &str| json!({"id": id, "role": "user", "text": id, "view": "conversation"});
+    let work = |id: &str| json!({"id": id, "role": "assistant", "text": id, "view": "session"});
+    let answer = |id: &str| json!({"id": id, "role": "assistant", "text": id, "view": "conversation", "session_rows": 2});
+    let mut h = Harness::new("rachel");
+    let all = json!([said("u-1"), answer("f-1"), said("u-2"), answer("f-2"), said("u-3")]);
+    h.log(json!({"conversation_id": "c", "view": "conversation", "turns": all}), LoadKind::Tail);
+    assert_eq!(h.model.work_to_read("f-2"), Some(2));
+    assert_eq!((h.model.work_to_read("u-3"), h.model.work_to_read("nobody")), (None, None), "no turn ends there");
+
+    let fill = |h: &mut Harness, chat: &str, next: &str, rows: Value| {
+        h.model.fill_before(next, json!({"conversation_id": chat, "turns": rows}).as_object().unwrap());
+        h.sync();
+    };
+    let page = json!([work("w-2"), answer("f-1"), said("u-2"), work("w-3"), work("w-4")]);
+    fill(&mut h, "another", "f-2", page.clone());
+    assert_eq!(h.ids(), ["u-1", "f-1", "u-2", "f-2", "u-3"], "another conversation's page has no place here");
+    fill(&mut h, "c", "f-2", page.clone());
+    assert_eq!(h.ids(), ["u-1", "w-2", "f-1", "u-2", "w-3", "w-4", "f-2", "u-3"]);
+    assert_eq!((h.model.work_to_read("f-2"), h.model.work_to_read("f-1")), (None, Some(2)), "one of the first turn's is missing still");
+
+    h.clear();
+    fill(&mut h, "c", "f-2", page);
+    assert!(h.ops.is_empty(), "the same page once more changes nothing: {:?}", h.ops);
+    fill(&mut h, "c", "f-1", json!([said("u-1"), work("w-1"), work("w-2")]));
+    assert_eq!(h.ids()[..4], ["u-1", "w-1", "w-2", "f-1"]);
+    assert_eq!(h.model.work_to_read("f-1"), None);
+    assert!(h.model.is_thin(), "other rows may be missing all the same");
+}

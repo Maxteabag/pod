@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use clarp_core::chat_key::ChatKey;
 use clarp_core::chat_key::Session;
 use clarp_core::message_search::{Segment, Source};
-use clarp_engine::Engine;
+use clarp_engine::{Change, Engine};
 use clarp_engine::search::SearchResults;
 use slint::Model;
 
@@ -491,11 +491,7 @@ pub fn jump_state() -> JumpState {
 /// Selecting a search hit opens the tail before it can page back to the
 /// requested message. That temporary position is not a read.
 pub(crate) fn seeking_message(session: &str) -> bool {
-    JUMP.with(|j| {
-        j.borrow()
-            .as_ref()
-            .is_some_and(|jump| jump.session == session)
-    })
+    JUMP.with_borrow(|j| j.as_ref().is_some_and(|jump| jump.session == session))
 }
 
 fn set_jump_state(app: &Rc<App>, state: JumpState) {
@@ -578,19 +574,24 @@ fn start_reveal(app: &Rc<App>, session: &str, id: &str, branch: Option<clarp_cor
     });
     set_jump_state(app, JumpState::Idle);
     if !step(app) {
-        JUMP.with(|j| j.borrow_mut().take());
-        TIMER.with(|t| t.borrow_mut().take());
-        return;
+        return end_jump(app);
     }
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(80), || {
         let Some(app) = crate::app() else { return };
         if !step(&app) {
-            JUMP.with(|j| j.borrow_mut().take());
-            TIMER.with(|t| t.borrow_mut().take());
+            end_jump(&app);
         }
     });
     TIMER.with(|t| *t.borrow_mut() = Some(timer));
+}
+
+/// The chat of a jump that is over may fill its screen again.
+fn end_jump(app: &App) {
+    TIMER.with_borrow_mut(Option::take);
+    if let Some(jump) = JUMP.with_borrow_mut(Option::take) {
+        app.refresh(&[Change::HistoryRead(jump.session)]);
+    }
 }
 
 fn jump_failed(app: &Rc<App>, jump: &Jump) {
@@ -633,11 +634,10 @@ fn step(app: &Rc<App>) -> bool {
     let (loading, held, more, oldest_epoch_ms, coordination_hidden) = {
         let engine = app.engine.borrow();
         let conversation = engine.conversation(&jump.session);
-        let oldest = conversation.and_then(|c| {
-            c.rows()
-                .iter()
-                .filter(|m| m.revision > 0)
-                .find_map(|m| clarp_core::time_format::epoch_ms(&m.timestamp))
+        // The message may be one of those that were left out.
+        let gaps = engine.can_read_whole(&jump.session);
+        let oldest = conversation.filter(|_| !gaps).and_then(|c| {
+            c.rows().iter().filter(|m| m.revision > 0).find_map(|m| clarp_core::time_format::epoch_ms(&m.timestamp))
         });
         let hidden = !jump.direct && engine.chat_hidden_coordination(&jump.session)
             && !engine.coordination_visit(&jump.session)
@@ -647,7 +647,7 @@ fn step(app: &Rc<App>) -> bool {
         (
             engine.log_waiting(&jump.session) || conversation.is_none_or(|c| c.loading()),
             conversation.is_some_and(|c| c.index_of(&jump.id).is_some()),
-            conversation.is_some_and(|c| c.has_more() && !c.is_empty()),
+            conversation.is_some_and(|c| (gaps || c.has_more()) && !c.is_empty()),
             oldest,
             hidden,
         )

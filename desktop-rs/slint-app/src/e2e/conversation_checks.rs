@@ -13,7 +13,8 @@
 //! chat in Conversation; a write the Host refuses keeps the choice on this
 //! device and says so. With `turn_end_reason` (#731) a turn stopped before
 //! it did any work says why in one quiet line under it; a completed turn
-//! says nothing.
+//! says nothing. A chat whose newest rows are all between agents opens with
+//! what was said with the user.
 
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use super::{Stage, app_now, check, control, layout_proofs, posts, requests, rows
 
 mod actions;
 pub use actions::message_actions;
+mod between_agents;
 mod branches;
 pub use branches::{branch_check, branch_loading_check, branch_reply_check};
 mod fleet;
@@ -209,7 +211,7 @@ pub fn conversation_view_check(out: String) {
     let (click, keyboard, fold_single, fold_pair) = (visits.clone(), visits.clone(), visits.clone(), visits.clone());
     let (out1, out2, out3, out4, out5, out6, out7) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone());
     let (out8, out9, out10) = (out.clone(), out.clone(), out.clone());
-    let stages: Vec<Stage> = vec![
+    let mut stages: Vec<Stage> = vec![
         ("session as before", Box::new(|app, window, _| {
             if !app.engine.borrow().conversation(SESSION).is_some_and(|c| !c.rows().is_empty()) {
                 return false;
@@ -605,6 +607,10 @@ pub fn conversation_view_check(out: String) {
             true
         })),
     ];
+    // The check of the hours has both chats on screen.
+    if std::env::var_os("CLARP_TEST_WORK_ROLLOVER").is_none() {
+        stages.extend(between_agents::stages(out));
+    }
     run_stages(stages);
 }
 

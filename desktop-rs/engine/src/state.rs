@@ -297,7 +297,8 @@ impl Engine {
     pub fn sending(&self) -> bool {
         self.sending
     }
-    /// Whether a `/log` request for this chat is still out (tests, benchmarks).
+    /// Whether a `/log` request for this chat is still out. An older page is
+    /// not asked for meanwhile.
     pub fn log_pending(&self, session: &str) -> bool {
         on_peer!(self.peer_ref(session), |engine, local| engine.log_pending(local));
         self.log_in_flight.contains(session)

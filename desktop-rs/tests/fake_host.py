@@ -2761,8 +2761,10 @@ class Handler(BaseHTTPRequestHandler):
                 if after < 0:
                     before = query.get("before")
                     if before:
-                        end = next((i for i, t in enumerate(rows) if t["id"] == before), len(rows))
-                        chosen = rows[:end]
+                        # The row may be one that the view leaves out.
+                        every = [t["id"] for t in turns.get(session, [])]
+                        older = set(every[:every.index(before)] if before in every else every)
+                        chosen = [t for t in rows if t["id"] in older]
                     limit = int(query.get("limit", "0") or 0)
                     if limit and len(chosen) > limit:
                         chosen, more = chosen[-limit:], True

@@ -6,7 +6,9 @@
 
 use std::collections::HashMap;
 
+use clarp_core::chat_key::Session;
 use clarp_core::chat_view::{self, ChatView as Mode};
+use clarp_core::conversation::Conversation;
 use clarp_core::json::Object;
 use serde_json::{Value, json};
 
@@ -23,6 +25,9 @@ pub(crate) struct ChatView {
     /// The `view=` query parameter used on the last `/log` tail read per session
     /// (`None` means the whole chat was fetched without a `view=` filter).
     pub last_log_view: HashMap<String, Option<&'static str>>,
+    /// The turns whose left-out rows are being read: tag → (session, the
+    /// turn's last row).
+    work: HashMap<String, (String, String)>,
     /// What this engine's Host said of a chat's view, by its own session
     /// name, for the primary engine to settle: it keeps every chat's own
     /// choice and shows the errors, a peer chat's included.
@@ -170,7 +175,8 @@ impl Engine {
     /// Optional `view=` query value for `GET /log`: requests `"casual"` when in
     /// Casual view on a Host advertising `casual_view`, falling back to
     /// `"conversation"` on older Hosts; omits `view=` for Session and Conversation
-    /// so Desktop keeps full rows for instant local `Show work`.
+    /// so Desktop keeps full rows for instant local `Show work`
+    /// (`conversation_alone` is the exception).
     pub fn chat_view_log_query(&self, session: &str) -> Option<&'static str> {
         if !self.chat_view_offered(session) {
             return None;
@@ -181,6 +187,38 @@ impl Engine {
         } else {
             None
         }
+    }
+
+    /// The same for what is older than a page that Conversation view drew
+    /// nothing of: whatever agents wrote to each other would be read page
+    /// after page with nothing to show for it.
+    pub(crate) fn conversation_alone(&self, session: &str, alone: bool) -> Option<&'static str> {
+        (alone && self.chat_view_mode(session) == Mode::Conversation).then_some(chat_view::CONVERSATION)
+    }
+
+    /// Rows were left out between those that are here, and reading the
+    /// chat whole brings them.
+    pub fn can_read_whole(&self, session: &str) -> bool {
+        on_peer!(self.peer_ref(session), |engine, local| engine.can_read_whole(local));
+        self.is_thin(session) && self.chat_view_log_query(session).is_none()
+    }
+
+    fn is_thin(&self, session: &str) -> bool {
+        self.conversations.get(session).is_some_and(Conversation::is_thin)
+    }
+
+    /// Show work opens the turn that ends with `anchor`: its rows are read
+    /// where the chat was not read whole.
+    pub fn load_work(&mut self, session: &Session, anchor: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine.load_work(local, anchor));
+        let Some(rows) = self.conversations.get(session.as_str()).filter(|c| c.is_thin()).and_then(|c| c.work_to_read(anchor)) else { return };
+        // What was written to the agent meanwhile stands among them.
+        let limit = (rows + 20).min(500).to_string();
+        let mut query = vec![("session", session.as_str()), ("limit", limit.as_str()), ("include_automated", "0"), ("before", anchor)];
+        query.extend(self.coordination_query(session, false));
+        let tag = format!("chat-work:{}", uuid::Uuid::new_v4());
+        self.chat_view.work.insert(tag.clone(), (session.to_string(), anchor.to_owned()));
+        self.api.get(&tag, "/log", &query);
     }
 
     /// The chat menu's choice: "default" (Follow Settings), or its own.
@@ -234,17 +272,19 @@ impl Engine {
     }
 
     /// Reloads an open chat's `/log` when its `view=` filter changed (entering
-    /// or leaving Casual view, or upgrading from fallback to `casual`).
+    /// or leaving Casual view, or upgrading from fallback to `casual`), and
+    /// where Session view would show what was read for Conversation alone.
     pub(crate) fn sync_chat_view_log(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.sync_chat_view_log(local));
-        if !self.conversations.contains_key(session) {
-            return;
-        }
-        let want = self.chat_view_log_query(session);
-        let current = self.chat_view.last_log_view.get(session).copied().flatten();
-        if current != want {
+        if self.conversations.contains_key(session) && !self.read_for_its_view(session) {
             self.request_tail(session, true);
         }
+    }
+
+    /// Whether what is here of a chat was read as its view asks for it.
+    pub(crate) fn read_for_its_view(&self, session: &str) -> bool {
+        let read = self.chat_view.last_log_view.get(session).copied().flatten();
+        read == self.chat_view_log_query(session) && !(self.is_thin(session) && self.chat_view_mode(session) == Mode::Session)
     }
 
     /// Checks every open chat (including peers) for a changed `/log?view=` filter.
@@ -390,8 +430,12 @@ impl Engine {
         self.take_chat_view_outcomes().into_iter().map(|o| o.qualified(server_id)).collect()
     }
 
-    /// Replies for the write; true when it was one.
-    pub(crate) fn chat_view_json(&mut self, tag: &str) -> bool {
+    /// Replies for the write and for a turn's work; true when it was one.
+    pub(crate) fn chat_view_json(&mut self, tag: &str, object: &Object) -> bool {
+        if let Some((session, anchor)) = self.chat_view.work.remove(tag) {
+            self.with_conversation(&session, |c| c.fill_before(&anchor, object));
+            return true;
+        }
         if !tag.starts_with("agent-chat-view:") {
             return false;
         }
@@ -400,8 +444,13 @@ impl Engine {
         true
     }
 
-    /// A refused or failed write: the choice stays on this device.
+    /// A refused or failed write: the choice stays on this device. A turn
+    /// whose work could not be read is asked about when it opens again.
     pub(crate) fn chat_view_failure(&mut self, tag: &str) -> bool {
+        if let Some((session, anchor)) = self.chat_view.work.remove(tag) {
+            eprintln!("Engine: the work before {anchor} in {session} could not be read");
+            return true;
+        }
         let Some(session) = tag.strip_prefix("agent-chat-view:") else { return false };
         self.chat_view.outcomes.push(Outcome::Refused { session: session.to_owned() });
         true

@@ -240,6 +240,51 @@ impl Conversation {
         self.emit(Signal::RowsPrepended);
     }
 
+    /// How many rows the turn that ends with `anchor` has beside the
+    /// conversation, where fewer of them are here.
+    pub fn work_to_read(&self, anchor: &str) -> Option<usize> {
+        let at = self.index_of(anchor)?;
+        let all = usize::try_from(self.messages[at].session_rows?).ok()?;
+        let before = self.messages[..at].iter().rev().take_while(|row| row.session_rows.is_none());
+        let held = before.filter(|row| !crate::chat_view::in_conversation(row)).count();
+        (held < all).then_some(all)
+    }
+
+    /// The page of whole rows that ends right before `next`. Those that
+    /// were left out here go where the page has them.
+    pub fn fill_before(&mut self, next: &str, page: &Object) {
+        let Some(mut at) = self.index_of(next) else { return };
+        if self.needs_fresh_log() || crate::json::string(page, "conversation_id") != self.conversation_id {
+            return;
+        }
+        let held = self.messages.len();
+        let mut left_out: Vec<Message> = Vec::new();
+        let rows = page.get("turns").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        for row in rows.iter().rev().filter_map(Value::as_object).filter(|row| !crate::protocol::automated_row(row)) {
+            let row = Message::from_json(row);
+            if row.id.is_empty() {
+                continue;
+            }
+            let Some(here) = self.index_of(&row.id) else {
+                left_out.push(row);
+                continue;
+            };
+            self.put_back(at, &mut left_out);
+            at = here.min(at);
+        }
+        self.put_back(at, &mut left_out);
+        if self.messages.len() > held {
+            self.emit(Signal::CountChanged);
+        }
+    }
+
+    /// `rows`, gathered from the last to the first, before row `at`.
+    fn put_back(&mut self, at: usize, rows: &mut Vec<Message>) {
+        if !rows.is_empty() {
+            self.insert(at, rows.drain(..).rev().collect());
+        }
+    }
+
     pub(super) fn drop_superseded_live_turns(&mut self) {
         static TAGS: LazyLock<Regex> = LazyLock::new(|| Regex::new("<[^>]+>").expect("pattern"));
         let normalized = |text: &str| {

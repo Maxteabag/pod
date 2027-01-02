@@ -13,6 +13,7 @@ use crate::view::{RowCache, Shown};
 use crate::{MessageRow, PaneView};
 
 mod chats;
+mod filling;
 mod layout;
 mod live;
 #[cfg(test)]

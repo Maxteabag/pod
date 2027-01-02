@@ -173,7 +173,8 @@ fn who_wrote_a_page_is_asked_where_its_text_is_there_already() {
 /// forms whole as well.
 #[test]
 fn who_wrote_a_page_is_asked_in_each_list_that_holds_it_whole() {
-    let lists: [(&str, fn(&mut Driver)); 2] = [
+    type Read = fn(&mut Driver);
+    let lists: [(&str, Read); 2] = [
         ("what one agent published", |d| d.engine.load_publications("rachel")),
         ("a library", |d| {
             d.until("there are libraries", Engine::can_create_artifact_library);

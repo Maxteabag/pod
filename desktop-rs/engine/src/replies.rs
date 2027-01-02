@@ -231,7 +231,7 @@ impl Engine {
             self.handle_pairing(object);
             return;
         }
-        if self.live_json(tag, object) || self.lanes_json(tag, object) || self.coordination_json(tag, object) || self.transit_json(tag, object) || self.chat_view_json(tag) || self.roster_rows_json(tag, object) || self.send_while_working_json(tag, object) || self.proactive_json(tag, object) || self.janitor_defaults_json(tag, object) {
+        if self.live_json(tag, object) || self.lanes_json(tag, object) || self.coordination_json(tag, object) || self.transit_json(tag, object) || self.chat_view_json(tag, object) || self.roster_rows_json(tag, object) || self.send_while_working_json(tag, object) || self.proactive_json(tag, object) || self.janitor_defaults_json(tag, object) {
             return;
         }
         if tag == "server-info" {

@@ -228,13 +228,17 @@ pub fn toggle_live(app: &App, key: &str) {
         app.refresh(&[Change::Conversation(session.to_string())]);
         return;
     }
-    {
+    let opens = {
         let mut expanded = app.expanded.borrow_mut();
-        if !expanded.remove(key) {
-            expanded.insert(key.to_owned());
-        }
-    }
+        !expanded.remove(key) && expanded.insert(key.to_owned())
+    };
     let session = app.active_session();
+    if opens
+        && key.starts_with(clarp_core::chat_view::WORK_PREFIX)
+        && let Some(reply) = app.active_messages().and_then(|rows| rows.iter().find(|row| row.work_key == key))
+    {
+        app.engine.borrow_mut().load_work(&session, &reply.id);
+    }
     app.refresh(&[Change::Live(session.to_string()), Change::Updates]);
 }
 

@@ -134,8 +134,7 @@ impl Engine {
                 self.order_check.insert(session.to_string());
             }
         }
-        let view_matches = self.chat_view.last_log_view.get(session.as_str()).copied().flatten()
-            == self.chat_view_log_query(session);
+        let view_matches = self.read_for_its_view(session);
         if self
             .conversations
             .get(session.as_str())
@@ -170,7 +169,7 @@ impl Engine {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
-        if conversation.needs_fresh_log() || conversation.latest_revision() <= 0 || self.cache_saved_version.get(session) == Some(&conversation.durable_version()) {
+        if conversation.needs_fresh_log() || conversation.is_thin() || conversation.latest_revision() <= 0 || self.cache_saved_version.get(session) == Some(&conversation.durable_version()) {
             return;
         }
         if !self.cache_save_due.insert(session.to_owned()) {
@@ -204,7 +203,7 @@ impl Engine {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
-        if conversation.needs_fresh_log() || conversation.latest_revision() <= 0 {
+        if conversation.needs_fresh_log() || conversation.is_thin() || conversation.latest_revision() <= 0 {
             return;
         }
         let version = conversation.durable_version();
@@ -371,13 +370,29 @@ impl Engine {
     }
 
     pub fn load_older(&mut self, session: &Session) {
-        self.load_older_page(session, 100);
+        self.read_older(session, 100, false);
     }
 
-    /// The page of `limit` rows before the oldest loaded (a jump to an
-    /// older message asks for larger pages).
+    /// The page of `limit` rows before the oldest loaded, for a jump to an
+    /// older message. That may be one that was left out, so a chat that
+    /// was not read whole is read so first, from its end.
     pub fn load_older_page(&mut self, session: &Session, limit: usize) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.load_older_page(local, limit));
+        if self.can_read_whole(session) {
+            self.request_tail(session, true);
+        } else {
+            self.read_older(session, limit, false);
+        }
+    }
+
+    /// An older page of what Conversation view draws, past all that it
+    /// leaves out. Every page after it is read so too, until the chat is
+    /// read whole again.
+    pub fn load_older_conversation(&mut self, session: &Session) {
+        self.read_older(session, 100, true);
+    }
+
+    fn read_older(&mut self, session: &Session, limit: usize, alone: bool) {
+        on_peer!(self.peer_mut(session), |engine, local| engine.read_older(local, limit, alone));
         if session.is_empty() || self.log_in_flight.contains(session.as_str()) {
             return;
         }
@@ -386,8 +401,8 @@ impl Engine {
             self.request_tail(session, true);
             return;
         }
-        let before = match self.conversations.get(session.as_str()) {
-            Some(c) if c.has_more() && !c.is_empty() => c.rows()[0].id.clone(),
+        let (before, thin) = match self.conversations.get(session.as_str()) {
+            Some(c) if c.has_more() && !c.is_empty() => (c.rows()[0].id.clone(), c.is_thin()),
             _ => return,
         };
         self.log_in_flight.insert(session.to_string());
@@ -395,7 +410,7 @@ impl Engine {
         let limit = limit.max(1).to_string();
         let mut query = vec![("session", session.as_str()), ("limit", limit.as_str()), ("include_automated", "0"), ("before", before.as_str())];
         query.extend(self.coordination_query(session, false));
-        if let Some(view) = self.chat_view_log_query(session) {
+        if let Some(view) = self.chat_view_log_query(session).or_else(|| self.conversation_alone(session, alone || thin)) {
             query.push(("view", view));
         }
         let tag = self.log_request_sent(session, LoadKind::Older);

@@ -807,28 +807,6 @@ impl App {
         self.fill_conversation(pane, projection.is_some());
     }
 
-    /// A Conversation page shorter than the screen must not look empty:
-    /// older pages are read, as scrolling up reads them, until there are
-    /// enough rows, history ends or five pages were read this round. A new
-    /// round begins when the chat opens or switches to Conversation.
-    pub(super) fn fill_conversation(&self, pane: &mut PaneState, conversation: bool) {
-        const ROWS: usize = 12;
-        const PAGES: u32 = 5;
-        let round = if conversation { pane.content.clone() } else { Content::Empty };
-        if pane.fill.0 != round {
-            pane.fill = (round, 0);
-        }
-        if !conversation || pane.shown.len() >= ROWS || pane.fill.1 >= PAGES {
-            return;
-        }
-        let mut engine = self.engine.borrow_mut();
-        let more = engine.conversation(&pane.session).is_some_and(|c| c.has_more() && !c.loading());
-        if more {
-            pane.fill.1 += 1;
-            engine.load_older(&pane.session);
-        }
-    }
-
     /// What a transcript's rows depend on among the preferences.
     pub(super) fn presentation_key(&self, session: &str) -> PresentationKey {
         let engine = self.engine.borrow();

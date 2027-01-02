@@ -103,6 +103,9 @@ pub struct Conversation {
     version: u64,
     /// Monotonically bumped only when durable transcript cache data changes.
     durable_version: u64,
+    /// Rows of it were read as a view (`/log?view=`), which leaves others
+    /// out between them.
+    thin: bool,
     /// Some until this sign-in has its own full page. These local echoes
     /// belonged to the previous sign-in, even if the chat id is unchanged.
     retired_echoes: Option<HashSet<String>>,
@@ -184,6 +187,10 @@ impl Conversation {
     /// Monotonically increasing revision of durable cacheable transcript state.
     pub fn durable_version(&self) -> u64 {
         self.durable_version
+    }
+    /// Whether rows may be missing between those that are here.
+    pub fn is_thin(&self) -> bool {
+        self.thin
     }
     pub fn needs_fresh_log(&self) -> bool {
         self.retired_echoes.is_some()
@@ -294,6 +301,7 @@ impl Conversation {
         self.conversation_id.clear();
         self.latest_revision = 0;
         self.has_more = false;
+        self.thin = false;
         self.error.clear();
         self.failed_read = None;
         self.error_dismissed = false;
@@ -365,6 +373,10 @@ impl Conversation {
                 self.adopt_tail_order(&turns);
             }
         }
+
+        // A view names itself in its answer. What it left out stays missing
+        // until the chat is read whole again.
+        self.thin = crate::chat_view::is_clean_chat(&json::string(response, "view")) || (self.thin && !replaces);
 
         // Every answer to a read with `coordination` echoes its policy; a
         // tail page or a delta also says what it left out at the end. An
