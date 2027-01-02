@@ -3,6 +3,7 @@
 use crate::messages::RoomMessage;
 use org_core::ApiError;
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::{HashMap, HashSet};
 
 /// Somebody in the room, and their name in small letters.
 struct Person {
@@ -13,12 +14,6 @@ struct Person {
 impl Person {
     fn first(&self) -> &str {
         self.name.split_whitespace().next().unwrap_or_default()
-    }
-
-    /// Whether an app names them by this: by their ID, or by their name with `@` or without it.
-    fn is(&self, named: &str) -> bool {
-        let named = named.trim().trim_start_matches('@').trim();
-        self.user_id == named || self.name == named.to_lowercase()
     }
 }
 
@@ -34,14 +29,14 @@ pub(crate) fn note(
         return Ok(());
     }
     let people = people(conn, &message.room_id)?;
-    let in_text = in_text(&message.body.to_lowercase(), &people);
+    let mut named = in_text(&message.body.to_lowercase(), &people);
+    named.extend(in_list(&message.mentions, &people));
     let mut note = conn.prepare_cached(
         "INSERT INTO room_mentions (room_id, user_id, seq, is_answer) VALUES (?1, ?2, ?3, ?4)",
     )?;
     for person in &people {
         let id = &person.user_id;
-        let is_named =
-            in_text.contains(&id.as_str()) || message.mentions.iter().any(|named| person.is(named));
+        let is_named = named.contains(id.as_str());
         let is_writer = *id == message.from_user_id && !by_agent;
         if (is_named || answered.as_ref() == Some(id)) && !is_writer {
             note.execute(params![message.room_id, id, message.seq, !is_named])?;
@@ -77,12 +72,48 @@ fn people(conn: &Connection, room_id: &str) -> Result<Vec<Person>, ApiError> {
     Ok(people.collect::<Result<_, _>>()?)
 }
 
+/// Whom an app names: by their ID, or by their name with `@` or without it.
+fn in_list<'a>(mentions: &[String], people: &'a [Person]) -> HashSet<&'a str> {
+    let said = mentions
+        .iter()
+        .map(|named| named.trim().trim_start_matches('@').trim());
+    let ids: HashSet<&str> = said.clone().collect();
+    let names: HashSet<String> = said.map(str::to_lowercase).collect();
+    let is_named = |one: &&Person| ids.contains(&*one.user_id) || names.contains(&one.name);
+    let named = people.iter().filter(is_named);
+    named.map(|one| one.user_id.as_str()).collect()
+}
+
+/// Whether a word is over where the text goes on like this. What is called `bob-helper` is not bob.
+fn ends(rest: &str) -> bool {
+    let mut next = rest.chars();
+    match next.next() {
+        Some('-' | '_' | '.') => !next.next().is_some_and(char::is_alphanumeric),
+        Some(ch) => !ch.is_alphanumeric(),
+        None => true,
+    }
+}
+
+/// The word, or the sign, that a name begins with, or a text.
+fn word(text: &str) -> &str {
+    let mut places = text.char_indices().skip(1).map(|(at, _)| at);
+    let end = places.find(|at| ends(&text[*at..]));
+    &text[..end.unwrap_or(text.len())]
+}
+
 /// Whom a text in small letters names with an `@`. The first word of a name is enough where nobody
 /// else in the room has the same. Of several names that fit at one place the longest counts.
-fn in_text<'a>(text: &str, people: &'a [Person]) -> Vec<&'a str> {
-    let ends = |rest: &str| !rest.starts_with(char::is_alphanumeric);
-    let is_alone = |first: &str| people.iter().filter(|one| one.first() == first).count() == 1;
-    let mut named = Vec::new();
+///
+/// There may be an `@` at each letter of a long text, and many people in a room. So at each of them
+/// only those are looked at whose name begins with the word that is there.
+fn in_text<'a>(text: &str, people: &'a [Person]) -> HashSet<&'a str> {
+    let mut by_word: HashMap<&str, Vec<&Person>> = HashMap::new();
+    let mut firsts: HashMap<&str, usize> = HashMap::new();
+    for one in people {
+        by_word.entry(word(&one.name)).or_default().push(one);
+        *firsts.entry(one.first()).or_default() += 1;
+    }
+    let mut named = HashSet::new();
     for (at, _) in text.match_indices('@') {
         // An address is no mention.
         if text[..at].ends_with(char::is_alphanumeric) {
@@ -90,11 +121,12 @@ fn in_text<'a>(text: &str, people: &'a [Person]) -> Vec<&'a str> {
         }
         let rest = &text[at + 1..];
         let fits = |name: &str| rest.strip_prefix(name).is_some_and(ends);
-        let here = people.iter().filter_map(|one| {
-            let by_first = fits(one.first()) && is_alone(one.first());
+        let here = by_word.get(word(rest)).into_iter().flatten();
+        let here = here.filter_map(|one| {
+            let first = one.first();
             let by = match fits(&one.name) {
                 true => Some(one.name.len()),
-                false => by_first.then(|| one.first().len()),
+                false => (firsts[first] == 1 && fits(first)).then_some(first.len()),
             };
             by.map(|by| (by, one.user_id.as_str()))
         });

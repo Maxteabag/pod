@@ -1,6 +1,7 @@
 //! What a phone is told of a room that is no direct message.
 use super::key::Key;
 use super::*;
+use std::time::{Duration, Instant};
 
 const KEY: Key = Key([7; 32]);
 
@@ -71,6 +72,13 @@ async fn a_phone_is_told_of_what_is_meant_for_its_owner() {
         (json!({"body":"anybody there?"}), vec![]),
         (json!({"body":"Look, @Bob: it is done"}), vec![named("bob")]),
         (json!({"body":"bob@bob.example.test and @bobby"}), vec![]),
+        // Agents are called like that, and name each other.
+        (
+            json!({"body":"@bob-helper, @bob_2 and @bob.helper"}),
+            vec![],
+        ),
+        (json!({"body":"It is @bob's turn"}), vec![named("bob")]),
+        (json!({"body":"That was @bob. Look"}), vec![named("bob")]),
         (
             json!({"body":"@bob and @carol"}),
             vec![named("bob"), named("carol")],
@@ -126,6 +134,8 @@ async fn the_first_word_of_a_name_is_enough_where_nobody_else_has_it() {
         // At one place the longest name counts.
         (Some("Bob"), "@bob example look", &["bob"]),
         (None, "@bob look", &["carol"]),
+        (Some("Bob-Ann Stone"), "@bob-ann look", &["carol"]),
+        (None, "@bob look", &["bob"]),
     ] {
         if let Some(name) = renamed {
             org.rename(carol, json!({ "display_name": name })).await;
@@ -137,6 +147,36 @@ async fn the_first_word_of_a_name_is_enough_where_nobody_else_has_it() {
             "{body}"
         );
     }
+}
+
+/// Nobody else is served while the server looks for whom a message names.
+#[tokio::test]
+async fn a_long_message_to_many_people_holds_nobody_up() {
+    let scene = Scene::team().await;
+    let Scene { org, alice, .. } = &scene;
+    org.sql(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
+         INSERT INTO users (id, email, display_name, role, created_at)
+         SELECT 'many-' || i, i || '@example.test', 'Person' || i || ' Example', 'member', 0
+         FROM n",
+    );
+    org.sql(&format!(
+        "INSERT INTO room_members (room_id, user_id)
+         SELECT '{}', id FROM users WHERE id LIKE 'many-%'",
+        scene.room
+    ));
+    let began = Instant::now();
+    for message in [
+        json!({"body":"@".repeat(200_000)}),
+        json!({"body":"@bob ".repeat(40_000)}),
+        json!({"body":"look","mentions":vec!["@nobody"; 40_000]}),
+    ] {
+        let path = scene.path("/messages");
+        org.post(&path, alice, message).await.is(201);
+    }
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert_eq!(scene.who().await, ["pg1.bob"]);
 }
 
 #[tokio::test]
