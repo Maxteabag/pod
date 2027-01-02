@@ -129,6 +129,7 @@ use errors::{AttemptError, DisabledReason, deaf, disabled_response, engine_failu
 
 /// The upload's ordinary order and the Host choice retained if a language set is refused.
 struct ChatPlan {
+    explicit_model: bool,
     order: heard::Plan,
     selected: String,
 }
@@ -425,7 +426,11 @@ impl Ears {
         {
             order.fallbacks = self.defaults(directory).into_iter().skip(1).collect();
         }
-        ChatPlan { order, selected }
+        ChatPlan {
+            explicit_model: !requested.is_empty() && own.is_empty(),
+            order,
+            selected,
+        }
     }
 
     fn stands_in(&self, model: &str) -> bool {

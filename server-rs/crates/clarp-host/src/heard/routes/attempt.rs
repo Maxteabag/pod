@@ -1,17 +1,30 @@
 //! Execute the selected engine order and report any language fallback.
 use super::*;
 
-/// Only workers already ready to listen can be an automatic last resort.
-/// Do not install a model, wake a cold worker or send to another cloud.
+/// Prefer a warm worker. A cold model must be installed on this
+/// computer already. Never start a download or try another cloud.
 pub(in crate::heard) fn ready_local(ears: &Ears, language: &str) -> Option<String> {
+    let own = ears.own_id()?;
     let languages: Vec<_> = language.split(',').filter(|s| !s.is_empty()).collect();
-    ears.own_id()
-        .filter(|_| ears.ready())
-        .into_iter()
-        .chain(ears.variants.ready_model())
-        .find(|model| {
-            language_set::own_refusal(local_language_support(Some(model)), &languages).is_none()
-        })
+    let understands = |id: &str| {
+        if id.starts_with("cohere-transcribe:") {
+            return heard::inventory::cohere_language(language).is_some();
+        }
+        id.starts_with("faster-whisper:")
+            && language_set::own_refusal(local_language_support(Some(id)), &languages).is_none()
+    };
+    if ears.ready() && understands(&own) {
+        return Some(own);
+    }
+    if let Some(id) = ears.variants.ready_model().filter(|id| understands(id)) {
+        return Some(id);
+    }
+    ears.inventory
+        .models()
+        .iter()
+        .filter_map(|row| row["id"].as_str())
+        .find(|id| understands(id))
+        .map(str::to_owned)
 }
 
 /// Use one upload and the ordinary kernel plan. Language-set recovery is
@@ -40,6 +53,7 @@ pub(super) async fn hear_chat(
         );
     }
     let may_try_local = !janitor
+        && !plan.explicit_model
         && !local_only
         && saved.is_none()
         && order.iter().all(|model| heard::is_cloud(model));

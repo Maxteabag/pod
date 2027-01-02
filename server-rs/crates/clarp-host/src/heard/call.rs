@@ -181,6 +181,7 @@ pub(super) async fn hear(
                 if !rules::has_runnable_step(later, &contacted) {
                     report.skip_remaining(later, &contacted);
                     if !local_only
+                        && resolved.fields["engines"]["source"] != "device"
                         && steps.iter().all(|s| heard::is_cloud(&s.engine))
                         && let Some(local) = super::routes::ready_local(&app.ears, language)
                     {
