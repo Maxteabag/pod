@@ -23,7 +23,8 @@ use super::acts::{Among, Hands};
 use super::approval::{self, Cause};
 use super::mind::Mind;
 use super::rehearsal::Rehearsal;
-use super::{Post, Seat, ToAnswer, held_seat, present};
+use super::{AGAIN_LATEST, AGAIN_SOONEST, Post, Seat, ToAnswer, held_seat, present};
+use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::org::audit::{self, Entry};
@@ -51,22 +52,44 @@ struct Now {
 }
 
 impl Now {
-    async fn of(app: &App, key: &str) -> Option<Self> {
-        let seat = held_seat(app, key).await.ok()??;
-        if seat.memory.stopped.is_some() {
-            return None;
-        }
-        let member = app.org.reach(&seat.org_id).filter(|m| !m.has_left())?;
-        let agent = present(app, &seat)?;
-        Some(Self {
+    /// `None`: its agent may not answer there any more.
+    async fn of(app: &App, key: &str) -> Result<Option<Self>, Unavailable> {
+        let seat = held_seat(app, key).await?;
+        let Some(seat) = seat.filter(|seat| seat.memory.stopped.is_none()) else {
+            return Ok(None);
+        };
+        let member = app.org.reach(&seat.org_id).filter(|m| !m.has_left());
+        let (Some(member), Some(agent)) = (member, present(app, &seat)) else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
             seat,
             agent,
             member,
-        })
+        }))
     }
 
     async fn is_still(app: &App, key: &str) -> bool {
-        Self::of(app, key).await.is_some()
+        // What cannot be read just now may be as it was.
+        !matches!(Self::of(app, key).await, Ok(None))
+    }
+
+    /// The same, once this computer can read it: whoever asked would hear nothing, and nobody would
+    /// know why.
+    async fn once_read(app: &App, key: &str) -> Option<Self> {
+        let mut waits = AGAIN_SOONEST;
+        loop {
+            match Self::of(app, key).await {
+                Ok(now) => return now,
+                Err(why) => eprintln!(
+                    "clarp-host: an answer in a room waits until this computer can read who gives \
+                     it: {}",
+                    why.0
+                ),
+            }
+            tokio::time::sleep(waits).await;
+            waits = (waits * 2).min(AGAIN_LATEST);
+        }
     }
 }
 
@@ -80,7 +103,7 @@ fn from_whom(turn: &ToAnswer) -> Outside {
 
 /// Answers, unless the agent was halted, unseated or moved meanwhile.
 pub(super) async fn answer(app: &App, key: &str, turn: ToAnswer) {
-    let Some(now) = Now::of(app, key).await else {
+    let Some(now) = Now::once_read(app, key).await else {
         return;
     };
     let from = from_whom(&turn);
@@ -107,7 +130,7 @@ pub(super) async fn answer(app: &App, key: &str, turn: ToAnswer) {
         return;
     }
     // What the owner decided while the model was thinking holds for its answer too.
-    let Some(now) = Now::of(app, key).await else {
+    let Some(now) = Now::once_read(app, key).await else {
         return;
     };
     let reply = scrub_egress(&said.reply);
