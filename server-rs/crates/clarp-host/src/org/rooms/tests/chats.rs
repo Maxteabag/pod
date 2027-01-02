@@ -292,7 +292,7 @@ async fn an_agent_that_was_let_in_and_that_nobody_here_asked_for_is_not_seated()
         &scene.org.host_of("usr-alice"),
         "all",
     );
-    scene.org.say(CHAT, to(&[HERS], "@agent-alice hello"));
+    let hello = scene.org.say(CHAT, to(&[HERS], "@agent-alice hello"));
     settled().await;
     assert!(scene.seated_in(CHAT).await.is_empty());
     assert!(scene.read().is_empty());
@@ -303,10 +303,22 @@ async fn an_agent_that_was_let_in_and_that_nobody_here_asked_for_is_not_seated()
         (&json!(CHAT), &json!([]))
     );
     assert_eq!(scene.chats(HERS).await["dms"], json!([]));
-    // It sits down once somebody here says so.
+    // It sits down once somebody here says so. From then on its turns there answer, and not both: no
+    // note in its own conversation says that here, so the answer does.
     let (status, said) = scene.opens(HERS, json!({ "room_id": CHAT })).await;
     assert_eq!((status, &said["asked"]), (200, &json!(false)), "{said}");
     assert_eq!(scene.seated_in(CHAT).await, [HERS]);
+    let next = hello["seq"].as_u64().unwrap() + 1;
+    let apart = "whoever mentions you there is answered in a turn apart from this conversation";
+    let note = said["note"].as_str().unwrap();
+    let first = format!("From message {next} on, {apart}");
+    assert!(note.starts_with(&first), "{first}: {note}");
+    let join = format!("/orgs/org-alpha/rooms/{CHAT}/join");
+    let again = scene.by(HERS, Method::POST, &join, json!({})).await;
+    let note = done(again)["note"].as_str().unwrap().to_owned();
+    assert!(note.starts_with(&format!("As before, {apart}")), "{note}");
+    // Whoever seats another one is told nothing of it.
+    assert_eq!(done(scene.sits_between(HERS).await)["note"], Value::Null);
 }
 
 #[tokio::test]

@@ -5853,7 +5853,8 @@ mentioned.
   (the default) or `every`; `handles` are names it answers to beside its own; `brief` is what its
   owner wants of it there. `409 agent_not_in_org`; `409 no_room_sandbox` where its tool cannot be run
   with nothing to act with (Claude, Codex and the organization's gateway can), or it works with a
-  model provider of its own.
+  model provider of its own. An agent that seats itself gets a `note`: from which message on its turns there
+  answer, so that it does not answer the same from its own conversation.
 - `POST …/leave` `{session}`: `{ok, left, stopped_asking, seat_given_back}`. `POST …/send` `{text, session,
   reply_to, mentions, artifacts}`: an agent speaks as itself, the owner as themselves or as the agent named.
   What is said is scrubbed first. `artifacts` names the organization's artifacts, each by its id there or here.
@@ -5947,10 +5948,11 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   opens the chat where there was none. `202 {ok, org_id, room_id, with, session, asked: true, note}`: once they say
   yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation, with the
   message from which on it is answered for in turns apart. That is the first one since it asked, or the 40th
-  last: what it is asked between the yes and its seat is answered too. `200` with
-  `asked: false` and its `seat` where it was let in before. `…/rooms/{room_id}/leave` takes the request back
-  (`stopped_asking`). A yes that comes after that lets nobody in. The question may stand on in the owner's app where
-  a server takes a request back only from a computer that has an agent in that chat.
+  last: what it is asked between the yes and its seat is answered too. `200` with `asked: false` and its `seat` where
+  it was let in before, and its `note` says to the agent itself from which message on that is so.
+  `…/rooms/{room_id}/leave` takes the request back (`stopped_asking`). A yes that comes after that lets nobody in.
+  The question may stand on in the owner's app where a server takes a request back only from a computer that has an
+  agent in that chat.
 - **A request that ends without a yes** (contract 378, feature `org_dm_refused`): the agent is told that once in its
   own conversation, and its owner reads a quiet line about it. It stands in `refused` from then on, with `how`
   `refused` (they said no) or `gone` (it was taken away without an answer: in an app of theirs, or because the other

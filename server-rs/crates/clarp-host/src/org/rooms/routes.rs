@@ -21,6 +21,7 @@ use super::{
 };
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
+use crate::org::ask;
 use crate::org::audit::{self, Entry};
 use crate::org::follow;
 use crate::org::routes::{beside, fields, org_of, text};
@@ -280,13 +281,19 @@ async fn join(
     let org = org_of(&app, &org_id)?;
     may_sit(&app, record, &org_id)?;
     let terms = Terms::read(&asked)?;
+    let sat = seat_in(&app, &org_id, &room_id, &record.agent_id).await;
+    let just_now = sat.map_err(OrgRefusal::from)?.is_none();
     let seat = sit(&app, &org, &room_id, record, terms).await?;
-    Ok(Json(json!({
+    let mut said = json!({
         "ok": true,
         "org_id": org_id,
         "room_id": room_id,
         "seat": shown(&app, &seat),
-    })))
+    });
+    if let Some(note) = ask::answers_without(&asker, &seat, just_now) {
+        said["note"] = json!(note);
+    }
+    Ok(Json(said))
 }
 
 /// The same with the room it is in, for a list that is about no room.

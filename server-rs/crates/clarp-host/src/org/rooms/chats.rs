@@ -22,6 +22,7 @@ use super::{Seat, limit, no_such_room, seat_in, told_to, valid_room_id};
 use crate::agent::Unavailable;
 use crate::edge::{ApiError, App};
 use crate::fleet::AgentRecord;
+use crate::org::ask;
 use crate::org::members::Membership;
 use crate::org::routes::{beside, by_others, fields, org_of, text};
 use crate::org::server::OrgRefusal;
@@ -269,10 +270,18 @@ async fn open(
         "asked": !place.is_in,
     });
     if place.is_in {
+        let sat = seat_in(&app, &org_id, &place.room_id, &record.agent_id).await;
+        let just_now = sat.map_err(OrgRefusal::from)?.is_none();
         let seat = sit(&app, &org, &place.room_id, record, terms).await?;
         let reads = seat.history();
-        if named.is_some() && reads.is_some() && reads != named {
-            said["note"] = json!(READS_AS_BEFORE);
+        let other = named.is_some() && reads.is_some() && reads != named;
+        let note = [
+            other.then(|| READS_AS_BEFORE.to_owned()),
+            ask::answers_without(&asker, &seat, just_now),
+        ];
+        let note: Vec<String> = note.into_iter().flatten().collect();
+        if !note.is_empty() {
+            said["note"] = json!(note.join(" "));
         }
         said["seat"] = shown(&app, &seat);
         return Ok(Json(said).into_response());

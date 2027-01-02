@@ -168,6 +168,32 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
     let _ = tell(app, &asked.asker_id, id, (line.not_done(partly), text)).await;
 }
 
+/// What an agent that has itself sit down in a room is told of what is answered there without it.
+/// Whoever seats another one is not told.
+pub(super) fn answers_without(asker: &Asker, seat: &Seat, just_now: bool) -> Option<String> {
+    let itself = asker.0.agent_id() == Some(seat.agent_id.as_str());
+    itself.then(|| answered_apart(seat, just_now))
+}
+
+/// What is answered in a room in a turn apart, as the agent is told that sits there. Where it sat
+/// down just now, that says from which message on.
+fn answered_apart(seat: &Seat, just_now: bool) -> String {
+    let since = match just_now {
+        true => format!("From message {} on", seat.memory.after_seq + 1),
+        false => "As before".to_owned(),
+    };
+    let whoever = match seat.wake {
+        Wake::Mention => "whoever mentions you",
+        Wake::Every => "whoever writes",
+    };
+    let it = if seat.dm { "chat" } else { "room" };
+    format!(
+        "{since}, {whoever} there is answered in a turn apart from this conversation, which has the \
+         {it} before it and sends its answer by itself: answer none of that from here as well, unless \
+         your owner asks you to."
+    )
+}
+
 /// Tells an agent that its owner let it into the chat it had asked to come into, what of it it may
 /// read, and what is answered there without it. It hears that once, and nothing of what was written
 /// there: that it reads in the chat. Its owner reads who it was let in to: `person` is what the
@@ -191,19 +217,13 @@ pub(super) async fn was_let_in(app: &App, wish: &Wish, seat: &Seat, person: Opti
              there, and what was said in calls."
         }
     };
-    let whoever = match seat.wake {
-        Wake::Mention => "whoever mentions you",
-        Wake::Every => "whoever writes",
-    };
     let text = format!(
         "Your owner let you into the chat{with} that you asked for: the room {room_id} of \
-         {org_id}. You sit there from now on. {reads} From message {from} on, {whoever} there is \
-         answered in a turn apart from this conversation, which has the chat before it and sends \
-         its answer by itself: answer none of that from here as well, unless your owner asks you \
-         to. You write there of your own accord with: pod-admin org dm send --org {org_id} --room \
-         {room_id} --text TEXT\n\nIf there is something that you came in for, go on with it now. \
-         Otherwise there is nothing to do, and a few words to your owner are enough.",
-        from = seat.memory.after_seq + 1,
+         {org_id}. You sit there from now on. {reads} {apart} You write there of your own accord \
+         with: pod-admin org dm send --org {org_id} --room {room_id} --text TEXT\n\nIf there is \
+         something that you came in for, go on with it now. Otherwise there is nothing to do, and a \
+         few words to your owner are enough.",
+        apart = answered_apart(seat, true),
     );
     let directory = app.fleet.directory();
     let Some(agent) = directory.member_by_id(&wish.agent_id) else {
