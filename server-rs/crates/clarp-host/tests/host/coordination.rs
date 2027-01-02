@@ -2098,18 +2098,20 @@ fn one_offs_are_separate_from_cron_and_follow_the_sender() {
     });
     let headers = [("X-Clarp-Turn", token.as_str())];
     let other = fetch(&host, &host.token, "GET", profile, &headers, b"");
-    assert_ne!(other.status, 200);
-    assert!(!String::from_utf8_lossy(&other.body).contains("💬"));
+    assert_eq!(other.status, 200);
+    let page: Value = serde_json::from_slice(&other.body).unwrap();
+    assert_eq!(page["prompts"][0]["id"], id);
+    assert_eq!(page["prompts"][0]["sender_verified"], false);
     let cancel = "/agent-schedules/one-offs/cancel";
     let request = json!({"id":id});
+    assert_eq!(asked(&host, cancel, &headers, &request).1["removed"], id);
     assert_ne!(asked(&host, cancel, &headers, &request).0, 200);
-    assert_eq!(host.post(cancel, request)["removed"], id);
     assert_eq!(host.get(profile)["prompts"], json!([]));
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_owner_can_see_and_stop_an_old_timer_without_rescheduling_it() {
+fn a_personal_agent_can_stop_an_old_timer_by_id_without_claiming_its_sender() {
     let place = Place::new("prompt-old");
     let unit = "clarp-prompt-0123456789ab";
     let root = place.root.to_str().unwrap();
@@ -2133,13 +2135,11 @@ esac
         ),
     );
     let path = format!("{root}:/usr/bin:/bin");
-    let host = place.start_without(
-        "fixture-owner-token",
-        &[],
+    let at = super::agent_capabilities::scene_with(
+        &place,
         &[("PATH", &path), ("CLARP_SHARE_DIR", root)],
-        &[],
     );
-    let run = |args: &[&str]| tool(&host, &place.root, None, args);
+    let run = |args: &[&str]| at.tool(&place, args);
     let list = || {
         let (exit, out, err) = run(&["pod-admin", "prompt", "--list"]);
         assert_eq!(exit, 0, "{err}");
@@ -2148,7 +2148,8 @@ esac
     let listed = list();
     assert_eq!(listed["prompts"][0]["id"], unit, "{listed}");
     assert_eq!(listed["prompts"][0]["legacy"], true);
-    assert_eq!(listed["prompts"][0]["preview"], "See you again");
+    assert_eq!(listed["prompts"][0]["sender_verified"], false);
+    assert!(listed["prompts"][0]["preview"].is_null());
     assert_eq!(listed["prompts"][0]["due_ms"], 4_102_444_800_000_i64);
     assert_ne!(
         run(&["pod-admin", "prompt", "--cancel", "clarp-prompt-*"]).0,

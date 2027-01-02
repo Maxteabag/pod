@@ -537,3 +537,41 @@ fn an_agent_deletes_a_recording_and_keeps_libraries_in_order() {
     library(&["delete", &shelf]);
     assert!(rows(&shelf).is_none());
 }
+
+#[test]
+fn one_offs_from_a_private_agent_stay_private_when_another_agent_knows_the_id() {
+    let place = Place::new("prompt-private");
+    let at = scene(&place);
+    let (private, _) = at.private(&place);
+    let (code, out, err) = tool(
+        &at.host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--from",
+            &private,
+            "--to",
+            &at.open,
+            "--delay",
+            "45m",
+            "--text",
+            "private reminder",
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    let id = out.lines().find_map(|s| s.strip_prefix("id=")).unwrap();
+    let listed = at
+        .said(&place, &["pod-admin", "prompt", "--list"])
+        .to_string();
+    assert!(!listed.contains("private reminder") && !listed.contains(id));
+    assert_ne!(
+        at.tool(&place, &["pod-admin", "prompt", "--cancel", id]).0,
+        0
+    );
+    let owner = at
+        .host
+        .get(&format!("/agent-schedules/one-offs?session={private}"));
+    assert_eq!(owner["prompts"][0]["id"], id);
+}
