@@ -14,8 +14,13 @@ pub(crate) struct JanitorTranscript {
 /// A label has meaning only within the recording on which it was assigned.
 #[derive(Clone, Copy)]
 pub(crate) enum RecordingUpload {
-    Whole { allow_split: bool },
-    Part,
+    Whole {
+        allow_split: bool,
+        after_timeout: bool,
+    },
+    Part {
+        after_timeout: bool,
+    },
 }
 
 /// Preserve the original service selection for managed, local-only and
@@ -105,6 +110,9 @@ pub(crate) async fn transcribe_for_janitor(
         if status == StatusCode::UNPROCESSABLE_ENTITY && body["error"] == language_set::UNSUPPORTED
         {
             language_set::UNSUPPORTED
+        } else if status == StatusCode::GATEWAY_TIMEOUT && body["error"] == "speech_upload_timeout"
+        {
+            "speech_upload_timeout"
         } else if status == StatusCode::PAYLOAD_TOO_LARGE && body["error"] == "retry_smaller" {
             "retry_smaller"
         } else {

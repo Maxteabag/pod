@@ -121,6 +121,7 @@ pub(super) async fn hear(
     // A call with an agent whose conversation stays off cloud speech is heard by this Host's
     // own engine, or by none.
     let local_only = super::hears_locally_only(&directory, session);
+    let mut retry = false;
     for (i, step) in steps.iter().enumerate() {
         if let Some(reason) = step.skip_reason(&contacted) {
             report.skipped(&step.engine, reason);
@@ -154,6 +155,7 @@ pub(super) async fn hear(
                 rules::has_runnable_step(later, &contacted),
             )
             .await;
+        observed.record_retry(&mut retry);
         app.capture.transcription(
             app.clock.now_ms(),
             result.as_ref().err().map(AttemptError::health_word),

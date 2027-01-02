@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 mod provider;
+mod upload;
 pub(crate) use provider::shared_http_agent;
+pub use provider::speech_agent;
 
 /// The first byte of a batch answer can come long after the upload.
 /// Size is available even for compressed clips without duration metadata.
@@ -35,8 +37,13 @@ pub fn batch_request(
         .timeout_global(None)
         .timeout_resolve(Some(Duration::from_secs(10)))
         .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_per_write(Some(Duration::from_secs(30)))
-        .timeout_recv_response(Some(wait))
+        .timeout_send_request(Some(upload::STALL))
+        .timeout_per_write(Some(upload::STALL))
+        // The speech transport starts this allowance only once the
+        // final buffered bytes have drained. ureq starts recv_response
+        // as soon as the local socket accepts the last write.
+        .timeout_recv_response(None)
+        .timeout_per_read(Some(wait))
         .timeout_recv_body(Some(Duration::from_secs(60)))
         .build()
 }
@@ -117,6 +124,8 @@ pub struct Observation {
     pub timed_segments: Vec<(f64, f64, String)>,
     // A multi-piece Google request and an adapter's retries share this count.
     sends: AtomicUsize,
+    // Scoped to one clip. No audio, session or provider identifiers in the journal.
+    upload_timeout: std::sync::atomic::AtomicBool,
 }
 
 impl Observation {
