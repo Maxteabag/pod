@@ -4660,7 +4660,10 @@ All of these are for the administrator and devices of full scope. A refusal is `
 - **`DELETE /received/{receipt_id}`** stops what is still on its way, or what asks. Nothing of it stays, and
   the state is `stopped`. It is `stopping` in the answer while the line has still to let go. What is in the
   library by then stays there, and the answer says `received`. The same link opened again asks for it anew,
-  also where it is for one person.
+  also where it is for one person. Two rare cases are left. Where the library took longer to answer than
+  the Host waits, and the receipt is stopped before the artifact is filed after all, the artifact can be there without its files.
+  Where nothing was ever received and some other agent of this computer cannot be read, a receipt whose files are
+  stored already stays as it is, and the Host goes on trying, until that agent can be read.
 - **Refusals of a link before it is asked for**: `damaged`, `elsewhere`, `no_link`. **Reasons of a receipt
   that failed**: `damaged` (also where the library would not take it: nothing of it is kept then), `newer`, `no_such_link`, `taken`, `received`, `expired`, `ended`.
   While it still tries: `unreachable`, `not_ready`, `disk_full`, `not_kept`. There is
