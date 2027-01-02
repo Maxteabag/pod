@@ -474,6 +474,9 @@ async fn import(
         if s.enabled || s.since != 0 || s.memory.imported || b.package.access.read.is_empty() {
             return Err(conflict());
         }
+        // Import itself drops inaccessible sources. Invalidate any earlier
+        // briefing while those sources still identify what it was built from.
+        s.narrow_before_save(app, &b, false);
         s.memory.import(app, &s.options, &body)?;
         s.since = body["state"]["since_ms"]
             .as_i64()

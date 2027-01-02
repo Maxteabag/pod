@@ -278,6 +278,11 @@ fn updating_after_privacy_rebuilds_the_briefing() {
     private_source_then_save("update");
 }
 
+#[test]
+fn importing_into_a_paused_briefing_rechecks_sources_before_replacing_the_notebook() {
+    private_source_then_save("import");
+}
+
 fn private_source_then_save(change: &str) {
     use super::super::bound_privacy::{agent_id, first_turn_token};
     let place = Place::new(&format!("briefing-save-{change}"));
@@ -377,6 +382,14 @@ print(json.dumps(dict(type='turn.completed',usage=dict(input_tokens=1,output_tok
         page().contains("Private rehearsal") && page().contains("Public concert")
     });
     assert!(other().contains("Private rehearsal"));
+    if change == "import" {
+        // Stop while the page is still valid. Privacy changes while paused.
+        let enabled = host.get("/functions/pod.pulse");
+        host.post(
+            "/plugins/pod.pulse/disable",
+            json!({"revision":enabled["revision"]}),
+        );
+    }
     let hold = place.root.join("hold");
     std::fs::write(&hold, "").unwrap();
     host.post(
@@ -385,6 +398,16 @@ print(json.dumps(dict(type='turn.completed',usage=dict(input_tokens=1,output_tok
     );
     let rev = || host.get("/functions/pod.pulse")["revision"].clone();
     match change {
+        "import" => {
+            host.post(
+                "/plugins/pod.pulse/import",
+                json!({
+                    "revision":rev(),"paused":true,"allowed_only":true,"notebook":"[]",
+                    "state":{"since_ms":1,"cursors":{},"timers":{}}
+                }),
+            );
+            host.post("/plugins/pod.pulse/enable", json!({"revision":rev()}));
+        }
         "model" => {
             host.post(&format!("/janitors/{key}/configure"),json!({"expected_revision":rev(),"template_id":"plugin-dashboard","model":"fixture-reader"}));
             assert!(!page().contains("Private rehearsal"));
