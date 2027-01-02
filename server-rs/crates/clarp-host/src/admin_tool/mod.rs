@@ -263,6 +263,7 @@ Agents and automation:
   intention          the user's intentions found in messages and recordings
   decision           snooze a question that waits for the user, or answer it when they said so
   browser-handoff    show an agent's private browser to the user, live, wait until they are done in it, or cancel it
+  settings           send behavior while busy and automatic check-ins
   proactive          the settings and the audit of what agents do unasked
   controller-action  actions the voice controller may run
   skills             show the agent skills and repair their links

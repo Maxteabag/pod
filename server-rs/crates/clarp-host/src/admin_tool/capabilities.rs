@@ -56,7 +56,8 @@ const COMMANDS: [&str; 31] = [
 ];
 
 /// The commands that have commands of their own and none beside those of this file.
-const GROUPS: [&str; 15] = [
+const GROUPS: [&str; 16] = [
+    "settings",
     "vocab",
     "jobs",
     "queue",

@@ -478,3 +478,14 @@ On Host contract 324 or newer a compacted chat uses the current agent's backend 
 On a Host with `personal_agent_commands` (contract 387), use
 `pod-admin agent warm SESSION` to start an accessible agent’s tool ahead of
 a message. This sends no draft. Check `warming` and `reason` in the reply.
+
+## Saved send rule and check-ins (contract 387)
+
+Read `pod-admin settings send`. Append `steer` to join the current turn,
+`after_turn` to queue or `take_over` to interrupt. This changes the saved
+rule across apps. For one message, use the queue controls instead.
+
+Read `pod-admin settings heartbeat`. Change just the fields requested with
+`--interval SECONDS`, `--backoff STRATEGY`, `--cap SECONDS` or
+`--dormant NOOPS`. Read a chat’s schedule with `pod-admin agent heartbeat SESSION`.
+Append `on` or `off` for that chat alone.

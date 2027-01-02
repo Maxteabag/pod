@@ -68,7 +68,7 @@ backup verify		usage: pod-admin backup verify [-h] path
 backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
 update		usage: pod-admin update [-h]
 rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
-agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit,warm,profile,personality,voice} ...
+agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit,warm,profile,personality,voice,heartbeat} ...
 agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
 agent create	--org --parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: pod-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--org ORG] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
 agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]
@@ -304,3 +304,7 @@ vocab attach	--position	usage: pod-admin vocab attach [-h] PROFILE PACK [--posit
 vocab detach		usage: pod-admin vocab detach [-h] PROFILE PACK
 vocab assign		usage: pod-admin vocab assign [-h] SESSION PROFILE
 vocab unassign		usage: pod-admin vocab unassign [-h] SESSION
+settings		usage: pod-admin settings [-h] {send,heartbeat} ...
+settings send		usage: pod-admin settings send [-h] [{steer,after_turn,take_over}]
+settings heartbeat	--interval --backoff --cap --dormant	usage: pod-admin settings heartbeat [-h] [--interval SECONDS] [--backoff STRATEGY] [--cap SECONDS] [--dormant NOOPS]
+agent heartbeat		usage: pod-admin agent heartbeat [-h] SESSION [{on,off}]

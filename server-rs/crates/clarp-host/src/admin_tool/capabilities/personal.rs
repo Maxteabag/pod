@@ -9,7 +9,10 @@ use crate::bound_privacy::{self, Reader};
 mod vocabulary;
 pub(super) use vocabulary::VOCAB;
 
-pub(super) const COMMANDS: [&str; 7] = [
+pub(super) const COMMANDS: [&str; 10] = [
+    "settings send",
+    "settings heartbeat",
+    "agent heartbeat",
     "agent profile",
     "agent personality",
     "agent voice",
@@ -22,6 +25,64 @@ pub(super) const COMMANDS: [&str; 7] = [
 struct Operation {
     ask: Ask,
     session: Option<String>,
+}
+
+fn settings(command: &str, rest: &[String]) -> Result<Operation, String> {
+    let mut session = None;
+    let ask = match command {
+        "settings send" => {
+            let p = parse(rest, &[], &[], &["[rule]"])?;
+            match p.positional.first() {
+                None => Ask::get("/send-settings"),
+                Some(rule) => Ask::post("/send-settings", json!({"while_busy":rule})),
+            }
+        }
+        "agent heartbeat" => {
+            let p = parse(rest, &[], &[], &["session", "[state]"])?;
+            session = Some(p.positional[0].clone());
+            match p.positional.get(1) {
+                None => Ask::get(queried(
+                    "/agent-heartbeat/status",
+                    &[("session", session.as_deref())],
+                )),
+                Some(state) => {
+                    let enabled = super::on_or_off("{on,off}", state)?;
+                    Ask::post(
+                        "/agent-heartbeat",
+                        json!({"session":session,"heartbeat_enabled":enabled}),
+                    )
+                }
+            }
+        }
+        "settings heartbeat" => {
+            let p = parse(
+                rest,
+                &["--interval", "--backoff", "--cap", "--dormant"],
+                &[],
+                &[],
+            )?;
+            let mut patch = json!({});
+            for (option, key) in [
+                ("--interval", "heartbeat_interval_sec"),
+                ("--cap", "heartbeat_backoff_cap_sec"),
+                ("--dormant", "heartbeat_dormant_after_noops"),
+            ] {
+                if let Some(n) = p.whole(option)? {
+                    patch[key] = json!(n);
+                }
+            }
+            if let Some(name) = p.option("--backoff") {
+                patch["heartbeat_backoff_strategy"] = json!(name);
+            }
+            if rest.is_empty() {
+                Ask::get("/heartbeat/settings")
+            } else {
+                Ask::post("/heartbeat/settings", patch)
+            }
+        }
+        _ => return Err("Unknown setting".into()),
+    };
+    Ok(Operation { ask, session })
 }
 
 fn profile(command: &str, rest: &[String]) -> Result<Operation, String> {
@@ -81,7 +142,9 @@ pub(super) async fn run(
         Ok(reader @ (Reader::Owner | Reader::Agent { org_id: None, .. })) => reader,
         _ => return ToolAnswer::said(4, "A verified personal turn or owner is required"),
     };
-    let parsed = if VOCAB.contains(&command) {
+    let parsed = if command.starts_with("settings ") || command == "agent heartbeat" {
+        settings(command, rest)
+    } else if VOCAB.contains(&command) {
         vocabulary::operation(command, rest)
     } else {
         profile(command, rest)
