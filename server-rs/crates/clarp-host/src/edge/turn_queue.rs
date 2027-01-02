@@ -24,7 +24,19 @@ struct SessionQuery {
 async fn queue(
     State(app): State<App>,
     Query(query): Query<SessionQuery>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
+    if principal.is_agent_request(&headers)
+        && crate::controls::personal_turn(&app, &principal, &headers)
+            .await?
+            .is_none()
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Use a verified personal turn on a personal Host or the owner's sign-in.",
+        ));
+    }
     let member = app
         .anyone(&query.session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
@@ -102,7 +114,7 @@ async fn resume(
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
     by.require_readable(&member.record)?;
     let (_, state) = member.agent.resume(by.actor.clone()).await?;
-    by.record(&app, "queue resume", &member.record.agent_id)
+    by.record(&app, "queue resume", &member.record.agent_id, None)
         .await;
     Ok(Json(json!({
         "session": member.record.session,
@@ -166,7 +178,7 @@ async fn take_back(
     if !waited {
         return Err(not_waiting());
     }
-    by.record(&app, "queue withdraw", &member.record.agent_id)
+    by.record(&app, "queue withdraw", &member.record.agent_id, Some(&id))
         .await;
     Ok(Json(json!({ "ok": true })))
 }
@@ -230,7 +242,8 @@ async fn reword(
         .await?
     {
         Reworded::Done => {
-            by.record(&app, "queue edit", &member.record.agent_id).await;
+            by.record(&app, "queue edit", &member.record.agent_id, Some(&id))
+                .await;
             Ok(Json(json!({ "ok": true })))
         }
         Reworded::NotWaiting => Err(not_waiting()),
@@ -297,7 +310,8 @@ async fn send_by_hand(
         .await?
     {
         ByHand::Sent => {
-            by.record(&app, "queue send", &member.record.agent_id).await;
+            by.record(&app, "queue send", &member.record.agent_id, Some(&id))
+                .await;
             let answer = json!({
                 "ok": true,
                 "session": member.record.session,
@@ -364,7 +378,7 @@ async fn steer_waiting(
     }
     match member.agent.steer(waiting.turn).await? {
         Steered::Done => {
-            by.record(&app, "queue steer", &member.record.agent_id)
+            by.record(&app, "queue steer", &member.record.agent_id, Some(&id))
                 .await;
             let answer = json!({
                 "ok": true,
@@ -419,7 +433,7 @@ async fn take_over(
         .await?
     {
         TakenOver::Done => {
-            by.record(&app, "queue take-over", &member.record.agent_id)
+            by.record(&app, "queue take-over", &member.record.agent_id, Some(&id))
                 .await;
             let answer = json!({
                 "ok": true,

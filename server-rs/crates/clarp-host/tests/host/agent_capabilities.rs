@@ -600,6 +600,7 @@ fn a_personal_turn_manages_another_chats_queue_with_its_name_in_the_history() {
     let log = at.said(&place, &["pod-admin", "actions"]);
     assert_eq!(log["actions"][0]["action"], "queue withdraw");
     assert_eq!(log["actions"][1]["action"], "queue edit");
+    assert_eq!(log["actions"][1]["item_id"], "later");
     assert_eq!(log["actions"][0]["session"], at.open);
     assert!(!log.to_string().contains("new words"));
     let (private, _) = at.private(&place);

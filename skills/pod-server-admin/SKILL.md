@@ -834,3 +834,9 @@ checkpoint contents or gateway request and response bodies.
 Use `pod-admin skills list` and `pod-admin skills set SKILL_ID on|off`.
 Re-read the list after a change. A skill owned by a module follows its module.
 An installation with externally managed instructions may decline the change.
+
+For personal commands on Host 387, use the command in a verified personal
+turn on a personal Host. The command forwards the proof. The same app
+operation checks it and records the acting agent once. Use `pod-admin actions`
+to inspect the history. A script outside a turn must use the owner’s sign-in.
+Never copy an owner credential into an agent or its job.

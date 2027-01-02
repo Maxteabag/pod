@@ -193,7 +193,7 @@ pub(super) async fn cancel(app: &App, by: &Reader, key: &str) -> ToolAnswer {
             "Cancellation was not confirmed. Check whether the message was delivered.",
         );
     }
-    crate::admin_tool::activity::note(app, by, "prompt cancel legacy", None).await;
+    crate::admin_tool::activity::item(app, by, "prompt cancel legacy", None, Some(key)).await;
     if let Some(name) = row["from"].as_str() {
         super::changed(app, name);
     }

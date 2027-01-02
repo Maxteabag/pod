@@ -170,3 +170,69 @@ fn a_personal_agent_on_a_managed_host_gets_no_personal_command_privileges() {
     );
     assert_eq!(goal(&at.host, &place.root, &["get", id])["revision"], 0);
 }
+
+#[test]
+fn a_command_and_the_same_http_change_require_the_same_personal_turn() {
+    let place = Place::new("personal-http");
+    let at = scene(&place);
+    for (method, route) in [
+        ("POST", "/hotseat/switch"),
+        ("POST", "/hotseat/resume"),
+        ("POST", "/hotseat/switching"),
+        ("POST", "/heartbeat/settings"),
+        ("POST", "/agent-heartbeat"),
+        ("POST", "/send-settings"),
+        ("POST", "/tts/providers"),
+        ("POST", "/managed-skills"),
+        ("POST", "/vocab/packs"),
+        ("POST", "/vocab/terms"),
+        ("POST", "/vocab/assign"),
+        ("PATCH", "/janitors/defaults"),
+        ("GET", "/turn-queue?session=open"),
+        ("POST", "/turn-queue/resume"),
+        ("POST", "/turn-queue/nonexistent/send"),
+        ("DELETE", "/turn-queue/nonexistent"),
+        ("PUT", "/turn-queue/nonexistent"),
+        ("POST", "/turn-queue/nonexistent/steer"),
+        ("POST", "/turn-queue/nonexistent/take-over"),
+    ] {
+        assert_eq!(
+            at.from("", method, route, &json!({})).0,
+            403,
+            "{method} {route}"
+        );
+    }
+    let (private, _) = at.private(&place);
+    assert_eq!(
+        at.ask(
+            "POST",
+            "/agent-heartbeat",
+            &json!({"session":private,"heartbeat_enabled":true})
+        )
+        .0,
+        403
+    );
+    assert_eq!(
+        at.ask(
+            "POST",
+            "/vocab/assign",
+            &json!({"agent_id":agent_id(&at.host,&private),"profile_id":"missing"})
+        )
+        .0,
+        403
+    );
+    at.done(
+        "POST",
+        "/send-settings",
+        &json!({"while_busy":"after_turn"}),
+    );
+    at.said(&place, &["pod-admin", "settings", "send", "steer"]);
+    let activity = at.said(&place, &["pod-admin", "actions"]);
+    let entries = activity["actions"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .iter()
+            .all(|e| e["session"] == at.open && e["action"] == "settings send")
+    );
+}

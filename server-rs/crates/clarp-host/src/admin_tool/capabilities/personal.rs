@@ -207,7 +207,7 @@ pub(super) async fn run(
         Ok(op) => op,
         Err(why) => return misread(command, &why),
     };
-    let target = if let Some(name) = session {
+    if let Some(name) = session {
         let directory = app.fleet.directory();
         let Some(member) = directory.by_session(name.trim()).filter(|m| {
             by == Reader::Owner
@@ -220,17 +220,10 @@ pub(super) async fn run(
         {
             body["agent_id"] = json!(member.record.agent_id);
         }
-        Some(member.record.agent_id.clone())
-    } else {
-        None
-    };
-    let mutation = ask.method != Method::GET;
+    }
     let (status, answer) = own_ask(app, call, owner_token, ask.method, &ask.path, ask.body).await;
     if !(200..300).contains(&status) {
         return refused_by_host(status, &answer);
-    }
-    if mutation {
-        crate::admin_tool::activity::note(app, &by, command, target.as_deref()).await;
     }
     shown(&answer)
 }

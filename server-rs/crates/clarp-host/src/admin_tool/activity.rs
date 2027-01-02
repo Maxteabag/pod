@@ -21,6 +21,8 @@ struct Entry {
     session: String,
     action: String,
     target_agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    item_id: Option<String>,
 }
 
 async fn read(app: &App) -> Result<Vec<Entry>, crate::agent::Unavailable> {
@@ -31,6 +33,16 @@ async fn read(app: &App) -> Result<Vec<Entry>, crate::agent::Unavailable> {
 }
 
 pub(crate) async fn note(app: &App, by: &Reader, action: &'static str, target: Option<&str>) {
+    item(app, by, action, target, None).await;
+}
+
+pub(crate) async fn item(
+    app: &App,
+    by: &Reader,
+    action: &'static str,
+    target: Option<&str>,
+    key: Option<&str>,
+) {
     let Some(id) = by.agent_id() else { return };
     if by.org_id().is_some() {
         return;
@@ -44,6 +56,7 @@ pub(crate) async fn note(app: &App, by: &Reader, action: &'static str, target: O
         session,
         action: action.to_owned(),
         target_agent_id: target.map(str::to_owned),
+        item_id: key.map(str::to_owned),
     };
     let _guard = app.tool_calls.actions.lock().await;
     let result = match read(app).await {

@@ -95,11 +95,12 @@ pub(super) async fn remove(app: &App, caller: &Reader, key: &str) -> ToolAnswer 
         return ToolAnswer::said(1, "Could not remove scheduled prompt");
     }
     drop(sending);
-    crate::admin_tool::activity::note(
+    crate::admin_tool::activity::item(
         app,
         caller,
         "prompt cancel",
         pending.origin_id().or(pending.target.as_deref()),
+        Some(key),
     )
     .await;
     pending.changed(app);
