@@ -10,7 +10,7 @@ use crate::features::plugins::{package, personal};
 use crate::fleet::AgentRecord;
 use axum::{
     Json, Router,
-    extract::{FromRequestParts, Path, State},
+    extract::{FromRequestParts, Path},
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};

@@ -10,3 +10,43 @@ Discover `agent_folders` by name. Base URL is the chosen Host. A personal agent 
 - `pod-admin agent-folder` offers make SESSION, show SESSION, init FOLDER NAME, check PATH, pack FOLDER OUT.podagent, export SESSION DIGEST OUT.podagent, preview PATH and add PATH DIGEST REQUEST_ID BACKEND. No link service required.
 
 A normal Host JSON request is 16 MiB. Existing agent import uses 512 MiB. These preview and add routes use the agent import envelope so base64 overhead cannot shrink 382’s 16 MiB uncompressed folder allowance. Generic /upload streams a declared length. Chunked uploads advertise 8 MiB and reject a single chunk beyond 32 MiB. Those are transport sizes, not a cap on all of a user’s files.
+
+## Inside the folder
+
+`agent.toml` needs a name and version. Optional fields are personality, voice_id,
+tags, a requirements section and one schedule. Times use the Host's UTC cron
+rules. When adding, the schedule starts automatically. Tags travel in the file.
+The Host does not create a login or pay for any service mentioned here.
+
+```toml
+name = "Trail Guide"
+version = "1.0.0"
+tags = ["walks"]
+
+[requirements]
+programs = ["sh"]
+logins = []
+paid_services = []
+
+[schedule]
+name = "Weekend walk"
+cron = "0 9 * * 5"
+prompt = "Find a weekend walk."
+```
+
+Use `instructions.md` for standing instructions and `first.md` for a first turn.
+Put one skill in each `skills/NAME/SKILL.md` with its description. The Host
+tells that agent the skill paths and descriptions through its existing identity
+channel. Other agents are never told about them by that channel. Any agent with
+local file access could still open the files. Keep the project's private files
+outside the definition. Place scripts in `files/`, the portrait in `picture.png`,
+and the newest version notes first in `CHANGELOG.md`. A dashboard uses
+`dashboard/dashboard.json` with the same body as a dashboard PUT, and can
+reference assets and scripts beside it. Only the installed copy receives
+a dashboard ID. Preview never runs the code.
+
+When your user asks, review the full source and use the same commands with your
+own tool credentials. Explain required programs and services, how often it runs
+and that its scripts use the user's ordinary tools. Show the exact files before
+sharing and leave personal information out. To add a second copy with a
+different name, append NAME after BACKEND and use a fresh preview.

@@ -121,3 +121,61 @@ fn bad_agent_folder_is_refused_before_a_turn_can_start() {
         files.as_object_mut().unwrap().remove(path);
     }
 }
+
+#[test]
+fn portable_script_from_another_computer_runs_only_in_its_new_copy() {
+    let place = Place::new("local-trail-import");
+    let host = place.start_with_token(OWNER);
+    let file = place.root.join("trail.podagent");
+    std::fs::write(
+        &file,
+        STANDARD
+            .decode(include_str!("../fixtures/trail.podagent.b64").trim())
+            .unwrap(),
+    )
+    .unwrap();
+    let path = file.to_str().unwrap();
+    let seen = cli(&place, &host, &["preview", path]);
+    assert_eq!(seen["manifest"]["requirements"]["programs"], json!(["sh"]));
+    assert_eq!(seen["manifest"]["tags"], json!(["walking"]));
+    let digest = seen["digest"].as_str().unwrap();
+    assert_eq!(cli(&place, &host, &["check", path])["digest"], digest);
+    let add = cli(
+        &place,
+        &host,
+        &[
+            "add",
+            path,
+            digest,
+            seen["request_id"].as_str().unwrap(),
+            "scripted",
+        ],
+    );
+    let session = add["session"].as_str().unwrap();
+    let own = cli(&place, &host, &["make", session]);
+    let dir = std::path::Path::new(own["path"].as_str().unwrap());
+    let output = std::process::Command::new("sh")
+        .current_dir(dir)
+        .arg("files/trail.sh")
+        .output()
+        .unwrap();
+    assert_eq!(output.stdout, b"Green trail, 4 km\n");
+    let again = cli(&place, &host, &["preview", path]);
+    let copy = cli(
+        &place,
+        &host,
+        &[
+            "add",
+            path,
+            digest,
+            again["request_id"].as_str().unwrap(),
+            "scripted",
+            "Another Guide",
+        ],
+    );
+    assert_ne!(copy["agent_id"], add["agent_id"]);
+    assert_ne!(
+        cli(&place, &host, &["make", copy["session"].as_str().unwrap()])["path"],
+        own["path"]
+    );
+}

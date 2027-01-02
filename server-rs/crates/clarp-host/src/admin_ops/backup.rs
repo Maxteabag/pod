@@ -15,7 +15,8 @@ use crate::VERSION;
 
 pub(crate) const BACKUP_FORMAT: u32 = 2;
 pub(crate) const MANIFEST_FILE: &str = "manifest.json";
-pub(crate) const BACKUP_SUBDIRS: &[&str] = &["media", "uploads"];
+pub(crate) const BACKUP_SUBDIRS: &[&str] =
+    &["media", "uploads", "agent-folders", "agent-folder-receipts"];
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct BackupManifest {
