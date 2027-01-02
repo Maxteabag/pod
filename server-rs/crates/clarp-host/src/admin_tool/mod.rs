@@ -274,6 +274,7 @@ Agents and automation:
 
 Calls, voice and devices:
   call, oracle       phone calls and the voice assistant
+  vocab              manage dictation packs, terms, profiles, assignments and previews
   voice, transcription  voice settings and speech-to-text models
   location, calendar ask the user's phone for its location, add a calendar event
   client-log         read what the apps logged

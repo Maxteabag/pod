@@ -6,6 +6,9 @@ use super::{
 };
 use crate::bound_privacy::{self, Reader};
 
+mod vocabulary;
+pub(super) use vocabulary::VOCAB;
+
 pub(super) const COMMANDS: [&str; 7] = [
     "agent profile",
     "agent personality",
@@ -78,7 +81,12 @@ pub(super) async fn run(
         Ok(reader @ (Reader::Owner | Reader::Agent { org_id: None, .. })) => reader,
         _ => return ToolAnswer::said(4, "A verified personal turn or owner is required"),
     };
-    let Operation { ask, session } = match profile(command, rest) {
+    let parsed = if VOCAB.contains(&command) {
+        vocabulary::operation(command, rest)
+    } else {
+        profile(command, rest)
+    };
+    let Operation { mut ask, session } = match parsed {
         Ok(op) => op,
         Err(why) => return misread(command, &why),
     };
@@ -90,6 +98,11 @@ pub(super) async fn run(
         }) else {
             return ToolAnswer::said(4, "Agent not found");
         };
+        if matches!(command, "vocab assign" | "vocab unassign")
+            && let Some(body) = &mut ask.body
+        {
+            body["agent_id"] = json!(member.record.agent_id);
+        }
         Some(member.record.agent_id.clone())
     } else {
         None

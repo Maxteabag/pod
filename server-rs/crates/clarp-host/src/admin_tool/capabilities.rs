@@ -56,7 +56,8 @@ const COMMANDS: [&str; 31] = [
 ];
 
 /// The commands that have commands of their own and none beside those of this file.
-const GROUPS: [&str; 14] = [
+const GROUPS: [&str; 15] = [
+    "vocab",
     "jobs",
     "queue",
     "accounts",
@@ -80,6 +81,7 @@ fn commands() -> impl Iterator<Item = &'static str> {
         .chain(host::COMMANDS)
         .chain(queue::COMMANDS)
         .chain(personal::COMMANDS)
+        .chain(personal::VOCAB)
         .chain(jobs::COMMANDS)
         .chain(org::COMMANDS)
 }
@@ -159,7 +161,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
         return Some(not_of(group, asked.map(String::as_str)));
     };
     let rest = &argv[command.split(' ').count()..];
-    if personal::COMMANDS.contains(&command) {
+    if personal::COMMANDS.contains(&command) || personal::VOCAB.contains(&command) {
         return Some(personal::run(app, call, owner_token, command, rest).await);
     }
     let own = call.env.get(SESSION_ENV).map_or("", String::as_str).trim();

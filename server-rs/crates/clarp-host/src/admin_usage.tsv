@@ -282,3 +282,25 @@ voice list		usage: pod-admin voice list [-h] [SESSION]
 voice providers		usage: pod-admin voice providers [-h]
 voice set		usage: pod-admin voice set [-h] PROVIDER FALLBACK
 voice preview		usage: pod-admin voice preview [-h] PROVIDER VOICE_ID
+vocab		usage: pod-admin vocab [-h] {packs,terms,profiles,profile,assignments,preview,runs,run,new-pack,edit-pack,drop-pack,add,edit,remove,new-profile,drop-profile,workspace,attach,detach,assign,unassign} ...
+vocab packs		usage: pod-admin vocab packs [-h]
+vocab terms		usage: pod-admin vocab terms [-h] PACK
+vocab profiles		usage: pod-admin vocab profiles [-h]
+vocab profile		usage: pod-admin vocab profile [-h] PROFILE
+vocab assignments		usage: pod-admin vocab assignments [-h]
+vocab preview		usage: pod-admin vocab preview [-h] SESSION MODEL
+vocab runs	--limit	usage: pod-admin vocab runs [-h] [SESSION] [--limit COUNT]
+vocab run		usage: pod-admin vocab run [-h] TRACE
+vocab new-pack	--json	usage: pod-admin vocab new-pack [-h] NAME [--json OPTIONS]
+vocab edit-pack	--json	usage: pod-admin vocab edit-pack [-h] PACK --json CHANGES
+vocab drop-pack		usage: pod-admin vocab drop-pack [-h] PACK
+vocab add	--json	usage: pod-admin vocab add [-h] PACK TEXT [--json OPTIONS]
+vocab edit	--json	usage: pod-admin vocab edit [-h] TERM --json CHANGES
+vocab remove		usage: pod-admin vocab remove [-h] TERM
+vocab new-profile	--json	usage: pod-admin vocab new-profile [-h] NAME [--json OPTIONS]
+vocab drop-profile		usage: pod-admin vocab drop-profile [-h] PROFILE
+vocab workspace		usage: pod-admin vocab workspace [-h] PROFILE {on,off}
+vocab attach	--position	usage: pod-admin vocab attach [-h] PROFILE PACK [--position NUMBER]
+vocab detach		usage: pod-admin vocab detach [-h] PROFILE PACK
+vocab assign		usage: pod-admin vocab assign [-h] SESSION PROFILE
+vocab unassign		usage: pod-admin vocab unassign [-h] SESSION
