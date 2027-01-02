@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, DatabaseName, OpenFlags, config::DbConfig};
+use rusqlite::{Connection, OpenFlags, config::DbConfig};
 
 use super::backup::set_private_file_mode;
 use super::unchanged::SourceState;
@@ -76,7 +76,7 @@ fn finish_clone(dest: &Path) -> Result<(), String> {
 }
 
 /// Test the destination once. On a filesystem with no clone support we should
-/// neither create thousands of doomed targets nor reserve a live SQLite writer.
+/// neither create thousands of doomed targets nor open live databases just to try cloning them.
 pub(super) fn available(dest: &Path) -> bool {
     let src = dest.join(".clone-source");
     let dst = dest.join(".clone-target");
@@ -123,10 +123,9 @@ pub(super) fn no_journal(src: &Path) -> bool {
     matches!(std::fs::symlink_metadata(journal), Err(e) if e.kind() == io::ErrorKind::NotFound)
 }
 
-/// Keep a writer from resetting or appending to the WAL between clones. A
-/// concurrent checkpoint may backfill those very same pages into the main
-/// file. Replaying the private WAL covers them either way. No waiting for a
-/// writer, no live checkpoint and no lock held across verification.
+/// Pin the SQLite snapshot while copying both files. A checkpoint cannot move the main
+/// file past our snapshot, and any WAL frames this reader needs cannot be overwritten.
+/// Writers can append. Recovery on the clone stops at the last complete commit it sees.
 fn capture(src: &Path, file: &File, dst: &Path) -> Option<bool> {
     let wal = beside(src, "-wal");
     // The plain descriptors must outlive the SQLite guard on every exit.
@@ -135,7 +134,7 @@ fn capture(src: &Path, file: &File, dst: &Path) -> Option<bool> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
         | OpenFlags::SQLITE_OPEN_NO_MUTEX
         | OpenFlags::SQLITE_OPEN_NOFOLLOW;
     let guard = Connection::open_with_flags(src, flags).ok()?;
@@ -143,10 +142,11 @@ fn capture(src: &Path, file: &File, dst: &Path) -> Option<bool> {
         .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
         .ok()?;
     guard.busy_timeout(std::time::Duration::ZERO).ok()?;
-    if guard.is_readonly(DatabaseName::Main).ok()? {
-        return None;
-    }
-    guard.execute_batch("BEGIN IMMEDIATE").ok()?;
+    guard.execute_batch("BEGIN").ok()?;
+    // The transaction begins with its first read.
+    guard
+        .query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+        .ok()?;
     if !same_file(file, src) || !no_journal(src) {
         return None;
     }
@@ -178,16 +178,26 @@ fn same_file(_: &File, _: &Path) -> bool {
     false
 }
 
-fn fold_wal(dst: &Path) -> Option<()> {
+/// Leave the copy in rollback mode like VACUUM INTO. Older Hosts can then read it
+/// without creating WAL and shared-memory files, even on read-only storage.
+fn stand_alone(dst: &Path, wal: bool) -> Option<()> {
     let conn = Connection::open_with_flags(dst, OpenFlags::SQLITE_OPEN_READ_WRITE).ok()?;
     #[cfg(target_os = "linux")]
     conn.execute_batch("PRAGMA synchronous=OFF").ok()?;
-    let result: (i64, i64, i64) = conn
-        .query_row("PRAGMA main.wal_checkpoint(TRUNCATE)", [], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
+    if wal {
+        let result: (i64, i64, i64) = conn
+            .query_row("PRAGMA main.wal_checkpoint(TRUNCATE)", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .ok()?;
+        if result != (0, 0, 0) {
+            return None;
+        }
+    }
+    let mode: String = conn
+        .query_row("PRAGMA main.journal_mode=DELETE", [], |row| row.get(0))
         .ok()?;
-    if result != (0, 0, 0) {
+    if mode != "delete" {
         return None;
     }
     conn.close().ok()?;
@@ -209,19 +219,19 @@ fn snapshot(src: &Path, dst: &Path, before: Option<&SourceState>) -> Option<()> 
             return None;
         }
     }
-    if let Some(stamp) = before.filter(|s| s.without_wal()) {
+    let wal = if let Some(stamp) = before.filter(|s| s.without_wal()) {
         clone_file(&file, dst).ok()?;
         if SourceState::of(src).as_ref() != Some(stamp) || !same_file(&file, src) {
             return None;
         }
+        false
     } else {
         if !no_journal(src) {
             return None;
         }
-        if capture(src, &file, dst)? {
-            fold_wal(dst)?;
-        }
-    }
+        capture(src, &file, dst)?
+    };
+    stand_alone(dst, wal)?;
     finish_clone(dst).ok()?;
     Some(())
 }
@@ -233,7 +243,11 @@ pub(super) fn try_snapshot(
     dst: &Path,
     before: Option<&SourceState>,
 ) -> Result<bool, String> {
-    if snapshot(src, dst, before).is_some() {
+    // A clone can preserve a freelist fault that VACUUM INTO would leave behind.
+    // Fall back for this database only, including when the check itself fails.
+    if snapshot(src, dst, before).is_some()
+        && super::backup::sqlite_integrity_check(dst).is_ok_and(|result| result == "ok")
+    {
         return Ok(true);
     }
     if !dst.try_exists().map_err(|why| why.to_string())? {

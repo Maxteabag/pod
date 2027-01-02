@@ -623,6 +623,10 @@ for rel in rels:
             os.chmod(cur, 0o700)
             created_dirs.add(cur)
 
+def check_copy(conn):
+    row = conn.execute("PRAGMA integrity_check").fetchone()
+    return row[0] if row else "unknown"
+
 def backup_one(rel: pathlib.Path) -> dict:
     src = data_dir / rel
     dst = dest_dir / rel
@@ -636,10 +640,22 @@ def backup_one(rel: pathlib.Path) -> dict:
             dst_conn.execute("PRAGMA journal_mode=OFF")
             dst_conn.execute("PRAGMA synchronous=OFF")
             src_conn.backup(dst_conn)
-            row = dst_conn.execute("PRAGMA integrity_check").fetchone()
-            integrity = row[0] if row else "unknown"
+            try:
+                integrity = check_copy(dst_conn)
+            except sqlite3.DatabaseError:
+                integrity = "failed"
         finally:
             dst_conn.close()
+        if integrity != "ok":
+            # SQLite's page copy preserves even a broken freelist. Rebuild just this
+            # database from the live rows, then check the replacement before hashing.
+            dst.unlink()
+            src_conn.execute("VACUUM INTO ?", (str(dst),))
+            dst_conn = sqlite3.connect(dst.resolve().as_uri() + "?mode=ro", uri=True)
+            try:
+                integrity = check_copy(dst_conn)
+            finally:
+                dst_conn.close()
     finally:
         src_conn.close()
     if integrity != "ok":

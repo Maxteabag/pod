@@ -60,9 +60,12 @@ fn numbers(data: &Path) -> String {
     .unwrap()
 }
 
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "sparc", target_arch = "sparc64"))
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        not(any(target_arch = "sparc", target_arch = "sparc64"))
+    )
 ))]
 #[test]
 fn an_unchanged_log_shares_storage_but_never_the_live_inode() {
@@ -81,8 +84,16 @@ fn an_unchanged_log_shares_storage_but_never_the_live_inode() {
     let ino = |p: &Path| std::fs::metadata(p).unwrap().ino();
     assert_ne!(ino(&db), ino(&a));
     assert_ne!(ino(&db), ino(&b));
-    let probe = std::fs::File::create(place.root.join("probe")).unwrap();
-    if rustix::fs::ioctl_ficlone(&probe, std::fs::File::open(&db).unwrap()).is_ok() {
+    let src = std::fs::File::open(&db).unwrap();
+    let probe = place.root.join("probe");
+    #[cfg(target_os = "linux")]
+    let clones = rustix::fs::ioctl_ficlone(std::fs::File::create(probe).unwrap(), src).is_ok();
+    #[cfg(target_os = "macos")]
+    let clones = {
+        use rustix::fs::{CWD, CloneFlags, fclonefileat};
+        fclonefileat(src, CWD, probe, CloneFlags::NOOWNERCOPY).is_ok()
+    };
+    if clones {
         // A clone keeps the page layout, including the deliberately freed pages.
         assert_eq!(
             std::fs::metadata(&a).unwrap().len(),
@@ -129,4 +140,52 @@ fn the_copy_includes_committed_wal_pages_and_excludes_an_unfinished_write() {
     assert_eq!(numbers(&data), "1,2,3");
     restore(&place, &a, &data);
     assert_eq!(numbers(&data), "1,2");
+}
+
+/// VACUUM INTO leaves a fault in the list of free pages behind, and a clone carries it along.
+#[test]
+fn one_log_with_a_fault_in_its_free_pages_does_not_cost_the_copy() {
+    let place = Place::new("pre-upgrade-fault");
+    let data = place.root.join("live");
+    let db = seed(&data);
+    let mut bytes = std::fs::read(&db).unwrap();
+    let free = u32::from_be_bytes(bytes[36..40].try_into().unwrap());
+    assert!(free > 0, "the deleted row left no free pages");
+    bytes[36..40].copy_from_slice(&(free + 1).to_be_bytes());
+    std::fs::write(&db, bytes).unwrap();
+    assert_eq!(numbers(&data), "1", "the log itself reads as before");
+
+    let copy = place.root.join("pre-upgrade-1");
+    snapshot(&place, &data, &copy);
+    restore(&place, &copy, &data);
+    assert_eq!(numbers(&data), "1");
+}
+
+/// Older releases must be able to restore a snapshot on read-only storage without
+/// creating any files beside it.
+#[cfg(unix)]
+#[test]
+fn a_finished_copy_is_restored_from_where_nothing_can_be_written() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let place = Place::new("pre-upgrade-read-only");
+    let data = place.root.join("live");
+    seed(&data);
+    let copy = place.root.join("pre-upgrade-1");
+    snapshot(&place, &data, &copy);
+    let agent = copy.join("agents/example");
+    let set = |mode: u32| {
+        for dir in [&agent, &copy.join("agents"), &copy] {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    set(0o500);
+    let into = place.root.join("another");
+    restore(&place, &copy, &into);
+    set(0o700);
+    assert_eq!(numbers(&into), "1");
+    let beside: Vec<_> = std::fs::read_dir(&agent)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(beside, ["log.db"]);
 }

@@ -75,6 +75,18 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/server-rs/tools/test-shard
         run: cargo test --workspace --locked --no-fail-fast
 
+      - name: Exercise pre-upgrade backups on XFS with reflinks
+        if: matrix.shard == 1
+        run: |
+          sudo apt-get install -y --no-install-recommends xfsprogs
+          truncate -s 512M "$RUNNER_TEMP/backup.img"
+          mkfs.xfs -m reflink=1 "$RUNNER_TEMP/backup.img"
+          mkdir "$RUNNER_TEMP/xfs"
+          sudo mount -o loop "$RUNNER_TEMP/backup.img" "$RUNNER_TEMP/xfs"
+          trap 'sudo umount "$RUNNER_TEMP/xfs"' EXIT
+          sudo chown "$(id -u)" "$RUNNER_TEMP/xfs"
+          TMPDIR="$RUNNER_TEMP/xfs" cargo test --locked -p clarp-host --test host pre_upgrade::
+
   mac-workers:
     runs-on: macos-15
     steps:
@@ -83,3 +95,11 @@ jobs:
           persist-credentials: false
       - name: Exercise launchd workers, cancellation and helper watchers
         run: /usr/bin/python3 server-rs/tools/tests/mac_background_workers.py
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          shared-key: mac-backup-tests
+      - name: Exercise pre-upgrade backups on macOS
+        working-directory: server-rs
+        run: cargo test --locked -p clarp-host --test host pre_upgrade::
