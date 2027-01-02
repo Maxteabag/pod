@@ -52,6 +52,10 @@ pod-goal act PLAN_ID REVISION waive '{"criterion_id":"criterion-2","reason":"The
 pod-goal act PLAN_ID NEW_REVISION unwaive '{"criterion_id":"criterion-2"}'
 ```
 
+A waiver retains the original actor, display name and reason. Restore a
+condition before changing its waiver. A goal finished with waivers reports
+`completion_verified: false`. Read its continuation reason for the exceptions.
+
 Replan freely within scope: add, split, reorder, replace or retire methods.
 Retired work remains visible with its reason and is never counted accomplished.
 Required skipped/deferred work still needs resolution. Original acceptance

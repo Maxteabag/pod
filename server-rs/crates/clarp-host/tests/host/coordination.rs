@@ -2389,6 +2389,11 @@ fn personal_agent_waives_and_restores_a_condition_under_its_own_identity() {
     let waiver = &saved["goal"]["criteria"][0]["waived"];
     assert_eq!(waiver["by"], format!("agent:{id}"));
     assert_eq!(waiver["reason"], "No export");
+    assert_eq!(waiver["by_name"], "Maple");
+    assert!(
+        !change("1", data).status.success(),
+        "a second waiver must not overwrite its author"
+    );
     assert!(!change("0", data).status.success());
     let (status, restored) = asked(
         &host,
@@ -2401,4 +2406,18 @@ fn personal_agent_waives_and_restores_a_condition_under_its_own_identity() {
     assert_eq!(status, 200, "{restored}");
     assert_eq!(restored["plan"]["revision"], 2);
     assert!(restored["plan"]["goal"]["criteria"][0]["waived"].is_null());
+    assert!(change("2", data).status.success());
+    let closed = goal(&host, &place.root, &["complete", key, "3"]);
+    assert_eq!(closed["status"], "completed");
+    assert_eq!(closed["completion_verified"], false);
+    assert!(
+        closed["goal"]["continuation"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("waived by Maple: No export")
+    );
+    assert_eq!(
+        goal(&host, &place.root, &["get", key])["goal"]["criteria"][0]["waived"]["by_name"],
+        "Maple"
+    );
 }

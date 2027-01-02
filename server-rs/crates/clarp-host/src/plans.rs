@@ -64,7 +64,7 @@ pub(crate) fn verified_caller(
                 )
         })
     {
-        GoalCaller::Personal(id)
+        GoalCaller::Personal(id, who.record.persona.clone())
     } else {
         GoalCaller::Verified(id)
     }
@@ -188,7 +188,7 @@ impl PlansPort for App {
                     || !caller.as_ref().is_some_and(|who| {
                         matches!(
                             verified_caller(self, who, member.as_deref()),
-                            crate::agent::GoalCaller::Personal(_)
+                            crate::agent::GoalCaller::Personal(..)
                         )
                     }))
             {

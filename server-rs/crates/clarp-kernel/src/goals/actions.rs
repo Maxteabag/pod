@@ -24,14 +24,21 @@ impl GoalBook {
         data: &Value,
         world: &mut World<'_>,
     ) -> Result<Change, Refused> {
-        self.act_by(Some("user"), plan_id, revision, action, data, world)
+        self.act_by(
+            Some(("user", "user")),
+            plan_id,
+            revision,
+            action,
+            data,
+            world,
+        )
     }
 
     /// The Host has verified a personal agent acting in its own name.
     /// The identity comes from the signed turn, never the action payload.
     pub fn act_for_personal_agent(
         &self,
-        agent_id: &str,
+        (agent_id, name): (&str, &str),
         plan_id: &str,
         revision: i64,
         action: &str,
@@ -39,7 +46,7 @@ impl GoalBook {
         world: &mut World<'_>,
     ) -> Result<Change, Refused> {
         self.act_by(
-            Some(&format!("agent:{agent_id}")),
+            Some((&format!("agent:{agent_id}"), name)),
             plan_id,
             revision,
             action,
@@ -50,7 +57,7 @@ impl GoalBook {
 
     fn act_by(
         &self,
-        waiver_actor: Option<&str>,
+        waiver_actor: Option<(&str, &str)>,
         plan_id: &str,
         revision: i64,
         action: &str,
@@ -544,7 +551,7 @@ impl GoalBook {
             // reason, so that the goal can end honestly instead of being cancelled. The
             // waiver is shown along with who requested it.
             "waive" | "unwaive" => {
-                let Some(by) = waiver_actor else {
+                let Some((by, name)) = waiver_actor else {
                     return refuse("only the user can waive or restore a criterion");
                 };
                 let wanted = plain(data.get("criterion_id"));
@@ -565,9 +572,12 @@ impl GoalBook {
                     if reason.is_empty() {
                         return refuse("waiving a criterion requires a reason");
                     }
+                    if truthy(criterion.get("waived")) {
+                        return refuse("criterion is already waived");
+                    }
                     criterion.insert(
                         "waived".to_string(),
-                        json!({ "at": now, "reason": cut(&reason, 2000), "by": by }),
+                        json!({ "at": now, "reason": cut(&reason, 2000), "by": by, "by_name":name }),
                     );
                 } else {
                     if !truthy(criterion.get("waived")) {

@@ -220,6 +220,40 @@ pub(super) fn remember(
     goal.bound();
 }
 
+/// Completion with any waived condition is a closeout with exceptions.
+pub(super) fn waivers(goal: &Goal) -> impl Iterator<Item = &Value> {
+    goal.fields
+        .get("criteria")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|row| row["waived"].is_object())
+}
+
+pub(super) fn with_waivers(goal: &Goal, reason: &str) -> String {
+    let mut rows = Vec::new();
+    for row in waivers(goal) {
+        let waiver = &row["waived"];
+        let name = waiver["by_name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| waiver["by"].as_str())
+            .unwrap_or("user");
+        let why = waiver["reason"].as_str().unwrap_or_default();
+        let criterion = row["text"].as_str().unwrap_or_default();
+        rows.push(format!("{criterion} — waived by {name}: {why}"));
+    }
+    if rows.is_empty() {
+        return reason.to_owned();
+    }
+    let mut said = format!("Completed with waivers.\n{}", rows.join("\n"));
+    if !reason.trim().is_empty() {
+        said.push('\n');
+        said.push_str(reason);
+    }
+    said
+}
+
 /// A plan's own record of something that happened to it: a step, an end.
 pub(super) fn note(plan: &mut Plan, kind: &str, detail: Value, now: i64) {
     let revision = plan.revision + 1;

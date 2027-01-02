@@ -167,7 +167,7 @@ pub enum GoalCaller {
     Default,
     Verified(String),
     /// A verified personal turn acting on a readable personal goal.
-    Personal(String),
+    Personal(String, String),
     Peer(String, bool),
     System,
 }
