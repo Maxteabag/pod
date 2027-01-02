@@ -3,6 +3,7 @@
 //! that they use already or in a terminal on the computer, never on the phone itself.
 
 use super::agent_capabilities::{Scene, scene};
+use super::bound_privacy::{bound_agent, own_home};
 use super::client_control::by_agent::HeldTurns;
 use super::*;
 
@@ -264,6 +265,61 @@ fn one_that_was_paired_before_this_was_asked_is_asked_about_only_for_what_it_nev
     assert_eq!(named, "Older phone");
     host.post(resolve, yes());
     assert!(!waits(asks("PUT", "/connectors/docs")));
+}
+
+/// Who reads an agent with a provider of its own, and which provider that is, an agent asks its user
+/// for: also where it has a phone do it that it paired, or that is theirs.
+#[test]
+fn an_agent_that_is_kept_apart_stays_so_whatever_phone_an_agent_uses() {
+    let place = Place::new("own-device-provider");
+    let at = scene(&place);
+    let host = &at.host;
+    let private = bound_agent(host, "Private", &own_home(&place, "private-home"));
+    let (new, _) = paired(&at, "Phone one");
+    let (own, _) = pair(host, "Own phone", "full");
+    let of_it = |mut asked: Value| {
+        asked["session"] = json!(private);
+        asked
+    };
+    let stands = || host.post("/agent-provider", of_it(json!({})));
+    let before = stands();
+    let none = json!({ "codex_home": null, "codex_provider": null });
+    let again = json!({ "replace_sid": private, "name": "Private", "backend": "codex",
+        "codex_home": "", "codex_provider": "" });
+    for (path, body, becomes) in [
+        (
+            "/agent-provider",
+            of_it(json!({ "add_readers": [at.open] })),
+            "asked",
+        ),
+        ("/agent-provider", of_it(none), "asked"),
+        ("/agents", again, "own_provider"),
+    ] {
+        assert!(
+            waits(host.ask_as(&new, "POST", path, Some(&body))),
+            "{path}"
+        );
+        let used = [
+            ("content-type", "application/json"),
+            ("x-pod-agent-action", "1"),
+        ];
+        let said = fetch(host, &own, "POST", path, &used, body.to_string().as_bytes());
+        let said: Value = serde_json::from_slice(&said.body).unwrap();
+        match becomes {
+            "asked" => assert!(said["asked"].is_array(), "{path}: {said}"),
+            code => assert_eq!(said["error"], code, "{path}: {said}"),
+        }
+        assert_eq!(stands(), before, "{path}");
+    }
+    assert_eq!(questions(host).len(), 1);
+    // For one that is not kept apart nobody has to be asked.
+    let speaks = json!({ "session": at.open, "cloud_speech": false });
+    let (status, said) = host.ask_as(&new, "POST", "/agent-provider", Some(&speaks));
+    assert_eq!(
+        (status, &said["cloud_speech"]),
+        (200, &json!(false)),
+        "{said}"
+    );
 }
 
 /// Whichever way words come to an agent, they are the user's word for what it would otherwise ask

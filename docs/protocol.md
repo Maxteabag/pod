@@ -84,6 +84,10 @@ device does. What an agent would ask its user for it does not do before their ye
 - It makes and ends no [link](#sharing-with-a-link-share_links), and shares nothing with an organization that
   came by one.
 - It does not change who reads something at an organization, and ends nothing there.
+- It does not change what the user decided for an organization (`PATCH /orgs/{org_id}/settings`) or which one an
+  agent works for (`POST /agent-org`). It lets nobody read an agent that is kept apart, and does not change the
+  provider of one that is bound to it (`POST /agent-provider`, and `POST /agents` with `replace_sid`). It raises
+  and lifts no limit on how often agents answer (`…/limit`). A lower one it sets.
 - What is written or said on it is not the user's word where an agent needs that to do one of these.
 - It changes no connectors, answers no card that the Host itself puts, and neither lists nor removes the files
   that were sent (`/uploads`). This holds for a device that an agent paired before contract 395 too. That one
@@ -6973,6 +6977,11 @@ shortcut or other control that finishes before an old client submits its
 request can only be identified reliably with the header. Use the header
 also on requests to remove an organization's artifact or change its
 sharing. Those actions go to an owner confirmation card.
+
+What an agent asks the user for, it asks for where it has an app do it, too. `POST /agent-org`,
+`POST /agent-provider` and `PATCH /orgs/{org_id}/profile` answer with `asked` then. What no agent does is
+refused with the same `403`: `PATCH /orgs/{org_id}/settings`, a reader that is taken back, and a limit on how
+often agents answer that is raised or lifted. Use the header on these requests as well.
 
 The app that owns a call keeps sending its speech while it is under
 control. The command still disqualifies those words as proof of consent.

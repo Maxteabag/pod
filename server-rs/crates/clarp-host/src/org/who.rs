@@ -16,6 +16,7 @@ use axum::http::request::Parts;
 use super::Orgs;
 use super::server::{NOT_KEPT, OrgRefusal};
 use crate::bound_privacy::{OTHER_ORG, Reader, reader_of};
+use crate::client_control::{controlled, who_acts};
 use crate::edge::{ApiError, App, Principal, turn_of};
 use crate::fleet::Member;
 use crate::own_device;
@@ -136,31 +137,17 @@ impl Asker {
         allowed(&app.org, &self.0, wants)
     }
 
-    /// Phone controls cannot lend their device authority to an agent.
-    /// A marked action without a current command uses an ordinary personal
-    /// chat only as the place to hold the Host's card, never to authorize it.
-    pub(super) fn for_artifact_change(&self, app: &App) -> Self {
-        if !crate::client_control::controlled() {
-            return Self(self.0.clone(), self.1.clone(), None);
-        }
-        if self.0 != Reader::Owner {
-            return Self(self.0.clone(), None, None);
-        }
-        let directory = app.fleet.directory();
-        let issuer = crate::client_control::driving_agent();
-        let seat = issuer
-            .as_deref()
-            .and_then(|id| directory.member_by_id(id))
-            .or_else(|| {
-                directory.members.iter().find(|m| {
-                    m.record.org_id.is_none() && !m.record.bound() && !m.record.is_janitor
-                })
-            });
-        Self(
-            seat.map_or(Reader::Unknown, |m| Reader::agent(&m.record)),
-            None,
-            None,
-        )
+    /// Who does this: where an agent has an app do it, that agent, and on nobody's word.
+    pub(super) fn who_acts(&self, app: &App) -> Self {
+        let turn = self.1.clone().filter(|_| !controlled());
+        Self(who_acts(app, &self.0), turn, None)
+    }
+
+    /// The same for what an agent asks its owner for. A device that they have still to say is theirs
+    /// does none of it.
+    pub(super) async fn who_asks(&self, app: &App) -> Result<Self, OrgRefusal> {
+        self.is_confirmed(app).await?;
+        Ok(self.who_acts(app))
     }
 
     /// The agent that asks, when it is one.

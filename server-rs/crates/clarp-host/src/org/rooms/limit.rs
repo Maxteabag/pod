@@ -135,22 +135,23 @@ pub(in crate::org) fn allows_more<N: PartialOrd>(was: Option<N>, now: Option<N>)
 
 /// `POST …/limit` `{an_hour}`: how many turns the agents of this computer have in this room in an
 /// hour at most, all of them together. What is asked beyond that waits. An agent that sits there may
-/// set a limit, or a lower one. To lift or raise one is for the owner: in an app, or in a turn of an
-/// agent's that they began.
+/// set a limit, or a lower one. To lift or raise one is for the owner: in an app that is theirs and
+/// that no agent uses, or in a turn of an agent's that they began.
 async fn set(
     State(app): State<App>,
     Path((org_id, room_id)): Path<(String, String)>,
     asker: Asker,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    asker.may(&app, Wants::Into(&org_id))?;
+    let by = asker.who_acts(&app);
+    by.may(&app, Wants::Into(&org_id))?;
     if !valid_room_id(&room_id) {
         return Err(no_such_room().into());
     }
     let an_hour = asked_for(&fields(&body)?)?;
-    let by_an_agent = match asker.0.agent_id() {
+    let by_an_agent = match by.0.agent_id() {
         Some(agent_id) => {
-            let told_to = asker.is_told_to(&app).await?;
+            let told_to = by.is_told_to(&app).await?;
             let seat = seat_in(&app, &org_id, &room_id, agent_id).await;
             if !told_to && seat.map_err(OrgRefusal::from)?.is_none() {
                 let why = "An agent sets a limit for a room that it sits in, and this one does not \
@@ -167,10 +168,14 @@ async fn set(
     {
         let _one = app.org.rooms().changing.lock().await;
         let was = limit_of(&app, &key).await.map_err(OrgRefusal::from)?;
-        if by_an_agent && allows_more(was, an_hour) {
-            let why = "There is a limit for this room already, and only the owner raises or lifts \
-                       it: in an app, or by asking an agent of theirs for it in its own chat.";
-            return Err(OrgRefusal::new(403, "owners_limit", why).into());
+        if allows_more(was, an_hour) {
+            if by_an_agent {
+                let why = "There is a limit for this room already, and only the owner raises or \
+                           lifts it: in an app, or by asking an agent of theirs for it in its own \
+                           chat.";
+                return Err(OrgRefusal::new(403, "owners_limit", why).into());
+            }
+            asker.is_confirmed(&app).await?;
         }
         let limit = an_hour.map(|an_hour| Limit {
             org_id: org_id.clone(),

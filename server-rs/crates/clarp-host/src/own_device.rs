@@ -1,11 +1,12 @@
 //! Whether a phone or computer that an agent paired is the user's own.
 //!
 //! An agent pairs its user's new phone where they ask it to, and now and then one of its own to try
-//! an app on. What comes from either counts as the user's. So before a new one makes a link, hands
-//! on what came by one, or changes who reads something at an organization, its user says once that
-//! it is theirs. Until then what is written there is not their word for any of that either, and
-//! everything else works. They say it on a device that is theirs already or in a terminal on this
-//! computer, and never on the new one.
+//! an app on. What comes from either counts as the user's. So before a new one does what an agent
+//! needs its user's yes for, they say once that it is theirs: making a link, handing on what came by
+//! one, changing who reads something, what they decided for an organization or whom an agent works
+//! for. Until then what is written there is not their word for any of that either, and everything
+//! else works. They say it on a device that is theirs already or in a terminal on this computer, and
+//! never on the new one.
 //!
 //! One that was paired before they were asked is asked about only where it wants what no device that
 //! an agent paired may do: to change the connectors, or to answer a question of this Host's own.

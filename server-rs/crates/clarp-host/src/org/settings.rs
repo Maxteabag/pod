@@ -214,14 +214,14 @@ async fn show(
 }
 
 /// `PATCH /orgs/{org_id}/settings` `{scrub_contact_info, personal_agent_read}`: the owner in
-/// person, and no agent on their word.
+/// person, and no agent on their word, nor one that has an app of theirs do it.
 async fn change(
     State(app): State<App>,
     At(org_id): At<String>,
     asker: Asker,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    if asker.0 != Reader::Owner {
+    if asker.who_asks(&app).await?.0 != Reader::Owner {
         let why = "Only the owner in person changes this, from an app or from a terminal of their \
                    own.";
         return Err(OrgRefusal::new(403, "owner_only", why).into());

@@ -3,8 +3,8 @@
 mod attribution;
 mod cli;
 pub(crate) use attribution::{
-    command_sender, controlled, driven_chat, driving_agent, scope_request, sign_in as stream_key,
-    stream_for,
+    command_sender, controlled, driven_chat, nameless, scope_request, sign_in as stream_key,
+    stream_for, who_acts,
 };
 mod http;
 mod queue;

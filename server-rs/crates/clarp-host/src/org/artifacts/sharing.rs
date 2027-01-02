@@ -111,15 +111,7 @@ pub(super) async fn change(
         title: &title,
         here: meant.here.as_ref(),
     };
-    cards::ask_sharing_of(
-        app,
-        &asker.for_artifact_change(app),
-        &about,
-        &now,
-        &next,
-        &people,
-    )
-    .await
+    cards::ask_sharing_of(app, &asker.who_acts(app), &about, &now, &next, &people).await
 }
 
 /// Has the organization's server write it, and tells the link of the artifact here, where there is

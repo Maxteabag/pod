@@ -3,6 +3,7 @@
 use super::*;
 use crate::bound_privacy::Reader;
 use crate::controls::MutationCaller;
+use crate::own_device;
 use crate::session_history::branches::{BranchedBy, by_agent};
 
 /// What the answer to making an agent says of it: the fields of its row that the Python
@@ -169,6 +170,9 @@ pub(crate) struct Making {
     /// Only the owner starts an agent bound to a provider of its own again with another binding
     /// (`bound_privacy`), and an agent takes up or copies no session of one it may not read.
     pub reader: Reader,
+    /// It is the owner that asks, and not known to be their own doing: one that is bound keeps its
+    /// provider, as it does for anybody else.
+    pub keeps_provider: bool,
     /// The agent that copies a conversation (`fork_session_id`), where one does.
     pub branched_by: Option<BranchedBy>,
     /// A copy that is nobody's child, whoever has the session it is copied from.
@@ -181,6 +185,7 @@ impl Default for Making {
     fn default() -> Self {
         Self {
             reader: Reader::Unknown,
+            keeps_provider: false,
             branched_by: None,
             on_top: false,
             agent_id: None,
@@ -203,7 +208,7 @@ pub(crate) async fn make_with_origin(
     making: &Making,
     from_folder: bool,
 ) -> Result<Value, (StatusCode, Value)> {
-    let owner = making.reader == Reader::Owner;
+    let owner = making.reader == Reader::Owner && !making.keeps_provider;
     let refused = |status: StatusCode, code: &str, message: &str| {
         (status, json!({ "error": code, "message": message }))
     };
@@ -666,11 +671,13 @@ pub(super) async fn create_agent(
         );
         branched_by = by_agent(&app, &caller);
     }
+    let device = principal.device_id();
+    let device = device.and_then(|id| own_device::unconfirmed(&app, id));
     let making = Making {
         reader,
+        keeps_provider: device.is_some() || crate::client_control::controlled(),
         branched_by,
-        on_top: false,
-        agent_id: None,
+        ..Making::default()
     };
     match make_agent_as(&app, asked, &making).await {
         Ok(made) => {
@@ -680,7 +687,10 @@ pub(super) async fn create_agent(
             );
             Json(made).into_response()
         }
-        Err((status, why)) => (status, Json(why)).into_response(),
+        Err((status, why)) => match device.filter(|_| why["error"] == "own_provider") {
+            Some(device) => own_device::refused(&app, &device).await.into_response(),
+            None => (status, Json(why)).into_response(),
+        },
     }
 }
 

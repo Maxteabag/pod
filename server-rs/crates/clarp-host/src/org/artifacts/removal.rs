@@ -52,14 +52,7 @@ pub(super) async fn asked(
     let in_person = asker.0 == Reader::Owner && !crate::client_control::controlled();
     if !in_person && (crate::client_control::controlled() || !asker.is_told_to(app).await?) {
         let title = meant.title().await?;
-        return cards::ask_removal(
-            app,
-            &asker.for_artifact_change(app),
-            org_id,
-            &meant.id,
-            &title,
-        )
-        .await;
+        return cards::ask_removal(app, &asker.who_acts(app), org_id, &meant.id, &title).await;
     }
     let waits = removes(app, org_id, &meant.id).await?;
     asked_no_more(app, |asked| {

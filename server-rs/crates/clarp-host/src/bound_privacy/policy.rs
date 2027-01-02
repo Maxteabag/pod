@@ -8,6 +8,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
 use super::{AsAgentPrivacy as _, Reader};
+use crate::client_control::nameless;
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
 use crate::org::says::{self, Place};
@@ -79,7 +80,7 @@ pub async fn change_readers(
         let change = Change::Reader {
             reader_id: agent.agent_id.clone(),
         };
-        let card = reader_card(app, &asker.record.persona, bound, agent);
+        let card = reader_card(app, called(&asker), bound, agent);
         let made = ask_owner(app, &asker, bound, change, card).await?;
         asked.push(json!({
             "reader": agent.session,
@@ -118,6 +119,11 @@ fn reader_card(app: &App, asker: &str, bound: &AgentRecord, reader: &AgentRecord
         bound.bound().then_some(runs_on),
     );
     words.ask(told)
+}
+
+/// What whoever asks is called on the card.
+fn called(asker: &Member) -> &str {
+    nameless().unwrap_or(&asker.record.persona)
 }
 
 fn asker_of(app: &App, reader: &Reader, why: &str) -> Result<Arc<Member>, (StatusCode, Value)> {
@@ -229,7 +235,7 @@ pub async fn ask_binding(
     let asker = asker_of(app, reader, why)?;
     let card = clarp_privacy::binding_card(
         &asker.record.session,
-        &asker.record.persona,
+        called(&asker),
         &bound.persona,
         bound.bound_provider_name(),
         to,
@@ -267,18 +273,19 @@ pub async fn ask_org(
     let told = ForAgent {
         question: format!(
             "{} asks that {} works for {} from now on. It works for {} now.",
-            by.persona,
+            called(&asker),
             agent.persona,
             by_id(to.as_deref()),
             by_id(from)
         ),
         ..ForAgent::default()
     };
-    let other = (by.agent_id != agent.agent_id).then_some(agent.persona.as_str());
+    let is_itself = by.agent_id == agent.agent_id && nameless().is_none();
+    let other = (!is_itself).then_some(agent.persona.as_str());
     let (from, place) = (Place::of(app, from), Place::of(app, to.as_deref()));
     let card = Ask {
         by_host: true,
-        ..says::moves(&by.persona, other, &from, &place).ask(told)
+        ..says::moves(called(&asker), other, &from, &place).ask(told)
     };
     let change = Change::Org { org_id: to.clone() };
     let made = ask_owner(app, &asker, agent, change, card).await?;

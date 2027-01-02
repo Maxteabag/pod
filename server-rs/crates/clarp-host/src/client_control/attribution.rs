@@ -182,7 +182,7 @@ pub(crate) fn driven_chat(id: &str) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn driving_agent() -> Option<String> {
+fn driving_agent() -> Option<String> {
     ACTIVE
         .try_with(|v| {
             v.commands.iter().find_map(|(target, s, _)| {
@@ -191,6 +191,32 @@ pub(crate) fn driving_agent() -> Option<String> {
         })
         .ok()
         .flatten()
+}
+
+/// Who does what this reader asks for. Phone controls cannot lend their device authority to an
+/// agent: where one has an app do something, it is the agent. A marked action without a current
+/// command uses an ordinary personal chat only as the place to hold the Host's card, never to
+/// authorize it.
+pub(crate) fn who_acts(app: &App, reader: &Reader) -> Reader {
+    if *reader != Reader::Owner || !controlled() {
+        return reader.clone();
+    }
+    let directory = app.fleet.directory();
+    let issuer = driving_agent();
+    let issuer = issuer.as_deref().and_then(|id| directory.member_by_id(id));
+    let seat = issuer.or_else(|| {
+        directory
+            .members
+            .iter()
+            .find(|m| m.record.org_id.is_none() && !m.record.bound() && !m.record.is_janitor)
+    });
+    seat.map_or(Reader::Unknown, |m| Reader::agent(&m.record))
+}
+
+/// What asks is called on a card where an app says only that an agent uses it: the card stands in
+/// the chat of one that knows nothing of it.
+pub(crate) fn nameless() -> Option<&'static str> {
+    (controlled() && driving_agent().is_none()).then_some("An app command")
 }
 
 pub(crate) async fn scope_request(

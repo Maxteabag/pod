@@ -362,7 +362,7 @@ async fn agent_provider(
         Ok(reader) => reader,
         Err(refused) => return refused,
     };
-    match roster::bind(app, &asked, &reader).await {
+    match roster::bind(app, &asked, &reader, None).await {
         Ok(answer) => shown(&answer),
         Err(refused) => {
             let (status, body) = refused.answered();

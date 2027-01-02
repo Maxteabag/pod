@@ -4,6 +4,20 @@
 
 use super::*;
 
+/// A phone that this agent pairs: its token.
+fn paired_by(alice: &Computer, agent: &str) -> String {
+    let code = "https://host.example:7690";
+    let code = ["pod-admin", "pair", "create", "--json", "--url", code];
+    let code = alice.run(agent, &code).done();
+    let link = url::Url::parse(code["uri"].as_str().unwrap()).unwrap();
+    let (_, code) = link.query_pairs().find(|(key, _)| key == "code").unwrap();
+    let handed_in = json!({ "code": code, "device_name": "" });
+    let exchange = "/pairing/exchange";
+    let (status, phone) = alice.host().ask_as("", "POST", exchange, Some(&handed_in));
+    assert_eq!(status, 201, "{phone}");
+    phone["device"]["token"].as_str().unwrap().to_owned()
+}
+
 #[test]
 fn a_phone_that_nobody_confirmed_changes_no_readers_and_ends_nothing_at_an_organization() {
     let alpha = OrgServer::start(ALPHA);
@@ -11,18 +25,9 @@ fn a_phone_that_nobody_confirmed_changes_no_readers_and_ends_nothing_at_an_organ
     joins(&alice, &alpha, &alpha.person("alice", "admin"));
     let bob = alpha.person("bob", "member");
     alice.agent("agent-own", None);
-    let code = "https://host.example:7690";
-    let code = ["pod-admin", "pair", "create", "--json", "--url", code];
-    let code = alice.run("agent-own", &code).done();
-    let link = url::Url::parse(code["uri"].as_str().unwrap()).unwrap();
-    let (_, code) = link.query_pairs().find(|(key, _)| key == "code").unwrap();
-    let handed_in = json!({ "code": code, "device_name": "" });
-    let exchange = "/pairing/exchange";
-    let (status, phone) = alice.host().ask_as("", "POST", exchange, Some(&handed_in));
-    assert_eq!(status, 201, "{phone}");
-    let phone = phone["device"]["token"].as_str().unwrap();
+    let phone = paired_by(&alice, "agent-own");
     let asks = |(method, path, body): (&str, String, Value)| {
-        alice.host().ask_as(phone, method, &path, Some(&body))
+        alice.host().ask_as(&phone, method, &path, Some(&body))
     };
 
     let id = alice.writes("agent-own", "The plan.");
@@ -62,4 +67,130 @@ fn a_phone_that_nobody_confirmed_changes_no_readers_and_ends_nothing_at_an_organ
     let (status, ended) = asks(ends());
     assert_eq!(status, 200, "{ended}");
     assert!(alice.shown(&id)["org_sync"].is_null(), "{ended}");
+}
+
+/// What an agent needs its user's yes for: whom another one works for, who reads that one, what they
+/// decided for an organization, what they are called there, and more answers than they allowed. A
+/// phone that it paired does none of it before they said that it is theirs, but for the name. On a
+/// phone that is theirs the agent asks for it as it would itself.
+#[test]
+fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
+    const ROOM: &str = "room-plans";
+    let alpha = OrgServer::start(ALPHA);
+    let alice = Computer::new("own-device-acts");
+    let me = alpha.person("alice", "admin");
+    joins(&alice, &alpha, &me);
+    alpha.room(ROOM, &[&me], &[]);
+    alice.agent("agent-own", None);
+    alice.agent("agent-alice", Some(ALPHA));
+    let host = alice.host();
+    let new = paired_by(&alice, "agent-own");
+    let (own, _) = pair(host, "Own phone", "full");
+    let asks = |phone: &str, is_used: bool, act: &(&str, String, Value)| {
+        let (method, path, body) = act;
+        let mut headers = vec![("content-type", "application/json")];
+        headers.extend(is_used.then_some(("x-pod-agent-action", "1")));
+        let said = fetch(
+            host,
+            phone,
+            method,
+            path,
+            &headers,
+            body.to_string().as_bytes(),
+        );
+        let told: Value = serde_json::from_slice(&said.body).unwrap();
+        (said.status, told)
+    };
+    let of = |path: &str| format!("/orgs/{ALPHA}/{path}");
+    let hers = |mut asked: Value| {
+        asked["session"] = json!("agent-alice");
+        asked
+    };
+    let wakes = |turns: u32| {
+        let asked = hers(json!({ "an_hour": turns }));
+        ("POST", of("subscriptions/limit"), asked)
+    };
+    let answers = |turns: u32| {
+        let asked = json!({ "an_hour": turns });
+        ("POST", of(&format!("rooms/{ROOM}/limit")), asked)
+    };
+    // As it all is, told by what changes nothing.
+    let stands = || {
+        let rooms = host.get(&of("rooms"))["rooms"].take();
+        let mut rooms = rooms.as_array().unwrap().iter();
+        let room = rooms.find(|room| room["room_id"] == ROOM).unwrap();
+        let wakes = hers(json!({ "max_hops": null }));
+        json!({
+            "settings": host.get(&of("settings")),
+            "called": host.get(&of("profile"))["profile"]["display_name"],
+            "moved": host.post("/agent-org", hers(json!({ "org_id": ALPHA })))["moved"],
+            "readers": host.post("/agent-provider", hers(json!({})))["readers"],
+            "wakes": host.post(&of("subscriptions/limit"), wakes)["turns_an_hour"],
+            "answers": room["answers_an_hour"],
+        })
+    };
+
+    // A limit where there was none, and a lower one, is no more than there was.
+    for lower in [wakes(5), wakes(3), answers(5), answers(3)] {
+        let (status, set) = asks(&new, false, &lower);
+        assert_eq!(status, 200, "{set}");
+    }
+    let before = stands();
+    let limits = (&before["wakes"], &before["answers"]);
+    assert_eq!(limits, (&json!(3), &json!(3)), "{before}");
+
+    let settings = json!({ "personal_agent_read": false });
+    let moves = hers(json!({ "org_id": null }));
+    let reads = hers(json!({ "add_readers": ["agent-own"] }));
+    let called = json!({ "display_name": "Alice of Alpha" });
+    let acts = [
+        (("PATCH", of("settings"), settings), "owner_only"),
+        (("POST", "/agent-org".to_owned(), moves), "asked"),
+        (("POST", "/agent-provider".to_owned(), reads), "asked"),
+        (wakes(9), "owner_only"),
+        (answers(9), "not_in_room"),
+        (("PATCH", of("profile"), called), "asked"),
+    ];
+    for (act, becomes) in &acts {
+        let path = &act.1;
+        if !path.ends_with("/profile") {
+            let (status, why) = asks(&new, false, act);
+            let told = (status, why["error"].as_str().unwrap_or_default());
+            assert_eq!(told, (403, "device_unconfirmed"), "{path}: {why}");
+        }
+        let (status, said) = asks(&own, true, act);
+        match *becomes {
+            "asked" => assert!(status == 200 && !said["asked"].is_null(), "{path}: {said}"),
+            code => assert_eq!(said["error"], code, "{path}: {status} {said}"),
+        }
+        assert_eq!(stands(), before, "{path}");
+    }
+    // Which agent it is that uses the phone is not said, and the cards name none.
+    let cards = alice.cards("agent-own");
+    let (about_the_phone, asked): (Vec<&Value>, Vec<&Value>) = cards
+        .iter()
+        .partition(|card| card.to_string().contains("Is it a phone"));
+    assert_eq!((about_the_phone.len(), asked.len()), (1, 3), "{cards:?}");
+    let is_nameless = |card: &&Value| card.to_string().contains("An app command asks");
+    assert!(asked.iter().all(is_nameless), "{cards:?}");
+
+    // They say that the new phone is theirs, and it does all of that as their own one does.
+    alice.answers(about_the_phone[0], "accepted");
+    for (act, _) in acts.iter().rev() {
+        let (status, done) = asks(&new, false, act);
+        assert!(
+            status == 200 && done["asked"].is_null(),
+            "{}: {done}",
+            act.1
+        );
+    }
+    let now = stands();
+    assert_eq!(now["settings"]["personal_agent_read"], false, "{now}");
+    assert_eq!(now["called"], "Alice of Alpha", "{now}");
+    assert_eq!(
+        now["moved"],
+        json!(["agent-alice"]),
+        "it worked for her alone"
+    );
+    assert_eq!(now["answers"], 9, "{now}");
 }

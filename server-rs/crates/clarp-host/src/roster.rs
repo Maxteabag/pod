@@ -28,6 +28,8 @@ use serde_json::{Map, Value, json};
 use crate::controls::MutationCaller;
 use crate::edge::{self, ApiError, App, Presented, Principal};
 use crate::fleet::{AgentRecord, Amend, ArchivedBy, NotAmended};
+use crate::own_device;
+use crate::pairing::Device;
 
 pub(crate) type Fields = Map<String, Value>;
 
@@ -565,11 +567,13 @@ async fn provider(
 ) -> Response {
     let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await;
     let reader = match reader {
-        Ok(reader) => reader,
+        Ok(reader) => crate::client_control::who_acts(&app, &reader),
         Err(refused) => return refused.into_response(),
     };
+    let device = principal.device_id();
+    let device = device.and_then(|id| own_device::unconfirmed(&app, id));
     let answer = match object(&body) {
-        Ok(asked) => bind(&app, &asked, &reader).await,
+        Ok(asked) => bind(&app, &asked, &reader, device.as_deref()).await,
         Err(refused) => Err(refused),
     };
     match answer {
@@ -585,10 +589,14 @@ async fn provider(
 /// `add_readers` and `remove_readers` (sessions or ids) change which agents may read it while
 /// it is bound ([`crate::bound_privacy`]): the owner's word is done at once; an agent's adding
 /// asks the owner on a card (`asked`), and an agent cannot remove one (403 `owner_only`).
+///
+/// `device`: one that an agent paired, whose owner has still to say that it is theirs. It does
+/// nothing that an agent would have to ask them for.
 pub(crate) async fn bind(
     app: &App,
     asked: &Fields,
     reader: &crate::bound_privacy::Reader,
+    device: Option<&Device>,
 ) -> Result<Value, Refusal> {
     let session = edge::body_text(asked, "session")?;
     if session.is_empty() {
@@ -665,6 +673,10 @@ pub(crate) async fn bind(
         agy_provider,
         cloud_speech,
     };
+    let is_owners = before.bound() && crate::bound_privacy::binding_of(before) != to;
+    if let Some(device) = device.filter(|_| !adding.is_empty() || rebinds && is_owners) {
+        return Err(ApiError::from(own_device::refused(app, device).await).into());
+    }
     let mut cards = Vec::new();
     let mut record = if rebinds && crate::bound_privacy::must_ask(reader, before, &to) {
         let asked = crate::bound_privacy::ask_binding(app, reader, before, &to).await;

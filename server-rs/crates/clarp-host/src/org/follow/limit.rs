@@ -148,26 +148,27 @@ fn invalid() -> OrgRefusal {
 /// `POST /orgs/{org_id}/subscriptions/limit` `{session, an_hour, max_hops}`: how many turns an agent
 /// has in an hour at most for what it follows there, and after how many changes in a row by agents
 /// it waits for a person. What is not named stays as it is. An agent sets either for itself, and
-/// never higher than it is. Their owner sets them as they like: in an app, or in a turn of an agent's
-/// that they began.
+/// never higher than it is. Their owner sets them as they like: in an app that is theirs and that no
+/// agent uses, or in a turn of an agent's that they began.
 async fn set(
     State(app): State<App>,
     Path(org_id): Path<String>,
     asker: Asker,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    asker.may(&app, Wants::Into(&org_id))?;
+    let by = asker.who_acts(&app);
+    by.may(&app, Wants::Into(&org_id))?;
     let asked = fields(&body)?;
     let (an_hour, max_hops) = (number(&asked, "an_hour")?, number(&asked, "max_hops")?);
     if an_hour.is_none() && max_hops.is_none() {
         return Err(invalid().into());
     }
-    let itself = asker.agent(&app);
+    let itself = by.agent(&app);
     let agent = named(&app, itself.as_ref(), &text(&asked, "session"))?;
     let (session, agent_id) = (&agent.record.session, &agent.record.agent_id);
     rooms::may_sit(&app, &agent.record, &org_id)?;
-    let by_owner = asker.0 == Reader::Owner || asker.is_told_to(&app).await?;
-    if !by_owner && asker.0.agent_id() != Some(agent_id.as_str()) {
+    let by_owner = by.0 == Reader::Owner || by.is_told_to(&app).await?;
+    if !by_owner && by.0.agent_id() != Some(agent_id.as_str()) {
         let why = "An agent sets this for itself, and for another one only where its owner asks it \
                    to in its own chat.";
         return Err(OrgRefusal::new(403, "owner_only", why).into());
@@ -182,10 +183,14 @@ async fn set(
             max_hops: max_hops.map_or(was.max_hops, |hops| hops.map(u64::from)),
             ..was.clone()
         };
-        if !by_owner && limit.allows_more_than(&was) {
-            let why = "That is more than holds now, and only the owner raises or lifts a limit: in \
-                       an app, or by asking an agent of theirs for it in its own chat.";
-            return Err(OrgRefusal::new(403, "owners_limit", why).into());
+        if limit.allows_more_than(&was) {
+            if !by_owner {
+                let why = "That is more than holds now, and only the owner raises or lifts a \
+                           limit: in an app, or by asking an agent of theirs for it in its own \
+                           chat.";
+                return Err(OrgRefusal::new(403, "owners_limit", why).into());
+            }
+            asker.is_confirmed(&app).await?;
         }
         keep(&app, &limit).await.map_err(OrgRefusal::from)?;
         limit

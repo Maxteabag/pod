@@ -224,6 +224,7 @@ async fn change(
     asker: Asker,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    let asker = asker.who_acts(&app);
     asker.may(&app, Wants::Into(&org_id))?;
     let org = org_of(&app, &org_id)?;
     let in_person = asker.0 == Reader::Owner;
