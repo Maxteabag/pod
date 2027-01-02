@@ -68,7 +68,7 @@ backup verify		usage: pod-admin backup verify [-h] path
 backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
 update		usage: pod-admin update [-h]
 rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
-agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit} ...
+agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit,warm} ...
 agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
 agent create	--org --parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: pod-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--org ORG] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
 agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]
@@ -274,3 +274,4 @@ jobs list	--ended-before	usage: pod-admin jobs list [-h] [--ended-before CURSOR]
 jobs show		usage: pod-admin jobs show [-h] ID
 jobs timeline		usage: pod-admin jobs timeline [-h] ID
 jobs log		usage: pod-admin jobs log [-h] ID
+agent warm		usage: pod-admin agent warm [-h] SESSION

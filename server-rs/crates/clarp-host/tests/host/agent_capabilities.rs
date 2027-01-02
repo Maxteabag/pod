@@ -673,3 +673,19 @@ fn jobs_are_discoverable_by_id_with_their_timeline_and_scrubbed_output() {
         0
     );
 }
+
+#[test]
+fn a_verified_personal_turn_can_warm_only_a_readable_chat() {
+    let place = Place::new("warm-by-turn");
+    let at = scene(&place);
+    let target = at.host.new_agent("Ready");
+    let answer = at.said(&place, &["pod-admin", "agent", "warm", &target]);
+    assert_eq!(answer["ok"], true);
+    let log = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(log["actions"][0]["action"], "agent warm");
+    let (private, _) = at.private(&place);
+    assert_ne!(
+        at.tool(&place, &["pod-admin", "agent", "warm", &private]).0,
+        0
+    );
+}

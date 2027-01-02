@@ -20,7 +20,8 @@ mod org;
 mod queue;
 
 /// The commands of this file, as they are typed.
-const COMMANDS: [&str; 30] = [
+const COMMANDS: [&str; 31] = [
+    "agent warm",
     "agent branch",
     "agent rename",
     "agent mute",
@@ -297,6 +298,13 @@ fn asked(command: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, 
 
 fn agent(verb: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, String> {
     match verb {
+        "warm" => {
+            let parsed = parse(rest, &[], &[], &["session"])?;
+            Ok(Ask::post(
+                format!("/agents/{}/warm", path_segment(&parsed.positional[0])),
+                json!({}),
+            ))
+        }
         "branch" => {
             let valued = ["--message", "--name"];
             let parsed = parse(rest, &valued, &["--full-history"], &["[session]"])?;
