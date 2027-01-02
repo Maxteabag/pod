@@ -53,9 +53,6 @@ pub(super) fn is_press(action: &str) -> bool {
 /// says and without what was typed there.
 pub(super) fn without_words(mut command: Value) -> Value {
     let presses = command["action"].as_str().is_some_and(is_press);
-    if let Some(command) = command.as_object_mut() {
-        command.shift_remove("withheld");
-    }
     if let Some(result) = command.get_mut("result").and_then(Value::as_object_mut) {
         if presses {
             // An app's own words for what went wrong can name the row.

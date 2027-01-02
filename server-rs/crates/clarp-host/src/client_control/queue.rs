@@ -177,7 +177,11 @@ fn carries_private(command: &Value) -> bool {
         .any(|&key| !command["params"][key].is_null())
 }
 
+/// Whose chats an app keeps from the caller is for that app alone.
 fn public(mut command: Value) -> Value {
+    if let Some(command) = command.as_object_mut() {
+        command.shift_remove("withheld");
+    }
     let keys = private_fields(command["action"].as_str().unwrap_or_default());
     if !keys.is_empty() {
         for field in ["params", "result"] {
@@ -513,11 +517,7 @@ async fn enqueue(
         } else if legacy {
             app.hub.ephemeral(event, now);
         }
-        let mut command = public(command);
-        if let Some(command) = command.as_object_mut() {
-            command.shift_remove("withheld");
-        }
-        pending.push((command, rx));
+        pending.push((public(command), rx));
     }
     if until.is_some() {
         // Also where nobody waits for it, and where whoever did has gone.
