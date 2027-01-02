@@ -605,3 +605,68 @@ fn a_personal_turn_manages_another_chats_queue_with_its_name_in_the_history() {
         0
     );
 }
+
+#[test]
+fn jobs_are_discoverable_by_id_with_their_timeline_and_scrubbed_output() {
+    let place = Place::new("jobs-admin");
+    let at = scene(&place);
+    let worker = at.host.new_agent("Builder");
+    let bg = |args: &[&str]| {
+        let (code, out, err) = tool(
+            &at.host,
+            &place.root,
+            None,
+            &[&["pod-agent-bg", worker.as_str()][..], args].concat(),
+        );
+        assert_eq!(code, 0, "{err}");
+        out.trim().to_string()
+    };
+    let handle = bg(&["job-upsert", "compile", "test", "Build"]);
+    let log = place.root.join("work/build.log");
+    std::fs::write(&log, "starting\npassword=example-only\nfinished\n").unwrap();
+    bg(&["job-log", &handle, log.to_str().unwrap()]);
+    let jobs = |args: &[&str]| at.said(&place, &[&["pod-admin", "jobs"][..], args].concat());
+    let listed = jobs(&["list"]);
+    assert!(
+        listed["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["job_id"] == "compile" && r["session"] == worker)
+    );
+    bg(&["job-finish", &handle]);
+    assert_eq!(jobs(&["show", "compile"])["job"]["is_terminal"], true);
+    assert!(
+        !jobs(&["timeline", "compile"])["timeline"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let output = jobs(&["log", "compile"]);
+    let text = output["log"]["text"].as_str().unwrap();
+    assert!(
+        text.contains("finished") && !text.contains("example-only"),
+        "{output}"
+    );
+    let (private, _) = at.private(&place);
+    let (exit, _, _) = tool(
+        &at.host,
+        &place.root,
+        None,
+        &[
+            "pod-agent-bg",
+            &private,
+            "job-upsert",
+            "exclusive",
+            "test",
+            "Confidential",
+        ],
+    );
+    assert_eq!(exit, 0);
+    assert!(!jobs(&["list"]).to_string().contains("Confidential"));
+    assert_ne!(
+        at.tool(&place, &["pod-admin", "jobs", "log", "exclusive"])
+            .0,
+        0
+    );
+}

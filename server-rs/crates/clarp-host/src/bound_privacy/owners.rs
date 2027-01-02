@@ -81,7 +81,8 @@ pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader) -> Option<ToolAnswer
         ["call", verb, ..] => !verb.starts_with("ring") && !help(verb) && *verb != "status",
         ["janitor", verb, ..] => !help(verb) && !["list", "templates"].contains(verb),
         [
-            "queue" | "accounts" | "backup" | "controller-action" | "intention" | "oracle" | "pair",
+            "jobs" | "queue" | "accounts" | "backup" | "controller-action" | "intention" | "oracle"
+            | "pair",
             verb,
             ..,
         ] => !help(verb),
