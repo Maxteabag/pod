@@ -528,12 +528,23 @@ trait Ends {
 
 impl Ends for Command {
     fn ended(&mut self) -> std::process::Output {
-        let mut child = self
-            .stdin(Stdio::null())
+        self.stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::piped());
+        // A program that a test has just written is held for a moment by whatever another test
+        // started while it was being written, and cannot be run until then.
+        let mut tries = 0;
+        let mut child = loop {
+            match self.spawn() {
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 100 =>
+                {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                started => break started.unwrap(),
+            }
+        };
         let (mut out, mut err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
         let printed = std::thread::spawn(move || {
             let mut all = Vec::new();
