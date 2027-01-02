@@ -120,6 +120,23 @@ pub enum Change {
     },
     /// Have a phone or computer that an agent paired be one of the user's own. A no disconnects it.
     Device { device_id: String },
+    /// Have the recording of a call at an organization, or the text of it, be deleted for both who
+    /// were in it. `with`: the other one of them, as the card said.
+    Call {
+        org_id: String,
+        call_id: String,
+        part: CallPart,
+        #[serde(default)]
+        with: String,
+    },
+}
+
+/// What is left of a call once it is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallPart {
+    Recording,
+    Text,
 }
 
 /// The picture that others are to see of the owner.

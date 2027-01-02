@@ -498,6 +498,7 @@ async fn apply(app: &App, asked: &Asked) {
         | Change::Share { .. }
         | Change::Unshare { .. }
         | Change::Removal { .. }
+        | Change::Call { .. }
         | Change::Profile { .. } => {
             let (app, asked) = (app.clone(), asked.clone());
             tokio::spawn(async move { crate::org::ask::approved(&app, &asked).await });

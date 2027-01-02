@@ -409,6 +409,8 @@ pub(super) enum News {
     Message { room_id: String, seq: u64 },
     /// What was said in a call can be read.
     Transcript { room_id: String, call_id: String },
+    /// What was said in a call can be heard, and nobody has written it down.
+    Recording { room_id: String, call_id: String },
 }
 
 impl News {
@@ -447,6 +449,10 @@ impl News {
                     call_id: plain("call_id")?,
                 }
             }
+            "call_updated" if data["transcript_state"] == "none" => Self::Recording {
+                room_id: plain("room_id")?,
+                call_id: plain("call_id")?,
+            },
             _ => return None,
         })
     }
@@ -573,5 +579,10 @@ mod tests {
         ] {
             assert_eq!(call(state.clone()), None, "{state}");
         }
+        let recorded = News::Recording {
+            room_id: "room-1".into(),
+            call_id: "call-1".into(),
+        };
+        assert_eq!(call(json!("none")), Some(recorded));
     }
 }

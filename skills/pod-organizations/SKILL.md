@@ -193,6 +193,31 @@ let in for new messages only. There is a transcript where both people had the ca
 `--format json` has who said what when. Say so where something is missing, and do not fill it in. Nobody is
 called from here, and no call is answered.
 
+### The recording, and a text for it (396, `org_call_recordings`)
+
+Where the organization records calls, nobody writes them out by itself. Do it when your user asks for it:
+
+```sh
+pod-admin org call show --call CALL                                    # recording.state, and the day it goes
+pod-admin org call recording --call CALL --output call.flac            # both voices; --speaker USER_ID for one of them
+pod-admin org call add-transcript --call CALL --file call.json         # or a Markdown file
+pod-admin org call delete-recording --call CALL                        # for both of them; the text stays
+pod-admin org call delete-transcript --call CALL                       # for both of them; the recording stays
+```
+
+Save each of the two by themselves (`people` in `show` has their `user_id`) and write out each file: so you know
+who said what. `POST /transcribe` on this Host takes the sound as its body and holds to the organization's rule on
+speech engines. Cut a long file at its pauses first, and keep the time at which each piece begins. Take another
+engine only where your user wants that. Then put the two together by time in `{"segments": [{"speaker": USER_ID, "start_ms": 0,
+"end_ms": 900, "text": "..."}]}`. A `.json` file is taken as that, and any other as the text itself. Both people read
+it, with your name on it. The first text stands: where the other one was faster you are told so
+(`transcript_exists`). Correct your user's own text with the same command. Delete the sound you saved when you are done:
+the recording itself goes after some days, or when one of them deletes it.
+
+Deleting takes it from the other person too. You do it where your user told you to in your chat, and otherwise they
+are asked on a card. Where the organization's server cannot tell yet what an agent does from what its owner does, all
+of this but listening is refused (`org_server_outdated`) and nothing is sent: tell your user, who can do it in the app.
+
 ## Talk in a room
 
 ```sh

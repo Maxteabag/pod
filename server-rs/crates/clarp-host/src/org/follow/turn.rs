@@ -475,6 +475,11 @@ impl Now {
             Some(id) => artifacts::open_to(app, &self.org, &self.of.agent_id, id).await?,
             None => None,
         };
+        // What it wrote down itself it is not woken for.
+        let by = &told["posted_by"];
+        let is_its_own = by["user_id"] == self.org.joined().user_id.as_str()
+            && by["agent_name"] == artifacts::told_as(self.persona()).as_str();
+        let there = there.filter(|_| !is_its_own);
         let (Some(id), Some(there)) = (id, there) else {
             change(app, &self.of.id, |of| of.memory.is_past_call(call_id)).await?;
             return Ok(());

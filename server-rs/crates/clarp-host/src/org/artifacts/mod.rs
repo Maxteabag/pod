@@ -305,7 +305,7 @@ pub(super) async fn heard(app: &App, org: &Arc<Membership>, news: &News) {
     let (id, revision) = match news {
         News::Artifact { id, revision, .. } => (id, *revision),
         News::Access { id } | News::Gone { id } => (id, ANY),
-        News::Message { .. } | News::Transcript { .. } => return,
+        News::Message { .. } | News::Transcript { .. } | News::Recording { .. } => return,
     };
     let org_id = org.org_id();
     let desk = app.org.desk();

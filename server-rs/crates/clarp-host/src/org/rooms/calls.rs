@@ -1,5 +1,5 @@
-//! The calls of a chat between two people, and what was said in them where both had it written
-//! down.
+//! The calls of a chat between two people, and what is left of them: what was recorded where both
+//! wanted that ([`recording`]), and what was written down of it.
 //!
 //! A computer hears of a call once it is over, and of none from before an agent of its came into
 //! the chat. Which of its agents that was the organization's server does not know: here an agent is
@@ -19,8 +19,12 @@ use crate::org::routes::{beside, by_others, only, org_of, queried};
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
 
+mod recording;
+
+pub(in crate::org) use recording::deleted;
+
 /// What is told of a call, and of somebody in it. How it was rung and carried is not.
-const TOLD: [&str; 13] = [
+const TOLD: [&str; 16] = [
     "call_id",
     "room_id",
     "media",
@@ -34,6 +38,9 @@ const TOLD: [&str; 13] = [
     "transcript_state",
     "transcript_detail",
     "transcript_artifact_id",
+    "transcript_posted_by",
+    "recorded",
+    "recording",
 ];
 const OF_SOMEBODY: [&str; 5] = ["user_id", "display_name", "joined_at", "left_at", "consent"];
 
@@ -41,7 +48,7 @@ pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/orgs/{org_id}/rooms/{room_id}/calls", get(list))
         .route("/orgs/{org_id}/calls/{call_id}", get(one))
-        .route("/orgs/{org_id}/calls/{call_id}/transcript", get(transcript))
+        .merge(recording::routes())
 }
 
 fn of_it(of: &Value, names: &[&str]) -> Value {
@@ -186,7 +193,8 @@ async fn one(
 }
 
 /// `GET /orgs/{org_id}/calls/{call_id}/transcript?format=md|json`: what was said in a call, as one
-/// text, or piece by piece with who said it and when.
+/// text, or piece by piece with who said it and when, and who wrote that down. One that was added as
+/// one text has no pieces.
 async fn transcript(
     State(app): State<App>,
     Path((org_id, call_id)): Path<(String, String)>,
@@ -214,6 +222,9 @@ async fn transcript(
             "started_at",
             "duration_ms",
             "speakers",
+            "posted_by",
+            "posted_at",
+            "updated_at",
         ];
         let mut said = of_it(&read, &about);
         if in_pieces {

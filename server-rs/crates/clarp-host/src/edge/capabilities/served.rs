@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // The recording of an organization's call, and a text that its people add to it.
+    ("org_call_recordings", 396),
     // The user says once that a device which an agent paired is theirs.
     ("paired_device_confirm", 395),
     // `by_agent` and `turn` on every command to an app: who has it done, by name, and whether the

@@ -2,6 +2,7 @@
 //! they let into it, and the transcripts of calls.
 
 use super::artifacts::{By, To};
+use super::routes::recordings::Recording;
 use super::*;
 
 /// An agent that one of the two let in, as it runs on this Host of theirs.
@@ -36,13 +37,16 @@ pub(super) struct Since {
 
 /// A call that is over.
 pub(super) struct Call {
-    room: String,
+    pub(super) room: String,
     /// Who called, and who was called.
-    people: Vec<String>,
+    pub(super) people: Vec<String>,
     /// When it was, by the server's clock.
     at: i64,
     /// What was written down of it: the artifact, and whether that is all that was said.
-    transcript: Option<(String, String)>,
+    pub(super) transcript: Option<(String, String)>,
+    pub(super) recording: Option<Recording>,
+    /// Who wrote it down, and the agent that did it for them.
+    pub(super) posted_by: Option<(String, Option<String>)>,
 }
 
 impl State {
@@ -334,7 +338,7 @@ impl State {
     }
 
     /// A call, where whoever asks may enter its chat, and it was not before what they see of that.
-    fn known_call(&self, by: By<'_>, call_id: &str) -> Result<&Call, Refused> {
+    pub(super) fn known_call(&self, by: By<'_>, call_id: &str) -> Result<&Call, Refused> {
         let unknown = || refused(404, "call_not_found");
         let call = self.calls.get(call_id).ok_or_else(unknown)?;
         let since = self.since(by, &call.room)?;
@@ -365,7 +369,7 @@ impl State {
     }
 
     fn call_row(&self, id: &str, call: &Call) -> Value {
-        let was_answered = call.transcript.is_some();
+        let was_answered = call.transcript.is_some() || call.recording.is_some();
         let when = |at: i64| was_answered.then_some(at);
         let one = |id: &String| {
             json!({
@@ -377,7 +381,7 @@ impl State {
         };
         let there = call.transcript.as_ref();
         let kept = there.is_some_and(|(artifact, _)| self.artifacts.contains_key(artifact));
-        json!({
+        let mut row = json!({
             "call_id": id, "org_id": self.org_id, "room_id": call.room, "media": "audio",
             "state": if was_answered { "ended" } else { "missed" },
             "end_reason": if was_answered { "hangup" } else { "no_answer" }, "ring": false,
@@ -387,6 +391,7 @@ impl State {
             "people": call.people.iter().map(one).collect::<Vec<_>>(),
             "transcription": { "available": true, "reason": null, "locality": "local" },
             "transcript_state": match there {
+                None if call.recording.is_some() => "none",
                 None => "off",
                 Some(_) if !kept => "deleted",
                 Some((_, state)) => state,
@@ -394,7 +399,45 @@ impl State {
             "transcript_detail": null,
             "transcript_artifact_id": there.filter(|_| kept).map(|(artifact, _)| artifact),
             "revision": 9,
-        })
+        });
+        let more = self.says_of_it(call.recording.as_ref(), call.posted_by.as_ref());
+        row.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        row
+    }
+
+    /// A call that is over, of these two in this room.
+    pub(super) fn a_call(
+        &mut self,
+        room_id: &str,
+        two: &[&str],
+        recording: Option<Recording>,
+    ) -> String {
+        let call = Call {
+            room: room_id.to_owned(),
+            people: two.iter().map(ToString::to_string).collect(),
+            at: now_ms(),
+            transcript: None,
+            recording,
+            posted_by: None,
+        };
+        let id = random("call_");
+        self.calls.insert(id.clone(), call);
+        id
+    }
+
+    /// Both of them, and their Hosts, hear how this call stands.
+    pub(super) fn call_changed(&mut self, id: &str) {
+        let call = &self.calls[id];
+        let (room, row) = (call.room.clone(), self.call_row(id, call));
+        let data = json!({
+            "org_id": self.org_id, "room_id": room, "call_id": id, "state": "ended",
+            "media": "audio", "caller_user_id": call.people[0], "expires_at": now_ms(),
+            "transcript_state": row["transcript_state"], "revision": 9,
+        });
+        let people = self.in_room(&room);
+        self.tells("call_updated", data, people);
     }
 
     pub(super) fn transcript(&self, by: By<'_>, call_id: &str) -> Result<Value, Refused> {
@@ -415,12 +458,25 @@ impl State {
                 "language": "en", "text": line,
             })
         });
-        Ok(json!({
+        let mut said = json!({
             "schema": "pod.call-transcript/1", "call_id": call_id, "room_id": call.room,
             "artifact_id": artifact, "state": state, "started_at": call.at,
             "duration_ms": 60_000, "speakers": speakers, "segments": segments.collect::<Vec<_>>(),
-            "gaps": [], "engine": { "model": "test", "locality": "local" },
-        }))
+            "gaps": [],
+        });
+        let by = match self.before_recordings {
+            true => json!({ "engine": { "model": "example", "locality": "local" } }),
+            false => json!({
+                "posted_at": call.at, "updated_at": call.at,
+                "posted_by": call.posted_by.as_ref().map(|(person, agent)| json!({
+                    "user_id": person, "display_name": self.people[person].name, "agent_name": agent,
+                })),
+            }),
+        };
+        if let (Some(said), Value::Object(by)) = (said.as_object_mut(), by) {
+            said.extend(by);
+        }
+        Ok(said)
     }
 }
 
@@ -508,14 +564,9 @@ impl OrgServer {
     ) -> (String, String) {
         let mut state = self.state();
         let artifact = state.transcript_of(room_id, speakers[0], text);
-        let call = Call {
-            room: room_id.to_owned(),
-            people: speakers.iter().map(ToString::to_string).collect(),
-            at: now_ms(),
-            transcript: Some((artifact.clone(), transcript.to_owned())),
-        };
-        let call_id = random("call_");
-        state.calls.insert(call_id.clone(), call);
+        let call_id = state.a_call(room_id, speakers, None);
+        let there = Some((artifact.clone(), transcript.to_owned()));
+        state.calls.get_mut(&call_id).unwrap().transcript = there;
         let data = json!({
             "org_id": state.org_id, "room_id": room_id, "call_id": call_id, "state": "ended",
             "media": "audio", "caller_user_id": speakers[0], "expires_at": now_ms(),
@@ -547,14 +598,6 @@ impl OrgServer {
 
     /// The first of these called the other one, who did not answer. Answers the call's id.
     pub fn missed(&self, room_id: &str, people: [&str; 2]) -> String {
-        let call = Call {
-            room: room_id.to_owned(),
-            people: people.map(str::to_owned).into(),
-            at: now_ms(),
-            transcript: None,
-        };
-        let id = random("call_");
-        self.state().calls.insert(id.clone(), call);
-        id
+        self.state().a_call(room_id, &people, None)
     }
 }

@@ -38,6 +38,32 @@ fn a_refusal_keeps_its_code_and_everything_that_is_told_with_it() {
     }
 }
 
+/// Without its name, and at a server that does not ask for it, what an agent does would pass for its
+/// owner's own act.
+#[test]
+fn an_agent_is_named_there_whatever_letters_its_name_has() {
+    let told = |can: &Value, name: &str| {
+        let server = Server::new(BASE, "").for_its_owner(&Card::of(can), name, true);
+        server.map(|server| server.by).map_err(|why| why.code)
+    };
+    let can = json!({ "capabilities": ["acts_by_agent"] });
+    for (name, sent) in [
+        ("agent-alice", "agent-alice"),
+        ("Åse", "%C3%85se"),
+        ("100% Åse", "100%25%20%C3%85se"),
+    ] {
+        let sent = HeaderValue::from_static(sent);
+        let by = Some((sent, HeaderValue::from_static("owner")));
+        assert_eq!(told(&can, name), Ok(by));
+    }
+    let refused = |why: &str| Err(why.to_owned());
+    assert_eq!(told(&can, " "), refused("agent_name_required"));
+    assert_eq!(
+        told(&json!({}), "agent-alice"),
+        refused("org_server_outdated")
+    );
+}
+
 /// A server that tells what it can do, and breaks off at every other request.
 fn breaks_off() -> String {
     let listens = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -349,6 +375,10 @@ async fn the_stand_in_tells_of_people_and_of_what_two_of_them_have_as_the_contra
         return;
     }
     let org = OrgServer::start("org-alpha");
+    // The examples may be of a server that recorded no calls yet.
+    if recorded["calls-host"]["response"]["body"]["calls"][0]["recorded"].is_null() {
+        org.before_recordings();
+    }
     for (who, role) in [("alice", "member"), ("bob", "member"), ("dave", "guest")] {
         org.person(who, role);
     }

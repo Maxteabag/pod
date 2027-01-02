@@ -4,6 +4,8 @@
 mod artifact_routes;
 #[path = "server_people_routes.rs"]
 mod people_routes;
+#[path = "server_recordings.rs"]
+pub(super) mod recordings;
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -22,7 +24,8 @@ use serde_json::{Value, json};
 
 use super::artifacts::By;
 use super::{
-    Invitation, Received, Refused, SignIn, State, Told, World, artifacts, named, random, refused,
+    Invitation, Received, Refused, SignIn, State, Told, World, artifacts, named, now_ms, random,
+    refused,
 };
 
 type Answer = Result<Response, Refused>;
@@ -59,6 +62,7 @@ pub(super) fn served(world: Arc<World>) -> Router {
         )
         .merge(people_routes::routes())
         .merge(artifact_routes::routes())
+        .merge(recordings::routes())
         .layer(middleware::from_fn_with_state(world.clone(), kept))
         .layer(DefaultBodyLimit::disable())
         .with_state(world)
@@ -82,6 +86,8 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
             path: parts.uri.to_string(),
             by: by.unwrap_or_default(),
             body: String::from_utf8_lossy(&bytes).into_owned(),
+            agent: recordings::agent_of(&parts.headers),
+            turn: recordings::header_of(&parts.headers, "pod-turn"),
         });
         gone(&state)
     };

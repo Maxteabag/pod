@@ -26,7 +26,7 @@ mod follow;
 mod people;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 51] = [
+pub(super) const COMMANDS: [&str; 55] = [
     "org list",
     "org join",
     "org leave",
@@ -63,7 +63,11 @@ pub(super) const COMMANDS: [&str; 51] = [
     "org dm resume",
     "org call list",
     "org call show",
+    "org call recording",
     "org call transcript",
+    "org call add-transcript",
+    "org call delete-recording",
+    "org call delete-transcript",
     "org artifact list",
     "org artifact show",
     "org artifact create",
@@ -231,6 +235,7 @@ pub(super) fn more(
     let done = (200..300).contains(&status);
     match command {
         "org artifact download" if done => Some(artifact::to_save(rest, address, answer)),
+        "org call recording" if done => Some(people::to_save(rest, address, answer)),
         "org watch" if done => Some(follow::watched(rest, waited(app, call), answer)),
         "org watch" => follow::tries_again(rest, waited(app, call), status),
         // There are cases that no model was asked about yet.

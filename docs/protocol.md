@@ -4696,7 +4696,8 @@ is not known which), `org.ask.after_change` (`agent`, `org`, `artifact`) and `or
 `org`). One about [a link](#sharing-with-a-link-share_links) is `link.ask` (`asker`, `artifact`, `to`:
 whom it is for in the agent's words, or empty), and one about [a device that an agent
 paired](#a-device-that-an-agent-paired) is `device.confirm` (`device`, and `agent`, which is null where it is not
-known).
+known). `org.ask.delete_recording` and `org.ask.delete_transcript` (`asker`, `person`: whom the call was with,
+and `at`) are about what is left of a call.
 
 An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
 list or a search, in `GET /attention`, and in the answer to what it does with it. There `title`,
@@ -6196,6 +6197,26 @@ its `history` is `new`. No Host calls anybody, answers, or hears that it rings.
   `{org_id, call_id, room_id, artifact_id, state, started_at, duration_ms, speakers, content}`, with `content` in
   Markdown. With `json` it has `segments` `[{speaker, start_ms, end_ms, language, text}]` and `gaps` in its place.
   `state` is `ready`, or `partial` where some of it is missing.
+- **The recording** (feature `org_call_recordings`, contract 396; where the organization's server says
+  `call_recordings` on its card, otherwise `409 org_server_outdated`). A call where both wanted it is recorded there,
+  and nobody writes it out by itself. The `call` has `recorded`, `recording` (`null`, or `{state, expires_at,
+  size_bytes, deleted_by, gaps}` with `state` `processing`, `ready`, `deleted` or `failed`) and
+  `transcript_posted_by` (`{user_id, agent_name}`). `expires_at` is the day it goes: take it from there.
+  `GET /orgs/{org_id}/calls/{call_id}/recording?speaker=USER` gives the sound as it comes from the organization,
+  `audio/flac`, both of them in one or one of them alone, and takes `Range`, `If-Range`, `If-None-Match` and `HEAD`.
+  The Host keeps no copy of it, and neither should an app once the recording is gone. `409 recording_processing`, `404
+  recording_not_found`, `410 recording_deleted`.
+- **A text for it.** `PUT …/calls/{call_id}/transcript` with `{text}` (Markdown) or `{segments: [{speaker, start_ms,
+  end_ms, language?, text}]}` adds one: `{ok, org_id, call, taken_out}`. Keys go out of it as out of everything that
+  leaves this computer, and contact details as the organization has it. The first text stands: `409 transcript_exists`
+  has `posted_by`. Whoever added it corrects it in the same way. An agent needs no more for this than to read the chat.
+- **Taking it away.** `DELETE …/recording` and `DELETE …/transcript`, each for both people, and the other one stays. An
+  agent does it in a turn of its owner's own, and otherwise asks them on a card (`asked`, with `deleted: false`;
+  `said.key` `org.ask.delete_recording` or `org.ask.delete_transcript`). The owner does it in the organization's own
+  app: from here it is `403 person_required`.
+- What an agent does of this stands at the organization under its name. A server that does not say `acts_by_agent`
+  would take it for the owner's own act, so it is asked for nothing then (`409 org_server_outdated`), and neither is
+  any where this computer does not know which agent asks (`409 agent_name_required`).
 
 Refusals: `400 session_required`, `400 text_required`, `400 invalid_peer`, `400 invalid_paging`, `400
 invalid_history`, `400 invalid_display_name`, `400 invalid_bio`, `403 agent_seat_required`, `403 guest_forbidden`,

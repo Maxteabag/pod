@@ -12,6 +12,7 @@ mod older;
 mod places;
 mod printed;
 mod record;
+mod recordings;
 mod refused;
 mod shield;
 mod two;

@@ -239,10 +239,14 @@ org dm invite	--org --room --session --wake --handles --brief --history	usage: p
 org dm remove	--org --room --session	usage: pod-admin org dm remove [-h] [--org ORG] --room ROOM [--session SESSION]   (an agent of this computer leaves the chat, or asks to come into it no more)
 org dm stop	--org --room	usage: pod-admin org dm stop [-h] [--org ORG] --room ROOM [--here]
 org dm resume	--org --room	usage: pod-admin org dm resume [-h] [--org ORG] --room ROOM [--here]   (without --here only a person can, in an app)
-org call		usage: pod-admin org call [-h] {list,show,transcript} ...
+org call		usage: pod-admin org call [-h] {list,show,recording,transcript,add-transcript,delete-recording,delete-transcript} ...
 org call list	--org --room --before --limit	usage: pod-admin org call list [-h] [--org ORG] --room ROOM [--before CALL] [--limit N]   (the calls of a chat that are over, the latest first; --before is the next_before of the last answer)
 org call show	--org --room --call	usage: pod-admin org call show [-h] [--org ORG] --call CALL [--room ROOM]
+org call recording	--org --call --output --speaker	usage: pod-admin org call recording [-h] [--org ORG] --call CALL --output FILE [--speaker USER] [--force]   (saves the sound of a call as a .flac file: both of them, or one of them alone)
 org call transcript	--org --call --format	usage: pod-admin org call transcript [-h] [--org ORG] --call CALL [--format {md,json}]   (json is piece by piece, with who said it and when)
+org call add-transcript	--org --call --file	usage: pod-admin org call add-transcript [-h] [--org ORG] --call CALL --file FILE   (adds what was said, or corrects what your owner added: Markdown, or a .json file with segments as --format json prints them)
+org call delete-recording	--org --call	usage: pod-admin org call delete-recording [-h] [--org ORG] --call CALL   (for both of them; the text stays)
+org call delete-transcript	--org --call	usage: pod-admin org call delete-transcript [-h] [--org ORG] --call CALL   (for both of them; the recording stays)
 org artifact		usage: pod-admin org artifact [-h] {list,show,create,update,revisions,restore,download,sharing,share,unshare,sync,discard} ...
 org artifact list	--org --query --scope --kind	usage: pod-admin org artifact list [-h] [--org ORG] [--query WORDS] [--scope {private,org,group:SLUG,room:ROOM}] [--kind KIND]   (an agent that works for the owner alone finds what is published for everybody or a group, and reads it with show and download, where org settings says so)
 org artifact show	--org --revision	usage: pod-admin org artifact show [-h] [--org ORG] [--revision N] org_artifact_id

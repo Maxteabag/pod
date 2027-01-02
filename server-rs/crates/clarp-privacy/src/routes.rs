@@ -56,6 +56,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/orgs/{org_id}/rooms/{room_id}/history", Rows),
     ("/orgs/{org_id}/rooms/{room_id}/calls", Rows),
     ("/orgs/{org_id}/calls/{call_id}", Rows),
+    ("/orgs/{org_id}/calls/{call_id}/recording", Rows),
     ("/orgs/{org_id}/calls/{call_id}/transcript", Rows),
     ("/orgs/{org_id}/dms", Rows),
     ("/orgs/{org_id}/artifacts", Rows),

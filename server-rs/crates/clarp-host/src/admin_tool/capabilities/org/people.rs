@@ -14,6 +14,7 @@ use super::artifact::kind_of;
 use super::{Caller, given, lists, needed, numbers, org_of, terms};
 use crate::artifact_tool::{Parsed, parse};
 use crate::edge::path_segment;
+use crate::tools::{Save, Saved, ToolAnswer};
 
 /// What an option gives, as it stands in an address.
 fn named(parsed: &Parsed, option: &str) -> Result<String, String> {
@@ -225,13 +226,53 @@ fn file(path: &str, caller: &Caller<'_>) -> Result<Value, String> {
 
 // ---- calls -------------------------------------------------------------------------------------
 
+/// What a call's recording is saved with.
+fn recording(rest: &[String]) -> Result<Parsed, String> {
+    let valued = ["--org", "--call", "--output", "--speaker"];
+    let parsed = parse(rest, &valued, &["--force"], &[])?;
+    if needed(&parsed, "--output")? == "-" {
+        return Err("argument --output: name a file".to_owned());
+    }
+    Ok(parsed)
+}
+
+/// What was said in a call, as a file has it: Markdown, or piece by piece in JSON as
+/// `org call transcript --format json` prints it.
+fn written_down(path: &str, caller: &Caller<'_>) -> Result<Value, String> {
+    let text = (caller.file)(path)?;
+    let is_json = Path::new(path)
+        .extension()
+        .is_some_and(|kind| kind == "json");
+    if !is_json {
+        return Ok(json!({ "text": text }));
+    }
+    let read: Value =
+        serde_json::from_str(&text).map_err(|why| format!("argument --file: {path}: {why}"))?;
+    let pieces = match read {
+        Value::Array(_) => read,
+        mut read => read["segments"].take(),
+    };
+    if !pieces.is_array() {
+        return Err(format!(
+            "argument --file: {path} has no segments. Give a list of {{speaker, start_ms, end_ms, \
+             text}}, or the text itself in a file that is no .json."
+        ));
+    }
+    Ok(json!({ "segments": pieces }))
+}
+
 pub(super) fn call(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
     let valued: &[&str] = match verb {
         "list" => &["--org", "--room", "--before", "--limit"],
         "show" => &["--org", "--room", "--call"],
+        "add-transcript" => &["--org", "--call", "--file"],
+        "delete-recording" | "delete-transcript" => &["--org", "--call"],
         _ => &["--org", "--call", "--format"],
     };
-    let parsed = parse(rest, valued, &[], &[])?;
+    let parsed = match verb {
+        "recording" => recording(rest)?,
+        _ => parse(rest, valued, &[], &[])?,
+    };
     if verb == "list" {
         let path = format!("{}/calls", room_of(&parsed, caller)?);
         return paged(
@@ -243,8 +284,18 @@ pub(super) fn call(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<A
     }
     let calls = format!("/orgs/{}/calls", org_of(&parsed, caller)?);
     let one = format!("{calls}/{}", named(&parsed, "--call")?);
-    if verb == "show" {
-        return paged(&parsed, &one, &[("room_id", "--room")], &[]);
+    match verb {
+        "show" => return paged(&parsed, &one, &[("room_id", "--room")], &[]),
+        // Whether there is one the call says. The file is fetched after that ([`to_save`]).
+        "recording" => return Ok(Ask::get(one)),
+        "add-transcript" => {
+            let text = written_down(needed(&parsed, "--file")?, caller)?;
+            let path = format!("{one}/transcript");
+            return Ok(Ask::with(Method::PUT, path, text));
+        }
+        "delete-recording" => return Ok(Ask::delete(format!("{one}/recording"))),
+        "delete-transcript" => return Ok(Ask::delete(format!("{one}/transcript"))),
+        _ => {}
     }
     parsed.choice("--format", &["md", "json"], "md")?;
     paged(
@@ -253,6 +304,45 @@ pub(super) fn call(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<A
         &[("format", "--format")],
         &[],
     )
+}
+
+/// What the tool saves of the call at this address: its recording comes from the organization as it
+/// is written, and no copy of it stays with the Host.
+pub(super) fn to_save(rest: &[String], address: &str, answer: &Value) -> ToolAnswer {
+    let refused = |why: &str| ToolAnswer::said(1, format!("pod-admin org call recording: {why}"));
+    let parsed = match recording(rest) {
+        Ok(parsed) => parsed,
+        Err(why) => return refused(&why),
+    };
+    let call = &answer["call"];
+    let is_ready = call["recording"]["state"] == "ready";
+    if !is_ready {
+        return refused(match call["recording"]["state"].as_str() {
+            Some("processing") => "it is not ready yet. Try again in a moment.",
+            Some("deleted") => "it was deleted.",
+            Some("failed") => "there is none: it could not be saved.",
+            _ if call.get("recording").is_none() => {
+                "this organization's server needs an update before calls are recorded."
+            }
+            _ => "nothing was recorded of this call.",
+        });
+    }
+    let speaker = [("speaker", parsed.option("--speaker"))];
+    let file = Saved {
+        media_id: call["call_id"].as_str().unwrap_or_default().to_owned(),
+        path: queried(&format!("{address}/recording"), &speaker),
+        given_on: true,
+    };
+    ToolAnswer {
+        save: Some(Box::new(Save {
+            output: parsed.option("--output").unwrap_or_default().to_owned(),
+            folder: false,
+            force: parsed.flags.contains("--force"),
+            files: vec![file],
+            note: String::new(),
+        })),
+        ..refused("this tool is older than its Host and cannot save files. Nothing was saved.")
+    }
 }
 
 #[cfg(test)]

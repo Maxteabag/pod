@@ -15,6 +15,8 @@ const NOW: Card = Card {
     seat_requests: true,
     people: true,
     calls: true,
+    call_recordings: false,
+    acts_by_agent: false,
     media_bytes: 1024,
     bio_chars: 280,
     agent_working: true,

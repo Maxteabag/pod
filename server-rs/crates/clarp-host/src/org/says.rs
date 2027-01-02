@@ -7,11 +7,13 @@
 //! (feature `host_words`, as `docs/turn-errors.md` has it for a turn that failed).
 
 mod asked;
+mod calls;
 mod from_there;
 mod handed_on;
 
 use clarp_kernel::turn_error::Said;
 use clarp_org::plain_name;
+use clarp_privacy::policy::CallPart;
 use serde_json::{Value, json};
 
 use super::rooms::End;
@@ -20,6 +22,7 @@ pub(crate) use asked::{
     People, Person, Pictured, Place, Profile, Readers, alike, changes_profile, changes_readers,
     changes_readers_by_name, does_without, ends_sharing, moves, named, reads, removes,
 };
+pub(crate) use calls::deletes_of_a_call;
 pub(crate) use from_there::{Came, CameUp, LOOK_TWICE, Somebody, came_up, everybody};
 pub(crate) use handed_on::HandedOn;
 
@@ -202,6 +205,8 @@ pub(crate) enum Approved {
     Profile { org: Option<String> },
     /// That an agent works for somebody else.
     Move { agent: String, to: Place },
+    /// That this of a call with somebody is there no more.
+    OfACall { part: CallPart, with: String },
 }
 
 impl Approved {
@@ -261,6 +266,14 @@ impl Approved {
                         format!("having {agent} work {}", works.en),
                         format!("å la {agent} arbeide {}", works.nb),
                     ),
+                )
+            }
+            Self::OfACall { part, with } => {
+                let it = calls::deleting(*part, with);
+                (
+                    ["org.call_not_done", "org.call_not_done"],
+                    json!({ "person": name(a_name(with)) }),
+                    Said::new(format!("deleting {}", it.en), format!("å slette {}", it.nb)),
                 )
             }
         };

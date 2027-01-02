@@ -36,6 +36,7 @@ use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(super) use calls::deleted as deleted_of_a_call;
 pub(super) use ended::End;
 pub(super) use limit::allows_more;
 pub(super) use post::Post;

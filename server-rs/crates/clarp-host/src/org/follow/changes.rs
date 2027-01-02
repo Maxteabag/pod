@@ -148,9 +148,9 @@ impl Watched<'_> {
         let mut open: BTreeMap<&str, bool> = BTreeMap::new();
         for one in heard {
             let is_for = match &one.news {
-                News::Message { room_id, .. } | News::Transcript { room_id, .. } => {
-                    self.hears(room_id).await?
-                }
+                News::Message { room_id, .. }
+                | News::Transcript { room_id, .. }
+                | News::Recording { room_id, .. } => self.hears(room_id).await?,
                 News::Gone { id } => self.had(id, one).await?,
                 News::Artifact { id, .. } | News::Access { id } => match open.get(id.as_str()) {
                     Some(known) => *known,
@@ -225,6 +225,9 @@ fn row(heard: &Heard) -> Value {
         }
         News::Transcript { room_id, call_id } => {
             json!({ "change": "transcript", "room_id": room_id, "call_id": call_id })
+        }
+        News::Recording { room_id, call_id } => {
+            json!({ "change": "recording", "room_id": room_id, "call_id": call_id })
         }
     };
     if let Some(row) = row.as_object_mut() {

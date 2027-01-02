@@ -139,6 +139,10 @@ pub struct Saved {
     pub media_id: String,
     /// Where the Host gives it out.
     pub path: String,
+    /// The Host does not have it itself and gives it on while it comes, so it cannot say what all of
+    /// it comes to. It is whole where as much came as was said to come.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub given_on: bool,
 }
 
 impl ToolAnswer {

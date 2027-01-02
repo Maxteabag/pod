@@ -13,11 +13,12 @@ use clarp_kernel::artifacts::decisions::Ask;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, ORG_ASKED_PREFIX, ORG_LET_IN_PREFIX, Origin};
 use clarp_org::Wake;
+use clarp_privacy::policy::CallPart;
 use serde_json::{Value, json};
 
 use super::people::picture::Picture;
 use super::people::{self, Words};
-use super::rooms::{End, History, Seat, Wish};
+use super::rooms::{self, End, History, Seat, Wish};
 use super::says::{self, Approved, Line, Place};
 use super::server::OrgRefusal;
 use super::who::Asker;
@@ -176,6 +177,26 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 Approved::Move {
                     agent: agent.record.persona.clone(),
                     to: Place::of(app, org_id.as_deref()),
+                },
+            )
+        }
+        Change::Call {
+            org_id,
+            call_id,
+            part,
+            with,
+        } => {
+            let what = match part {
+                CallPart::Recording => "the recording",
+                CallPart::Text => "the text",
+            };
+            let by = &asked.asker_id;
+            (
+                format!("delete {what} of the call {call_id} in {org_id}"),
+                rooms::deleted_of_a_call(app, (org_id, call_id), *part, by).await,
+                Approved::OfACall {
+                    part: *part,
+                    with: with.clone(),
                 },
             )
         }

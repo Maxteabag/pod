@@ -160,6 +160,10 @@ struct State {
     before_people: bool,
     /// It is from before it told anybody that an agent is at work.
     before_signs: bool,
+    /// Calls were not recorded yet.
+    before_recordings: bool,
+    /// What an agent does for its owner was not told apart yet.
+    before_acts: bool,
     /// That an agent is at work, or has ended, as its Host said it: by the seat.
     signs: Vec<(String, Value)>,
     /// Whoever is asked for an agent says yes at once.
@@ -178,6 +182,9 @@ pub struct Received {
     /// Who was signed in, where anybody was.
     pub by: String,
     pub body: String,
+    /// The agent that did it for them, and on whose word.
+    pub agent: Option<String>,
+    pub turn: Option<String>,
 }
 
 /// Why something was not done, as the real server words it.
@@ -294,6 +301,8 @@ impl OrgServer {
             before_chats: false,
             before_people: false,
             before_signs: false,
+            before_recordings: false,
+            before_acts: false,
             signs: Vec::new(),
             yes_at_once: false,
             before_answers: false,

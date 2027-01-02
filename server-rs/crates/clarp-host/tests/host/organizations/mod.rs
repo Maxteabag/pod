@@ -21,6 +21,7 @@ mod own_device;
 mod people;
 mod podcast;
 mod real;
+mod recordings;
 mod rooms;
 #[path = "../../orgs/server.rs"]
 mod server;
