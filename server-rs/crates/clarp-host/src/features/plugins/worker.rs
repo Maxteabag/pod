@@ -197,7 +197,7 @@ impl Memory {
         }
     }
 
-    pub(super) fn narrow(&mut self, app: &App, options: &BTreeMap<String, Value>) {
+    pub(super) fn narrow(&mut self, app: &App, options: &BTreeMap<String, Value>) -> bool {
         let directory = app.fleet.directory();
         for m in &directory.members {
             if !retained(m, options) {
@@ -217,13 +217,15 @@ impl Memory {
                 .member_by_id(&s.agent)
                 .is_none_or(|m| retained(m, options))
         };
-        if self.sources.values().any(|s| !retained_source(s)) {
+        let dropped = self.sources.values().any(|s| !retained_source(s));
+        if dropped {
             if !self.notebook.is_empty() {
                 self.withheld_notebooks
                     .push(std::mem::take(&mut self.notebook));
             }
             self.sources.retain(|_, s| retained_source(s));
         }
+        dropped
     }
 
     pub(super) fn has_withheld(&self) -> bool {

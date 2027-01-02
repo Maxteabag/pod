@@ -2,7 +2,7 @@
 
 The owner can preview a local folder or zipped .podplugin with
 `pod-admin plugin preview PATH`. `pack FOLDER OUT.podplugin` makes the file.
-Use these commands at the user's request. With `plugin_janitor_controls`, local agents use their ordinary tool tokens. Review the digest,
+Use these commands at the user's request. With `plugin_janitor_controls`, the command automatically includes the personal agent’s signed turn. Review the digest,
 all files and instructions, added access and differences. The digest covers
 sorted file paths and original bytes, each prefixed by a big-endian u64 length.
 The same files in a folder or ZIP have the same digest. Only the manifest,

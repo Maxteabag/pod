@@ -253,7 +253,7 @@ async fn more<P: JanitorsPort>(
         Ok(limit) => clarp_janitors::clamp_runs_limit(limit, runs::RUNS_SHOWN),
         Err(why) => return bad(&why),
     };
-    if row["template_id"] == "plugin" && row["function_id"].is_string() {
+    if bridge::installed(&row) {
         return port.installed(row, who, headers, Action::Runs(limit)).await;
     }
     match port.list_runs(key, limit).await {
@@ -312,8 +312,7 @@ async fn change<P: JanitorsPort>(
     };
     if matches!(action.as_str(), "enabled" | "configure")
         && let Ok(Ok(row)) = port.get_janitor(key.clone()).await
-        && row["template_id"] == "plugin"
-        && row["function_id"].is_string()
+        && bridge::installed(&row)
     {
         let operation = if action == "enabled" {
             Action::Enabled(Value::Object(asked))

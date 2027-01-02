@@ -218,15 +218,11 @@ pub(super) fn builtins(app: &App, parent: &Value, rows: &mut Vec<Value>) -> Resu
 pub(super) fn check_runtime(app: &App, s: &Installed, b: &Bundle) -> Result<()> {
     use crate::features::janitor_defaults::{Tier, resolve};
     let r = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
-    let compatible = clarp_backend::by_id(&r.backend).is_some_and(|tool| {
-        let reading = clarp_backend::Reading::default();
-        (tool.reads_bare() || (!b.package.dashboards.is_empty() && r.backend == "agy-acp"))
-            && if b.package.access.web {
-                tool.reads_web(&reading).is_some()
-            } else {
-                tool.reads(&reading).is_some()
-            }
-    });
+    let compatible = supports(
+        &r.backend,
+        b.package.access.web,
+        !b.package.dashboards.is_empty(),
+    );
     if !compatible {
         if !b.package.dashboards.is_empty() {
             return Err(bad(
@@ -239,10 +235,10 @@ pub(super) fn check_runtime(app: &App, s: &Installed, b: &Bundle) -> Result<()> 
     }
     Ok(())
 }
-pub(super) fn supports(id: &str, web: bool) -> bool {
+pub(super) fn supports(id: &str, web: bool, dashboard: bool) -> bool {
     clarp_backend::by_id(id).is_some_and(|tool| {
         let reading = clarp_backend::Reading::default();
-        tool.reads_bare()
+        (tool.reads_bare() || (dashboard && id == "agy-acp"))
             && if web {
                 tool.reads_web(&reading).is_some()
             } else {

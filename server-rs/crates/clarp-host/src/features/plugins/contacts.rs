@@ -25,7 +25,13 @@ pub(crate) async fn listed(app: &App) -> std::result::Result<Vec<Value>, Unavail
             if !r.is_janitor || r.archived_at_ms.is_some()
                 || r.agent_id != s.contact.trim_start_matches("plugin-") { continue }
             let runtime = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
-            let interval=s.interval.or_else(||bundle(db,&s.digest).ok().map(|b|s.interval(&b)));
+            let manifest=bundle(db,&s.digest).ok();
+            let interval=s.interval.or_else(||manifest.as_ref().map(|b|s.interval(b)));
+            let template=match manifest.as_ref().map(|b|&b.package){
+                Some(p) if !p.dashboards.is_empty() && p.access.web=>"plugin-dashboard-web",
+                Some(p) if !p.dashboards.is_empty()=>"plugin-dashboard",
+                _=>"plugin"
+            };
             let last = s.runs.first();
             let error = last.and_then(|v| v["outcome"].as_str())
                 .filter(|v| !matches!(*v,"reviewed" | "idle")).unwrap_or_default();
@@ -36,7 +42,7 @@ pub(crate) async fn listed(app: &App) -> std::result::Result<Vec<Value>, Unavail
             out.push(json!({
                 "agent_id":r.agent_id, "session":s.contact, "name":format!("{} (plugin)",r.persona), "is_janitor":true,
                 "function_id":id, "held_notebooks":s.memory.held_count(), "settings_route":format!("/functions/{id}"),
-                "template_id":"plugin", "execution":{"executor":"reader"}, "options":{}, "configured_option_keys":[],
+                "template_id":template, "execution":{"executor":"reader"}, "options":{}, "configured_option_keys":[],
                 "avatar_url":avatar, "scope":{},
                 "capabilities":{"can_change_template":false,"can_remove":false,"can_release":false},
                 "enabled":s.enabled, "health":health, "revision":s.revision, "generation":s.revision,

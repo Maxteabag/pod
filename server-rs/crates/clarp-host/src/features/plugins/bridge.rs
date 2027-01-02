@@ -8,6 +8,14 @@ pub(crate) enum Action {
     Configure(Value),
 }
 
+pub(crate) fn installed(row: &Value) -> bool {
+    row["function_id"].is_string()
+        && matches!(
+            row["template_id"].as_str(),
+            Some("plugin" | "plugin-dashboard" | "plugin-dashboard-web")
+        )
+}
+
 pub(crate) fn catalogue(list: &mut Value) {
     if !list["janitors"]
         .as_array()
@@ -15,17 +23,29 @@ pub(crate) fn catalogue(list: &mut Value) {
     {
         return;
     }
-    let providers: Vec<_> = crate::proactive::PROVIDERS
-        .into_iter()
-        .filter(|id| options::supports(id, true))
-        .collect();
-    if let Some(templates) = list["templates"].as_array_mut() {
-        templates.push(json!({
-            "id":"plugin","name":"Installed reviewer","creatable":false,
-            "description":"The schedule and excluded chats stay as set in the installed function.",
-            "allowed_effects":[],"options":[],"supported_providers":providers,
-            "default_trigger_id":"plugin-interval","supported_trigger_ids":["plugin-interval"]
-        }));
+    for (template, web, dashboard) in [
+        ("plugin", true, false),
+        ("plugin-dashboard", false, true),
+        ("plugin-dashboard-web", true, true),
+    ] {
+        if !list["janitors"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["template_id"] == template))
+        {
+            continue;
+        }
+        let providers: Vec<_> = crate::proactive::PROVIDERS
+            .into_iter()
+            .filter(|id| options::supports(id, web, dashboard))
+            .collect();
+        if let Some(templates) = list["templates"].as_array_mut() {
+            templates.push(json!({
+                "id":template,"name":if dashboard{"Installed dashboard reviewer"}else{"Installed reviewer"},"creatable":false,
+                "description":"The schedule and excluded chats stay as set in the installed function.",
+                "allowed_effects":[],"options":[],"supported_providers":providers,
+                "default_trigger_id":"plugin-interval","supported_trigger_ids":["plugin-interval"]
+            }));
+        }
     }
     if let Some(triggers) = list["triggers"].as_array_mut() {
         triggers.push(
@@ -124,7 +144,7 @@ fn settings_patch(row: &Value, mut body: Value) -> Result<Value> {
     for (key, value) in body.as_object().ok_or_else(|| bad("invalid_patch"))? {
         match key.as_str() {
             "expected_revision" => {}
-            "template_id" if value == "plugin" => {}
+            "template_id" if value == &row["template_id"] => {}
             "scope" if value == &json!({"agent_ids":[],"exclude_agent_ids":[]}) => {}
             "attachments" if value == &original => {}
             "options" if value == &json!({}) => {}
