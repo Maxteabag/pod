@@ -632,6 +632,19 @@ fn the_same_command_from_a_personal_turn_an_organization_and_the_terminal() {
         }
         Came::of_ended(&cmd.ended())
     };
+    let misplaced = [
+        "pod-admin",
+        "transcription",
+        "--json",
+        "settings",
+        "--engines",
+        "local",
+    ];
+    let before = mixed.host().get("/transcription-providers");
+    for turn in [Some(employee.as_str()), None, Some(personal.as_str())] {
+        assert_ne!(run(&mixed, &misplaced, turn).exit, 0);
+    }
+    assert_eq!(mixed.host().get("/transcription-providers"), before);
     for command in [
         &["pod-admin", "janitor", "inspect", "clarp-message-delegator"][..],
         &["pod-admin", "call", "end"],
@@ -641,6 +654,14 @@ fn the_same_command_from_a_personal_turn_an_organization_and_the_terminal() {
         &["pod-app", "devices", "--json"],
         &["pod-admin", "persona", "create", "Reader", "--no-picture"],
         &["pod-admin", "voice", "migrate"],
+        &["pod-admin", "transcription", "settings"],
+        &[
+            "pod-admin",
+            "transcription",
+            "settings",
+            "--engines",
+            "local",
+        ],
     ] {
         assert!(
             run(&mixed, command, Some(&employee)).refused(OTHER),
