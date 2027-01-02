@@ -351,3 +351,169 @@ fn artifact_sync_reports_a_damaged_roster_record_only_to_the_owner() {
     assert!(other["inbox"].get("retry_agent_ids").is_none());
     assert_eq!(other["chat"]["status"], "unavailable");
 }
+
+#[test]
+fn artifact_sync_memberships_refresh_secondary_only_edits() {
+    let place = Place::new("sync-placement");
+    let host = place.start_with_token("owner");
+    let author = host.new_agent("Map maker");
+    publish(&host, &author, "map");
+    for (id, parent) in [("lib-trip", None), ("lib-walk", Some("lib-trip"))] {
+        let request = json!({"library_id":id,"name":id,"parent_library_id":parent});
+        assert_eq!(
+            host.ask("POST", "/artifact-libraries", Some(&request)).0,
+            201
+        );
+    }
+    host.post("/artifacts/map/library", json!({"library_id":"lib-trip"}));
+    host.post("/artifacts/map/pin", json!({"pinned":true}));
+    let mut request = chat(&host, &author, json!([{"artifact_id":"map"}]));
+    request["chat"]["history"] = json!({});
+    request["recent"] = json!({});
+    request["pins"] = json!({});
+    request["libraries"] = json!({"include_agents":false});
+    let validate = |request: &mut Value, answer: &Value| {
+        for section in ["libraries", "recent", "pins"] {
+            assert_eq!(answer[section]["status"], "page", "{answer}");
+            request[section]["validator"] = answer[section]["validator"].clone();
+        }
+        let card = &answer["chat"]["known"][0];
+        assert_eq!(card["status"], "changed");
+        request["chat"]["known"][0]["validator"] = card["validator"].clone();
+        request["chat"]["history"]["validator"] = answer["chat"]["history"]["validator"].clone();
+    };
+    let legacy = host.post(SYNC, request.clone());
+    assert!(
+        legacy["recent"]["artifacts"][0]
+            .get("library_ids")
+            .is_none()
+    );
+    validate(&mut request, &legacy);
+    let old = request.clone();
+    request["memberships"] = json!(true);
+    let first = host.post(SYNC, request.clone());
+    validate(&mut request, &first);
+    for (action, count) in [("add", 1), ("remove", 0)] {
+        let same = host.post(SYNC, request.clone());
+        for section in ["libraries", "recent", "pins"] {
+            assert_eq!(same[section]["status"], "unchanged", "{same}");
+        }
+        assert_eq!(same["chat"]["known"][0]["status"], "unchanged");
+        let mut change = json!({"action":action, "library_id":"lib-walk"});
+        if action == "remove" {
+            change["if_revision"] =
+                host.get("/artifacts/map?memberships=1")["artifact"]["library_revision"].clone();
+        }
+        let edit = host.post("/artifacts/map/libraries", change);
+        assert_eq!(edit["library_id"], "lib-trip");
+        let changed = host.post(SYNC, request.clone());
+        validate(&mut request, &changed);
+        for row in [
+            &changed["chat"]["known"][0]["artifact"],
+            &changed["chat"]["history"]["artifacts"][0],
+            &changed["recent"]["artifacts"][0],
+            &changed["pins"]["artifacts"][0],
+        ] {
+            assert_eq!(row["library_ids"], edit["library_ids"]);
+            assert_eq!(row["library_revision"], edit["library_revision"]);
+            assert_eq!(
+                row["updated_at"],
+                legacy["recent"]["artifacts"][0]["updated_at"]
+            );
+        }
+        let rows = &changed["libraries"]["libraries"];
+        assert_eq!(
+            rows,
+            &host.get("/artifact-libraries?memberships=1&include_agents=false")["libraries"]
+        );
+        let library = |id: &str| {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["library_id"] == id)
+                .unwrap()
+        };
+        assert_eq!(library("lib-walk")["artifact_count"], count);
+        assert_eq!(library("lib-trip")["artifact_count"], 1);
+        assert_eq!(library("lib-trip")["branch_artifact_count"], 1);
+        let still_old = host.post(SYNC, old.clone());
+        assert_eq!(still_old["chat"]["known"][0]["status"], "unchanged");
+        assert_eq!(still_old["libraries"]["status"], "unchanged");
+    }
+}
+
+#[test]
+fn artifact_sync_memberships_separate_cursors_and_hide_private_placements() {
+    let place = Place::new("sync-placement-reader");
+    let host = place.start_with_token("owner");
+    let author = host.new_agent("Map maker");
+    let hidden = bound_agent(&host, "Private", &own_home(&place, "own"));
+    for id in ["map", "guide"] {
+        publish(&host, &author, id);
+    }
+    publish(&host, &hidden, "private");
+    let req = json!({"library_id":"lib-trip","name":"Trips"});
+    assert_eq!(host.ask("POST", "/artifact-libraries", Some(&req)).0, 201);
+    let tools = clarp_host::tool_token("owner");
+    let read = |query: &Value| {
+        let (status, answer) = host.ask_as(&tools, "POST", SYNC, Some(query));
+        assert_eq!(status, 200, "{answer}");
+        answer
+    };
+    let mut query = json!({"recent":{"limit":1},"libraries":{"include_agents":false}});
+    let cursor = read(&query)["recent"]["next_cursor"].clone();
+    assert!(cursor.is_string());
+    query["memberships"] = json!(true);
+    query["recent"]["cursor"] = cursor;
+    let before = read(&query);
+    assert_eq!(before["recent"]["status"], "reset");
+    assert_eq!(before["libraries"]["libraries"][0]["artifact_count"], 0);
+    query["libraries"]["validator"] = before["libraries"]["validator"].clone();
+    host.post(
+        "/artifacts/private/libraries",
+        json!({"action":"add","library_id":"lib-trip"}),
+    );
+    let after = read(&query);
+    assert_eq!(after["libraries"]["status"], "unchanged", "{after}");
+    assert_eq!(
+        host.get("/artifact-libraries?memberships=1&include_agents=false")["libraries"][0]["artifact_count"],
+        1
+    );
+}
+
+#[test]
+fn artifact_sync_memberships_find_an_archived_maker_through_an_extra_library() {
+    let place = Place::new("sync-archived-placement");
+    let host = place.start();
+    let author = host.new_agent("Map maker");
+    publish(&host, &author, "map");
+    let req = json!({"library_id":"lib-trip","name":"Trips"});
+    assert_eq!(host.ask("POST", "/artifact-libraries", Some(&req)).0, 201);
+    let added = host.post(
+        "/artifacts/map/libraries",
+        json!({"action":"add","library_id":"lib-trip"}),
+    );
+    host.post("/agent-archive", json!({"session":author,"archived":true}));
+    drop(host);
+    let host = place.start();
+    let query = json!({"memberships":true,"recent":{},"libraries":{"include_agents":false}});
+    let answer = host.post(SYNC, query.clone());
+    assert_eq!(
+        answer["recent"]["artifacts"][0]["library_ids"], added["library_ids"],
+        "{answer}"
+    );
+    assert_eq!(answer["libraries"]["libraries"][0]["artifact_count"], 1);
+    let legacy = host.post(
+        SYNC,
+        json!({"recent":{},"libraries":{"include_agents":false}}),
+    );
+    assert_eq!(legacy["recent"]["artifacts"], json!([]));
+    assert_eq!(legacy["libraries"]["libraries"][0]["artifact_count"], 0);
+    host.post(
+        "/artifacts/map/libraries",
+        json!({"action":"remove","library_id":"lib-trip","if_revision":added["library_revision"]}),
+    );
+    let answer = host.post(SYNC, query);
+    assert_eq!(answer["recent"]["artifacts"], json!([]));
+    assert_eq!(answer["libraries"]["libraries"][0]["artifact_count"], 0);
+}

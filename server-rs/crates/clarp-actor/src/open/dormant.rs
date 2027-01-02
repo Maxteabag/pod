@@ -268,7 +268,7 @@ fn last_of_each_artifact<R: serde::de::DeserializeOwned>(
 }
 
 /// What the agent's artifacts are and were, as its log says it.
-pub(crate) fn artifact_book(log: &dyn AgentLog) -> Result<ArtifactBook, ActorError> {
+pub fn artifact_book(log: &dyn AgentLog) -> Result<ArtifactBook, ActorError> {
     // ArtifactBook::apply_owned is pure last-write-wins per artifact_id.
     let mut artifacts = ArtifactBook::new();
     last_of_each_artifact(log, ARTIFACT_REPLAY_WINDOW, |record: ArtifactRecord| {
@@ -284,16 +284,6 @@ pub(crate) fn artifact_book(log: &dyn AgentLog) -> Result<ArtifactBook, ActorErr
     )?;
     artifacts.number_histories();
     Ok(artifacts)
-}
-
-/// The same for whoever does not open the agent for it. `None`: no Host that keeps histories ever
-/// wrote in this log.
-pub fn artifacts_with_histories(log: &dyn AgentLog) -> Result<Option<ArtifactBook>, ActorError> {
-    let kept = log.read_after(0, Kinds::only(kind::ARTIFACT_REVISION), 1)?;
-    match kept.is_empty() {
-        true => Ok(None),
-        false => artifact_book(log).map(Some),
-    }
 }
 
 /// Where the agent's artifacts are shared ([`Artifact::org_sync`]), of those that were not thrown

@@ -242,13 +242,25 @@ impl Read<'_> {
 
     async fn recent(&self, fleet: &Fleet, page: &PageRequest, key: &str) -> Option<Value> {
         let mut candidates = Vec::new();
+        let catalog = if self.memberships {
+            Some(libraries::catalog(&self.directory).ok()?)
+        } else {
+            None
+        };
         for (member, view) in &fleet.0 {
             if member.record.is_janitor {
                 continue;
             }
             for a in view.books.artifacts.artifacts() {
                 if artifact_is_listed(a)
-                    && (a.in_custom_library() || member.record.archived_at_ms.is_none())
+                    && (a.in_custom_library()
+                        || member.record.archived_at_ms.is_none()
+                        || catalog.as_ref().is_some_and(|libs| {
+                            a.memberships
+                                .extras()
+                                .iter()
+                                .any(|(id, at)| libraries::still_here(libs, id, *at))
+                        }))
                 {
                     candidates.push((a.updated_at, a.artifact_id.as_str(), (member, view, a)));
                 }
@@ -289,16 +301,15 @@ impl Read<'_> {
         page: &PageRequest,
     ) -> Option<Projection> {
         let values = match name {
-            "libraries" => {
-                let counts = libraries::count_members(fleet.0.iter().map(|(m, _)| m), &self.reader);
-                libraries::listed_rows(
-                    &self.directory,
-                    &counts,
-                    page.include_agents.unwrap_or(true),
-                    false,
-                )
-                .ok()?
-            }
+            "libraries" => libraries::listed_rows(
+                &self.directory,
+                fleet.0.iter().map(|(m, _)| m),
+                &self.reader,
+                page.include_agents.unwrap_or(true),
+                false,
+                self.memberships,
+            )
+            .ok()?,
             "pins" => {
                 // Pins are published by the ordinary roster, not the janitors.
                 let makers = Fleet(

@@ -519,11 +519,11 @@ impl ArtifactBook {
                     .to_string(),
             });
         }
+        let mut placed = old.clone();
+        if let Some(id) = &asked.library_id {
+            placed.set_primary(id);
+        }
         Ok(Some(Artifact {
-            library_id: asked
-                .library_id
-                .clone()
-                .unwrap_or_else(|| old.library_id.clone()),
             title: clip(&asked.title, 300),
             summary: clip(strip_hidden_blocks(&asked.summary).trim(), 4_000),
             // Every publication brings another spec: the name of the one before is not its name.
@@ -532,7 +532,7 @@ impl ArtifactBook {
             reference_id: reference,
             payload: asked.stored.clone(),
             updated_at: ctx.now_ms.max(old.updated_at + 1),
-            ..old.clone()
+            ..placed
         }))
     }
 

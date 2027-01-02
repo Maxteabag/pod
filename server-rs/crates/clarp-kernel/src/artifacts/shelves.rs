@@ -72,7 +72,13 @@ pub fn list(shelves: &[Shelf<'_>], side: Side, listing: &Listing, now: i64) -> V
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|(shelf, artifact)| artifact.public(shelf.maker.persona, shelf.goals, now))
+        .map(|(shelf, artifact)| {
+            let mut row = artifact.public(shelf.maker.persona, shelf.goals, now);
+            if listing.memberships {
+                artifact.show_memberships(&mut row);
+            }
+            row
+        })
         .collect()
 }
 

@@ -11,7 +11,8 @@ use super::*;
 /// cleanly into `Dormant`, allowing subsequent Host boots to populate its authoritative
 /// `View` and keep it `Dormant` without opening `log.db` or replaying its journal.
 pub(super) const BOOT_VIEW_FILE: &str = "boot-view.json";
-pub(super) const BOOT_VIEW_VERSION: u32 = 3;
+pub(super) const BOOT_VIEW_VERSION: u32 = 4;
+const WITHOUT_MEMBERSHIPS: u32 = 3;
 /// The version that kept no revisions of the artifacts.
 pub(super) const BOOT_VIEW_WITHOUT_HISTORIES: u32 = 2;
 pub(super) const LEGACY_BOOT_VIEW_VERSION: u32 = 1;
@@ -268,18 +269,6 @@ pub(super) fn persist_boot_view(
     }
 }
 
-/// The artifacts of an agent that a Host left which kept no histories. It wrote none, and put down
-/// nothing of them that it did not know: not which version is shown, nor what others made of one
-/// that is shared. Where a newer one had been here before, all of that is in the log, and is read
-/// as when the agent is opened. `None`: it cannot be read beside whoever writes it, and the agent
-/// is opened instead.
-fn left_by_an_older_one(setup: &Setup, left: Vec<Artifact>) -> Option<ArtifactBook> {
-    let (dir, codecs) = (&setup.profile.dir, setup.codecs.clone());
-    let log = setup.engine.read_committed(dir, codecs).ok()?;
-    let in_log = clarp_actor::artifacts_with_histories(&*log).ok()?;
-    Some(in_log.unwrap_or_else(|| ArtifactBook::from_parts(left, Vec::new())))
-}
-
 pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootView> {
     let dir = &setup.profile.dir;
     let stamp = log_stamp(dir)?;
@@ -287,7 +276,9 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
     let cache: BootViewCache = serde_json::from_slice(&bytes).ok()?;
     let is_legacy_v1 = cache.version == LEGACY_BOOT_VIEW_VERSION;
     let without_histories = is_legacy_v1 || cache.version == BOOT_VIEW_WITHOUT_HISTORIES;
-    if (cache.version != BOOT_VIEW_VERSION && !without_histories)
+    if (cache.version != BOOT_VIEW_VERSION
+        && cache.version != WITHOUT_MEMBERSHIPS
+        && !without_histories)
         || cache.stamp != stamp
         || cache.backend != setup.record.backend
         || cache.conversation_id != setup.record.conversation_id
@@ -297,9 +288,17 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
     {
         return None;
     }
-    let artifacts = match without_histories {
-        true => left_by_an_older_one(setup, cache.artifacts)?,
-        false => ArtifactBook::from_parts(cache.artifacts, cache.revisions),
+    let artifacts = match cache.version {
+        BOOT_VIEW_VERSION => ArtifactBook::from_parts(cache.artifacts, cache.revisions),
+        _ => {
+            // A downgrade may have parked these books with a perfectly current stamp but
+            // without extra libraries. Even a log without content revisions can have them.
+            let log = setup
+                .engine
+                .read_committed(dir, setup.codecs.clone())
+                .ok()?;
+            clarp_actor::artifact_book(&*log).ok()?
+        }
     };
     let shown_since = now_ms - JOB_SHOWN_FOR_MS;
     let mut jobs: Vec<Job> = cache
@@ -358,9 +357,9 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
         },
         glanced: false,
     });
-    // Upgrade legacy v1 boot-view files in place to slim v2 so subsequent boots skip parsing
-    // multi-MB historical goal histories and document bodies.
-    if is_legacy_v1 {
+    // Keep a sleeping agent’s version two file untouched, as in the history reader.
+    // Upgrade the full goal snapshot in version one and the common version three cache.
+    if is_legacy_v1 || cache.version == WITHOUT_MEMBERSHIPS {
         persist_boot_view(
             dir,
             &setup.record.backend,

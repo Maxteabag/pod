@@ -121,8 +121,8 @@ pub use afterthoughts::{Tap, Tapped, Way};
 pub use commands::casual::{AsSeen, DeskReply, Progress, TakesOver, TookBack};
 pub use commands::edits::{Correctable, Correction};
 pub use open::{
-    BooksSnapshot, CommittedReads, DormantLogMeta, artifact_links, artifacts_with_histories,
-    dormant_after, dormant_before, dormant_delivery, dormant_tail,
+    BooksSnapshot, CommittedReads, DormantLogMeta, artifact_book, artifact_links, dormant_after,
+    dormant_before, dormant_delivery, dormant_tail,
 };
 pub(crate) use queries::explain_into;
 pub use types::{

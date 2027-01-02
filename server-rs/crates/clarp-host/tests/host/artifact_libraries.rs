@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "artifact_memberships.rs"]
+mod artifact_memberships;
+
 fn publish(host: &Host, session: &str, id: &str, library: Option<&str>) -> (u16, Value) {
     let mut body = json!({
         "session": session, "type": "document", "title": id,

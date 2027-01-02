@@ -582,6 +582,7 @@ impl Fleet {
             "list" => {
                 self.expire(now);
                 let listing = Listing {
+                    memberships: false,
                     library_id: String::new(),
                     sublibraries: Default::default(),
                     session: text(args, "session"),

@@ -203,6 +203,7 @@ pub(super) fn seen_end(last: &Settled) -> Option<TurnSeen> {
 /// user did with it, and where its request or latest HTML form answer stands.
 #[derive(PartialEq, Eq)]
 pub(super) struct ToldArtifact {
+    library_generation: u64,
     updated_at: i64,
     by_user: [Option<i64>; 3],
     request: Option<(i64, bool)>,
@@ -234,6 +235,7 @@ pub(super) fn told_artifact(artifact: &Artifact) -> ToldArtifact {
         .last()
         .map(|answer| (artifact.submissions.len(), answer.delivered_at.is_some()));
     ToldArtifact {
+        library_generation: artifact.memberships.generation(),
         updated_at: artifact.updated_at,
         by_user,
         request,
