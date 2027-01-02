@@ -293,8 +293,16 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
         )
         .await,
     );
-    // Publish an owner recording via the Host's recordings feature.
+    // Publish an owner recording and an owner dashboard.
     let rec_id = create_owner_recording(&host).await;
+    done(
+        host.asks(
+            Method::PUT,
+            "/dashboards/owner-board",
+            json!({ "title": "Owner board", "kind": "html", "html": "<p>owner</p>" }),
+        )
+        .await,
+    );
 
     // App clone with auth_token configured so /connectors serves personal connectors.
     let mut cfg = (*host.app.config).clone();
@@ -431,20 +439,52 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
         "{told}"
     );
 
-    // 2. Owner routes & pod-app work.
-    let devices = done(
-        host.agent_asks(
-            "agent-alice",
-            Method::GET,
-            "/client-control/devices",
-            Value::Null,
-        )
-        .await,
+    // 2. App control, pairing, backups, plugins/functions, and owner dashboards STAY REFUSED
+    // even with org_agents_reach_owner enabled.
+    for (method, path, body) in [
+        (Method::GET, "/client-control/devices", Value::Null),
+        (
+            Method::POST,
+            "/remote-action",
+            json!({ "action": "refresh" }),
+        ),
+        (Method::GET, "/controller-actions", Value::Null),
+        (
+            Method::POST,
+            "/pairing/issue",
+            json!({ "label": "rogue", "scope": "full" }),
+        ),
+        (Method::GET, "/functions", Value::Null),
+        (Method::GET, "/plugins", Value::Null),
+        (Method::GET, "/dashboards/owner-board", Value::Null),
+    ] {
+        let (status, said) = host.agent_asks("agent-alice", method, path, body).await;
+        assert_eq!(
+            (status, &said["error"]),
+            (403, &json!("other_organization")),
+            "ON still refused {path}: {said}"
+        );
+    }
+    let boards = done(
+        host.agent_asks("agent-alice", Method::GET, "/dashboards", Value::Null)
+            .await,
     );
-    assert!(devices.to_string().contains("phone-1"), "{devices}");
-    let ui = host.tool("agent-alice", "pod-app", &["ui"]).await;
-    assert_eq!(ui.exit, 0, "{ui:?}");
-    assert!(ui.said.contains("draft-note"), "{ui:?}");
+    assert!(
+        !boards.to_string().contains("Owner board"),
+        "owner dashboard hidden from org agent even when ON: {boards}"
+    );
+    for (tool, argv) in [
+        ("pod-app", &["ui"][..]),
+        ("pod-admin", &["pair", "issue"][..]),
+        ("pod-admin", &["backup", "status"][..]),
+    ] {
+        let out = host.tool("agent-alice", tool, argv).await;
+        assert_ne!(out.exit, 0, "ON {tool} {argv:?} must stay refused: {out:?}");
+        assert!(
+            out.said.contains("other_organization"),
+            "ON {tool} {argv:?}: {out:?}"
+        );
+    }
 
     // 3. Location works (HTTP + CLI).
     let loc = done(
@@ -604,4 +644,107 @@ async fn create_owner_recording(host: &Host) -> String {
         .await,
     );
     created["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn org_agents_reach_owner_in_single_org_still_refuses_app_pairing_backup_while_personal_works()
+ {
+    let alpha = OrgServer::start("org-alpha");
+    alpha.person("alice", "member");
+    let host = Host::new("settings-single-org-scope").await;
+    host.sets_its_clock();
+    host.joins(&alpha, "usr-alice").await;
+    host.agent("agent-alice", Some("org-alpha")).await;
+    host.agent("agent-own", None).await;
+    done(
+        host.asks(
+            Method::POST,
+            "/location",
+            json!({ "session": "agent-own", "lat": 59.91, "lng": 10.75 }),
+        )
+        .await,
+    );
+    done(
+        host.asks(
+            Method::POST,
+            "/client-control/state",
+            json!({
+                "device_id": "phone-1", "platform": "ios", "settings": {},
+                "ui": { "route": "chat", "visible_tabs": [], "composer_text": "draft-note" },
+            }),
+        )
+        .await,
+    );
+    done(
+        host.asks(
+            Method::PATCH,
+            "/orgs/org-alpha/settings",
+            json!({ "org_agents_reach_owner": true }),
+        )
+        .await,
+    );
+    for (method, path, body) in [
+        (Method::GET, "/client-control/devices", Value::Null),
+        (
+            Method::POST,
+            "/remote-action",
+            json!({ "action": "refresh" }),
+        ),
+        (Method::GET, "/controller-actions", Value::Null),
+        (
+            Method::POST,
+            "/pairing/issue",
+            json!({ "label": "rogue", "scope": "full" }),
+        ),
+    ] {
+        let (status, said) = host.agent_asks("agent-alice", method, path, body).await;
+        assert_eq!(
+            (status, &said["error"]),
+            (403, &json!("other_organization")),
+            "{path}: {said}"
+        );
+    }
+    for (tool, argv) in [
+        ("pod-app", &["ui"][..]),
+        ("pod-admin", &["pair", "issue"][..]),
+        ("pod-admin", &["backup", "status"][..]),
+    ] {
+        let out = host.tool("agent-alice", tool, argv).await;
+        assert!(
+            out.exit != 0 && out.said.contains("other_organization"),
+            "{tool} {argv:?}: {out:?}"
+        );
+    }
+    let loc = done(
+        host.agent_asks(
+            "agent-alice",
+            Method::GET,
+            "/location?session=agent-own",
+            Value::Null,
+        )
+        .await,
+    );
+    assert_eq!(loc["lat"], 59.91, "{loc}");
+    let cal = done(
+        host.agent_asks(
+            "agent-alice",
+            Method::POST,
+            "/calendar/request",
+            json!({ "session": "agent-alice", "title": "Check-in", "start": "2027-01-03T11:00:00Z", "end": "2027-01-03T11:30:00Z" }),
+        )
+        .await,
+    );
+    assert_eq!(cal["ok"], true, "{cal}");
+    let devices = done(
+        host.agent_asks(
+            "agent-own",
+            Method::GET,
+            "/client-control/devices",
+            Value::Null,
+        )
+        .await,
+    );
+    assert!(devices.to_string().contains("phone-1"), "{devices}");
+    let ui = host.tool("agent-own", "pod-app", &["ui"]).await;
+    assert!(ui.exit == 0 && ui.said.contains("draft-note"), "{ui:?}");
 }

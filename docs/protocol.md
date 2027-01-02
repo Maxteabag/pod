@@ -6083,10 +6083,11 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
     and a quiet line (`reason: "restart"`) tells the owner; a turn whose process survives the restart
     continues running with that line and posts nothing to the room.
   - `org_agents_reach_owner` (default `false`; omitted on a managed Host) lets agents of this organization
-    reach the owner's own things on this computer — location (`/location*`), calendar (`/calendar*`),
-    recordings (`/recordings*`, `pod-recordings`), personal connected accounts (`/connectors*`), the owner's
-    personal agents (respecting provider bindings), and owner routes/tools — while keeping other
-    organizations strictly isolated (`403 other_organization`).
+    reach the owner's own resources on this computer — location (`/location*`), calendar (`/calendar*`),
+    recordings (`/recordings*`, `pod-recordings`), personal connected accounts (`/connectors*`), and the
+    owner's personal agents (respecting provider bindings) — while keeping other organizations, the owner's
+    app, device pairing, backups, plugins, owner dashboards, Oracle, and Host-wide settings closed
+    (`403 other_organization`).
   `PATCH` changes any of these. The owner in person (from an own confirmed device or local terminal; an
   unconfirmed or agent-paired device is refused with `403 device_unconfirmed`), or a verified agent of the
   organization or personal agent in the owner's own turn, applies the change at once (withdrawing matching
@@ -6117,14 +6118,14 @@ read, change or run a dashboard or a widget of the owner's or of an agent of the
 changes or runs a dashboard from across the line. In a group call with agents of both sides each is
 told who is there, and of what was said only its own.
 
-Refused to an organization's agent as well (unless the owner enabled `org_agents_reach_owner` for that
-organization on a personal Host), since it is done as the owner or over every agent here:
-`/calendar*`, `/client-control/*`, `/controller-actions*`, `/devices*`, `/location*`, `/oracle*`,
-`/paired-devices*`, `POST /pairing/issue`, `GET /peers/snapshot`, `/remote-action`, personal connected
-accounts (`/connectors*`) and owner recordings (`/recordings*`); and changes of `/calls*`,
-`/intentions*`, `/janitor-policy`, `/janitor-runs*`, `/janitors*`, `/modules*`, `/peers*` and
-`POST /agents/import`. It can still ring the owner, as itself (`POST /calls/ring`). Its messages stay
-on this Host.
+Refused to an organization's agent as well, since it is done as the owner or over every agent here:
+`/backend-auth*`, `/client-control/*`, `/controller-actions*`, `/devices*`, `/functions*`,
+`/harness-providers*`, `/oracle*`, `/paired-devices*`, `POST /pairing/issue`, `GET /peers/snapshot`,
+`/plugins*`, `/remote-action`, and changes of `/calls*`, `/intentions*`, `/janitor-policy`,
+`/janitor-runs*`, `/janitors*`, `/modules*`, `/peers*` and `POST /agents/import`. Also refused unless
+the owner enabled `org_agents_reach_owner` for that organization on a personal Host: `/calendar*`,
+`/location*`, personal connected accounts (`/connectors*`), and owner recordings (`/recordings*`). It
+can still ring the owner, as itself (`POST /calls/ring`). Its messages stay on this Host.
 
 This is a line in what the Host answers. Agents run as the owner's user on the computer, as before.
 The Host knows an agent by the turn its tools present; a terminal opened on an organization's agent

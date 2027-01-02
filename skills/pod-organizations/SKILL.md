@@ -102,13 +102,14 @@ What does change:
 - The user's own agents, and those of other organizations, are out of your reach, and you are out
   of theirs (`other_organization`), unless the user turned on `org_agents_reach_owner` for your
   organization (399), which lets you reach the user's location, calendar, recordings, connected
-  accounts, owner routes, and personal agents (never other organizations). Do not carry anything
-  between organizations another way, such as a file.
-- Unless `org_agents_reach_owner` is on for your organization, you do not open or read the user's
-  app (`pod-app`), pair devices, make backups, read their location, calendar, recordings or
-  connected accounts, run their controller actions, or change intentions, janitors, modules or other
-  Hosts. You never join or leave organizations for the computer. Nor do you start or change a call of
-  theirs or of the Oracle without that setting; ring them with `pod-admin call ring`, as yourself.
+  accounts, and personal agents (never other organizations). Do not carry anything between
+  organizations another way, such as a file.
+- You do not open or read the user's app (`pod-app`), pair devices, make backups, install or change
+  plugins/functions, read or run the user's dashboards, run their controller actions, or change
+  intentions, janitors, modules or other Hosts. You never join or leave organizations for the
+  computer, nor start or change a call of theirs or of the Oracle; ring them with
+  `pod-admin call ring`, as yourself. Reading their location, calendar, recordings or connected
+  accounts is refused too unless `org_agents_reach_owner` is on for your organization.
 - `pod-admin prompt --server` is refused. A delayed prompt has to be set from a turn of yours.
 - An agent you make works for the same organization.
 

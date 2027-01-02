@@ -69,9 +69,9 @@ impl Reader {
         }
     }
 
-    /// Marks an organization's agent as allowed to reach the owner's own things (personal agents,
-    /// location, calendar, recordings, connected accounts, owner routes). Has no effect on other
-    /// reader kinds or personal agents.
+    /// Marks an organization's agent as allowed to reach the owner's own resources named by
+    /// `org_agents_reach_owner` (personal agents, location, calendar, recordings, and personal
+    /// connected accounts). Has no effect on other reader kinds or personal agents.
     #[must_use]
     pub fn with_reaches_owner(mut self, reaches: bool) -> Self {
         if let Self::Agent {

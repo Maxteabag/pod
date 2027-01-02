@@ -10,22 +10,24 @@ use super::{OTHER_ORG, Reader, TOOL_REFUSED, reader_of};
 use crate::edge::{ApiError, App, Principal};
 use crate::tools::{ToolAnswer, ToolCall};
 
+/// Where a request reads or requests owner data that `org_agents_reach_owner` can open.
+const OWNER_DATA: [&str; 2] = ["/calendar", "/location"];
 /// Where a request acts and reads as the owner: their app on a phone or a computer, and what its
-/// buttons do; their phone's location and calendar; the Oracle, which speaks for them; the devices
+/// buttons do; installed functions and plugins; the Oracle, which speaks for them; the devices
 /// that are theirs, a code that makes one, and what is pushed to them; and the agents on their
-/// other computers.
+/// other computers. Closed to organization agents even when `org_agents_reach_owner` is enabled.
 const AS_THE_OWNER: [&str; 12] = [
     "/backend-auth",
-    "/calendar",
     "/client-control/",
     "/controller-actions",
     "/devices",
+    "/functions",
     "/harness-providers",
-    "/location",
     "/oracle",
     "/paired-devices",
     "/pairing/issue",
     "/peers/snapshot",
+    "/plugins",
     "/remote-action",
 ];
 /// What sets the Host's own helpers to work, manages the owner's call or what they mean to do,
@@ -87,8 +89,10 @@ pub(super) fn under(route: &str, places: &[&str]) -> bool {
 /// do.
 pub(super) async fn request(app: &App, route: &str, request: Request) -> Result<Request, ApiError> {
     let reads = matches!(*request.method(), Method::GET | Method::HEAD);
-    let changes = !reads && route != RINGS && under(route, &OVER_EVERYONE);
-    if !changes && !under(route, &AS_THE_OWNER) {
+    let owner_data = under(route, &OWNER_DATA);
+    let always_owner =
+        (!reads && route != RINGS && under(route, &OVER_EVERYONE)) || under(route, &AS_THE_OWNER);
+    if !owner_data && !always_owner {
         return Ok(request);
     }
     let principal = request.extensions().get::<Principal>().cloned();
@@ -100,13 +104,18 @@ pub(super) async fn request(app: &App, route: &str, request: Request) -> Result<
                 request.method()
             );
         })?;
+    let blocked = if always_owner {
+        reader.org_id().is_some()
+    } else {
+        reader.kept_from_owner()
+    };
     // Without a signed turn the shared tools credential cannot distinguish
     // a personal script from an organization's agent on the same computer.
     let (code, why) = match &reader {
         Reader::Unknown if super::crossing::drawn(&app.fleet.directory()) => {
             ("verified_turn_required", PROOF)
         }
-        _ if reader.kept_from_owner() => (OTHER_ORG, FOR_THE_OWNER),
+        _ if blocked => (OTHER_ORG, FOR_THE_OWNER),
         _ => return Ok(request),
     };
     let who = reader.agent_id().unwrap_or("unverified");
@@ -122,14 +131,18 @@ pub(super) async fn request(app: &App, route: &str, request: Request) -> Result<
 /// here, the Host's own helpers.
 pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader, mixed: bool) -> Option<ToolAnswer> {
     let unknown = mixed && *reader == Reader::Unknown;
-    if !unknown && !reader.kept_from_owner() {
+    if !unknown && reader.org_id().is_none() {
         return None;
     }
     let app = matches!(call.tool.as_str(), "pod-app" | "clarp-app");
     let argv: Vec<&str> = call.argv.iter().map(String::as_str).collect();
     // Help only where the tool reads it as that: elsewhere it is a word like any other.
     let help = |word: &str| matches!(word, "help" | "--help" | "-h");
-    let owners = match argv.as_slice() {
+    let owner_data = matches!(
+        argv.as_slice(),
+        ["location" | "calendar", rest @ ..] if !rest.first().is_some_and(|word| help(word))
+    );
+    let always_owner = match argv.as_slice() {
         [first, ..] if app => !help(first),
         // Whether any agent may ring at all is a switch of theirs.
         ["call", "rings", switch, ..] => !help(switch) && *switch != "status",
@@ -137,7 +150,6 @@ pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader, mixed: bool) -> Opti
         ["persona", "create", ..] | ["voice", "migrate", ..] => true,
         ["transcription", "settings", ..] => true,
         ["janitor", verb, ..] => !help(verb) && !["list", "templates"].contains(verb),
-        ["location" | "calendar", rest @ ..] => !rest.first().is_some_and(|word| help(word)),
         [
             "jobs" | "queue" | "accounts" | "backup" | "controller-action" | "intention" | "oracle"
             | "pair",
@@ -146,7 +158,14 @@ pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader, mixed: bool) -> Opti
         ] => !help(verb),
         _ => false,
     };
-    if !owners {
+    let blocked = if always_owner {
+        unknown || reader.org_id().is_some()
+    } else if owner_data {
+        unknown || reader.kept_from_owner()
+    } else {
+        false
+    };
+    if !blocked {
         return None;
     }
     // Log the operation, never an argument or a supplied identity.
