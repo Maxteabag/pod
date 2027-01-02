@@ -312,6 +312,32 @@ async fn leaving_signs_this_computer_out_and_stops_the_agents_that_worked_there(
     assert!(host.app.org.members().is_empty());
 }
 
+/// Its server may leave in the computer that a device let in when that one is signed out. Nobody is
+/// told then that this computer is out.
+#[tokio::test]
+async fn a_computer_that_is_still_signed_in_there_says_so_once_it_has_left() {
+    let host = Host::new("orgs-left-in").await;
+    let alpha = OrgServer::start("org-alpha");
+    let link = json!({ "link": alpha.invitation("alice", &[]) });
+    let (status, said) = host.asks(Method::POST, "/orgs", link).await;
+    assert_eq!(status, 201, "{said}");
+    alpha.leaves_hosts_in();
+    let (status, said) = host
+        .asks(Method::DELETE, "/orgs/org-alpha", Value::Null)
+        .await;
+    assert_eq!(
+        (status, &said["signed_out_there"]),
+        (200, &json!(false)),
+        "{said}"
+    );
+    let note = said["note"].as_str().unwrap();
+    assert!(
+        note.contains("org-alpha's server may have it still"),
+        "{note}"
+    );
+    assert!(host.app.org.members().is_empty());
+}
+
 #[tokio::test]
 async fn a_policy_ends_when_the_organization_takes_the_sign_in_back() {
     let host = Host::new("orgs-withdrawn").await;

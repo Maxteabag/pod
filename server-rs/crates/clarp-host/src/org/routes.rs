@@ -203,9 +203,9 @@ async fn leave_one(
     });
     if !signed_out {
         answer["note"] = json!(format!(
-            "This computer forgot its sign-in, and {org_id}'s server was not told: only a \
+            "This computer forgot its sign-in, and {org_id}'s server may have it still: only a \
              computer that joined with an invitation can sign itself out there, while the server \
-             answers. An administrator of {org_id} can end the sign-in there."
+             answers and lets it. An administrator of {org_id} can end the sign-in there."
         ));
     }
     Ok(Json(answer))

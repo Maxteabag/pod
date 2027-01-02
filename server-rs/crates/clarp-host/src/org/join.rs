@@ -287,16 +287,26 @@ fn made_host(way: &Way, there: &Discovered, member: &str) -> Result<AsHost, OrgR
 /// Answers whether its server took it.
 pub(crate) fn leave(orgs: &Orgs, org_id: &str) -> Result<bool, OrgRefusal> {
     let member = joined(orgs, org_id)?;
-    // The device that approved this Host takes the Host's sign-in with it.
-    let device = member.joined().device.and_then(|device| device.device_id);
+    // The device that approved this Host is this computer too, and takes the Host's sign-in with it.
+    let Joined {
+        device, host_id, ..
+    } = member.joined();
+    let device = device.and_then(|device| device.device_id);
     let signed_out = device.is_some_and(|device_id| {
         let path = format!("/v1/devices/{}", crate::edge::path_segment(&device_id));
-        orgs.device(&member)
-            .and_then(|server| server.delete(&path))
-            .is_ok()
+        let gone = orgs.device(&member).and_then(|server| server.delete(&path));
+        gone.is_ok_and(|gone| went_with_it(&gone, host_id.as_deref()))
     });
     orgs.remove(org_id)?;
     Ok(signed_out)
+}
+
+/// Whether this Host's sign-in went with the device's. A server names those that did.
+fn went_with_it(gone: &Value, host_id: Option<&str>) -> bool {
+    let Some(hosts) = gone["revoked_host_ids"].as_array() else {
+        return true;
+    };
+    host_id.map_or(!hosts.is_empty(), |id| hosts.iter().any(|host| host == id))
 }
 
 /// Invites somebody, as the member this computer belongs to. Answers what the server said, with

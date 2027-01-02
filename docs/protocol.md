@@ -5751,7 +5751,8 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   computer (`Pod Host`, unless it is said). The address and the public key are pinned: joining the
   same `org_id` elsewhere is `409 org_id_taken`. Also `400 invalid_invitation`, `409 org_mismatch`,
   `409 host_is_managed`.
-- `DELETE /orgs/{org_id}`: leaves it. `{ok, org_id, signed_out_there, agents_still_bound, note?}`. Its
+- `DELETE /orgs/{org_id}`: leaves it. `{ok, org_id, signed_out_there, agents_still_bound, note?}`. With
+  `signed_out_there: false` this computer's sign-in may be there still, and the `note` says who ends it. Its
   agents stay bound and run nothing until it is joined again or they are unbound; their seats in its
   rooms are gone. What they wrote into others' artifacts and was not sent yet is its owner's from then on, as an
   artifact here. Where that cannot be kept, it is `503 not_kept`, and nothing is left.

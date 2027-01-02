@@ -102,6 +102,8 @@ struct State {
     turned_away: BTreeMap<String, String>,
     /// What the Host of each person is known by. It is the last one they signed in.
     host_ids: BTreeMap<String, String>,
+    /// Signing out a device leaves those in that were approved on it.
+    leaves_hosts_in: bool,
     policy: Map<String, Value>,
     rooms: BTreeMap<String, Room>,
     log: Vec<Told>,
@@ -251,6 +253,7 @@ impl OrgServer {
             taken_back: BTreeSet::new(),
             turned_away: BTreeMap::new(),
             host_ids: BTreeMap::new(),
+            leaves_hosts_in: false,
             policy: first_policy(org_id),
             rooms: BTreeMap::new(),
             log: Vec::new(),
@@ -353,6 +356,11 @@ impl OrgServer {
     /// Takes back every sign-in of this person's.
     pub fn sign_out(&self, person: &str) {
         self.state().takes_back(|who| who.person == person);
+    }
+
+    /// Signing out a device leaves the computers in from now on that were approved on it.
+    pub fn leaves_hosts_in(&self) {
+        self.state().leaves_hosts_in = true;
     }
 
     /// Takes no sign-in of this person's for now, and says this for a reason; without one it takes

@@ -289,12 +289,17 @@ async fn device_gone(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Answer {
-    themselves(&world, &headers)?;
-    let gone = world.state().takes_back(|who| who.device == id);
-    done(
-        200,
-        json!({ "ok": true, "revoked_host_ids": vec!["host"; gone] }),
-    )
+    let who = themselves(&world, &headers)?;
+    let mut state = world.state();
+    let left_in = match state.leaves_hosts_in {
+        true => std::mem::take(&mut state.hosts),
+        false => HashMap::new(),
+    };
+    let gone = state.takes_back(|who| who.device == id);
+    state.hosts.extend(left_in);
+    let host = state.host_ids.get(&who.person).filter(|_| gone > 0);
+    let hosts: Vec<&String> = host.into_iter().collect();
+    done(200, json!({ "ok": true, "revoked_host_ids": hosts }))
 }
 
 /// A Host is told what it is known by here beside whose it is, and that it may act for them.
