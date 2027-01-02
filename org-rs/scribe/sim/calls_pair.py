@@ -30,9 +30,8 @@ class Report:
     def __init__(self, args: argparse.Namespace):
         self.file, self.lock = args.report, threading.Lock()
         self.began = time.monotonic()
-        engine = f"{args.model}, {args.language}" if args.models else "stand-in"
-        self.all = {"ok": False, "commit": args.commit, "engine": engine, "began_at": now(),
-                    "took_ms": 0, "lanes": args.lanes, "runs": args.runs, "images": {}, "missing": [], "scenarios": []}
+        self.all = {"ok": False, "commit": args.commit, "began_at": now(), "took_ms": 0, "lanes": args.lanes,
+                    "runs": args.runs, "images": {}, "missing": [], "scenarios": []}
 
     def add(self, done: dict) -> None:
         with self.lock:
@@ -85,7 +84,7 @@ def play(box: Sandbox, name: str, does, about: dict, report: Report) -> bool:
         done["said"] = {device.name: device.lines[device.mark:] for device in box.devices}
         done["logs"] = {service: text[-6000:] for service, text in box.logs().items()}
         with contextlib.suppress(OSError, http.client.HTTPException):
-            done["the engine heard"] = [] if box.is_real else box.heard_by_engine()[-20:]
+            done["what was heard in the recordings"] = box.heard()[-20:]
     report.add(done)
     # Nobody knows what of it still works. Whoever has such an app starts it again.
     for device in hung:
@@ -98,7 +97,7 @@ def play(box: Sandbox, name: str, does, about: dict, report: Report) -> bool:
 def lane(args: argparse.Namespace, run: int, number: int, names: list[str], report: Report) -> None:
     about = {"run": run, "lane": number}
     work = pathlib.Path(tempfile.mkdtemp(prefix=f"lane-{number}-", dir=args.work))
-    box = Sandbox(args.name, number, work, args.certs, args.models, args.model, args.language)
+    box = Sandbox(args.name, number, work, args.certs)
     try:
         # A machine that starts everything at once does nothing for a while.
         time.sleep((number - args.first) * 3)
@@ -168,23 +167,15 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=1, help="how often everything is done, each time in new sandboxes")
     parser.add_argument("--name", default="pod-calls-sandbox", help="what the names of its images and containers begin with")
     parser.add_argument("--build", action="store_true", help="builds the images first")
-    parser.add_argument("--models", type=pathlib.Path, help="uses the real engine, with a model from this directory")
-    parser.add_argument("--model", default="small-q5_1", help="which model of it: ggml-MODEL.bin")
-    parser.add_argument("--language", default="auto",
-                        help="what the real engine is told that they speak. They speak it then, too: `no` or `en`")
     parser.add_argument("--work", type=pathlib.Path, default=pathlib.Path("/var/tmp"), help="where it keeps its files")
     parser.add_argument("--report", type=pathlib.Path, default=pathlib.Path("report.json"))
     parser.add_argument("--commit", default="", help="what was built, for the report")
     parser.add_argument("--keep", action="store_true", help="leaves everything running, to look at it")
     args = parser.parse_args()
 
-    spoken = {name: one["language"] for name, one in SCENARIOS.items() if args.models or not one["real"]}
-    language = "en" if args.language == "auto" else args.language
-    names = args.only.split(",") if args.only else [name for name in spoken if spoken[name] == language]
-    if unknown := set(names) - set(spoken):
-        parser.error(f"unknown: {', '.join(sorted(unknown))}; there are {', '.join(spoken)}")
-    if not names:
-        parser.error(f"nobody speaks {language} here")
+    names = args.only.split(",") if args.only else [*SCENARIOS]
+    if unknown := set(names) - set(SCENARIOS):
+        parser.error(f"unknown: {', '.join(sorted(unknown))}; there are {', '.join(SCENARIOS)}")
     if args.build:
         build(args.name)
     args.work = pathlib.Path(tempfile.mkdtemp(prefix="calls-pair-", dir=args.work))

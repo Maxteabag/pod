@@ -1,8 +1,7 @@
 {
   "voices": {
     "en_US-ljspeech-high": "5d4f08ba6a2a48c44592eed3ce56bf85e9de3dd4e20df90541ae68a8310c029a",
-    "en_US-norman-medium": "b9739443232a80a59c7d18810dd856899bf16a7964725f5ab81ea49b1351cb71",
-    "no_NO-talesyntese-medium": "f5f33d4e2a67cbef7cc5bab6d4b773a815e6a5cb02438509ea9b7493696f539f"
+    "en_US-norman-medium": "b9739443232a80a59c7d18810dd856899bf16a7964725f5ab81ea49b1351cb71"
   },
   "lines": {
     "alice-01": {
@@ -137,90 +136,6 @@
       "text": "I am back. The elevator with the flamingo was stuck.",
       "ms": 2814,
       "sha256": "174f7545d693a877277bee6da914c006314dafb3732b9390fe74458c9fe01bc3"
-    },
-    "alice-no-01": {
-      "speaker": "alice",
-      "language": "no",
-      "text": "God morgen, Bob. Kom syltetøyet fram i ett stykke?",
-      "ms": 2960,
-      "sha256": "66d78f0dd387bd6c9ccbdc2a81af8f8ce61afed5602791b73bb3e0940115e249"
-    },
-    "bob-no-01": {
-      "speaker": "bob",
-      "language": "no",
-      "text": "God morgen. Ja, og maleriet av hvalrossen kom sammen med det.",
-      "ms": 3264,
-      "sha256": "2aed4a77ee287fad61fa3b0675ce697735506e2ba288a1636a59f36d1d1d5bdb"
-    },
-    "alice-no-02": {
-      "speaker": "alice",
-      "language": "no",
-      "text": "Så fint. Da kan vi åpne fyrtårnet på fredag.",
-      "ms": 2981,
-      "sha256": "2ab42942e173df6ab4b087f7f939fd59890f7bdd6111b6970359f4cf1d46045d"
-    },
-    "bob-no-02": {
-      "speaker": "bob",
-      "language": "no",
-      "text": "Fredag passer for meg, hvis saksofonisten fortsatt er ledig.",
-      "ms": 2562,
-      "sha256": "451e77b2fa3363d9a5f31be1bc4817a113070227067ce243025ca58eec4935de"
-    },
-    "alice-no-03": {
-      "speaker": "alice",
-      "language": "no",
-      "text": "Det er han. Jeg spurte om rabarbrakaken også.",
-      "ms": 2668,
-      "sha256": "72b24177afbb61725f2c70458ffa6849dd885c8409360491ae335c556b653196"
-    },
-    "bob-no-03": {
-      "speaker": "bob",
-      "language": "no",
-      "text": "Men før det, hvem skal betale for turen med luftballongen?",
-      "ms": 2288,
-      "sha256": "6f9827f81df4ead1a6569652617dd52436f6882e6e7c9be6a1a5ee535c1abd7d"
-    },
-    "alice-no-04": {
-      "speaker": "alice",
-      "language": "no",
-      "text": "Vi deler på det. Jeg betaler for lyktene, og du betaler for pinnsvinet.",
-      "ms": 3397,
-      "sha256": "6c8cf47edd529087274c10631629bb425a4a0023ac3050271603528ac9a25389"
-    },
-    "bob-no-04": {
-      "speaker": "bob",
-      "language": "no",
-      "text": "Det høres rimelig ut. Jeg skriver handlelisten i kveld.",
-      "ms": 3023,
-      "sha256": "35015c990f0478295441e9bc63b7667932333c8492d1e896ab8f8adf608f6bf6"
-    },
-    "alice-no-05": {
-      "speaker": "alice",
-      "language": "no",
-      "text": "Send den gjerne i ettermiddag, for det er nesten tomt for blomsterfrø.",
-      "ms": 2321,
-      "sha256": "3cf857ecead7efde65ad93401e0142fe19289722ecb7bbc147dd8f30deddf989"
-    },
-    "bob-no-05": {
-      "speaker": "bob",
-      "language": "no",
-      "text": "Jeg kan ta med teleskopet også, hvis du vil.",
-      "ms": 1765,
-      "sha256": "b4636592d017423bef11b740593b829fed0648e7a92049d32160495b5768e10f"
-    },
-    "alice-no-06": {
-      "speaker": "alice",
-      "language": "no",
-      "text": "Ja, gjerne. Barna elsker å se på lysekronen.",
-      "ms": 2824,
-      "sha256": "19887aac663c451b4bac7f526e7bda35ba53cb94cc18f5ed818000f01ec09c28"
-    },
-    "bob-no-06": {
-      "speaker": "bob",
-      "language": "no",
-      "text": "Da er det avgjort. Vi sees ved akvariet.",
-      "ms": 2710,
-      "sha256": "ffeb9819f8a74f9a69868aa5718197273d693d7fcad25c452fde4e8d632464aa"
     }
   },
   "turns": [
@@ -271,56 +186,6 @@
     {
       "line": "bob-06",
       "at_ms": 40423
-    }
-  ],
-  "turns_norwegian": [
-    {
-      "line": "alice-no-01",
-      "at_ms": 0
-    },
-    {
-      "line": "bob-no-01",
-      "at_ms": 3860
-    },
-    {
-      "line": "alice-no-02",
-      "at_ms": 8024
-    },
-    {
-      "line": "bob-no-02",
-      "at_ms": 11905
-    },
-    {
-      "line": "alice-no-03",
-      "at_ms": 15367
-    },
-    {
-      "line": "bob-no-03",
-      "at_ms": 16567
-    },
-    {
-      "line": "alice-no-04",
-      "at_ms": 19755
-    },
-    {
-      "line": "bob-no-04",
-      "at_ms": 24052
-    },
-    {
-      "line": "alice-no-05",
-      "at_ms": 27975
-    },
-    {
-      "line": "bob-no-05",
-      "at_ms": 29175
-    },
-    {
-      "line": "alice-no-06",
-      "at_ms": 31896
-    },
-    {
-      "line": "bob-no-06",
-      "at_ms": 35620
     }
   ]
 }

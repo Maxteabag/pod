@@ -1,5 +1,5 @@
-"""What people do with a call, what goes wrong with it, what somebody tries who has no business
-there, and what has to be true each time."""
+"""What people do with a call and with its recording, what goes wrong with it, what somebody tries
+who has no business there, and what has to be true each time."""
 import base64
 import concurrent.futures
 import contextlib
@@ -11,14 +11,10 @@ import ssl
 import struct
 import time
 
-from sandbox import NETWORKS, SPEECH, Device, Sandbox, Wrong, docker, kill, now
+from sandbox import NETWORKS, SPEECH, Agent, Device, Sandbox, Wrong, docker, kill, now
 
 SPOKEN = json.loads((SPEECH / "speech.json").read_text())
-LINES, TURNS, NORWEGIAN = SPOKEN["lines"], SPOKEN["turns"], SPOKEN["turns_norwegian"]
-# What they say in many calls. The sound of it is there once somebody has made it.
-MADE = SPEECH / "talks/speech.json"
-TALKS = json.loads(MADE.read_text()) if MADE.exists() else {"lines": {}}
-LINES |= TALKS["lines"]
+LINES, TURNS = SPOKEN["lines"], SPOKEN["turns"]
 # Each line has a word that is nowhere else. Where one of them is, somebody wrote down what was said.
 MARKS = {
     "alice-01": "marmalade", "bob-01": "walrus", "alice-02": "lighthouse", "bob-02": "saxophone",
@@ -26,15 +22,7 @@ MARKS = {
     "alice-05": "periwinkle", "bob-05": "telescope", "alice-06": "chandelier", "bob-06": "aquarium",
     "alice-muted": "crocodile", "alice-before": "umbrella", "alice-after": "volcano", "alice-back": "dinosaur",
     "bob-before": "snowflake", "bob-after": "pineapple", "bob-back": "flamingo",
-    "alice-no-01": "syltet", "bob-no-01": "hvalross", "alice-no-02": "fyrt", "bob-no-02": "saksofonist",
-    "alice-no-03": "rabarbrakake", "bob-no-03": "luftballong", "alice-no-04": "pinnsvin", "bob-no-04": "handleliste",
-    "alice-no-05": "blomsterfr", "bob-no-05": "teleskop", "alice-no-06": "lysekrone", "bob-no-06": "akvariet",
 }
-# How many words of a hundred a real engine may get wrong.
-WRONG = {"en": 15, "no": 25}
-# The same for the models that docs/calls.md names, in all talks together: two more than they did
-# when that was measured.
-MEASURED = {("small-q5_1", "en"): 5.0, ("nb-small-q5_0", "no"): 9.5}
 SCRIBE = re.compile("scribe:").match
 # How far a time in the text may be off.
 OFF_MS = 1_000
@@ -80,11 +68,10 @@ class Case:
 SCENARIOS: dict[str, dict] = {}
 
 
-def scenario(seconds: float, last: bool = False, language: str = "en", real: bool = False):
-    """`seconds` is about how long it takes. `last`: nobody can use the organization after it.
-    `language` is what they speak in it. `real`: the stand-in for the engine does not know what."""
+def scenario(seconds: float, last: bool = False):
+    """`seconds` is about how long it takes. `last`: nobody can use the organization after it."""
     def keep(does):
-        SCENARIOS[does.__name__] = {"does": does, "seconds": seconds, "last": last, "language": language, "real": real}
+        SCENARIOS[does.__name__] = {"does": does, "seconds": seconds, "last": last}
         return does
     return keep
 
@@ -142,10 +129,10 @@ def talk(case: Case, caller: Device, callee: Device, media: str = "audio", withi
 
 
 def agree(case: Case, call_id: str, *people: Device) -> None:
-    """Everybody wants it transcribed, and so it is recorded."""
+    """Everybody wants it recorded, and so it is."""
     for one in people:
         said = one.tell("consent", call_id=call_id, answer="yes")
-        case.same(f"{one.person} agrees to have it transcribed", 200, said["status"])
+        case.same(f"{one.person} agrees to have it recorded", 200, said["status"])
     for one in people:
         one.wait("state", 15, call_id=call_id, transcript_state="recording")
 
@@ -227,30 +214,81 @@ def hang_up(case: Case, who: Device, call_id: str, *others: Device, reason: str 
     gone(case, call_id)
 
 
-def recorded(box: Sandbox, call_id: str) -> list[str]:
-    return [file for file in box.recordings() if call_id in file]
+def kept(box: Sandbox, call_id: str) -> list[str]:
+    """The files of sound that there are of a call."""
+    return sorted(file.split("/")[1] for file in box.recordings() if file.startswith(f"{call_id}/"))
 
 
-def text_of(case: Case, call_id: str, state: str = "ready", soon: bool = True, reader: Device | None = None) -> dict:
-    """The transcript, once there is one. No sound is left then. `soon`: nothing holds it up."""
-    reader, asked, is_real = reader or case.box.alice, now(), case.box.is_real
-    done = reader.wait("state", 900 if is_real else 60, call_id=call_id, transcript_state=("ready", "partial", "failed"))
-    case.same("what became of the recording", state, done["transcript_state"])
-    took = max(0, done["at"] - asked)
-    if soon and not is_real:
-        case.within("the text is there, ms after the end", 8000, took)
-    case.numbers["the text is there, ms after the end"] = took
-    status, text = reader.ask("GET", f"/v1/calls/{call_id}/transcript")
-    case.same(f"{reader.person} reads the transcript", 200, status)
-    case.soon("no sound is left on disk", 5, [], lambda: recorded(case.box, call_id))
-    case.numbers["what is missing, by the text"] = text["gaps"]
+def recording_is(by: Device, call_id: str, *states: str, within: float = 60) -> dict:
+    """The call, once its recording is one of these. An event only says that something of a call is
+    another now, and whoever wants to know more reads the call."""
+    ends = time.monotonic() + within
+    while True:
+        place, call = by.here(), the_call(by, call_id)
+        if call["recording"] and call["recording"]["state"] in states:
+            # They are told of it too. Whoever reads a call whose time is over may know it before that.
+            by.wait("state", ends - time.monotonic(), call_id=call_id, revision=lambda told: told >= call["revision"])
+            return call
+        by.wait("state", ends - time.monotonic(), place, call_id=call_id)
+
+
+def recording_of(case: Case, call_id: str, by: Device, soon: bool = True) -> dict:
+    """The call, once what was recorded of it can be played. `soon`: nothing holds it up."""
+    asked = now()
+    call = recording_is(by, call_id, "ready", "failed")
+    took = now() - asked
+    case.same("what became of the recording", "ready", call["recording"]["state"])
+    if soon:
+        case.within("it can be played, ms after the end", 8000, took)
+    case.numbers["it can be played, ms after the end"] = took
+    case.numbers["what is missing in it"] = call["recording"]["gaps"]
+    files = sorted(f"{name}.flac" for name in ("call", *(one["user_id"] for one in call["people"])))
+    case.soon("of its sound, this is kept", 5, files, lambda: kept(case.box, call_id))
+    return call
+
+
+def heard_in(case: Case, call: dict, by: Device | Agent) -> list[dict]:
+    """Downloads the recording, has somebody else write it out, and returns who said what, and when."""
+    people = [one["user_id"] for one in call["people"]]
+    sounds = {}
+    for who in ("call", *people):
+        path = f"/v1/calls/{call['call_id']}/recording" + ("" if who == "call" else f"?speaker={who}")
+        status, kind, sounds[who] = by.download(path)
+        case.same(f"{by.person} gets a file", [200, "audio/flac"], [status, kind])
+    case.same("how long it is said to be, in bytes", len(sounds["call"]), call["recording"]["size_bytes"])
+    heard = case.box.write_out(sounds)
+    lasted = call["ended_at"] - call["active_at"]
+    case.same("each file is as long as the call, in ms", dict.fromkeys(sounds, lasted), heard["ms"])
+    case.same("the recording of the call is that of both, and nothing else", True, heard["is_together"])
+    megabytes = sum(map(len, sounds.values())) / 1e6 / lasted * 3_600_000
+    case.numbers["as much as an hour like this takes on the disk, in MB"] = round(megabytes)
+    said = [{"speaker": who, "language": "en", **one} for who in people for one in heard["said"][who]]
+    return sorted(said, key=lambda one: one["start_ms"])
+
+
+def text_of(case: Case, call_id: str, soon: bool = True, by: Device | None = None, agent: Agent | None = None) -> dict:
+    """What both of them read after one of them, alice if nobody else, has had the recording written
+    out and has added the text. Or an `agent` of theirs does so."""
+    box, by = case.box, by or case.box.alice
+    call = recording_of(case, call_id, by, soon)
+    path, writer = f"/v1/calls/{call_id}/transcript", agent or by
+    added = writer.ask("PUT", path, {"segments": heard_in(case, call, writer)})
+    case.same(f"{writer.person} adds the text", [201, "ready"],
+              [added[0], added[1].get("call", {}).get("transcript_state")])
+    text = box.expect(200, by, "GET", path)
+    others = {one["user_id"] for one in call["people"]} - {by.user_id}
+    other = next(one for one in box.devices if one.user_id in others)
+    other.wait("state", 3, call_id=call_id, transcript_state="ready")
+    case.same(f"{other.person} reads the same", text, box.expect(200, other, "GET", path))
+    case.same("who added it", [by.user_id, agent and agent.name],
+              [text["posted_by"][name] for name in ("user_id", "agent_name")])
+    case.same("the text says what is missing, as the recording does", call["recording"]["gaps"], text["gaps"])
     return text
 
 
 def written_of(pair: tuple[Device, Device], text: dict, said: list[tuple[str, int]]) -> list[dict]:
-    """What the text has of each line that was said, and from when. A line may come in pieces, and a
-    piece belongs to the line that its speaker began last. Where it ends does not say so much: a real
-    engine is not exact there. The first of the two says alice's lines, and the other one bob's."""
+    """What the text has of each line that was said, and from when. What somebody says belongs to the
+    line that they began last. The first of the two says alice's lines, and the other one bob's."""
     names = dict(zip((one.user_id for one in pair), ("alice", "bob")))
     lines = [{"who": LINES[line]["speaker"], "said": at, "text": "", "at": None} for line, at in said]
     for part in text["segments"]:
@@ -268,38 +306,13 @@ def words(text: str) -> list[str]:
     return re.sub(r"[^\w' ]", " ", text.lower()).split()
 
 
-def wrong_words(expected: list[str], actual: list[str]) -> int:
-    """How many words have to be changed, added or taken away to make one of the other."""
-    row = list(range(len(actual) + 1))
-    for place, word in enumerate(expected, 1):
-        before, row[0] = row[0], place
-        for at, other in enumerate(actual, 1):
-            before, row[at] = row[at], min(row[at] + 1, row[at - 1] + 1, before + (word != other))
-    return row[-1]
-
-
-def is_right(case: Case, text: dict, said: list[tuple[str, int]], worse: int = 0,
-             pair: tuple[Device, Device] | None = None) -> tuple[int, int]:
-    """Every line has its words, its speaker and its time, and there is nothing else. A real engine
-    may get some of the words wrong, and `worse` of a hundred more. Returns how many are wrong, and
-    of how many."""
+def is_right(case: Case, text: dict, said: list[tuple[str, int]], pair: tuple[Device, Device] | None = None) -> None:
+    """Every line has its words, its speaker and its time, and there is nothing else."""
     lines = written_of(pair or (case.box.alice, case.box.bob), text, said)
-    expected, written = [LINES[line]["text"] for line, _ in said], [line["text"] for line in lines]
-    wrong = sum(wrong_words(words(one), words(other)) for one, other in zip(expected, written))
-    of = sum(len(words(one)) for one in expected)
-    if not case.box.is_real:
-        case.same("who said what", expected, written)
-    else:
-        case.numbers["what it wrote"] = written
-        percent = round(100 * wrong / of, 1)
-        case.numbers["wrong words, in percent"] = percent
-        case.within("wrong words, in percent", WRONG[LINES[said[0][0]]["language"]] + worse, percent)
-    begins = [part["start_ms"] for part in text["segments"]]
-    case.same("the text is in the order in which it was said", sorted(begins), begins)
-    off = max(abs(line["at"] - line["said"]) for line in lines if line["at"] is not None)
+    case.same("who said what", [LINES[line]["text"] for line, _ in said], [line["text"] for line in lines])
+    off = max(abs(line["at"] - line["said"]) for line in lines)
     case.within("how far a time is off, in ms", OFF_MS, off)
     case.numbers["how far a time is off, in ms"] = off
-    return wrong, of
 
 
 def missed_calls(box: Sandbox, call_id: str) -> list[dict]:
@@ -320,10 +333,9 @@ def whole_call(case: Case, media: str) -> None:
     alice, bob, desktop, carol, dave = box.devices
     room = box.dm(alice, bob)
     if not hasattr(box, "agent"):
-        host, box.agent = box.host_of(alice)
+        box.agent, box.stranger = Agent(box, alice, "agent-alice"), Agent(box, bob, "agent-bob")
         box.expect(201, alice, "POST", f"/v1/rooms/{room}/agents",
-                   {"host_id": host, "agent_name": "agent-alice", "history": "new"})
-        box.stranger = box.host_of(bob)[1]
+                   {"host_id": box.agent.host_id, "agent_name": box.agent.name, "history": "new"})
 
     # alice calls, and both devices of bob ring.
     asked = now()
@@ -371,8 +383,9 @@ def whole_call(case: Case, media: str) -> None:
     ears = [Ear(alice), Ear(bob)]
     bob.tell("consent", call_id=call_id, answer="yes")
     until_ms = now() + 30_000
-    case.stays("one yes brings no transcriber", 4, two(box, call_id), lambda: box.in_media_room(call_id))
-    case.same("one yes records nothing", "off", the_call(alice, call_id)["transcript_state"])
+    case.stays("one yes brings no recorder", 4, two(box, call_id), lambda: box.in_media_room(call_id))
+    case.same("one yes records nothing", ["off", False],
+              [the_call(alice, call_id)[name] for name in ("transcript_state", "recorded")])
     until(until_ms)
     for one in (alice, bob):
         case.numbers[f"the ways of {one.person}, half a minute later"] = [
@@ -388,7 +401,7 @@ def whole_call(case: Case, media: str) -> None:
             case.within(f"pictures a second at {name}", 16, new["pictures"] * 1000 / new["ms"], 10)
             case.numbers[f"pictures that came to {name}"] = f"{new['pictures']} of {last - first + 1}"
 
-    # Both agree. They see that it is transcribed before a word is recorded.
+    # Both agree. They see that it is recorded before a word of it is.
     said = alice.tell("consent", call_id=call_id, answer="yes")
     case.same("alice agrees too", 200, said["status"])
     signs = []
@@ -397,30 +410,30 @@ def whole_call(case: Case, media: str) -> None:
         case.same(f"who {one.person} sees come in", "Pod transcription", there["name"])
         signs.append(one.wait("sign", 15, shown=True)["at"])
         one.wait("state", 15, call_id=call_id, transcript_state="recording")
+        case.same(f"{one.person} reads that some of it is recorded", True, the_call(one, call_id)["recorded"])
 
     lines = recite(box, TURNS)
     # Of whom there is a recording, and since when. The names of the files say it. Those of the first
     # half a minute are packed by now.
-    parts = [file.split("/")[-1].split(".") for file in recorded(box, call_id) if file.endswith((".pcm", ".flac"))]
+    parts = [file.split(".") for file in kept(box, call_id) if file.endswith((".pcm", ".flac"))]
     hang_up(case, alice, call_id, bob, desktop)
-    text = text_of(case, call_id)
+    text = text_of(case, call_id, agent=box.agent if media == "video" else None)
     began = box.sql("SELECT min(start_ms) FROM call_windows WHERE call_id = ?", call_id)[0][0]
     case.same("both saw the sign before anything was recorded", True, max(signs) <= began)
     since = {who: min(int(part[1]) for part in parts if part[0] == who) for who in {part[0] for part in parts}}
     case.same("who is recorded", sorted([alice.user_id, bob.user_id]), sorted(since))
-    # The text does not say so when less than this is missing.
+    # Nothing says so when less than this is missing.
     case.within("the recording of the last one begins, ms after both could see it", 500, max(since.values()) - began, -50)
     is_right(case, text, lines)
     case.same("nothing is missing", [], text["gaps"])
-    case.same("what made the text", {"model": box.model, "locality": "local"}, text["engine"])
-    artifact_of(case, call_id, text)
+    who_gets_it(case, call_id, text)
 
 
-def artifact_of(case: Case, call_id: str, text: dict) -> None:
-    """Who can read the transcript and find it, and who cannot."""
+def who_gets_it(case: Case, call_id: str, text: dict) -> None:
+    """Who can get the recording, read the text and find it, and who cannot."""
     box = case.box
     alice, bob, _, carol, dave = box.devices
-    room, art = box.dm(alice, bob), text["artifact_id"]
+    room, art, call = box.dm(alice, bob), text["artifact_id"], f"/v1/calls/{call_id}"
     word = next(word for word in MARKS.values() if any(word in part["text"] for part in text["segments"]))
     here = f"/v1/artifacts?scope=room:{room}&kind=call_transcript&q={word}"
 
@@ -434,83 +447,34 @@ def artifact_of(case: Case, call_id: str, text: dict) -> None:
         case.same("what is in the text and not on the page", [],
                   [part for part in text["segments"] if part["text"] not in page["content"]])
         case.same(f"{one.person} finds it by a word", True, art in found(one.ask("GET", here)))
-    status, page = box.ask("GET", f"/v1/artifacts/{art}", box.agent)
-    case.same("alice's agent, whom she brought in, reads it", 200, status)
+    case.same("the agent that alice brought in reads it, and gets the recording", [200, 200],
+              [box.agent.ask("GET", f"/v1/artifacts/{art}")[0], box.agent.download(f"{call}/recording")[0]])
 
-    doors = [("GET", f"/v1/calls/{call_id}"), ("GET", f"/v1/calls/{call_id}/transcript"),
-             ("GET", f"/v1/rooms/{room}/calls"), ("GET", f"/v1/artifacts/{art}"), ("GET", here),
-             ("DELETE", f"/v1/calls/{call_id}/transcript")]
+    doors = [("GET", call), ("GET", f"{call}/recording"), ("GET", f"{call}/recording?speaker={alice.user_id}"),
+             ("DELETE", f"{call}/recording"), ("GET", f"{call}/transcript"),
+             ("PUT", f"{call}/transcript", {"text": "Not theirs."}), ("DELETE", f"{call}/transcript"),
+             ("GET", f"/v1/rooms/{room}/calls"), ("GET", f"/v1/artifacts/{art}"), ("GET", here)]
     for one in (carol, dave):
         case.same(f"{one.person}, who runs the organization, is not let in", [403] * len(doors),
                   [one.ask(*door)[0] for door in doors])
         case.same(f"{one.person} finds nothing by a word", [], found(one.ask("GET", f"/v1/artifacts?q={word}")))
     case.same("an agent whom nobody brought in is not let in", [403] * len(doors),
-              [box.ask(*door, box.stranger)[0] for door in doors])
-    case.same("it finds nothing by a word", [], found(box.ask("GET", f"/v1/artifacts?q={word}", box.stranger)))
+              [box.stranger.ask(*door)[0] for door in doors])
+    case.same("it finds nothing by a word", [], found(box.stranger.ask("GET", f"/v1/artifacts?q={word}")))
     case.same("carol never heard of the call", [], [line for line in carol.heard(("state", "ring", "event"))
                                                     if call_id in json.dumps(line)])
 
 
 @scenario(100)
 def audio_call(case: Case) -> None:
-    """alice calls bob. They talk, and have it transcribed."""
+    """alice calls bob. They talk, and have it recorded. Then alice has it written out."""
     whole_call(case, "audio")
 
 
 @scenario(100)
 def video_call(case: Case) -> None:
-    """The same, and they see each other."""
+    """The same, and they see each other. An agent of alice writes it out for her."""
     whole_call(case, "video")
-
-
-@scenario(90, language="no", real=True)
-def norwegian_call(case: Case) -> None:
-    """They talk about the same in Norwegian."""
-    box = case.box
-    call_id = talk(case, box.alice, box.bob)
-    agree(case, call_id, box.alice, box.bob)
-    said = recite(box, NORWEGIAN)
-    hang_up(case, box.alice, call_id, box.bob)
-    text = text_of(case, call_id)
-    is_right(case, text, said)
-    case.numbers["in which languages it was"] = sorted({part["language"] or "?" for part in text["segments"]})
-
-
-def talks(case: Case, language: str) -> None:
-    """They call each other again and again, and talk about something else each time. While the engine
-    is at the last call, the next one goes on. One of them alone may be hard to understand."""
-    box, said, written = case.box, {}, {}
-    about = TALKS.get(language, [])
-    case.proves("for so many talks there is sound (README.md of the speech says how to make it)", "20 or more",
-                len(about), len(about) >= 20)
-    for turns in about:
-        call_id = talk(case, box.alice, box.bob)
-        agree(case, call_id, box.alice, box.bob)
-        said[call_id] = recite(box, turns)
-        hang_up(case, box.alice, call_id, box.bob)
-    wrong = of = 0
-    for call_id, lines in said.items():
-        text = text_of(case, call_id)
-        ones = is_right(case, text, lines, worse=100)
-        case.same("nothing is missing", [], text["gaps"])
-        wrong, of = wrong + ones[0], of + ones[1]
-        written[call_id] = [case.numbers.pop("wrong words, in percent"), case.numbers.pop("what it wrote")]
-    case.numbers["wrong words of each talk, in percent, and what it wrote"] = list(written.values())
-    case.numbers["words in all talks"] = of
-    case.within("wrong words of all talks, in percent", MEASURED.get((box.model, language), WRONG[language]),
-                round(100 * wrong / of, 1))
-
-
-@scenario(2000, real=True)
-def english_talks(case: Case) -> None:
-    """Twenty calls in English."""
-    talks(case, "en")
-
-
-@scenario(2000, language="no", real=True)
-def norwegian_talks(case: Case) -> None:
-    """Twenty calls in Norwegian."""
-    talks(case, "no")
 
 
 # How a call can go
@@ -595,11 +559,12 @@ def two_calls(case: Case) -> None:
     for call_id, (one, other) in zip(ids, pairs):
         hang_up(case, one, call_id, other)
     for call_id, pair, theirs in zip(ids, pairs, said):
-        text = text_of(case, call_id, reader=pair[0])
+        text = text_of(case, call_id, by=pair[0])
         is_right(case, text, theirs, pair=pair)
         case.same("nothing is missing", [], text["gaps"])
-    case.same("alice and carol cannot read each other's", [403, 403],
-              [one.ask("GET", f"/v1/calls/{other}/transcript")[0] for (one, _), other in zip(pairs, reversed(ids))])
+    case.same("alice and carol get nothing of each other's", [403] * 4,
+              [one.ask("GET", f"/v1/calls/{other}/{what}")[0] for (one, _), other in zip(pairs, reversed(ids))
+               for what in ("recording", "transcript")])
 
 
 def nobody_answers(case: Case, meanwhile=None) -> None:
@@ -834,16 +799,14 @@ def phone_stands_still_for_long(case: Case) -> None:
     case.within("for how long, in ms", stood + 300, gap["end_ms"] - gap["start_ms"], stood - 300)
     hers = [part for part in text["segments"] if part["speaker"] == box.alice.user_id]
     case.numbers["what the text has of her"] = hers
-    case.same("nothing is in the text that nobody said", [], [part for part in hers if not words(part["text"])])
     before = [part["text"] for part in hers if part["start_ms"] <= gap["start_ms"]]
     after = [part["text"] for part in hers if part["start_ms"] > gap["start_ms"]]
-    if not box.is_real:
-        line = words(LINES["alice-05"]["text"])
-        first, rest = words(" ".join(before)), words(" ".join(after))
-        case.same("she said this before it", line[:len(first)], first)
-        case.same("and this after it", line[len(line) - len(rest):], rest)
-        case.same("and something of both is there", [True, True], [len(first) >= 2, len(rest) >= 2])
-        case.same("no word of hers is there twice", True, len(first) + len(rest) <= len(line))
+    line = words(LINES["alice-05"]["text"])
+    first, rest = words(" ".join(before)), words(" ".join(after))
+    case.same("she said this before it", line[:len(first)], first)
+    case.same("and this after it", line[len(line) - len(rest):], rest)
+    case.same("and something of both is there", [True, True], [len(first) >= 2, len(rest) >= 2])
+    case.same("no word of hers is there twice", True, len(first) + len(rest) <= len(line))
 
 
 @scenario(45)
@@ -875,8 +838,9 @@ def app_killed(case: Case) -> None:
     # That nothing came from bob for a moment may be in the text or not: he was away for about as
     # long as it takes to be missed.
     others = [gap for gap in text["gaps"] if gap["speaker"] != box.bob.user_id]
-    case.same("it paused until his app had shown the sign again", ["paused"], [gap["reason"] for gap in others])
-    case.within("for how long, in ms", 2000, others[0]["end_ms"] - others[0]["start_ms"])
+    case.same("what else is missing", [], [gap for gap in others if gap["reason"] != "paused"])
+    # It paused until his app had shown the sign again. That is named if it took a second.
+    case.within("for how long it paused, in ms", 2000, sum(gap["end_ms"] - gap["start_ms"] for gap in others))
 
 
 @scenario(50)
@@ -912,8 +876,8 @@ def media_server_restarted(case: Case) -> None:
 
 
 @scenario(55)
-def transcriber_killed(case: Case) -> None:
-    """The transcriber dies in the middle of a call and comes back. The text says what is missing."""
+def recorder_killed(case: Case) -> None:
+    """The recorder dies in the middle of a call and comes back. The text says what is missing."""
     box = case.box
     call_id = talk(case, box.alice, box.bob)
     agree(case, call_id, box.alice, box.bob)
@@ -926,7 +890,7 @@ def transcriber_killed(case: Case) -> None:
     case.numbers["it records again, after ms"] = again["at"] - killed
     said += [say(box.alice, "alice-back"), say(box.bob, "bob-back")]
     hang_up(case, box.alice, call_id, box.bob)
-    text = text_of(case, call_id, "partial")
+    text = text_of(case, call_id)
     is_right(case, text, said)
     case.same("the text says that something is missing", ["transcriber_restarted"], [gap["reason"] for gap in text["gaps"]])
     gap = text["gaps"][0]
@@ -935,7 +899,7 @@ def transcriber_killed(case: Case) -> None:
 
 
 @scenario(35)
-def transcriber_killed_at_the_end(case: Case) -> None:
+def recorder_killed_at_the_end(case: Case) -> None:
     """It dies, and the call is over before anybody can notice. The text says that the end is missing."""
     box = case.box
     call_id = talk(case, box.alice, box.bob)
@@ -945,7 +909,7 @@ def transcriber_killed_at_the_end(case: Case) -> None:
     say(box.alice, "alice-after")
     hang_up(case, box.alice, call_id, box.bob)
     docker("start", box.service("scribe"))
-    text = text_of(case, call_id, "partial", soon=False)
+    text = text_of(case, call_id, soon=False)
     is_right(case, text, said)
     case.same("the text says that something is missing", ["recording_lost"], [gap["reason"] for gap in text["gaps"]])
     gap = text["gaps"][0]
@@ -954,22 +918,53 @@ def transcriber_killed_at_the_end(case: Case) -> None:
 
 
 @scenario(60)
-def engine_down(case: Case) -> None:
-    """Nothing makes text of speech when the call ends. The recording waits until something does."""
-    box = case.box
-    call_id = talk(case, box.alice, box.bob)
-    agree(case, call_id, box.alice, box.bob)
+def no_room_to_record(case: Case) -> None:
+    """The disks are full in the middle of a call. The two go on without a recording, and can write to
+    each other as before. Once there is room again, the rest is recorded, and nobody had to do anything."""
+    box, pair = case.box, (case.box.alice, case.box.bob)
+    room = f"/v1/rooms/{box.dm(*pair)}"
+
+    def transcript() -> list[str]:
+        call = the_call(box.alice, call_id)
+        return [call["transcript_state"], call["transcript_detail"]]
+
+    def needs_somebody() -> list[object]:
+        """What dave is asked to look at, who owns the organization."""
+        status, said = box.dave.ask("GET", "/v1/org/attention")
+        return sorted([item["id"], item.get("level")] for item in said["items"]) if status == 200 else [status]
+
+    case.same("dave has nothing to do", [], needs_somebody())
+    call_id = talk(case, *pair)
+    agree(case, call_id, *pair)
     said = [say(box.alice, "alice-before"), say(box.bob, "bob-before")]
-    docker("stop", "--time", "1", box.service("engine"))
-    try:
-        hang_up(case, box.alice, call_id, box.bob)
-        box.alice.wait("state", 5, call_id=call_id, transcript_state="processing")
-        case.soon("the call says that it waits for the engine", 40, "waiting_for_transcriber",
-                  lambda: the_call(box.alice, call_id)["transcript_detail"])
-        case.same("the recording is still there", True, bool(recorded(box, call_id)))
-    finally:
-        docker("start", box.service("engine"))
-    is_right(case, text_of(case, call_id, soon=False), said)
+    place = [one.here() for one in pair]
+    with box.full_disks():
+        for one, since in zip(pair, place):
+            one.wait("sign", 10, since, shown=False)
+        case.soon("the two read why", 5, ["off", "no_room"], transcript)
+        case.soon("the recorder is out", 5, two(box, call_id), lambda: box.in_media_room(call_id))
+        since = box.alice.here()
+        say(box.alice, "alice-after")
+        wrote = box.logs("scribe")
+        say(box.bob, "bob-after")
+        ear = Ear(box.bob)
+        time.sleep(3)
+        ear.look()
+        ear.hears(case, "bob hears alice as before", 85)
+        case.same("what they write is kept", 201, box.alice.ask("POST", f"{room}/messages", {"body": "We go on without it."})[0])
+        read = box.expect(200, box.bob, "GET", f"{room}/history")["messages"]
+        case.same("and read", "We go on without it.", read[-1]["body"])
+        case.same("dave has to make room", [["disk:files", "full"], ["disk:recordings", "full"]], needs_somebody())
+        case.same("nothing of the call is another than before", [], box.alice.heard("state", since, call_id=call_id))
+        case.same("the recorder does not try again and again", wrote, box.logs("scribe"))
+        since = box.alice.here()
+    box.alice.wait("state", 30, since, call_id=call_id, transcript_state="recording")
+    said += [say(box.alice, "alice-back"), say(box.bob, "bob-back")]
+    hang_up(case, box.alice, call_id, box.bob)
+    text = text_of(case, call_id)
+    is_right(case, text, said)
+    case.same("the text says why something is missing", ["no_room"], [gap["reason"] for gap in text["gaps"]])
+    case.same("dave has nothing to do any more", [], needs_somebody())
 
 
 @scenario(80)
@@ -992,7 +987,7 @@ def poor_network(case: Case) -> None:
         said = recite(box, TURNS)
         hang_up(case, box.alice, call_id, box.bob)
         text = text_of(case, call_id)
-        is_right(case, text, said, worse=10)
+        is_right(case, text, said)
         case.same("nobody was cut off", [], text["gaps"])
     finally:
         for one in (box.alice, box.bob):
@@ -1055,7 +1050,7 @@ def only_the_relay(case: Case) -> None:
 
 @scenario(35)
 def muted(case: Case) -> None:
-    """alice says something while she is muted. bob does not hear it, and it is in no text."""
+    """alice says something while she is muted. bob does not hear it, and it is not recorded."""
     box = case.box
     call_id = talk(case, box.alice, box.bob)
     agree(case, call_id, box.alice, box.bob)
@@ -1143,35 +1138,40 @@ def camera(case: Case) -> None:
 
 @scenario(15)
 def consent_refused(case: Case) -> None:
-    """alice wants a transcript, and bob does not. Nobody listens."""
+    """alice wants the call to be recorded, and bob does not. Nobody listens, and it gets no text."""
     box = case.box
     call_id = talk(case, box.alice, box.bob)
     box.alice.tell("consent", call_id=call_id, answer="yes")
     box.bob.tell("consent", call_id=call_id, answer="no")
     for one in (box.alice, box.bob):
         call = the_call(one, call_id)
-        case.same(f"what {one.person} sees", ["active", "off", "declined"],
-                  [call["state"], call["transcript_state"], call["transcript_detail"]])
+        case.same(f"what {one.person} sees", ["active", "off", "declined", False],
+                  [call[name] for name in ("state", "transcript_state", "transcript_detail", "recorded")])
     say(box.alice, "alice-before")
     case.stays("nobody else comes in", 3, two(box, call_id), lambda: box.in_media_room(call_id))
-    case.same("nobody shows that it is transcribed", [], box.alice.heard("sign") + box.bob.heard("sign"))
+    case.same("nobody shows that it is recorded", [], box.alice.heard("sign") + box.bob.heard("sign"))
     hang_up(case, box.alice, call_id, box.bob)
-    call = the_call(box.alice, call_id)
-    case.same("there is no text", ["off", None], [call["transcript_state"], call["transcript_artifact_id"]])
-    case.same("there is none to read", 404, box.alice.ask("GET", f"/v1/calls/{call_id}/transcript")[0])
-    case.same("nothing was recorded", [], recorded(box, call_id))
+    call, path = the_call(box.alice, call_id), f"/v1/calls/{call_id}"
+    case.same("what is said of it", ["off", False, None, None], [
+        call[name] for name in ("transcript_state", "recorded", "recording", "transcript_artifact_id")])
+    tried = [("GET", f"{path}/recording"), ("GET", f"{path}/transcript"),
+             ("PUT", f"{path}/transcript", {"text": "As I remember it."})]
+    case.same("there is nothing to hear or to read, and nothing to add to", [
+        [404, "recording_not_found"], [404, "transcript_not_found"], [409, "not_recorded"],
+    ], [[status, said.get("error")] for status, said in [box.alice.ask(*one) for one in tried]])
+    case.same("nothing was recorded", [], kept(box, call_id))
 
 
 @scenario(35)
 def consent_withdrawn(case: Case) -> None:
-    """bob does not want it any more. What was said until then is in the text, and nothing after it."""
+    """bob does not want it any more. What was said until then is recorded, and nothing after it."""
     box = case.box
     call_id = talk(case, box.alice, box.bob)
     agree(case, call_id, box.alice, box.bob)
     said = [say(box.alice, "alice-before"), say(box.bob, "bob-before")]
     asked = now()
     box.bob.tell("consent", call_id=call_id, answer="withdrawn")
-    case.soon("the transcriber is out", 2, two(box, call_id), lambda: box.in_media_room(call_id))
+    case.soon("the recorder is out", 2, two(box, call_id), lambda: box.in_media_room(call_id))
     for one in (box.alice, box.bob):
         case.within(f"{one.person} sees the sign go, after ms", 2000,
                     one.wait("sign", 2, shown=False)["at"] - asked)
@@ -1183,22 +1183,26 @@ def consent_withdrawn(case: Case) -> None:
     for one in (box.alice, box.bob):
         case.same(f"what {one.name} saw", ["ringing", "connecting", "active"], one.states(call_id))
     hang_up(case, box.alice, call_id, box.bob)
-    is_right(case, text_of(case, call_id), said)
+    text = text_of(case, call_id)
+    is_right(case, text, said)
+    case.same("the text says that it was paused from then on", [["paused", None, text["duration_ms"]]],
+              [[gap["reason"], gap["speaker"], gap["end_ms"]] for gap in text["gaps"]])
+    case.within("from when, ms after he said so", 1000, text["started_at"] + text["gaps"][0]["start_ms"] - asked, -50)
 
 
 @scenario(25)
 def sign_not_shown(case: Case) -> None:
-    """The app of bob cannot show that a call is transcribed. So it is not."""
+    """The app of bob cannot show that a call is recorded. So it is not."""
     box = case.box
     box.bob.tell("signs", on=False)
     try:
         call_id = talk(case, box.alice, box.bob)
         for one in (box.alice, box.bob):
             one.tell("consent", call_id=call_id, answer="yes")
-        case.soon("it is not transcribed", 15, ["off", "sign_not_shown"], lambda: [
-            the_call(box.alice, call_id)[name] for name in ("transcript_state", "transcript_detail")])
+        case.soon("it is not recorded", 15, ["off", "sign_not_shown", False], lambda: [
+            the_call(box.alice, call_id)[name] for name in ("transcript_state", "transcript_detail", "recorded")])
         case.soon("nobody else is in it", 3, two(box, call_id), lambda: box.in_media_room(call_id))
-        case.same("nothing was recorded", [], recorded(box, call_id))
+        case.same("nothing was recorded", [], kept(box, call_id))
         ear = Ear(box.bob)
         time.sleep(2)
         ear.look()
@@ -1210,23 +1214,21 @@ def sign_not_shown(case: Case) -> None:
 
 @scenario(30)
 def silence(case: Case) -> None:
-    """Nobody says anything. The text says nothing either. A real engine likes to make words of
-    silence, and so it gets five minutes of it."""
-    box, is_real = case.box, case.box.is_real
-    before = [] if is_real else box.heard_by_engine()
+    """Nobody says anything. The recording has their quiet rooms, and the text says nothing."""
+    box = case.box
     call_id = talk(case, box.alice, box.bob)
     agree(case, call_id, box.alice, box.bob)
-    time.sleep(300 if is_real else 20)
+    time.sleep(20)
     hang_up(case, box.alice, call_id, box.bob)
     text = text_of(case, call_id)
     case.same("the text has no words", [], text["segments"])
-    if not is_real:
-        case.same("the engine was not asked", before, box.heard_by_engine())
+    case.same("nothing is missing", [], text["gaps"])
 
 
 @scenario(30)
 def transcript_deleted(case: Case) -> None:
-    """bob deletes the transcript. It is gone for both, from everywhere."""
+    """bob deletes the text that alice added. It is gone for both, from everywhere. The recording
+    stays, and she can add another one."""
     box = case.box
     room = box.dm(box.alice, box.bob)
     call_id = talk(case, box.alice, box.bob)
@@ -1251,6 +1253,80 @@ def transcript_deleted(case: Case) -> None:
         found = one.ask("GET", f"/v1/artifacts?scope=room:{room}&q={words[0].decode()}")[1]["artifacts"]
         case.same(f"{one.person} does not find it any more", [], [one for one in found if one["artifact_id"] == art])
     case.soon("no file of the server has the words any more", 5, [], holding)
+    case.same("the recording is still there", 200, box.bob.download(f"/v1/calls/{call_id}/recording")[0])
+    note, path = "We meet again on Friday.", f"/v1/calls/{call_id}/transcript"
+    added = box.alice.ask("PUT", path, {"text": note})
+    case.same("alice adds another text", [201, "ready"], [added[0], added[1].get("call", {}).get("transcript_state")])
+    case.same("bob reads it", note, box.expect(200, box.bob, "GET", path)["text"])
+
+
+def is_gone(case: Case, call_id: str, by: str | None, within: float) -> None:
+    """The recording is deleted, and nothing of its sound is left."""
+    box = case.box
+    for one in (box.alice, box.bob):
+        call = recording_is(one, call_id, "deleted", within=within)
+        case.same(f"who deleted it, for {one.person}", by, call["recording"]["deleted_by"])
+        status, said = one.ask("GET", f"/v1/calls/{call_id}/recording")
+        case.same(f"{one.person} gets it no more", [410, "recording_deleted"], [status, said.get("error")])
+    case.soon("no sound of it is left", 5, [], lambda: kept(box, call_id))
+
+
+@scenario(30)
+def recording_deleted(case: Case) -> None:
+    """bob deletes the recording. It is gone for both, and the text stays."""
+    box = case.box
+    call_id = talk(case, box.alice, box.bob)
+    agree(case, call_id, box.alice, box.bob)
+    said = [say(box.alice, "alice-before"), say(box.bob, "bob-before")]
+    hang_up(case, box.alice, call_id, box.bob)
+    text = text_of(case, call_id)
+    is_right(case, text, said)
+    case.same("bob deletes it", 200, box.bob.ask("DELETE", f"/v1/calls/{call_id}/recording")[0])
+    is_gone(case, call_id, box.bob.user_id, 3)
+    case.same("the text is as it was", text, box.expect(200, box.alice, "GET", f"/v1/calls/{call_id}/transcript"))
+
+
+@scenario(30)
+def recording_deleted_before_it_is_made(case: Case) -> None:
+    """bob deletes the recording before the recorder has put it together. Nothing is made of it."""
+    box = case.box
+    call_id = talk(case, box.alice, box.bob)
+    agree(case, call_id, box.alice, box.bob)
+    say(box.alice, "alice-before")
+    kill(box.service("scribe"))
+    try:
+        hang_up(case, box.alice, call_id, box.bob)
+        recording_is(box.bob, call_id, "processing", within=5)
+        case.same("something of it was recorded", True, bool(kept(box, call_id)))
+        case.same("bob deletes it", 200, box.bob.ask("DELETE", f"/v1/calls/{call_id}/recording")[0])
+        is_gone(case, call_id, box.bob.user_id, 3)
+    finally:
+        docker("start", box.service("scribe"))
+    # The next call is recorded, so the recorder is back and had the time to look at this one.
+    another = talk(case, box.alice, box.bob)
+    agree(case, another, box.alice, box.bob)
+    hang_up(case, box.alice, another, box.bob)
+    recording_of(case, another, box.alice, soon=False)
+    case.same("nothing was made of it", ["deleted", []],
+              [the_call(box.alice, call_id)["recording"]["state"], kept(box, call_id)])
+
+
+@scenario(95)
+def recording_expires(case: Case) -> None:
+    """Its seven days are over. The recording goes by itself, and the text stays."""
+    box = case.box
+    call_id = talk(case, box.alice, box.bob)
+    agree(case, call_id, box.alice, box.bob)
+    said = [say(box.alice, "alice-before"), say(box.bob, "bob-before")]
+    hang_up(case, box.alice, call_id, box.bob)
+    text = text_of(case, call_id)
+    is_right(case, text, said)
+    call, week = the_call(box.alice, call_id), 7 * 24 * 3_600_000
+    case.same("it stays for seven days", week, call["recording"]["expires_at"] - call["ended_at"])
+    box.change("UPDATE call_recordings SET expires_at = ? WHERE call_id = ?", now(), call_id)
+    # The server looks once a minute.
+    is_gone(case, call_id, None, 75)
+    case.same("the text is as it was", text, box.expect(200, box.alice, "GET", f"/v1/calls/{call_id}/transcript"))
 
 
 @scenario(12, last=True)
@@ -1290,7 +1366,9 @@ def carol_tries_everything(case: Case) -> None:
     agree(case, call_id, box.alice, box.bob)
 
     def doors(call: str) -> list[tuple]:
-        return [("GET", f"/v1/calls/{call}"), ("GET", f"/v1/calls/{call}/transcript"),
+        return [("GET", f"/v1/calls/{call}"), ("GET", f"/v1/calls/{call}/recording"),
+                ("DELETE", f"/v1/calls/{call}/recording"), ("GET", f"/v1/calls/{call}/transcript"),
+                ("PUT", f"/v1/calls/{call}/transcript", {"text": "Hers."}),
                 ("DELETE", f"/v1/calls/{call}/transcript"),
                 ("POST", f"/v1/calls/{call}/answer", {}), ("POST", f"/v1/calls/{call}/decline", {}),
                 ("POST", f"/v1/calls/{call}/cancel", {}), ("POST", f"/v1/calls/{call}/end", {}),
@@ -1422,7 +1500,7 @@ def an_agent_tries(case: Case) -> None:
 
 @scenario(20)
 def false_name(case: Case) -> None:
-    """Somebody comes in who is called like the transcriber, and is not."""
+    """Somebody comes in who is called like the recorder, and is not."""
     box = case.box
     call_id = talk(case, box.alice, box.bob)
     way = {"url": "ws://livekit:7880", "token": box.sign({
@@ -1430,7 +1508,7 @@ def false_name(case: Case) -> None:
         "video": {"room": call_id, "roomJoin": True, "canPublish": True, "canSubscribe": True}})}
     (box.work / "kept/false.json").write_text(json.dumps(way))
     breaks_in(case, call_id, "false.json")
-    case.same("nobody was shown that it is transcribed", [], box.alice.heard("sign") + box.bob.heard("sign"))
+    case.same("nobody was shown that it is recorded", [], box.alice.heard("sign") + box.bob.heard("sign"))
 
 
 # What an operator looks at
@@ -1451,9 +1529,11 @@ def doctors(case: Case) -> None:
     status, said = box.knock(box.sign({"sub": "usr_probe:dev_probe", "video": {"room": "somewhere", "roomJoin": True}}))
     box.at_media("DeleteRoom", room="somewhere")
     case.same("the media server lets a guest in", 101, status)
-    asked = sorted(set(re.findall(rb"(?:stun|turns?):[\w.:\-]+(?:\?transport=\w+)?", said)))
+    # Each address stands behind its length, and what follows it may look like a part of it.
+    lengths = re.finditer(rb"\n(.)(?=(?:stun|turns?):)", said, re.DOTALL)
+    asked = sorted({said[at.end():at.end() + at[1][0]] for at in lengths})
     case.same("where phones ask for their own address", [
-        f"turn:{box.front}:3478?transport=udp", "turns:turn.example.test:443?transport=tcp",
+        f"stun:{box.front}:3478", f"turn:{box.front}:3478?transport=udp", "turns:turn.example.test:443?transport=tcp",
     ], [one.decode() for one in asked])
 
 
@@ -1474,7 +1554,7 @@ def relay_over_tls(case: Case) -> None:
 
 
 def traces(case: Case) -> None:
-    """What was said is in the transcripts and nowhere else, and no way in is anywhere."""
+    """What was said is in the recordings and in the texts and nowhere else, and no way in is anywhere."""
     box = case.box
     places = box.logs()
     status, audit = box.dave.ask("GET", "/v1/audit?limit=1000")
@@ -1491,6 +1571,8 @@ def traces(case: Case) -> None:
     signed = re.compile(r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}")
     case.same("where a way in is", [], [
         name for name, text in places.items() if signed.search(text) or box.key in text or any(key in text for key in keys)])
-    case.soon("no sound is left on disk", 5, [], box.recordings)
+    whole = re.compile(r"call_[0-9a-f]{32}/(call|usr_[0-9a-f]{32})\.flac 600").fullmatch
+    case.soon("what of the sound is no whole recording, or is open to others", 5, [], lambda: [
+        file for name, mode in box.recordings().items() if not whole(file := f"{name} {mode}")])
     case.numbers["what was looked at, in bytes"] = {name: len(text) for name, text in places.items()}
 

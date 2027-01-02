@@ -1,5 +1,5 @@
 """An organization in containers and four people in it, each on devices in a network of their own:
-the real organization server, the real media server and the real transcriber. Nothing in it can be
+the real organization server, the real media server and the real recorder. Nothing in it can be
 reached from outside, and nothing in it reaches out."""
 import base64
 import contextlib
@@ -32,7 +32,7 @@ NETWORKS = {"alice": 16, "bob": 32, "carol": 48, "dave": 64}
 NOISE = 0.015
 # What is at which address among the servers. `FRONT` is the machine that they are behind, and has
 # the same place in every other network.
-ENGINE, PUSH, FRONT = 5, 6, 7
+LISTENER, PUSH, FRONT = 5, 6, 7
 
 
 class Wrong(Exception):
@@ -57,26 +57,32 @@ def kill(container: str) -> int:
     return int(datetime.datetime.fromisoformat(died.strip()).timestamp() * 1000)
 
 
-def ask(server: tuple[str, int], method: str, path: str, token: str = "", body: object = None,
-        headers: dict | None = None) -> tuple[int, object]:
-    """One request, as somebody who has this token."""
+def request(server: tuple[str, int], method: str, path: str, token: str = "", body: object = None,
+            headers: dict | None = None, within: float = 15) -> tuple[int, str, bytes]:
+    """One request, as somebody who has this token: the answer, of which kind it is, and what is in it."""
     headers = dict(headers or {})
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if body is not None and not isinstance(body, bytes):
         body = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    line = http.client.HTTPConnection(*server, timeout=15)
+    line = http.client.HTTPConnection(*server, timeout=within)
     try:
         line.request(method, path, body, headers)
         answer = line.getresponse()
-        body = answer.read()
+        return answer.status, answer.getheader("Content-Type", ""), answer.read()
     finally:
         line.close()
+
+
+def ask(server: tuple[str, int], method: str, path: str, token: str = "", body: object = None,
+        headers: dict | None = None, within: float = 15) -> tuple[int, object]:
+    """The same, where what is in the answer is read."""
+    status, _, body = request(server, method, path, token, body, headers, within)
     try:
-        return answer.status, json.loads(body)
+        return status, json.loads(body)
     except ValueError:
-        return answer.status, body.decode(errors="replace")
+        return status, body.decode(errors="replace")
 
 
 class Device:
@@ -182,6 +188,14 @@ class Device:
         done = self.tell("request", method=method, path=path, body=body)
         return done["status"], done["body"]
 
+    def download(self, path: str) -> tuple[int, str, bytes]:
+        """A file as its app gets it: the answer, of which kind it is, and what is in it."""
+        done = self.tell("download", path=path, file=f"/kept/{self.name}.file")
+        file = self.kept.with_suffix(".file")
+        got = file.read_bytes()
+        file.unlink()
+        return done["status"], done["kind"], got
+
     def heard(self, say: str | tuple, since: int | None = None, **such: object) -> list[dict]:
         """What it said so far of this kind."""
         with self.new:
@@ -214,6 +228,21 @@ class Device:
         return [state for place, state in enumerate(states) if place == 0 or states[place - 1] != state]
 
 
+class Agent:
+    """An agent of somebody, on a computer of theirs that is in the organization."""
+
+    def __init__(self, box: "Sandbox", owner: Device, name: str):
+        self.box, self.name, self.user_id = box, name, owner.user_id
+        self.person = f"{name} of {owner.person}"
+        self.host_id, self.token = box.host_of(owner)
+
+    def ask(self, method: str, path: str, body: object = None) -> tuple[int, object]:
+        return self.box.ask(method, path, self.token, body, **{"Pod-By-Agent": self.name})
+
+    def download(self, path: str) -> tuple[int, str, bytes]:
+        return request(self.box.server, "GET", path, self.token, headers={"Pod-By-Agent": self.name})
+
+
 def is_such(line: dict, say: str | tuple, such: dict) -> bool:
     """Whether it says this. Each of `such` is what it has to say, some things of which it may be
     one, or what decides."""
@@ -228,31 +257,23 @@ def is_such(line: dict, say: str | tuple, such: dict) -> bool:
 class Sandbox:
     """`names` is what the names of its containers and of the images that it uses begin with."""
 
-    def __init__(self, names: str, number: int, work: pathlib.Path, certs: pathlib.Path,
-                 models: pathlib.Path | None = None, model: str = "", language: str = "auto"):
+    def __init__(self, names: str, number: int, work: pathlib.Path, certs: pathlib.Path):
         self.name, self.net, self.images = f"{names}-{number}", f"10.213.{number}", names
         self.front = f"{self.net}.{FRONT}"
         self.work = work
         (work / "kept").mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.is_real = models is not None
-        self.model = model if self.is_real else "stand-in"
         self.bootstrap = secrets.token_hex(24)
         kept = ("PATH", "HOME", "DOCKER_CONFIG", "POD_ORG_CALLS_LOG")
         self.env = {name: os.environ[name] for name in kept if name in os.environ}
         self.env |= {
             "POD_ORG_CALLS_URL": "ws://livekit:7880",
             "POD_ORG_CALLS_IP": self.front,
-            "POD_ORG_STT_URL": "http://stt:8080" if models else "http://engine:8080",
-            "POD_ORG_STT_MODEL": self.model,
-            "POD_ORG_CALLS_STT": "1" if models else "0",
-            "POD_ORG_CALLS_STT_LANGUAGE": language,
             "POD_ORG_CALLS_TURN_TLS_PORT": "5349",
             "POD_ORG_CALLS_TURN_NAME": "turn.example.test",
             "POD_ORG_CALLS_TURN_CERTS": str(certs),
             "SANDBOX_IMAGES": names,
             "SANDBOX_NET": self.net,
             "SANDBOX_BOOTSTRAP": self.bootstrap,
-            "SANDBOX_MODELS": str(models or work / "kept"),
         }
         self.server, self.media = (self.front, 8789), (self.front, 7880)
         self.alice = Device(self, "alice", "phone", 1, (440, 660))
@@ -325,8 +346,8 @@ class Sandbox:
                 raise Wrong(f"no invitation for {person}: {status} {body}")
             return body["code"]
 
-        # The apps of dave and carol show above the button that calls are made into text, and so the
-        # two agree to it as they join. alice and bob were here before, and are asked in each call.
+        # The apps of dave and carol show above the button that calls are recorded, and so the two
+        # agree to it as they join. alice and bob were here before, and are asked in each call.
         text = self.ask("GET", "/healthz")[1]["transcription"]["text_version"]
         signed_in(self.dave, bootstrap_token=self.bootstrap, display_name="dave", email="dave@example.test",
                   transcription_text_version=text)
@@ -373,17 +394,42 @@ class Sandbox:
         """What the phones were sent so far."""
         return ask((f"{self.net}.{PUSH}", 8080), "GET", "/")[1]
 
-    def heard_by_engine(self) -> list[dict]:
-        return ask((f"{self.net}.{ENGINE}", 8080), "GET", "/")[1]
+    def write_out(self, recordings: dict[str, bytes]) -> dict:
+        """Has somebody listen to the recording of a `call`, and to that of each person in it."""
+        given = {who: base64.b64encode(sound).decode() for who, sound in recordings.items()}
+        status, heard = ask((f"{self.net}.{LISTENER}", 8080), "POST", "/", "", given, within=120)
+        if status != 200:
+            raise Wrong(f"nobody could write it out: {status} {heard}")
+        return heard
 
-    def recordings(self) -> list[str]:
-        """The files of sound that there are."""
-        found = docker("exec", self.service("pod-org-host"), "find", "/audio", "-mindepth", "1")
-        return found.split()
+    def heard(self) -> list[dict]:
+        """What whoever listens made of each thing that was said."""
+        return ask((f"{self.net}.{LISTENER}", 8080), "GET", "/")[1]
+
+    def recordings(self) -> dict[str, str]:
+        """The files of sound that there are, and who may read each."""
+        found = docker("exec", self.service("pod-org-host"), "find", "/audio", "-type", "f", "-printf", "%P %m\\n")
+        return dict(line.split() for line in found.splitlines())
+
+    @contextlib.contextmanager
+    def full_disks(self):
+        """A twelfth of each is free for a while. That is less than the server leaves free."""
+        def at_server(script: str) -> None:
+            docker("exec", self.service("pod-org-host"), "sh", "-euc", script)
+
+        at_server("""
+            for disk in /data /audio; do
+                set -- $(df --block-size=1 --output=size,avail "$disk" | tail -n 1)
+                fallocate --length $(($2 - $1 / 12)) "$disk/filler"
+            done""")
+        try:
+            yield
+        finally:
+            at_server("rm /data/filler /audio/filler")
 
     def logs(self, *services: str) -> dict[str, str]:
         logs = {}
-        for name in services or ("pod-org-host", "livekit", "scribe", "engine", "push"):
+        for name in services or ("pod-org-host", "livekit", "scribe", "listener", "push"):
             done = subprocess.run(["docker", "logs", self.service(name)], capture_output=True)
             logs[name] = (done.stdout + done.stderr).decode(errors="replace")
         return logs
@@ -403,6 +449,13 @@ class Sandbox:
                     (pathlib.Path(place) / name).write_bytes(content)
             with contextlib.closing(sqlite3.connect(pathlib.Path(place) / "org.db")) as db:
                 return db.execute(query, given).fetchall()
+
+    def change(self, statement: str, *given: object) -> None:
+        """Changes something in the database while the server runs, such as a time that is far off."""
+        script = ("import json, sqlite3, sys; db = sqlite3.connect('/data/org.db', timeout=20); "
+                  "db.execute(sys.argv[1], json.loads(sys.argv[2])); db.commit()")
+        docker("run", "--rm", "--network", "none", "--user", "999:999", "--volume", f"{self.name}_pod_org_data:/data",
+               f"{self.images}-stand-ins", "python3", "-c", script, statement, json.dumps(given))
 
     # The media server
 

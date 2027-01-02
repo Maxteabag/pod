@@ -49,16 +49,11 @@ services:
     restart: on-failure
     networks: [core]
 
-  stt-model:
-    networks: [core]
-
-  stt:
-    networks: [core]
-
-  engine:
+  # Nobody here but the two callers use it.
+  listener:
     image: ${SANDBOX_IMAGES}-stand-ins
     build: ../scribe/sim
-    command: ["python3", "/engine.py", "/speech"]
+    command: ["python3", "/listener.py", "/speech"]
     volumes:
       - ../../contract/org/fixtures/calls-v1/speech:/speech:ro
     networks:
@@ -90,12 +85,9 @@ networks:
 
 volumes:
   # What the servers write is in memory here. On a machine that others use too, its disk now and then
-  # takes seconds for a few bytes, and everything that the server is asked waits for them.
+  # takes seconds for a few bytes, and everything that the server is asked waits for them. It is so
+  # little that a scenario can fill it.
   pod_org_data: &in_memory
     driver: local
-    driver_opts: {type: tmpfs, device: tmpfs, o: "uid=999,gid=999,mode=0700"}
+    driver_opts: {type: tmpfs, device: tmpfs, o: "uid=999,gid=999,mode=0700,size=400m"}
   pod_org_calls_audio: *in_memory
-  # A model that was fetched beforehand, for the runs with a real engine.
-  pod_org_calls_models:
-    driver: local
-    driver_opts: {type: none, o: bind, device: "${SANDBOX_MODELS}"}

@@ -1,20 +1,29 @@
-"""Stands for a speech engine. It knows the lines of the simulated callers by their sound and
-answers their exact words, so that a test can compare every letter. What it does not know it
-answers with a question mark. It never writes down what it heard."""
+"""Stands for the speech service that one of the two uses for the recording of a call. It knows the
+lines of the simulated callers by their sound and answers their exact words, so that a test can
+compare every letter. What it does not know it answers with a question mark. It never writes down
+what it heard."""
+import base64
 import collections
-import email
 import io
 import json
 import pathlib
 import sys
 import threading
-import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 import soundfile
 
 RATE = 16_000
+# Where nobody is louder than this, where 1 is as loud as it can be, nobody speaks. The rooms of the
+# callers are quieter, and their speech is louder.
+VOICE = 0.04
+# It is looked at so much at a time.
+FRAME = 480
+# Whoever is silent for this long has said something, and says something else next. The longest pause
+# in a line is a good half of it. So much is left around the words.
+PAUSE = RATE
+MARGIN = 0.4 * RATE
 HOP = 160
 WINDOW = np.hanning(400)
 BANDS = 26
@@ -186,12 +195,21 @@ class Lines:
                 for (name, own), place, off, row in zip(self.places, places, best, alike)]
 
 
-class Engine:
+def spoken(sound: np.ndarray) -> list[tuple[int, int]]:
+    """Where somebody speaks, from one pause to the next."""
+    frames = sound[: len(sound) // FRAME * FRAME].reshape(-1, FRAME)
+    loud = np.flatnonzero(np.sqrt((frames**2).mean(axis=1)) > VOICE) * FRAME
+    if not len(loud):
+        return []
+    pauses = np.flatnonzero(np.diff(loud) > PAUSE)
+    begins, ends = loud[[0, *(pauses + 1)]], loud[[*pauses, -1]] + FRAME
+    return [(max(0, int(begin - MARGIN)), min(len(sound), int(end + MARGIN))) for begin, end in zip(begins, ends)]
+
+
+class Listener:
     def __init__(self, speech: pathlib.Path):
-        lines = json.loads((speech / "speech.json").read_text())["lines"]
         sounds = {}
-        # The Norwegian ones are for real engines.
-        for name, line in ((name, line) for name, line in lines.items() if line["language"] == "en"):
+        for name, line in json.loads((speech / "speech.json").read_text())["lines"].items():
             sound, rate = soundfile.read(speech / f"{name}.flac", dtype="float32")
             assert rate == RATE
             sounds[name] = (line["text"], sound)
@@ -259,9 +277,37 @@ class Engine:
                                "nearest other": about(other[0])})
         return said or [{"from": 0, "to": len(sound), "text": "?"}]
 
+    def write_out(self, sound: np.ndarray) -> list[dict]:
+        """Everything that is said in a recording, and when."""
+        said = [{"start_ms": begin + one["from"], "end_ms": begin + one["to"], "text": one["text"]}
+                for begin, end in spoken(sound) for one in self.hear(sound[begin:end])]
+        for one in said:
+            for edge in ("start_ms", "end_ms"):
+                one[edge] = min(max(0, one[edge]), len(sound)) * 1000 // RATE
+        return said
+
+
+def recording(file: str) -> np.ndarray:
+    """The sound of a file as the recorder makes them, and of no other."""
+    file = io.BytesIO(base64.b64decode(file))
+    about = soundfile.info(file)
+    assert (about.format, about.subtype, about.samplerate, about.channels) == ("FLAC", "PCM_16", RATE, 1), about
+    file.seek(0)
+    return soundfile.read(file, dtype="int16")[0]
+
+
+def is_together(call: np.ndarray, people: list[np.ndarray]) -> bool:
+    """Whether the recording of a call holds all of them, and nothing else."""
+    if any(len(one) != len(call) for one in people):
+        return False
+    together = np.zeros(len(call), dtype=np.int32)
+    for one in people:
+        together = np.clip(together + one, -32768, 32767)
+    return bool(np.array_equal(call, together))
+
 
 class Asked(BaseHTTPRequestHandler):
-    engine: Engine
+    listener: Listener
     protocol_version = "HTTP/1.1"
 
     def answer(self, status: int, body: object) -> None:
@@ -273,27 +319,21 @@ class Asked(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        with self.engine.lock:
-            self.answer(200, self.engine.asked)
+        with self.listener.lock:
+            self.answer(200, self.listener.asked)
 
     def do_POST(self) -> None:
-        body = self.rfile.read(int(self.headers["Content-Length"]))
-        if self.path != "/v1/audio/transcriptions":
-            return self.answer(404, {"error": "not_found"})
-        head = f"Content-Type: {self.headers['Content-Type']}\r\n\r\n".encode()
-        parts = email.message_from_bytes(head + body).get_payload()
-        fields = {part.get_param("name", header="content-disposition"): part for part in parts}
-        with wave.open(io.BytesIO(fields["file"].get_payload(decode=True))) as file:
-            assert (file.getframerate(), file.getnchannels(), file.getsampwidth()) == (RATE, 1, 2)
-            sound = np.frombuffer(file.readframes(file.getnframes()), dtype="<i2") / 32768
-        said = self.engine.hear(sound.astype(np.float32))
+        """`{"call": ..., "<somebody>": ...}`: the recording of a call and that of each person in it, in
+        Base64. Answers how long each is, whether the first one is all of them together, and who said
+        what."""
+        given = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        sounds = {who: recording(file) for who, file in given.items()}
+        lengths = {who: len(sound) * 1000 / RATE for who, sound in sounds.items()}
+        call = sounds.pop("call")
         self.answer(200, {
-            "task": "transcribe",
-            "language": "english",
-            "duration": len(sound) / RATE,
-            "text": " ".join(one["text"] for one in said),
-            "segments": [{"id": place, "start": one["from"] / RATE, "end": one["to"] / RATE, "text": f" {one['text']}"}
-                         for place, one in enumerate(said)],
+            "ms": lengths,
+            "is_together": is_together(call, [*sounds.values()]),
+            "said": {who: self.listener.write_out((sound / 32768).astype(np.float32)) for who, sound in sounds.items()},
         })
 
     def log_message(self, *_: object) -> None:
@@ -301,5 +341,5 @@ class Asked(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    Asked.engine = Engine(pathlib.Path(sys.argv[1]))
+    Asked.listener = Listener(pathlib.Path(sys.argv[1]))
     ThreadingHTTPServer(("0.0.0.0", 8080), Asked).serve_forever()
