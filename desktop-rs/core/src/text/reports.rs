@@ -15,6 +15,23 @@ pub fn looks_like_html_report(content: &str) -> bool {
     MARKUP.is_match(content)
 }
 
+/// A picture that is written out as text.
+pub fn starts_with_svg(text: &str) -> bool {
+    text.as_bytes().get(..4).is_some_and(|start| start.eq_ignore_ascii_case(b"<svg"))
+}
+
+/// Whether an artifact is shown as a page of its own, in the web view or the
+/// browser, with the text that its row holds.
+pub fn opens_as_page(artifact: &Value) -> bool {
+    let text = artifact["content"].as_str().unwrap_or_default().trim();
+    match artifact["type"].as_str().unwrap_or_default() {
+        "native_ui" => false,
+        "html_form" | "html_report" => !text.is_empty(),
+        "document" | "research" | "file" | "report" if looks_like_html_report(text) => true,
+        _ => starts_with_svg(text),
+    }
+}
+
 /// A resource may load only if it carries its own bytes or comes from the Host
 /// the user is already authenticated against.
 fn report_resource_allowed(reference: &str, host_origin: &str) -> bool {

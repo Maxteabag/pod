@@ -44,6 +44,11 @@ impl Libraries {
 }
 
 impl Engine {
+    /// What the library on screen holds.
+    pub(crate) fn library_rows(&self) -> &[Value] {
+        self.updates.libraries.filtered_rows().unwrap_or_default()
+    }
+
     pub(crate) fn note_artifact_libraries(&mut self, info: &Object) {
         let offered = wire::offered(info);
         if self.updates.libraries.offered == offered {

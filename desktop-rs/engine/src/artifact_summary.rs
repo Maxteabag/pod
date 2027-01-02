@@ -62,6 +62,8 @@ enum Kind {
     Content,
     History,
     Plan,
+    /// Who wrote what the row holds whole.
+    Writer,
 }
 
 /// How a content is read, and with that what is known of who wrote it.
@@ -120,6 +122,8 @@ pub(crate) struct ArtifactSummary {
     unpinned: HashMap<String, (u64, Option<i64>, Value)>,
     /// Hydration requests sent, per artifact (tests count them).
     sent: HashMap<String, u64>,
+    /// Who wrote the pages that their rows hold whole.
+    said: others::Said,
 }
 
 impl Default for ArtifactSummary {
@@ -141,6 +145,7 @@ impl Default for ArtifactSummary {
             refetched: HashSet::new(),
             unpinned: HashMap::new(),
             sent: HashMap::new(),
+            said: HashMap::new(),
         }
     }
 }
@@ -184,10 +189,13 @@ impl Engine {
         if s.gone.contains(artifact_id) {
             return Hydration::Gone;
         }
+        if s.requests.values().any(|r| r.kind == Kind::Writer && r.artifact_id == artifact_id) {
+            return Hydration::Loading;
+        }
         let Some(row) = self.updates.artifacts().iter().find(|a| id_of(a) == artifact_id) else {
-            // Publication pages request whole items. Summary hydration
-            // only has a list marker to reconcile for an Updates row.
-            return match self.local_publication_artifact(artifact_id) {
+            // The other lists request whole items. Summary hydration only
+            // has a list marker to reconcile for an Updates row.
+            return match self.local_row(artifact_id) {
                 Some(row) if summary::complete(row) => Hydration::Ready,
                 _ => Hydration::Unknown,
             };
@@ -270,6 +278,7 @@ impl Engine {
         if artifact_id.is_empty() || !self.artifact_identity_ready() {
             return Hydration::Unknown;
         }
+        self.ask_again_for_writer(artifact_id);
         let state = self.local_hydration(artifact_id);
         if matches!(state, Hydration::Ready | Hydration::Gone | Hydration::Unknown) {
             return state;
@@ -510,7 +519,7 @@ impl Engine {
         let retired: Vec<String> = s
             .in_flight
             .iter()
-            .filter(|(key, n)| s.requests.get(*n).and_then(|r| current.get(&r.artifact_id)) != Some(*key))
+            .filter(|(key, n)| s.requests.get(*n).is_none_or(|r| r.kind != Kind::Writer && current.get(&r.artifact_id) != Some(*key)))
             .map(|(key, _)| key.clone())
             .collect();
         for key in retired {
@@ -527,6 +536,7 @@ impl Engine {
             self.send_hydration(request);
             changed = true;
         }
+        self.ask_for_writers();
         if changed {
             self.changes.push(Change::Updates);
         }
@@ -590,6 +600,9 @@ impl Engine {
         self.artifact_summary.list_tags.remove(tag);
         let Some(request) = self.take_hydration(tag) else { return false };
         let Some(request) = request else { return true };
+        if request.kind == Kind::Writer {
+            return self.heard_of_writer(&request, Some(others::of_version(object)));
+        }
         let (read, holds) = match request.way {
             Way::Version(_) => ("revision", "/payload/content"),
             Way::Now | Way::Unsaid => ("artifact", "/content"),
@@ -608,7 +621,7 @@ impl Engine {
                 };
                 let others = match request.way {
                     Way::Version(_) => others::of_version(object),
-                    Way::Now | Way::Unsaid => others::where_unsaid(&item),
+                    Way::Now | Way::Unsaid => later_version(&item).is_some(),
                 };
                 let updated_at = item.get("updated_at").and_then(Value::as_i64).unwrap_or(0);
                 let version = item.get("version").cloned().unwrap_or(Value::Null);
@@ -685,6 +698,7 @@ impl Engine {
                     .cache
                     .insert(request.key.clone(), Entry::plan(&id, plan));
             }
+            Kind::Writer => {}
         }
         self.artifact_summary.failed.remove(&id);
         self.reconcile_artifacts();
@@ -706,7 +720,11 @@ impl Engine {
         }
         let Some(request) = self.take_hydration(tag) else { return false };
         let Some(request) = request else { return true };
-        if matches!(request.way, Way::Version(_)) && matches!(status, 400 | 404 | 409 | 410) {
+        let lost = matches!(status, 400 | 404 | 409 | 410);
+        if request.kind == Kind::Writer {
+            return self.heard_of_writer(&request, lost.then_some(true));
+        }
+        if matches!(request.way, Way::Version(_)) && lost {
             eprintln!("Artifacts: the Host does not have this version of {} any more; reading it as it is", request.artifact_id);
             self.send_hydration(Request { way: Way::Unsaid, ..request });
             return true;
@@ -732,6 +750,7 @@ impl Engine {
     pub(crate) fn retire_deleted_body(&mut self, id: &str) {
         let s = &mut self.artifact_summary;
         s.cache.remove_artifact(id);
+        s.said.remove(id);
         s.gone.insert(id.to_owned());
         s.wanted.remove(id);
         s.unpinned.remove(id);
@@ -761,6 +780,7 @@ impl Engine {
         // Keep next_request monotonic: replies may already be queued.
         s.scope.clear();
         s.cache.clear();
+        s.said.clear();
         s.unpinned.clear();
         s.refetched.clear();
         s.wanted.clear();
@@ -794,6 +814,7 @@ impl Engine {
         s.advertised = summary::advertised(info);
         s.refused = false;
         s.ready = true;
+        s.said.retain(|_, (_, others)| others.is_some());
         if s.scope != scope {
             s.scope = scope;
             self.api.clear_conditional_etags();

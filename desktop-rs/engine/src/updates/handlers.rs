@@ -563,6 +563,7 @@ impl Engine {
     /// An artifact that was read for an event into the list, with who had a
     /// part in it where that was said.
     fn put_item(&mut self, artifact_id: &str, item: Value, others: Option<bool>) {
+        self.note_writer(&item, others);
         let item = self.summarize_item(item, others);
         self.patch_artifact(artifact_id, Some(item));
     }

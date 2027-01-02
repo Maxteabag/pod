@@ -148,6 +148,9 @@ def gallery_artifact_page(query):
     return {"artifacts": rows[offset:offset + limit]}
 
 
+# Whether it sorts them into libraries; /__control/artifact-libraries says so.
+libraries_offered = bool(os.environ.get("CLARP_TEST_CANVAS_LIBRARY"))
+
 # /artifacts; /__control/artifacts replaces it.
 artifacts = [
     {"artifact_id": "art1", "title": "Report"},
@@ -2141,7 +2144,7 @@ class Handler(BaseHTTPRequestHandler):
             import modules_host_fixture
             with state_lock:
                 return self.reply(*modules_host_fixture.read(url.path))
-        if url.path == "/artifact-libraries" and os.environ.get("CLARP_TEST_CANVAS_LIBRARY"):
+        if url.path == "/artifact-libraries" and libraries_offered:
             return self.reply(200, {"libraries": [
                 {"library_id": "books", "kind": "custom", "name": "Books", "artifact_count": 0}
             ]})
@@ -2154,7 +2157,7 @@ class Handler(BaseHTTPRequestHandler):
             if viewport["on"]:
                 features += ["events_live_change", "events_chat_previews"]
             features.append("html_form_events")
-            if os.environ.get("CLARP_TEST_CANVAS_LIBRARY"):
+            if libraries_offered:
                 features.append("artifact_libraries")
             if notification_events_offered:
                 features.append("notification_events")
@@ -3120,6 +3123,11 @@ class Handler(BaseHTTPRequestHandler):
                     answer.update(made)
             announce([body.get("id", "")], body.get("session", ""))
             return self.reply(200, answer)
+        if url.path == "/__control/artifact-libraries":
+            # Test control: whether this Host has libraries. Each holds all that it keeps.
+            global libraries_offered
+            libraries_offered = bool(body.get("on", True))
+            return self.reply(200, {"ok": True})
         if url.path == "/__control/artifact-summary":
             # Test control: the summary-v1 list and its markers (see
             # `artifact_summary`); the keys given replace the current ones.

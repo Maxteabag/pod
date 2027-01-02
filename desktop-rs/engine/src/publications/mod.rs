@@ -733,6 +733,7 @@ impl Engine {
             }
         }
         self.changes.push(Change::Publications);
+        self.ask_for_writers();
         self.fetch_publication_images(&session);
         self.request_publications(&session);
         true

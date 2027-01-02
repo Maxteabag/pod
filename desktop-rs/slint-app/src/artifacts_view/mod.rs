@@ -357,6 +357,12 @@ pub(crate) fn page_context(engine: &Engine, id: &str, row: &Value) -> Option<For
     Some(if theirs { page.shut() } else { page })
 }
 
+/// Whether its computer is still to say who wrote this page of the person's
+/// own, whose text is here. It is asked before the page opens.
+fn waits_for_writer(engine: &Engine, id: &str, row: &Value) -> bool {
+    engine.shared_keeper(id).is_none() && row_owner(engine, id, row).is_some_and(|owner| owner.waits_for_writer(row))
+}
+
 /// What a page is known again by while its text is still to come, and nobody
 /// can say yet who wrote it. It is never shown by this.
 ///

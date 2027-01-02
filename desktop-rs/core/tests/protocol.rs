@@ -328,6 +328,27 @@ fn report_html_keeps_structure_but_never_fetches_remote_resources() {
 }
 
 #[test]
+fn svg_detection_never_slices_a_utf8_scalar() {
+    assert!(starts_with_svg("<SVG width='10'>"));
+    for text in ["ℹ🛶", "abcø", "a🛶", "<sv🎨", "🛶"] {
+        assert!(!starts_with_svg(text));
+    }
+}
+
+#[test]
+fn what_is_written_as_a_page_opens_as_one() {
+    let opens = |kind: &str, text: &str| opens_as_page(&json!({"type": kind, "content": text}));
+    for kind in ["html_form", "html_report"] {
+        assert!(opens(kind, "Which lake?") && !opens(kind, " \n"), "{kind}");
+        assert!(!opens_as_page(&json!({"type": kind, "content_omitted": {"reason": "summary"}})), "{kind}");
+    }
+    for kind in ["document", "research", "file", "report"] {
+        assert!(opens(kind, "<h1>Season</h1>") && !opens(kind, "# Season"), "{kind}");
+    }
+    assert!(opens("image", " <svg></svg>") && !opens("image", "<h1>Season</h1>") && !opens("native_ui", "<h1>Season</h1>"));
+}
+
+#[test]
 fn sse_parser_handles_chunks_comments_and_replay_ids() {
     let mut parser = SseParser::default();
     assert!(parser.feed(b": connected\r\n\r\nid: 41\r\ndata: {\"type\":\"agent-").is_empty());

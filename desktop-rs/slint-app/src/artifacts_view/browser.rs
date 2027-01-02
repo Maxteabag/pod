@@ -106,6 +106,9 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
             if row["type"] == "audio" && media::request_for_row(&engine, &row).is_some() {
                 return Some((session, CardAction::Audio));
             }
+            if waits_for_writer(&engine, shown, &row) {
+                return Some((session, CardAction::Hydrate));
+            }
             let action = card_action(row, clarp_core::prefs::in_panel_webview_enabled(engine.settings()));
             Some((session, action))
         })
@@ -274,10 +277,6 @@ pub(super) fn opens_in_browser(artifact: &Value) -> bool {
     rich
 }
 
-pub(super) fn starts_with_svg(trimmed: &str) -> bool {
-    trimmed.as_bytes().get(..4).is_some_and(|start| start.eq_ignore_ascii_case(b"<svg"))
-}
-
 /// Serves an HTML form, HTML report, or standalone SVG artifact on the local
 /// loopback `form_server` and returns its URL (never exposing Host auth tokens).
 pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
@@ -290,19 +289,10 @@ fn page_url(app: &App, id: &str, session: &str, embedded: bool) -> Option<String
         let mut engine = app.engine.borrow_mut();
         let row = scoped_row(&engine, id, session)?;
         let kind = row.get("type").and_then(Value::as_str).unwrap_or_default();
-        if kind == "native_ui" || (kind == "html_form" && !clarp_core::artifact_summary::complete(&row)) {
+        if (kind == "html_form" && !clarp_core::artifact_summary::complete(&row)) || !clarp_core::text::opens_as_page(&row) {
             return None;
         }
-        let trimmed = row.get("content").and_then(Value::as_str)?.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-        let svg = starts_with_svg(trimmed);
-        if !matches!(kind, "html_form" | "html_report") && !svg
-            && !(matches!(kind, "document" | "research" | "file" | "report") && clarp_core::text::looks_like_html_report(trimmed))
-        {
-            return None;
-        }
+        let svg = clarp_core::text::starts_with_svg(row["content"].as_str()?.trim());
         let context = page_context(&engine, id, &row)?;
         if context.interactive {
             if embedded && crate::panel_webview::is_alive()
@@ -366,7 +356,7 @@ pub(super) fn open_browser_for(app: &App, id: &str, target: Option<(&str, &str)>
         let engine = app.engine.borrow();
         let Some(row) = card_row(app, &engine, id, target) else { return false };
         let incomplete = row["type"] == "html_form" && !clarp_core::artifact_summary::complete(&row);
-        (text(&row, "session"), incomplete)
+        (text(&row, "session"), incomplete || waits_for_writer(&engine, id, &row))
     };
     if incomplete {
         let Some(window) = crate::window() else { return false };
@@ -449,6 +439,7 @@ fn set_status(engine: &mut Engine, session: &str, id: &str, message: &str, faile
 /// already queued open on the same artifact id.
 struct PendingOpen {
     id: String,
+    kind: String,
     session: String,
     publisher: String,
     surface: SharedString,
@@ -480,7 +471,7 @@ impl PendingOpen {
 
     fn current(&self, engine: &Engine) -> bool {
         let Some(row) = scoped_row(engine, &self.id, &self.session) else { return false };
-        if row["type"] != "html_form"
+        if row["type"] != self.kind
             || (!self.publisher.is_empty() && row["agent_id"] != self.publisher)
             || page_identity(engine, &self.id, &row).as_ref() != Some(&self.context)
         {
@@ -548,6 +539,7 @@ fn await_whole(app: &App, window: &AppWindow, id: &str, session: &str, then: The
         let overlay = window.get_overlay();
         PendingOpen {
             id: id.to_owned(),
+            kind: text(&row, "type"),
             session: session.to_owned(),
             publisher: row["agent_id"].as_str().unwrap_or_default().to_owned(),
             chat: (surface == "chats" && overlay.is_empty())
@@ -618,7 +610,7 @@ pub fn settle_hydration(app: &App) {
                 if ready {
                     set_status(&mut app.engine.borrow_mut(), &pending.session, &pending.id, "", false);
                     match pending.then {
-                        Then::Open => open_card(&app, &window, &pending.id, Some((&pending.session, "html_form"))),
+                        Then::Open => open_card(&app, &window, &pending.id, Some((&pending.session, &pending.kind))),
                         Then::Browser => { open_page(&app, &pending.id, &pending.session); }
                     }
                 }
