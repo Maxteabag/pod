@@ -608,7 +608,8 @@ fn it_can_be_stopped_while_its_organization_is_away() {
     assert_eq!((page.stop.as_str(), page.question.as_str()), ("Stop sharing", ""));
     assert!(page.people.is_empty() && page.audiences.is_empty() && page.done.is_empty() && !page.can_add, "nothing else is made up");
     let page = Seen { asks: true, ..unknown }.page();
-    assert_eq!((page.stop.as_str(), page.question.as_str()), ("Stop sharing", "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."));
+    let question = "Your copy stays with you. Others lose access once your organization can be reached. What they already saved or read can’t be taken back.";
+    assert_eq!((page.stop.as_str(), page.question.as_str()), ("Stop sharing", question));
 }
 
 /// The person took it back, and its organization has not heard of it. Nothing
@@ -779,5 +780,7 @@ fn without_a_sign_in_nobody_can_be_added() {
     open.choose_audience_role(1);
     assert_eq!(open.audience(), (Audience::Everyone, Edit));
     let page = Seen { organization: "", members: Some(24), ..seen(Some(&open)) }.page();
-    assert_eq!(page.widening, "Everyone in the organization can open this and its earlier versions.");
+    let warned = "Everyone in the organization can open this and its earlier versions. \
+        “Everyone in the organization” can edit this, also where “Can view” stands beside a name.";
+    assert_eq!(page.widening, warned);
 }

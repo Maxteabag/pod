@@ -628,11 +628,14 @@ fn around(people: &People, org: &OrgKey, sheet: Option<&Sheet>) -> (Vec<OrgMembe
     };
     let mut chats: Vec<_> = people.chats().into_iter().filter(|row| row.active && user(&row.chat).is_some()).collect();
     chats.sort_by_key(|row| Reverse(row.at_ms));
-    let met = chats.iter().filter_map(|row| people.person(&row.chat)?.member);
-    let found = people.found().people.iter().filter(|other| user(&other.chat).is_some()).map(|other| &other.member);
-    let added = sheet.into_iter().flat_map(Sheet::people).filter_map(|reader| people.member(org, &reader.user));
+    let met = chats.iter().filter_map(|row| people.person(&row.chat)?.member).cloned();
+    let found = people.found().people.iter().filter(|other| user(&other.chat).is_some()).map(|other| other.member.clone());
+    let added = sheet.into_iter().flat_map(Sheet::people).filter_map(|reader| people.member(org, &reader.user)).cloned();
+    // Nobody was asked who these are yet, as while the organization is away.
+    let listed = chats.iter().filter_map(|row| people.person(&row.chat).filter(|person| person.member.is_none())?.chat).map(|chat| chat.peer.member());
     let mut seen = HashSet::new();
-    let all = met.chain(found).chain(added).filter(|member| member.active && member.person && seen.insert(&member.user)).cloned().collect();
+    let all = met.chain(found).chain(added).chain(listed);
+    let all = all.filter(|member| member.active && member.person && seen.insert(member.user.clone())).collect();
     (all, chats.iter().filter_map(|row| user(&row.chat)).collect())
 }
 

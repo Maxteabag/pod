@@ -44,6 +44,7 @@ fn a_teammates_chat_stays_open_through_rosters_and_a_restart_and_no_host_hears_o
         let mut d = saving_in(&host);
         d.connect();
         d.until("rachel open", |e| e.selected_session() == "rachel" && e.conversation("rachel").is_some_and(|c| !c.rows().is_empty()));
+        d.until("her Host knows it", |_| !host.requests("POST", "/select").is_empty());
         d.engine.with_panes(|panes| panes.split_active("vertical", &bob()));
         assert!(d.engine.selected_session().is_empty(), "no agent is selected beside it");
         d.engine.set_draft(&bob(), WORDS);

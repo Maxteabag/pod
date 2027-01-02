@@ -15,7 +15,7 @@ use common::Host;
 use desk::{Desk, connection, everything_in, on_server, org, rows, say, words};
 use serde_json::json;
 
-const MESSAGES: &str = "/v1/rooms/room_alice_bob/messages";
+const HISTORY: &str = "/v1/rooms/room_alice_bob/history";
 
 fn file(folder: &Path, name: &str, content: &str) -> NewFile {
     let path = folder.join(name);
@@ -133,12 +133,12 @@ fn what_was_under_way_brings_nothing_back() {
     let (key, bob) = (connection(&org, "org-alpha").key(), desk.chat("bob"));
     desk.until("the list", |people| people.chats().len() == 1);
     let lists = org.requests("GET", "/v1/dms").len();
-    for path in ["/messages", "/v1/dms"] {
+    for path in ["/history", "/v1/dms"] {
         org.control("/__control/hold", json!({"path": path}));
     }
     desk.people.open(&bob);
     say(&org, "bob", "And for Monday");
-    desk.until("both are asked for", |_| !org.requests("GET", MESSAGES).is_empty() && org.requests("GET", "/v1/dms").len() > lists);
+    desk.until("both are asked for", |_| !org.requests("GET", HISTORY).is_empty() && org.requests("GET", "/v1/dms").len() > lists);
     desk.ended.push(key);
     desk.tell();
     org.control("/__control/release", json!({}));
@@ -210,10 +210,12 @@ fn a_computer_that_is_not_let_in_keeps_nothing_and_sends_nothing_later() {
     desk.people.flush();
     assert!(!everything_in(&folder).contains("For carol alone") && !everything_in(&folder).contains("Friday"));
 
+    // It asked for carol's chat once, before it heard that it may not.
+    let asked = org.requests("POST", "/v1/dms").len();
     set(json!(0));
     desk.until("it is let in", |people| !people.organization(&key).unwrap().waits && people.chats().len() == 1);
     desk.settle(Duration::from_millis(300));
-    assert!(org.requests("POST", "/v1/dms").is_empty() && on_server(&org, "carol").is_empty(), "nobody gets it later");
+    assert!(org.requests("POST", "/v1/dms").len() == asked && on_server(&org, "carol").is_empty(), "nobody gets it later");
 }
 
 #[test]

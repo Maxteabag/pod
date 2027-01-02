@@ -157,12 +157,13 @@ fn a_refused_message_hides_nothing_from_another_device_after_a_restart() {
     let mut desk = Desk::new(&folder);
     desk.join(connection(&org, "org-alpha"));
     desk.open("bob");
-    say(&org, "alice", "From my phone");
+    let phone = |body: &str| org.control("/__control/say", json!({"from": "alice", "to": "bob", "body": body}));
+    phone("From my phone");
     desk.until("what was written there", |people| words(people, &bob) == ["Hi", "From my phone", "Too long"]);
     // One that was given up hides nothing either.
     let row = rows(&desk.people, &bob).last().unwrap().id.clone();
     desk.people.discard(&bob, &row);
-    say(&org, "alice", "And again");
+    phone("And again");
     desk.until("that as well", |people| words(people, &bob) == ["Hi", "From my phone", "And again"]);
 }
 

@@ -15,7 +15,7 @@ use super::copying::{CopyGiven, copy_given, copy_given_to_json};
 use super::http::encode_segment;
 use super::members::some;
 use super::parse::{opt_string, string_vec};
-use super::{ArtifactList, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, sha256_hex};
+use super::{ArtifactList, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, OrgMember, sha256_hex};
 
 /// The room two people's messages are in. Like a [`UserId`], it has no way to
 /// become text outside this crate, so that it cannot be sent to a Host.
@@ -120,6 +120,14 @@ pub struct DirectPeer {
     pub name: String,
     pub active: bool,
     pub picture: Option<String>,
+}
+
+impl DirectPeer {
+    /// What is known of them before the organization was asked who they are.
+    pub fn member(&self) -> OrgMember {
+        let (name, picture) = (self.name.clone(), self.picture.clone());
+        OrgMember { name, picture, active: self.active, ..OrgMember::nobody(self.user.clone()) }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
