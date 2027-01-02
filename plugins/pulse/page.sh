@@ -1,6 +1,6 @@
 #!/bin/sh
 exec python3 - <<'PY'
-import json
+import json, os, sqlite3
 from pathlib import Path
 
 data = json.loads(Path("input.json").read_text())
@@ -24,6 +24,7 @@ def button(label, action, **fields):
 groups = {"needs_you": "Needs you", "moving": "Moving", "shipped": "Shipped", "personal": "Personal"}
 blocks = {key: [] for key in groups}
 summaries = []
+routine = []
 for item in items:
     if not isinstance(item, dict):
         continue
@@ -34,6 +35,11 @@ for item in items:
     if at is None or at < data["now_ms"] - hours * 3600000:
         continue
     group = item.get("group")
+    if group == "routine":
+        detail = item.get("detail")
+        if isinstance(detail, str) and detail.strip():
+            routine.append(detail)
+        continue
     if not isinstance(group, str) or group not in groups or not isinstance(item.get("title"), str) or not item["title"].strip() or not isinstance(item.get("detail"), str):
         continue
     summaries.append(item.get("summary") if isinstance(item.get("summary"), str) else item["title"])
@@ -66,6 +72,47 @@ top = {"type": "hero", "title": "10-Second Briefing",
        "subtitle": " ".join(summaries[:3]) or "All caught up"}
 counts = {"type": "actions", "items": choices}
 top["eyebrow"] = " · ".join(f"{title} {len(blocks[key]) // 2}" for key, title in groups.items())
+# The Host supplies measurements only to the local generator. Keep counts
+# out of the model prompt and never open a database for writing.
+start = data["now_ms"] - hours * 3600000
+runs = old = None
+if os.environ.get("CLARP_DATA_DIR"):
+    path = Path(os.environ["CLARP_DATA_DIR"]) / "modules.db"
+    try:
+        db = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.2)
+        try:
+            runs, old = db.execute(
+                "SELECT count(*), coalesce(sum(tokens),0) FROM janitor_runs WHERE at_ms BETWEEN ? AND ?",
+                (start, data["now_ms"])).fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        pass
+
+review = data.get("review", {})
+tokens = review.get("tokens")
+passes = review.get("passes", 0)
+ratio = f"{old / tokens:.2f}×" if old and tokens else "—"
+def amount(n):
+    return f"{n:,} tokens" if n is not None else "Unavailable"
+
+metrics = {"type":"metrics", "columns":2, "items":[
+    {"label":"Pulse · last review", "value":amount(tokens),
+     "delta":f"{passes} pass" + ("" if passes == 1 else "es")},
+    {"label":f"Old Janitors · {hours}h", "value":amount(old),
+     "delta":f"{runs:,} runs" if runs is not None else "—"}]}
+metrics["items"][1]["delta"] += f" · {ratio} last review"
+sessions = sum(t >= start for t in data.get("session_times", []))
+size = review.get("input_chars", 0)
+compression = f"{review['characters']/size:.2f}×" if size else "—"
+labels = [review.get("model") or "Provider default",
+          f"{sessions} session" + ("" if sessions == 1 else "s"),
+          "0 ticks silenced before review", f"{compression} compacted"]
+stats = [metrics, {"type":"pills","items":[{"label":label} for label in labels]}]
+if routine:
+    stats.append({"type":"card","title":"Filtered Routine Noise","body":" · ".join(routine[:3])})
+sections.append({"title":"Bitter Lesson Telemetry",
+                 "subtitle":"Old janitors · 61,959 lines (historical estimate)", "blocks":stats})
 spec = {"header": {"title": "Pulse", "subtitle": stamp},
         "blocks": [counts, top], "sections": sections, "menu": menu}
 print(json.dumps({"spec": spec, "state": {"hidden": sorted(hidden.intersection(data["times"])),

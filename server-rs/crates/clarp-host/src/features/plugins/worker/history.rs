@@ -93,7 +93,7 @@ async fn commits(
                         human: false,
                         excerpt: String::new(),
                     },
-                    None,
+                    None,0,
                 );
             }
         }
@@ -178,6 +178,7 @@ struct Evidence {
     value: Value,
     source: Source,
     bytes: usize,
+    characters: usize,
     revision: Option<u64>,
 }
 #[derive(Default)]
@@ -188,7 +189,7 @@ struct Recent {
     omitted: bool,
 }
 impl Recent {
-    fn add(&mut self, value: Value, source: Source, revision: Option<u64>) {
+    fn add(&mut self, value: Value, source: Source, revision: Option<u64>, characters: usize) {
         let key = (
             value["at_ms"].as_i64().unwrap_or_default(),
             revision.unwrap_or_default(),
@@ -201,6 +202,7 @@ impl Recent {
                 value,
                 source,
                 bytes,
+                characters,
                 revision,
             },
         ) {
@@ -241,6 +243,7 @@ impl Recent {
             {
                 continue;
             }
+            s.memory.review.characters += row.characters;
             s.memory.batch_end = s.memory.batch_end.max(Some(at));
             s.memory.shortened |= row.value["shortened"] == true;
             s.memory.times.insert(key.clone(), at);
@@ -269,6 +272,12 @@ fn prepare(app: &App, s: &mut Installed, now: i64) -> bool {
         && allowed(app, s);
     let memory = &mut s.memory;
     memory.rebuild = false;
+    if !incremental || !resume {
+        memory.review = dashboard::Review {
+            tokens: Some(0),
+            ..Default::default()
+        };
+    }
     if !incremental {
         memory.cursors.clear();
         memory.pieces.clear();
@@ -469,6 +478,7 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
                         excerpt: String::new(),
                     },
                     Some(row.revision),
+                    text.chars().count(),
                 );
             }
             if !slice.has_more {

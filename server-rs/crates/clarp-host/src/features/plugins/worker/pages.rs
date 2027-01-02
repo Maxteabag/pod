@@ -145,21 +145,33 @@ pub(super) async fn complete(
         } else {
             REVIEW
         };
-        let answer = if !b.package.dashboards.is_empty() && !reader.is_bare() {
-            // Owner-only dashboards can select the existing Antigravity ACP
-            // subscription reader. Uploaded janitors never enter this path.
-            reader.ask(app, &reading, within).await
-        } else {
-            reader
-                .ask_plugin(
-                    app,
-                    &reading,
-                    web && input.get("pages_closed").is_none(),
-                    within,
-                )
-                .await
-        }
-        .map_err(|_| bad("The configured reader could not finish this review"));
+        let dashboard = !b.package.dashboards.is_empty();
+        let answer = reader
+            .ask_plugin(
+                app,
+                &reading,
+                web && input.get("pages_closed").is_none(),
+                dashboard,
+                within,
+            )
+            .await
+            .map(|(answer, usage)| {
+                if dashboard {
+                    let meter = &mut s.memory.review;
+                    meter.model = reading
+                        .model
+                        .clone()
+                        .unwrap_or_else(|| "Provider default".into());
+                    meter.passes += 1;
+                    meter.input_chars += reading.asked.chars().count();
+                    meter.tokens = meter
+                        .tokens
+                        .zip(usage)
+                        .map(|(sum, (a, b))| sum.saturating_add(a).saturating_add(b));
+                }
+                answer
+            })
+            .map_err(|_| bad("The configured reader could not finish this review"));
         let received = answer.is_ok();
         let answer = answer.and_then(|answer| {
             clarp_kernel::router::extract_json(&answer)

@@ -122,29 +122,34 @@ impl Reader {
         .map(|(answer, _)| answer)
     }
 
-    /// Only a personal, isolated reader may see a plugin review. The verified
-    /// manifest chooses the scope, never the prompt or its response.
+    /// Uploaded packages always use the bare reader. An owner's local
+    /// dashboard may instead use the existing subscription ACP reader.
     pub async fn ask_plugin(
         &self,
         app: &App,
         reading: &Reading,
         web: bool,
+        dashboard: bool,
         within: Duration,
-    ) -> Result<String, Unanswered> {
+    ) -> Result<(String, Option<(u64, u64)>), Unanswered> {
         if self.bound {
             return Err(Unanswered::NoSuchTool(self.name.clone()));
         }
         let _login = held(app, self.login()).await?;
+        let policy = if dashboard && self.name == "agy-acp" && !self.is_bare() {
+            super::ReadPolicy::Standard
+        } else {
+            super::ReadPolicy::Plugin { web }
+        };
         read_answer(
             &app.config.shim,
             &self.name,
             reading,
             within,
-            false,
+            dashboard,
             Some(self.tool.clone()),
-            super::ReadPolicy::Plugin { web },
+            policy,
         )
         .await
-        .map(|(answer, _)| answer)
     }
 }

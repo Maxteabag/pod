@@ -46,6 +46,8 @@ struct Unreviewed {
 pub(super) struct Memory {
     cursors: BTreeMap<String, u64>,
     pub(super) notebook: String,
+    #[serde(default, skip_serializing_if = "dashboard::Review::empty")]
+    pub(super) review: dashboard::Review,
     #[serde(default)]
     pub(super) times: BTreeMap<String, i64>,
     #[serde(default)]

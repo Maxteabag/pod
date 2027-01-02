@@ -7,6 +7,22 @@ use clarp_dashboards::{ActionRequest, Dashboard, Manifest, Source};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 
+/// Measurements of the review that produced this page, including all
+/// successful parts. A missing provider receipt makes the total unknown.
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub(super) struct Review {
+    pub model: String,
+    pub passes: usize,
+    pub tokens: Option<u64>,
+    pub characters: usize,
+    pub input_chars: usize,
+}
+impl Review {
+    pub fn empty(&self) -> bool {
+        self.passes == 0
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Published {
     pub id: String,
@@ -93,6 +109,8 @@ pub(super) async fn render(
     }
     let input = json!({
         "notebook":s.memory.notebook,
+        "review":s.memory.review,
+        "session_times":s.memory.times.iter().filter(|(key,_)|key.starts_with("origin-")).map(|(_,at)|*at).collect::<Vec<_>>(),
         "now_ms":app.clock.now_ms(),"times":times,"generated_at":local(at),"reached":s.memory.reached.map(local),"shortened":s.memory.shortened,
         "skipped_through":s.memory.skipped_through.map(local),
         "sources":s.memory.links(app),

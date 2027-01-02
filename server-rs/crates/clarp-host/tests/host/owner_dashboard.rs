@@ -32,6 +32,7 @@ for message in data["messages"]:
         past.write_text(message["reference"])
 fresh=any(m["text"]=="Lighting ready" for m in data["messages"])
 note=json.dumps([{"reference":ref,"summary":"Plan the lighting","urgency":"Today","group":"needs_you","title":"Friday rehearsal","detail":"Studio B at four. Lighting ready" if fresh else "Studio B at four."},
+                 {"reference":ref,"group":"routine","detail":"Meter checks passed"},
                  {"reference":past.read_text(),"group":"moving","title":"Older item","detail":"Waiting"}])
 plan={"notebook":note,"schedule":[],"cancel":[]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
@@ -186,6 +187,13 @@ esac
             .to_string()
             .contains("Studio B at four")
     });
+    let spec = host.get(path)["spec"].clone();
+    let section = spec["sections"].as_array().unwrap().last().unwrap();
+    assert_eq!(section["title"], "Bitter Lesson Telemetry");
+    assert_eq!(section["blocks"][0]["items"][0]["value"], "2 tokens");
+    assert!(section["blocks"][1].to_string().contains("2 sessions"));
+    assert_eq!(section["blocks"][2]["title"], "Filtered Routine Noise");
+    assert_eq!(section["blocks"][2]["body"], "Meter checks passed");
     assert!(!timer.exists());
     wait_for("another briefing with no new messages", || {
         std::fs::read_to_string(place.root.join("runs"))
@@ -426,6 +434,9 @@ esac
     };
     wait_for("Gemini publication", ready);
     let calls = || super::super::agy_acp::asked(&place, "session/prompt").len();
+    let rendered = host.get("/dashboards/pulse-briefing")["spec"].to_string();
+    assert!(rendered.contains("Bitter Lesson Telemetry"));
+    assert!(!rendered.contains("Filtered Routine Noise"));
     assert_eq!(calls(), 1);
     assert!(
         host.get("/dashboards/pulse-briefing")["spec"]
