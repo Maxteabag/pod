@@ -171,3 +171,20 @@ convert pending_wakes to original timers automatically. A downgrade to an older
 Host leaves plugins.db dormant until support returns. Overdue deliveries state
 their intended time. If a source permission is lost, inspect withheld_notebooks
 and return only approved text with `release-notes ID REVISION INDEX APPROVED_FILE`.
+
+## Existing Janitors screens
+
+Check for `plugin_janitor_controls`. An installed reviewer appears under its
+existing session with a noncreatable template and an interval attachment.
+The owner can inspect `GET /janitors/{session}/runs`, change the switch with
+`POST /janitors/{session}/enabled` or save a backend, model and effort with
+`POST /janitors/{session}/configure`. Both writes require the current
+`expected_revision`. Saving the configuration pauses the reviewer. A client
+that wants to resume it sends the subsequent enable request with the new
+revision. Resume observes the usual fresh start boundary.
+
+These controls use the plugin's revision, scheduler and run history.
+An older editor can echo the unchanged interval and an empty scope. It cannot
+replace the actual exclusions, schedule or instructions. Use the function
+settings for those. A stale edit needs a fresh inspection. Agent tokens and
+limited devices cannot use the controls or read the history.

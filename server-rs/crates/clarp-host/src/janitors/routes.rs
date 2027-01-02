@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 use crate::agent::Unavailable;
-use crate::edge::App;
+use crate::edge::{App, Principal};
+use crate::features::plugins::bridge::{self, Action};
 
 /// Narrow SOLID port inverting the Janitors HTTP router from concrete Host fleet, books, and
 /// model catalogues so routes can be tested in-memory with zero disk I/O.
@@ -34,6 +35,15 @@ pub(crate) trait JanitorsPort: Clone + Send + Sync + 'static {
         &self,
         key: String,
     ) -> BoxFuture<'_, Result<Option<Value>, Unavailable>>;
+    fn installed(
+        &self,
+        _row: Value,
+        _who: Option<axum::Extension<Principal>>,
+        _headers: http::HeaderMap,
+        _action: Action,
+    ) -> BoxFuture<'_, Response> {
+        Box::pin(async { no_route("reviewer") })
+    }
     fn list_runs(
         &self,
         key: String,
@@ -172,14 +182,17 @@ pub(crate) fn templates(seats_available: bool) -> Vec<Value> {
 /// `GET /janitors`: the janitors of this Host, and what a Host offers.
 async fn list<P: JanitorsPort>(State(port): State<P>) -> Response {
     match port.list_janitors().await {
-        Ok(janitors) => Json(json!({
-            "janitors": janitors,
-            "templates": templates(port.switcher_unavailable().is_none()),
-            "triggers": rules::triggers(),
-            "runtime_available": true,
-            "providers": crate::router::providers(true),
-        }))
-        .into_response(),
+        Ok(janitors) => {
+            let mut catalogue = json!({
+                "janitors": janitors,
+                "templates": templates(port.switcher_unavailable().is_none()),
+                "triggers": rules::triggers(),
+                "runtime_available": true,
+                "providers": crate::router::providers(true),
+            });
+            bridge::catalogue(&mut catalogue);
+            Json(catalogue).into_response()
+        }
         Err(why) => unavailable(&why),
     }
 }
@@ -213,6 +226,8 @@ async fn more<P: JanitorsPort>(
     State(port): State<P>,
     Path((key, what)): Path<(String, String)>,
     Query(query): Query<Runs>,
+    who: Option<axum::Extension<Principal>>,
+    headers: http::HeaderMap,
 ) -> Response {
     if what == "effective-model-chain" {
         return match port.effective_model_chain(key).await {
@@ -221,20 +236,11 @@ async fn more<P: JanitorsPort>(
             Err(why) => unavailable(&why),
         };
     }
-    match port.get_janitor(key.clone()).await {
-        Ok(Ok(row))
-            if what == "runs"
-                && row["template_id"] == "plugin"
-                && row["function_id"].is_string() =>
-        {
-            // Older inspectors require this endpoint, but plugin activity is
-            // returned in the owner-only function description.
-            return Json(json!({"runs":[]})).into_response();
-        }
-        Ok(Ok(_)) => {}
+    let row = match port.get_janitor(key.clone()).await {
+        Ok(Ok(row)) => row,
         Ok(Err(refused)) => return refusal(&refused),
         Err(why) => return unavailable(&why),
-    }
+    };
     if what != "runs" {
         return no_route("route");
     }
@@ -242,6 +248,9 @@ async fn more<P: JanitorsPort>(
         Ok(limit) => clarp_janitors::clamp_runs_limit(limit, runs::RUNS_SHOWN),
         Err(why) => return bad(&why),
     };
+    if row["template_id"] == "plugin" && row["function_id"].is_string() {
+        return port.installed(row, who, headers, Action::Runs(limit)).await;
+    }
     match port.list_runs(key, limit).await {
         Ok(Ok(runs)) => Json(json!({ "runs": runs })).into_response(),
         Ok(Err(refused)) => refusal(&refused),
@@ -289,11 +298,25 @@ async fn make<P: JanitorsPort>(State(port): State<P>, body: Bytes) -> Response {
 async fn change<P: JanitorsPort>(
     State(port): State<P>,
     Path((key, action)): Path<(String, String)>,
+    who: Option<axum::Extension<Principal>>,
+    headers: http::HeaderMap,
     body: Bytes,
 ) -> Response {
     let Some(asked) = object(&body) else {
         return bad("Expected a JSON object");
     };
+    if matches!(action.as_str(), "enabled" | "configure")
+        && let Ok(Ok(row)) = port.get_janitor(key.clone()).await
+        && row["template_id"] == "plugin"
+        && row["function_id"].is_string()
+    {
+        let operation = if action == "enabled" {
+            Action::Enabled(Value::Object(asked))
+        } else {
+            Action::Configure(Value::Object(asked))
+        };
+        return port.installed(row, who, headers, operation).await;
+    }
     port.change_janitor(key, action, asked).await
 }
 

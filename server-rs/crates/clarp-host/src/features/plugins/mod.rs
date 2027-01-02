@@ -1,4 +1,5 @@
 //! One owner catalogue for compiled functions and data-only local installations.
+pub(crate) mod bridge;
 pub(crate) mod contacts;
 pub(super) mod options;
 pub(crate) mod package;
@@ -207,6 +208,11 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
         let mut s = load(db, &key)?;
         check_revision(&s, &body)?;
         let b = bundle(db, &s.digest)?;
+        // Existing editors save paused, then enable explicitly if requested.
+        if action == "configure" {
+            options::patch(&mut s, &b, &body)?;
+            options::check_runtime(app, &s, &b)?;
+        }
         let enabled = action == "enable";
         if enabled && !s.enabled {
             options::check_runtime(app, &s, &b)?;
@@ -245,6 +251,7 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
     Ok(Json(result))
 }
 fn notify(app: &App) {
+    crate::janitors::changed(app);
     app.schedules.plugin_wake.notify_one();
     app.schedules.prompt_wake.notify_one();
 }

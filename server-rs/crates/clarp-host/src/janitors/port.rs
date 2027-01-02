@@ -90,6 +90,17 @@ impl JanitorsPort for App {
         })
     }
 
+    fn installed(
+        &self,
+        row: Value,
+        who: Option<axum::Extension<crate::edge::Principal>>,
+        headers: http::HeaderMap,
+        action: crate::features::plugins::bridge::Action,
+    ) -> BoxFuture<'_, Response> {
+        Box::pin(crate::features::plugins::bridge::respond(
+            self, row, who, headers, action,
+        ))
+    }
     fn list_runs(
         &self,
         key: String,
