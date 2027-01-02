@@ -33,6 +33,18 @@ impl Scene {
         assert!(library::file_received(&holder, came).await.is_ok());
         id
     }
+
+    /// An agent of its owner's asks for something about it. Answers the card that they get.
+    async fn puts_a_card(&self, words: &[&str], id: &str) -> Value {
+        let (asked, _) = self.told(OWN, words, id).await;
+        assert!(
+            asked.exit == 0 && asked.out["asked"].is_object(),
+            "{asked:?}"
+        );
+        let mut cards = self.cards(OWN);
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        cards.remove(0)
+    }
 }
 
 const SHARE: [&str; 3] = ["share", "--org", "org-alpha"];
@@ -89,4 +101,27 @@ async fn what_the_host_says_to_an_agent_about_it_is_the_hosts_own_word() {
             .all(|(name, said)| theirs(said) == (name == "framed")),
         "{row:?}"
     );
+}
+
+/// It is in no agent's chat. What an agent asks about it is done all the same, once its owner has
+/// said yes to that.
+#[tokio::test]
+async fn what_its_owner_says_yes_to_about_it_is_done() {
+    let scene = Scene::new("came-yes").await;
+    let id = scene.receives("One.").await;
+    let there = scene.shares(&id).await;
+    let says_yes_to = async |words: &[&str]| {
+        let card = scene.puts_a_card(words, &id).await;
+        assert_eq!(scene.answers("", &card, "accepted").await, 200);
+    };
+    let for_bob = ["--scope", "private", "--with", "usr-bob:view"];
+    says_yes_to(&[&["sharing", "--org", "org-alpha"], &for_bob[..]].concat()).await;
+    until("its readers", async || {
+        scene.org.shared(&there)["scope"] == "private"
+    })
+    .await;
+    says_yes_to(&["unshare"]).await;
+    scene.is_over(&id).await;
+    assert!(scene.org.artifact(&there).is_none());
+    assert_eq!(scene.text_of(&id).await, "One.");
 }

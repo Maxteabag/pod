@@ -471,11 +471,8 @@ pub async fn let_go(app: &App, decision_id: &str, changed: bool) {
 
 async fn apply(app: &App, asked: &Asked) {
     let directory = app.fleet.directory();
-    let find = |id: &str| {
-        let mut members = directory.members.iter();
-        members.find(|member| member.record.agent_id == id).cloned()
-    };
-    let Some(bound) = find(&asked.bound_id) else {
+    // Whoever it is about need not be on the roster: what came by a link has a holder of its own.
+    let Some(bound) = directory.by_id(&asked.bound_id) else {
         return;
     };
     match &asked.change {
@@ -490,7 +487,8 @@ async fn apply(app: &App, asked: &Asked) {
         Change::Link { .. } => {}
         Change::Org { .. } => crate::org::ask::approved(app, asked).await,
         Change::Reader { reader_id } => {
-            if find(reader_id).is_none() || bound.record.readers.contains(reader_id) {
+            let is_there = directory.member_by_id(reader_id).is_some();
+            if !is_there || bound.record.readers.contains(reader_id) {
                 return;
             }
             let mut readers = bound.record.readers.clone();
