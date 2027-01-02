@@ -137,7 +137,7 @@ struct ClassifiedFailure {
     hint: &'static str,
 }
 
-fn failed_response(detail: Option<&str>) -> Told {
+pub(super) fn failed_response(detail: Option<&str>) -> Told {
     let word = Failure::Failed.client_words().1;
     let Some(raw) = detail else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, word);
@@ -185,9 +185,11 @@ fn classify_failure_detail(raw: &str, default_error: &'static str) -> Option<Cla
             hint: "Install ffmpeg on the computer, or choose another engine in Settings, Speech and voice.",
         });
     }
+    // ElevenLabs can answer for an account without credits with 401 and `quota_exceeded`.
     if lower.contains("http 402")
         || lower.contains("payment required")
         || lower.contains("credits are depleted")
+        || (lower.contains("http 401") && lower.contains("quota_exceeded"))
     {
         return Some(ClassifiedFailure {
             status: StatusCode::PAYMENT_REQUIRED,
@@ -386,6 +388,17 @@ mod tests {
         assert_eq!(body["error_code"], "provider_quota_exceeded");
         assert!(!body.to_string().contains("HTTP"));
         assert!(!body.to_string().contains("FAILED_PRECONDITION"));
+    }
+
+    #[test]
+    fn an_account_without_credits_is_told_as_that_where_the_provider_answers_401() {
+        let raw = r#"ElevenLabs HTTP 401: {"detail":{"status":"quota_exceeded","message":"This request exceeds your quota of 10000."}}"#;
+        let error = engine_failure(Failure::Failed, raw);
+        assert_eq!(error.problem(), "provider_quota_exceeded");
+        let (status, body) = error.told();
+        assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+        assert_eq!(body["error_code"], "provider_quota_exceeded");
+        assert!(!body.to_string().contains("10000"));
     }
 
     #[test]

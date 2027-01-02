@@ -219,7 +219,7 @@ pub(super) async fn hear_chat(
                     if saved.is_some() && retry {
                         return Err(refuse(StatusCode::GATEWAY_TIMEOUT, "speech_upload_timeout"));
                     }
-                    return Err(error.told());
+                    return Err(recovery.final_error(error));
                 }
                 if failure.reached {
                     attempted.push(language_set::identity(model, own.as_deref()));
