@@ -225,4 +225,15 @@ pub trait LogEngine: Send + Sync {
             self.name()
         )))
     }
+
+    /// The same of a log that nobody writes to for as long as it is read, which is the caller's to
+    /// see to: that of a dormant agent. An engine that keeps files of its own beside a log while it
+    /// is read leaves none there for this.
+    fn read_dormant(
+        &self,
+        agent_dir: &Path,
+        codecs: CodecSet,
+    ) -> Result<Box<dyn AgentLog>, LogError> {
+        self.read_committed(agent_dir, codecs)
+    }
 }

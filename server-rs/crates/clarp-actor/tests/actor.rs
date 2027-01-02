@@ -1921,6 +1921,46 @@ fn a_slow_step_of_a_glance_is_its_own_and_a_failed_one_is_where_it_stopped() {
     assert_eq!(phases.under_way(), Some("artifacts"));
 }
 
+/// Where an agent's artifacts are shared is read from its log alone: what it says last of each of
+/// them counts, and one that was thrown away is shared with nobody.
+#[test]
+fn where_artifacts_are_shared_is_read_from_the_log_alone() {
+    use clarp_ports::log::NewItem;
+    let (engine, codecs) = (MemEngine::new(), standard_set("zstd").unwrap());
+    let dir = Path::new("agents/a1");
+    let mut log = engine.open(dir, codecs.clone()).unwrap();
+    let alpha = json!({ "org_sync": { "org_id": "org-alpha" } });
+    let beta = json!({ "org_sync": { "org_id": "org-beta" } });
+    let gone = json!({ "org_sync": { "org_id": "org-alpha" }, "deleted_at": 5 });
+    let (alone, others) = (json!({}), (0..30).map(|n| format!("other-{n}")));
+    let mut says = vec![
+        ("ended", &alpha),
+        ("came", &alone),
+        ("gone", &alpha),
+        ("stays", &alpha),
+        ("ended", &alone),
+        ("came", &beta),
+        ("gone", &gone),
+    ];
+    let others: Vec<String> = others.collect();
+    says.extend(others.iter().map(|id| (id.as_str(), &alone)));
+    let items: Vec<_> = says
+        .into_iter()
+        .map(|(id, says)| {
+            let mut artifact = says.clone();
+            artifact["artifact_id"] = json!(id);
+            artifact["payload"] = json!({ "content": "What it says." });
+            let record = json!({ "at_ms": 1, "artifact": artifact }).to_string();
+            NewItem::new(kind::ARTIFACT, 1, record.into_bytes()).keyed(format!("a-{id}"))
+        })
+        .collect();
+    log.append(&items).unwrap();
+    let read = engine.read_committed(dir, codecs).unwrap();
+    let links = clarp_actor::artifact_links(&*read).unwrap();
+    let orgs: Vec<_> = links.iter().map(|link| &link["org_id"]).collect();
+    assert_eq!(orgs, ["org-beta", "org-alpha"], "newest first");
+}
+
 /// Issue 935: an agent read from what its log committed, while its own thread still opens it,
 /// shows the running turn and the conversation as its opening then shows them, and writes
 /// nothing: the turn's id and start, the tools it showed, the rows and their revisions.

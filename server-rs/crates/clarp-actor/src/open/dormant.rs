@@ -1,5 +1,8 @@
 use super::super::*;
 
+/// How many artifacts are in memory at a time while only their links are looked at.
+const LINKS_AT_ONCE: usize = 8;
+
 /// read-only `/log` requests can read committed SQLite rows directly without waking the
 /// agent's OS thread or replaying its journal and books.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -229,52 +232,50 @@ pub(crate) fn records<R: serde::de::DeserializeOwned>(
     }
 }
 
-/// What the agent's artifacts are and were, as its log says it.
-pub(crate) fn artifact_book(log: &dyn AgentLog) -> Result<ArtifactBook, ActorError> {
-    // ArtifactBook::apply_owned is pure last-write-wins per artifact_id: scan newest-first
-    // and skip superseded revisions by key inside the store before blob decompression or JSON
-    // parsing.
-    let mut artifacts = ArtifactBook::new();
-    let mut seen_artifact_keys: HashSet<String> = HashSet::new();
-    let mut art_before = Seq::MAX;
+/// Hands over what the log says last of each of the agent's artifacts, newest first, and passes
+/// over all that it said of one before: by its key, inside the store, before blob decompression or
+/// JSON parsing. `at_once`: how many records are looked at together.
+fn last_of_each_artifact<R: serde::de::DeserializeOwned>(
+    log: &dyn AgentLog,
+    at_once: usize,
+    mut take: impl FnMut(R),
+) -> Result<(), ActorError> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut before = Seq::MAX;
     loop {
-        let (page, scanned, oldest) = log.read_before_filtered(
-            art_before,
-            kind::ARTIFACT,
-            ARTIFACT_REPLAY_WINDOW,
-            &mut |key| match key {
-                Some(k) => {
-                    if seen_artifact_keys.contains(k) {
-                        false
-                    } else {
-                        seen_artifact_keys.insert(k.to_owned());
-                        true
-                    }
-                }
-                None => true,
-            },
-        )?;
-        let Some(oldest_seq) = oldest else {
-            break;
+        let mut is_last = |key: Option<&str>| match key {
+            Some(key) if seen.contains(key) => false,
+            Some(key) => seen.insert(key.to_owned()),
+            None => true,
         };
-        let done = scanned < ARTIFACT_REPLAY_WINDOW;
-        art_before = oldest_seq;
+        let (page, scanned, oldest) =
+            log.read_before_filtered(before, kind::ARTIFACT, at_once, &mut is_last)?;
         for item in page {
-            let record: ArtifactRecord = serde_json::from_slice(&item.body).map_err(|error| {
+            let record = serde_json::from_slice(&item.body).map_err(|error| {
                 ActorError::Corrupt(format!(
                     "log item {} is not the record its kind {} says: {error}",
                     item.seq,
                     kind::ARTIFACT
                 ))
             })?;
-            if artifacts.any(&record.artifact.artifact_id).is_none() {
-                artifacts.apply_owned(record);
-            }
+            take(record);
         }
-        if done {
-            break;
+        match oldest {
+            Some(oldest) if scanned == at_once => before = oldest,
+            _ => return Ok(()),
         }
     }
+}
+
+/// What the agent's artifacts are and were, as its log says it.
+pub(crate) fn artifact_book(log: &dyn AgentLog) -> Result<ArtifactBook, ActorError> {
+    // ArtifactBook::apply_owned is pure last-write-wins per artifact_id.
+    let mut artifacts = ArtifactBook::new();
+    last_of_each_artifact(log, ARTIFACT_REPLAY_WINDOW, |record: ArtifactRecord| {
+        if artifacts.any(&record.artifact.artifact_id).is_none() {
+            artifacts.apply_owned(record);
+        }
+    })?;
     records(
         log,
         Kinds::only(kind::ARTIFACT_REVISION),
@@ -293,6 +294,32 @@ pub fn artifacts_with_histories(log: &dyn AgentLog) -> Result<Option<ArtifactBoo
         true => Ok(None),
         false => artifact_book(log).map(Some),
     }
+}
+
+/// Where the agent's artifacts are shared ([`Artifact::org_sync`]), of those that were not thrown
+/// away. Nothing else of them is kept in memory: for whoever looks through many logs.
+///
+/// [`Artifact::org_sync`]: clarp_kernel::artifacts::Artifact::org_sync
+pub fn artifact_links(log: &dyn AgentLog) -> Result<Vec<serde_json::Value>, ActorError> {
+    #[derive(serde::Deserialize)]
+    struct Record {
+        artifact: Linked,
+    }
+    #[derive(serde::Deserialize)]
+    struct Linked {
+        artifact_id: String,
+        #[serde(default)]
+        deleted_at: Option<i64>,
+        #[serde(default)]
+        org_sync: Option<serde_json::Value>,
+    }
+    let (mut links, mut seen) = (Vec::new(), HashSet::new());
+    last_of_each_artifact(log, LINKS_AT_ONCE, |Record { artifact }: Record| {
+        if seen.insert(artifact.artifact_id) && artifact.deleted_at.is_none() {
+            links.extend(artifact.org_sync);
+        }
+    })?;
+    Ok(links)
 }
 
 /// A record of one of the agent's books, as an item of its log.

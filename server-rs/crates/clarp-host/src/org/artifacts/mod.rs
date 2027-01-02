@@ -92,6 +92,8 @@ pub(crate) struct Desk {
     news: OnceLock<UnboundedSender<String>>,
     /// One change of what is known of the organizations' files at a time.
     files: Arc<Mutex<()>>,
+    /// One look at who has something shared at a time: whoever needs to know that waits for it.
+    looking: tokio::sync::Mutex<()>,
 }
 
 /// One that is being looked at.

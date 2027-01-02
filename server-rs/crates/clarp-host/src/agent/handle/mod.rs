@@ -65,10 +65,45 @@ impl AgentHandle {
         &self,
         compact: impl FnOnce(&std::path::Path, &clarp_ports::codec::CodecSet) -> T,
     ) -> Option<T> {
+        self.while_dormant(|engine, dir, codecs| {
+            (engine.name() == "sqlite").then(|| compact(dir, codecs))
+        })
+        .flatten()
+    }
+
+    /// What `read` finds in the log of this agent, where the agent is dormant: it stays so, and its
+    /// log is let go when this returns. Blocks for that long. One that has no log yet has nothing.
+    pub(crate) fn read_if_dormant<T: Default>(
+        &self,
+        read: impl FnOnce(&dyn clarp_ports::log::AgentLog) -> Result<T, ActorError>,
+    ) -> Option<Result<T, String>> {
+        self.while_dormant(|engine, dir, codecs| {
+            let log = match engine.read_dormant(dir, codecs.clone()) {
+                Ok(log) => log,
+                Err(_) if matches!(dir.join("log.db").try_exists(), Ok(false)) => {
+                    return Ok(T::default());
+                }
+                Err(why) => return Err(why.to_string()),
+            };
+            read(&*log).map_err(|why| why.to_string())
+        })
+    }
+
+    /// Runs `with` on the log of this agent while the agent is dormant, with no live or queued
+    /// work: whoever wakes it waits for the end of that. `None`: it is not, or somebody else is at
+    /// its log.
+    fn while_dormant<T>(
+        &self,
+        with: impl FnOnce(
+            &dyn clarp_ports::log::LogEngine,
+            &std::path::Path,
+            &clarp_ports::codec::CodecSet,
+        ) -> T,
+    ) -> Option<T> {
         let Ok(_maintenance) = self.log_maintenance.try_lock() else {
             return None;
         };
-        let (dir, codecs) = {
+        let (engine, dir, codecs) = {
             let view = self.view.borrow().clone();
             if view.broken.as_deref() == Some(OPENING)
                 || view.status.live.is_some()
@@ -81,15 +116,13 @@ impl AgentHandle {
             let ChannelState::Dormant(dormant) = &*slot else {
                 return None;
             };
-            if dormant.setup.engine.name() != "sqlite" {
-                return None;
-            }
             (
+                dormant.setup.engine.clone(),
                 dormant.setup.profile.dir.clone(),
                 dormant.setup.codecs.clone(),
             )
         };
-        Some(compact(&dir, &codecs))
+        Some(with(&*engine, &dir, &codecs))
     }
 
     /// Sends a fire-and-forget notification only if the agent currently has a running thread.

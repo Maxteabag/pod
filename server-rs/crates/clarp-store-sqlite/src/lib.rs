@@ -19,6 +19,7 @@ mod compaction;
 mod kv;
 pub mod listening;
 mod perms;
+mod reader;
 pub mod search;
 #[cfg(test)]
 mod tests;
@@ -192,52 +193,15 @@ impl LogEngine for SqliteEngine {
         agent_dir: &Path,
         codecs: CodecSet,
     ) -> Result<Box<dyn AgentLog>, LogError> {
-        let file = agent_dir.join(LOG_FILE);
-        if !file.is_file() {
-            return Err(LogError::Storage(format!(
-                "{} is not there",
-                file.display()
-            )));
-        }
-        let conn = Connection::open_with_flags(
-            &file,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(storage)?;
-        vacuum::apply_reader_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
-        conn.execute_batch("BEGIN DEFERRED").map_err(storage)?;
-        // The first read takes the moment every later read of this connection sees;
-        // because this snapshot transaction never advances, `last_seq` stays fixed for its lifetime.
-        let last_seq: i64 = conn
-            .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
-            .map_err(storage)?;
-        let mode: String = conn
-            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-            .map_err(storage)?;
-        if !mode.eq_ignore_ascii_case("wal") {
-            return Err(LogError::Storage(format!(
-                "{} is in {mode} mode: it is read only through its writer",
-                file.display()
-            )));
-        }
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .map_err(storage)?;
-        if version != 1 && version != SCHEMA_VERSION {
-            return Err(LogError::Storage(format!(
-                "{} has schema {version}, this build reads schema {SCHEMA_VERSION}",
-                file.display()
-            )));
-        }
-        Ok(Box::new(SqliteLog {
-            conn: Some(conn),
-            wal: None,
-            codecs,
-            file,
-            has_v2_indexes: version >= SCHEMA_VERSION,
-            read_only: true,
-            cached_last_seq: Some(last_seq as Seq),
-        }))
+        Ok(Box::new(reader::committed(agent_dir, codecs)?))
+    }
+
+    fn read_dormant(
+        &self,
+        agent_dir: &Path,
+        codecs: CodecSet,
+    ) -> Result<Box<dyn AgentLog>, LogError> {
+        Ok(Box::new(reader::dormant(agent_dir, codecs)?))
     }
 }
 

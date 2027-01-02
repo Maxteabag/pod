@@ -16,7 +16,7 @@ fn put_agent(place: &Place, record: &Value) {
         .unwrap();
 }
 
-fn proc_metric(pid: u32, key: &str) -> usize {
+pub(super) fn proc_metric(pid: u32, key: &str) -> usize {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
     status
         .lines()
@@ -313,7 +313,7 @@ fn compact_agent_thread_count(pid: u32) -> usize {
     threads_named(pid, "agent-compact-")
 }
 
-fn deterministic_incompressible_text(seed: u64, len: usize) -> String {
+pub(super) fn deterministic_incompressible_text(seed: u64, len: usize) -> String {
     let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1);
     let mut out = String::with_capacity(len);
     for _ in 0..len {

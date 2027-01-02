@@ -14,6 +14,7 @@ mod around;
 mod artifacts;
 mod chats;
 mod follows;
+mod holders;
 mod older;
 mod own_chat;
 mod people;

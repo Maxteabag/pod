@@ -16,6 +16,7 @@ use crate::{
 };
 
 mod plans;
+mod reader;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
