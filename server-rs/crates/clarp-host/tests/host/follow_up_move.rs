@@ -351,7 +351,9 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     let due = pending_wake["due_ms"].as_i64().unwrap();
     let delay = (due - now_ms() - 13 * 60000).div_euclid(1000);
     assert!(delay > 0);
-    let text = format!("[follow-up score] {note}");
+    let text = format!(
+        "[follow-up score] Background note from the Follow-up Janitor (not a work order): {note}"
+    );
     // No live plugin sender. Reconcile against the real queue after losing the reply.
     delayed(&h, &p, &format!("{delay}s"), &text);
     if kill {
@@ -437,4 +439,135 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 fn follow_up_moves_there_and_back_on_a_sealed_host() {
     exercise(false);
     exercise(true);
+}
+
+// The original helper has no exclusion list. The transfer must be stopped
+// rather than silently widening access, including after a failed restart.
+#[test]
+fn follow_up_flags_the_activation_gap_and_stops_rollback_on_exclusion() {
+    let p = Place::new("move-scope");
+    let claude = p.root.join("claude");
+    program(
+        &claude,
+        &format!("#!/bin/sh\nread message\n{STAND_IN_ANSWERS}"),
+    );
+    let model = p.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,pathlib,sys
+data=json.load(sys.stdin)
+words=[m['text'] for m in data['messages']]
+assert 'Allowed backlog' in words
+assert 'Excluded backlog' not in words and 'Between import and enable' not in words
+plan=dict(notebook='Backlog checked',schedule=[],cancel=[])
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let start = || {
+        p.start_in(
+            OWNER,
+            &[],
+            &[
+                ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+                ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ],
+        )
+    };
+    let h = start();
+    h.post(
+        "/agents",
+        json!({"session":OLD,"name":"Keeper","backend":"claude"}),
+    );
+    let pending = question(&h, "Review the rehearsal slot?");
+    let mut config = every_minute(OLD, 120);
+    config["attachments"][0]["config"]["cron"] = json!("0 0 1 1 *");
+    h.post("/janitors", config);
+    switch(&h, true);
+    let allowed = h.new_agent("Studio");
+    let private = h.post("/agents", json!({"name":"Excluded","backend":"scripted"}));
+    let side = private["session"].as_str().unwrap();
+    h.send(&allowed, "Allowed backlog", "allowed");
+    h.send(side, "Excluded backlog", "excluded");
+    wait_for("backlog", || {
+        h.state(&allowed) == "done" && h.state(side) == "done"
+    });
+    let preview = h.post(
+        "/plugins/preview",
+        folder(
+            "1.0.0",
+            include_str!("../../../../../plugins/follow-up/review.md"),
+        ),
+    );
+    let made = approve(&h, "/plugins/install", &preview);
+    let patch = json!({"revision":made["revision"],"backend":"codex","options":{"excluded_chats":[private["agent"]["agent_id"]]}});
+    let (status, edit) = h.ask("PATCH", &format!("{ROOT}/settings"), Some(&patch));
+    assert_eq!(status, 200);
+    switch(&h, false);
+    let mut state = json!({"since_ms":now_ms()-600000,"pending":null,"cursors":{},"timers":{}});
+    state["cursors"][&allowed] = json!(0);
+    state["cursors"][side] = json!(0);
+    let before = h.get(&format!("/log?session={allowed}"))["latest_revision"]
+        .as_u64()
+        .unwrap();
+    let import=h.post(&format!("{ROOT}/import"),json!({"revision":edit["revision"],"state":state,"notebook":"Trial","paused":true,"allowed_only":true}));
+    h.send(&allowed, "Between import and enable", "between");
+    wait_for("gap message", || h.state(&allowed) == "done");
+    let gap = h.get(&format!("/log?session={allowed}&after_revision={before}"))["turns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["role"] == "user" && row["origin"] == "user")
+        .count();
+    assert_eq!(gap, 1);
+    h.post(
+        &format!("{ROOT}/enable"),
+        json!({"revision":import["revision"]}),
+    );
+    wait_for("first review", || {
+        exported(&h)["notebook"] == "Backlog checked"
+    });
+    assert!(exported(&h)["state"]["cursors"].get(side).is_none());
+    let id = pending["decision"]["decision_id"].as_str().unwrap();
+    let path = format!("/decisions/{id}/resolve");
+    let answer = json!({"choice":"accepted","expected_revision":1});
+    let first = h.post(&path, answer.clone());
+    assert_eq!(first["changed"], true);
+    let (code, replay) = h.ask("POST", &path, Some(&answer));
+    assert!(
+        code == 409 || (code == 200 && replay["changed"] == false),
+        "{code} {replay}"
+    );
+    let card = format!("/artifacts/{}", pending["artifact_id"].as_str().unwrap());
+    wait_for("answer delivered", || {
+        h.get(&card)["artifact"]["decision"]["delivery_pending"] == false
+    });
+    let revision = h.get(&card)["artifact"]["decision"]["revision"].clone();
+    assert_eq!(revision, first["artifact"]["decision"]["revision"]);
+    h.kill();
+    let h = start();
+    let decision = h.get(&card)["artifact"]["decision"].clone();
+    assert_eq!(decision["status"], "accepted");
+    assert_eq!(decision["revision"], revision);
+    assert_eq!(decision["decision_id"], id);
+    let runs = h.get(&format!("/janitors/{OLD}/runs"))["runs"].clone();
+    assert_eq!(runs, json!([]));
+    let current = h.get("/functions/pod.follow-up");
+    let excluded = current["janitors"][0]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["key"] == "excluded_chats")
+        .unwrap()["value"]
+        .as_array()
+        .unwrap();
+    assert_eq!(excluded.len(), 1);
+    assert_eq!(current["enabled"], true);
+    assert_eq!(old(&h)["enabled"], false);
+    record(
+        "restricted",
+        "stop-before-rollback",
+        json!({"messages_during_activation":gap,"omitted_from_reader":true,"decision":id,"revision":revision,"second_answer_http":code,"old_reviews":runs,"excluded":excluded.len(),"plugin":current["enabled"],"old":old(&h)["enabled"]}),
+    );
 }
