@@ -125,7 +125,7 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             None | Some("pack" | "--help" | "-h" | "help")
         )
     {
-        return super::plugin::run("", "", false, &argv[1..]);
+        return super::plugin::run("", "", false, None, &argv[1..]);
     }
     // Offline backup restore must run while clarp-host is stopped, so handle it locally
     // before attempting any HTTP connection to a running Host.
