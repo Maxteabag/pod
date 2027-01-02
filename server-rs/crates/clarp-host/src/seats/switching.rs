@@ -3,6 +3,19 @@
 use super::*;
 use clarp_kernel::seat_switch;
 
+/// A reset can refill the account already in use. Publish its durable
+/// receipt both after commit and when the ledger is read, before a fresh
+/// quota check can retire the hold. No login change is implied.
+pub(super) fn refills(app: &App, tool: &str, kept: &Kept) {
+    if tool == "codex"
+        && let Some(ledger) = kept.resets.get(tool)
+        && !ledger.holds.is_empty()
+        && let Some(pool) = app.pools.iter().find(|p| p.tool() == tool)
+    {
+        pool.refills(ledger);
+    }
+}
+
 pub(super) fn unavailable(tool: &str, alias: &str) -> resume::Answer {
     (
         503,

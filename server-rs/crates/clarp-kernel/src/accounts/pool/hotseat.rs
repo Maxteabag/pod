@@ -7,6 +7,10 @@ use crate::seats::codex_kind;
 pub(super) struct Hotseat {
     target: Option<String>,
     reset: Option<i64>,
+    full_week: Option<(String, i64)>,
+    // Separate from the switch target: a late receipt may name an idle account.
+    receipts: BTreeMap<String, (String, i64)>,
+    reading_before_refill: bool,
 }
 
 impl Pool {
@@ -16,14 +20,56 @@ impl Pool {
         }
         self.hotseat = Hotseat {
             target: Some(alias.to_owned()),
-            reset: None,
+            ..Hotseat::default()
         };
+        self.next_check_ms = now;
+        self.recheck_available(true, now)
+    }
+
+    /// Replay confirmed holds when the reset book is reopened, and on
+    /// confirmation. The receipt permits a new check, never a direct resume.
+    pub fn hotseat_refills(
+        &mut self,
+        ledger: &crate::banked_reset::Ledger,
+        now: i64,
+    ) -> Vec<Effect> {
+        if self.parked_now().is_empty() {
+            return Vec::new();
+        }
+        let mut changed = false;
+        for (alias, hold) in &ledger.holds {
+            if hold.unknown
+                || hold.until <= now
+                || hold.since < self.parked_since_ms
+                || self.last_resumed_ms.is_some_and(|at| at >= hold.since)
+                || self
+                    .hotseat
+                    .receipts
+                    .get(alias)
+                    .is_some_and(|(id, _)| id == &hold.id)
+            {
+                continue;
+            }
+            self.hotseat
+                .receipts
+                .insert(alias.clone(), (hold.id.clone(), hold.until));
+            changed = true;
+        }
+        if !changed {
+            return Vec::new();
+        }
+        self.hotseat.reading_before_refill = self.pass == Some(Pass::Asking);
         self.next_check_ms = now;
         self.recheck_available(true, now)
     }
 
     pub fn hotseat_answer(&mut self, body: Option<&Value>, now: i64) -> Vec<Effect> {
         if self.pass != Some(Pass::Asking) {
+            return self.answered(Verdict::NoAnswer, now);
+        }
+        // A provider confirmation can arrive while the quota read runs.
+        // Let answered discard that reply and ask again after the receipt.
+        if std::mem::take(&mut self.hotseat.reading_before_refill) {
             return self.answered(Verdict::NoAnswer, now);
         }
         // The caller holds the credential command lock from before this reading
@@ -43,7 +89,17 @@ impl Pool {
         let Some(full) = exhausted(usage) else {
             return self.answered(Verdict::NoAnswer, now);
         };
+        let week = weekly(usage, now);
         if full {
+            if let Some((true, end)) = week {
+                self.hotseat.full_week = Some((alias.to_owned(), end));
+                if let Some((_, until)) = self.hotseat.receipts.get_mut(alias)
+                    && moved(end, *until)
+                {
+                    // Keep the ID so that rereading the ledger cannot rearm it.
+                    *until = 0;
+                }
+            }
             if let Some(reset) = exhausted_until(usage, now) {
                 self.hotseat.reset = Some(reset);
                 for attempt in self.attempts.iter_mut().filter(|a| a.parked && a.owned) {
@@ -57,8 +113,18 @@ impl Pool {
             }
             return self.answered(Verdict::NoAccount, now);
         }
-        if self.hotseat.reset.is_some_and(|at| now < at)
-            || (self.hotseat.target.is_none() && self.hotseat.reset.is_none())
+        let confirmed = self
+            .hotseat
+            .receipts
+            .get(alias)
+            .is_some_and(|(_, until)| now < *until);
+        let manual = self.hotseat.full_week.as_ref().is_some_and(|(name, old)| {
+            name == alias && week.is_some_and(|(full, end)| !full && moved(end, *old))
+        });
+        if !confirmed
+            && !manual
+            && (self.hotseat.reset.is_some_and(|at| now < at)
+                || (self.hotseat.target.is_none() && self.hotseat.reset.is_none()))
         {
             return self.answered(Verdict::NoAnswer, now);
         }
@@ -101,7 +167,15 @@ fn active(body: &Value) -> Option<(&str, &Value)> {
     }
     let alias = row["alias"].as_str().filter(|s| !s.is_empty())?;
     let usage = &row["usage"];
-    (!crate::python::truthy(&usage["error"])).then_some((alias, usage))
+    if crate::python::truthy(&usage["error"])
+        || usage["degraded"] == true
+        || row["cached"] == true
+        || usage["cached"] == true
+        || body["cached"] == true
+    {
+        return None;
+    }
+    Some((alias, usage))
 }
 
 // A separate limit for another model may dominate worst_used and reset.
@@ -117,6 +191,28 @@ fn main_windows(usage: &Value) -> impl Iterator<Item = &Value> {
                 .and_then(|label| codex_kind("codex", label))
                 .is_some_and(|(kind, _)| matches!(kind.as_str(), "5h" | "7d"))
         })
+}
+
+// Compare like windows only. Seconds of drift in reported reset times
+// are not a new weekly allowance. Require at least an hour of movement.
+fn moved(end: i64, old: i64) -> bool {
+    end.saturating_sub(old) >= 3_600_000
+}
+
+fn weekly(usage: &Value, now: i64) -> Option<(bool, i64)> {
+    let mut weeks = main_windows(usage).filter(|w| {
+        w["label"]
+            .as_str()
+            .and_then(|label| codex_kind("codex", label))
+            .is_some_and(|(kind, _)| kind == "7d")
+    });
+    let week = weeks.next()?;
+    if weeks.next().is_some() {
+        return None;
+    }
+    let at = (week["reset"].as_f64()? * 1000.0) as i64;
+    (at > now && at <= now.saturating_add(crate::recovery::RESET_FURTHEST_MS))
+        .then_some((week["used"].as_f64()? == 1.0, at))
 }
 
 fn exhausted(usage: &Value) -> Option<bool> {
