@@ -632,6 +632,26 @@ mod tests {
     }
 
     #[test]
+    fn muse_sums_its_per_model_usage_once() {
+        let event = json!({"payload_type":"run.usage","payload":{"models":[
+            {"input_tokens":110,"output_tokens":12},
+            {"input_tokens":40,"output_tokens":10}]}});
+        let mut reader = crate::by_id("muse").unwrap().interpreter(1, "synthetic");
+        let mut signals = Vec::new();
+        reader.on_record(
+            &Record {
+                t: 1,
+                entry: Entry::Out(event.to_string()),
+            },
+            &mut signals,
+        );
+        assert!(signals.contains(&Signal::Usage {
+            tokens_in: 150,
+            tokens_out: 22
+        }));
+    }
+
+    #[test]
     fn recorded_streams_follow_the_python_turn_after_every_line() {
         let fixture: Value = serde_json::from_str(include_str!(
             "../../clarp-kernel/tests/fixtures/backend-grok-vectors.json"

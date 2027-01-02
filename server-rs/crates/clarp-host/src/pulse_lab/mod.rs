@@ -280,13 +280,21 @@ fn first_nonempty_str(obj: &Value, keys: &[&str]) -> Option<String> {
 }
 
 fn extract_usage(usage: &Value) -> (Option<u64>, Option<u64>, Option<u64>, Option<u64>) {
-    let input = first_u64(usage, &["input_tokens", "prompt_tokens"]);
-    let output = first_u64(usage, &["output_tokens", "completion_tokens"]);
+    let input = first_u64(usage, &["input_tokens", "prompt_tokens", "inputTokens"]);
+    let output = first_u64(
+        usage,
+        &["output_tokens", "completion_tokens", "outputTokens"],
+    );
     let thinking = first_u64(
         usage,
-        &["thinking_tokens", "thought_tokens", "reasoning_tokens"],
+        &[
+            "thinking_tokens",
+            "thought_tokens",
+            "reasoning_tokens",
+            "thoughtTokens",
+        ],
     );
-    let total = first_u64(usage, &["total_tokens"]);
+    let total = first_u64(usage, &["total_tokens", "totalTokens"]);
     (input, output, thinking, total)
 }
 
@@ -404,22 +412,15 @@ fn read_live_telemetry(data_dir: &Path, dashboard_id: &str, now_ms: i64) -> Live
         }
     }
 
-    if telemetry.tokens_24h == 0 {
-        let within_24h = telemetry
+    if telemetry.tokens_24h == 0
+        && telemetry
             .last_run_at_ms
-            .is_some_and(|ts| now_ms.saturating_sub(ts) <= TWENTY_FOUR_HOURS_MS);
-        if within_24h {
-            let summed = telemetry.last_input_tokens.unwrap_or(0)
-                + telemetry.last_output_tokens.unwrap_or(0)
-                + telemetry.last_thinking_tokens.unwrap_or(0);
-            telemetry.tokens_24h = if summed > 0 {
-                summed
-            } else {
-                total_tokens_hint.unwrap_or(0)
-            };
-        }
+            .is_some_and(|ts| now_ms.saturating_sub(ts) <= TWENTY_FOUR_HOURS_MS)
+    {
+        let input = telemetry.last_input_tokens.unwrap_or_default();
+        let output = telemetry.last_output_tokens.unwrap_or_default();
+        telemetry.tokens_24h = total_tokens_hint.unwrap_or(input.saturating_add(output));
     }
-
     telemetry
 }
 

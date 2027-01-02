@@ -216,7 +216,7 @@ fn reads_live_telemetry_from_cache_and_refresh_state_files() {
     assert_eq!(dyn_tier.last_input_tokens, Some(722_927));
     assert_eq!(dyn_tier.last_output_tokens, Some(126_797));
     assert_eq!(dyn_tier.last_thinking_tokens, Some(65_316));
-    assert_eq!(dyn_tier.tokens_24h, 722_927 + 126_797 + 65_316);
+    assert_eq!(dyn_tier.tokens_24h, 722_927 + 126_797);
     assert_eq!(dyn_tier.model, "gemini-4-neon");
 
     let fan_tier = snap.tiers.iter().find(|t| t.id == "fantasy").unwrap();
@@ -225,7 +225,7 @@ fn reads_live_telemetry_from_cache_and_refresh_state_files() {
     assert_eq!(fan_tier.last_input_tokens, Some(95_218));
     assert_eq!(fan_tier.last_output_tokens, Some(29_067));
     assert_eq!(fan_tier.last_thinking_tokens, Some(7_165));
-    assert_eq!(fan_tier.tokens_24h, 95_218 + 29_067 + 7_165);
+    assert_eq!(fan_tier.tokens_24h, 124_285);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
