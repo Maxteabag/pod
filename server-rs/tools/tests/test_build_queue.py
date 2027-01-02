@@ -251,6 +251,10 @@ def staged(root, name, machine, marker):
     (src / 'tests').mkdir(exist_ok=True)
     for fixture in ('loopback', 'provider', 'backend_probe'):
         (src / f'tests/oauth_{fixture}.py').write_text('')
+    for plugin in ('follow-up', 'pulse'):
+        folder = src / 'plugins' / plugin
+        folder.mkdir(parents=True)
+        (folder / 'pod-plugin.toml').write_text(marker)
     (src / 'skills/pod-sub-agents').mkdir(parents=True)
     (src / 'skills/manifest.json').write_text('{}')
     (src / 'skills/pod-sub-agents/run.py').write_text('')
@@ -330,6 +334,8 @@ def test_checkouts_build_side_by_side_and_one_checkouts_jobs_take_turns_on_their
     jobs = [first, other]
     try:
         until(lambda: (gate / 'a1').exists() and (gate / 'b1').exists())
+        for plugin in ('follow-up', 'pulse'):
+            assert (tmp_path / 'a/plugins' / plugin / 'pod-plugin.toml').read_text() == 'A from m1'
         # The same checkout's job from another machine waits for the copy, and says for whom.
         second = start(tmp_path, a2, *job, 'a2', '101')
         jobs.append(second)

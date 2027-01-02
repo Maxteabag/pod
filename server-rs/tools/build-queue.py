@@ -665,6 +665,8 @@ def build_space(floor, debug=False, outcome=None):
 # paths below the checkout's root, whether what is no longer there goes, and what is never touched in the copy.
 PUBLISHED = (
     ('server-rs/', ['--delete', '--exclude', 'target/', '--exclude', 'conformance/out/', '--exclude', 'dist/']),
+    ('plugins/follow-up/', ['--delete']),
+    ('plugins/pulse/', ['--delete']),
     ('org-rs/Cargo.toml', []),
     ('org-rs/Cargo.lock', []),
     ('org-rs/crates/', ['--delete', '--exclude', 'target/']),
