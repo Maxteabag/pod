@@ -282,6 +282,10 @@ fn bad(why: &str) -> Refusal {
     Refusal::Plain(ApiError::new(StatusCode::BAD_REQUEST, why))
 }
 
+fn no_such_agent() -> Refusal {
+    Refusal::Plain(ApiError::new(StatusCode::NOT_FOUND, "no such agent"))
+}
+
 /// An optional text field: absent or null is `None`; anything but a text is refused.
 fn optional(asked: &Fields, key: &str) -> Result<Option<String>, Refusal> {
     clarp_transit::optional_text_field(asked, key).map_err(|why| bad(&why))
@@ -300,7 +304,7 @@ pub(crate) async fn start(app: &App, asked: &Fields) -> Result<String, Refusal> 
         .named(session)
         .cloned()
         .filter(|member| !member.record.is_janitor)
-        .ok_or_else(|| Refusal::Plain(ApiError::new(StatusCode::NOT_FOUND, "no such agent")))?;
+        .ok_or_else(no_such_agent)?;
     start_for(app, member, asked).await
 }
 
@@ -322,7 +326,10 @@ async fn left_its_row(
         effort: None,
         row: None,
     };
-    let _ = app.fleet.amend_any(agent_id.clone(), nothing).await;
+    let heard = app.fleet.amend_any(agent_id.clone(), nothing).await;
+    if heard.map_err(unread)?.is_err() {
+        return Err(no_such_agent());
+    }
     let now = app.fleet.directory().named(&agent_id).cloned();
     Ok((left, now.unwrap_or(member)))
 }
