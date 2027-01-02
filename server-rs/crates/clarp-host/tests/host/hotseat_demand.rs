@@ -702,6 +702,11 @@ fn personal_turn_can_enable_bundled_switching_without_owner_credentials() {
         at.said(&place, &["pod-admin", "accounts", "disable-switching"])["enabled"],
         false
     );
+    let log = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(log["actions"][0]["action"], "accounts disable-switching");
+    assert_eq!(log["actions"][1]["action"], "accounts enable-switching");
+    assert_eq!(log["actions"][0]["session"], at.open);
+    assert!(!log.to_string().contains("synthetic"));
     drop(at);
     let again = place.start_in(
         "owner",
