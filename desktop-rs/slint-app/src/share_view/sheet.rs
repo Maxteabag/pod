@@ -415,7 +415,7 @@ impl Open {
     pub(super) fn adds(&mut self, app: &App, at: Option<usize>) {
         let Some(user) = at.and_then(|at| self.offered.get(at)).cloned() else { return };
         let Some(org) = self.org().cloned() else { return };
-        let (found, _) = around(&app.people.borrow(), &org);
+        let (found, _) = around(&app.people.borrow(), &org, self.sheet.as_ref());
         let Some(member) = found.into_iter().find(|member| member.user == user) else { return };
         if let Some(sheet) = self.free() {
             sheet.add(&member);

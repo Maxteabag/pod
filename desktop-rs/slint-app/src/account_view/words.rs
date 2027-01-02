@@ -105,8 +105,8 @@ mod tests {
     fn only_what_is_different_is_saved() {
         let saved = words("alice", "Counts herons");
         assert!(words("alice ", "Counts herons").change(&saved).is_empty(), "a space is no change");
-        assert_eq!(words("alice a.", "Counts herons").change(&saved), change(Some("alice a."), None));
-        assert_eq!(words("alice", "").change(&saved), change(None, Some("")), "it can be taken away");
+        assert!(words("alice a.", "Counts herons").change(&saved) == change(Some("alice a."), None));
+        assert!(words("alice", "").change(&saved) == change(None, Some("")), "it can be taken away");
     }
 
     #[test]
@@ -117,7 +117,7 @@ mod tests {
         let now = words("alice", "Counts owls");
         written.follow(&now);
         assert_eq!(written.words(), words("alice a.", "Counts owls"), "a field they left alone shows it");
-        assert_eq!(written.words().change(&now), change(Some("alice a."), None));
+        assert!(written.words().change(&now) == change(Some("alice a."), None));
         assert_eq!(written.goes_out(&now), None, "neither is in the way of the other");
     }
 
@@ -149,6 +149,6 @@ mod tests {
         written.stands_on(&sent);
         written.follow(&sent);
         assert_eq!(written.words(), words("alice a. b.", "Herons"));
-        assert_eq!(written.words().change(&sent), change(Some("alice a. b."), Some("Herons")));
+        assert!(written.words().change(&sent) == change(Some("alice a. b."), Some("Herons")));
     }
 }
