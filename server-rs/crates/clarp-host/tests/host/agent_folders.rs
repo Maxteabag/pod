@@ -66,7 +66,7 @@ fn local_definition_moves_only_the_reviewed_files_and_starts_once() {
     wait_for("first prompt", || other.state(target) == "done");
     let dir = cli(&recipient, &other, &["make", target]);
     let folder = std::path::Path::new(dir["path"].as_str().unwrap());
-    let result = std::process::Command::new("sh")
+    let result = sealed_command(&recipient.root, "sh")
         .arg(folder.join("files/check.sh"))
         .output()
         .unwrap();
@@ -154,7 +154,7 @@ fn portable_script_from_another_computer_runs_only_in_its_new_copy() {
     let session = add["session"].as_str().unwrap();
     let own = run(&["make", session]);
     let dir = std::path::Path::new(own["path"].as_str().unwrap());
-    let output = std::process::Command::new("sh")
+    let output = sealed_command(&place.root, "sh")
         .current_dir(dir)
         .arg("files/trail.sh")
         .output()
