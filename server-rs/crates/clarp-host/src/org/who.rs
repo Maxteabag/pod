@@ -112,6 +112,32 @@ impl Asker {
         allowed(&app.org, &self.0, wants)
     }
 
+    /// Phone controls cannot lend their device authority to an agent.
+    /// A marked action without a current command uses an ordinary personal
+    /// chat only as the place to hold the Host's card, never to authorize it.
+    pub(super) fn for_artifact_change(&self, app: &App) -> Self {
+        if !crate::client_control::controlled() {
+            return Self(self.0.clone(), self.1.clone());
+        }
+        if self.0 != Reader::Owner {
+            return Self(self.0.clone(), None);
+        }
+        let directory = app.fleet.directory();
+        let issuer = crate::client_control::driving_agent();
+        let seat = issuer
+            .as_deref()
+            .and_then(|id| directory.member_by_id(id))
+            .or_else(|| {
+                directory.members.iter().find(|m| {
+                    m.record.org_id.is_none() && !m.record.bound() && !m.record.is_janitor
+                })
+            });
+        Self(
+            seat.map_or(Reader::Unknown, |m| Reader::agent(&m.record)),
+            None,
+        )
+    }
+
     /// The agent that asks, when it is one.
     pub(crate) fn agent(&self, app: &App) -> Option<Arc<Member>> {
         let directory = app.fleet.directory();

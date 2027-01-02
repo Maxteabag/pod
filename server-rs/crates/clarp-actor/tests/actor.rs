@@ -9965,7 +9965,10 @@ fn a_reworded_message_names_the_editor_in_the_queue_conversation_and_prompt_afte
     let mut world = World::new("reword-agent");
     let mut actor = world.open();
     world.send(&mut actor, "u-1", "go", Admission::Queue);
-    world.send(&mut actor, "u-2", "old words", Admission::Queue);
+    let mut user = message("u-2", "old words");
+    user.in_person = true;
+    let (_, out) = actor.send(&user, Admission::Queue, world.tick()).unwrap();
+    world.carry_out(&mut actor, out);
     let author = clarp_kernel::conversation::Sender {
         agent_id: "id-lark".into(),
         name: "Lark".into(),
@@ -9985,6 +9988,9 @@ fn a_reworded_message_names_the_editor_in_the_queue_conversation_and_prompt_afte
     world.says(1, "One.");
     world.exits(1, Some(0), None);
     world.hint(&mut actor);
+    for word in ["old words", "last edit"] {
+        assert!(actor.chat_answer(0, word).unwrap().is_none());
+    }
     assert!(world.prompts.last().unwrap().contains(&item.text));
     assert!(
         shown(&actor)
@@ -10051,4 +10057,28 @@ fn the_users_own_edit_after_a_personal_agents_is_the_users_again() {
     let item = actor.queue_item(TurnId(2)).unwrap().unwrap();
     assert_eq!(item.text, "my own");
     assert!(item.origin.is_user_send() && item.sender_agent_id.is_none());
+}
+
+#[test]
+fn a_reply_sent_before_a_question_is_too_old_even_if_queued_until_later() {
+    let mut world = World::new("queued-quote");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    let mut m = message("u-2", "my answer");
+    m.in_person = true;
+    let (_, out) = actor.send(&m, Admission::Queue, world.tick()).unwrap();
+    world.carry_out(&mut actor, out);
+    let asked = world.tick();
+    world.says(1, "One.");
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    assert!(actor.chat_answer(asked, "my answer").unwrap().is_none());
+    assert_eq!(
+        actor
+            .chat_answer(0, "my answer")
+            .unwrap()
+            .unwrap()
+            .message_id,
+        "u-2"
+    );
 }

@@ -144,6 +144,40 @@ fn a_device_an_agent_pairs_says_which_agent_and_is_revoked_by_one() {
     assert!(row("Phone").get("issued_by").is_none(), "{listed}");
     // The device an agent paired has no say of the owner's over the modules.
     let device = paired["device"]["token"].as_str().unwrap();
+    let report = json!({"device_id":"test-control","name":"Test","platform":"ios","settings":{},"supported_actions":["agent.prompt"]});
+    assert_eq!(
+        at.host
+            .ask_as(device, "POST", "/client-control/state", Some(&report))
+            .0,
+        403
+    );
+    assert_eq!(
+        at.host
+            .ask_as(&phone, "POST", "/client-control/state", Some(&report))
+            .0,
+        200
+    );
+    let command = json!({"target":"test-control","action":"agent.prompt","params":{"session":at.open,"prompt":"sent by the app"}});
+    let (code, sent) = at
+        .host
+        .ask_as(device, "POST", "/client-control/commands", Some(&command));
+    assert_eq!(code, 200, "{sent}");
+    let cmd = sent["commands"][0]["command_id"].as_str().unwrap();
+    let receipt = format!("/client-control/commands/{cmd}/receipt");
+    let ack = json!({"device_id":"test-control","status":"applied"});
+    assert_eq!(at.host.ask_as(device, "POST", &receipt, Some(&ack)).0, 403);
+    assert_eq!(
+        at.host
+            .ask_as(
+                &phone,
+                "GET",
+                "/client-control/devices/test-control/pending",
+                None
+            )
+            .0,
+        200
+    );
+    assert_eq!(at.host.ask_as(&phone, "POST", &receipt, Some(&ack)).0, 200);
     let enable = "/modules/stories/enable";
     assert_eq!(at.host.ask_as(device, "POST", enable, None).0, 403);
     assert_eq!(at.host.ask_as(&phone, "POST", enable, None).0, 200);
@@ -214,6 +248,12 @@ fn an_agent_answers_for_the_user_in_its_own_name_only() {
     let line = ["pod-admin", "decision", "answer", &decision_id];
     let mut accept = line.to_vec();
     accept.extend(["--revision", "1", "--accept"]);
+    assert_ne!(at.tool(&place, &accept).0, 0);
+    at.host.send(&at.open, "Ship it", "shipping-answer");
+    wait_for("authorization in the answering chat", || {
+        at.host.state(&at.open) == "done"
+    });
+    accept.extend(["--reason", "ship it"]);
     let done = at.said(&place, &accept);
     let decision = &done["artifact"]["decision"];
     assert_eq!(decision["status"], "accepted", "{done}");
@@ -245,6 +285,9 @@ fn an_agent_answers_for_the_user_in_its_own_name_only() {
     );
     let (status, refused) = at.ask("POST", &route, &yes(&at.open));
     assert_eq!(status, 403, "{refused}");
+    let mut quoted = yes(&at.open);
+    quoted["reason"] = json!("yes");
+    assert_eq!(at.ask("POST", &route, &quoted).0, 403);
     assert_eq!(refused["error"], "owner_only");
     assert_eq!(
         at.ask("GET", &format!("/log?session={private}"), &json!({}))

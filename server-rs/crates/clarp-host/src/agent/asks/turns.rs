@@ -471,13 +471,15 @@ impl Worker {
                 answered(taken, answer)?
             }
             Ask::Reword {
+                by_command,
                 editor,
                 turn,
                 text,
                 speak,
                 answer,
             } => {
-                let reworded = actor.reword_as(turn, &text, speak, editor.as_ref(), now);
+                let reworded =
+                    actor.edit_waiting(turn, &text, speak, editor.as_ref(), by_command, now);
                 if matches!(reworded, Ok((Reworded::Done, _))) {
                     self.queue_edit = actor.queue_item(turn)?.map(|item| QueueEdit::Edited {
                         text: item.text.clone(),

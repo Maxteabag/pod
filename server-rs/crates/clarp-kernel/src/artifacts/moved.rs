@@ -82,6 +82,7 @@ impl Decision {
             resolved_choice,
             resolved_at,
             resolved_by: text(shown, "resolved_by"),
+            chat_answer: None,
             revision: whole(shown, "revision").unwrap_or(1),
             expires_at: whole(shown, "expires_at"),
             snoozed_until: whole(shown, "snoozed_until"),

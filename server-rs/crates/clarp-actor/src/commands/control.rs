@@ -186,6 +186,18 @@ impl Actor {
         editor: Option<&clarp_kernel::conversation::Sender>,
         now_ms: i64,
     ) -> Result<(Reworded, Outputs), ActorError> {
+        self.edit_waiting(turn, text, speak, editor, false, now_ms)
+    }
+
+    pub fn edit_waiting(
+        &mut self,
+        turn: TurnId,
+        text: &str,
+        speak: Option<bool>,
+        editor: Option<&clarp_kernel::conversation::Sender>,
+        by_command: bool,
+        now_ms: i64,
+    ) -> Result<(Reworded, Outputs), ActorError> {
         let unreadable = |error: serde_json::Error| JournalError::Encode(error.to_string());
         let anew = |kept: &[u8]| {
             let mut message: serde_json::Value =
@@ -194,6 +206,11 @@ impl Actor {
             // already consume. Retain the original separately so another edit
             // never nests earlier edits or parses a label out of user text.
             let mut author = None;
+            if by_command {
+                message["in_person"] = false.into();
+                message["by_a_tool"] = true.into();
+                message["text_chat"] = false.into();
+            }
             if let Some(sender) = editor {
                 let original = message["queue_edit"]["original"]
                     .as_str()

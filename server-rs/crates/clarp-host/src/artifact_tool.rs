@@ -594,7 +594,11 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
             let body = json!({ "session": rest[0] });
             let body = body.as_object().cloned().unwrap_or_default();
             let rest = format!("{}/withdraw", rest[1]);
-            match library::decide(app, &rest, (None, side), None, &body).await {
+            let turn = call
+                .env
+                .get(crate::turn_identity::TURN_ENV)
+                .map(String::as_str);
+            match library::decide(app, &rest, (turn, side), None, &body).await {
                 Ok(done) => Ok(done["artifact"].clone()),
                 Err(error) => Err(refusal(&error)),
             }
@@ -616,7 +620,7 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
                     return Err("expected_revision must be positive".to_string());
                 }
                 let mut sent = Map::new();
-                for key in ["choice", "answer"] {
+                for key in ["choice", "answer", "reason"] {
                     if let Some(given) = body.get(key) {
                         sent.insert(key.to_string(), given.clone());
                     }

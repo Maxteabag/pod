@@ -34,6 +34,7 @@ const USAGE: &str = "pod-app [--device ID|ios|desktop|android|all] [--json] [--w
   theme-studio set-token KEY VALUE | theme-studio save [NAME]
   call status|end|mute|unmute|speaker | call start|add|hold|resume|switch|remove SESSION
   app check-update|apply-update|reload|dismiss-sheet|focus-search|copy-diagnostics
+  do decision.resolve --params JSON (id, option_id or custom_text, reason quoting the user)
   do ACTION [--params JSON] [--force] | preset list|save NAME [JSON]|apply NAME|delete NAME
   snapshot | rollback | history [--limit N]
 Lists accept JSON arrays or comma-separated items. Default target is the most recently seen device.
@@ -368,6 +369,7 @@ async fn execute(
     queue::dispatch(
         app.clone(),
         Dispatch {
+            source: attribution::source(app, reader),
             target,
             action,
             params,
@@ -376,6 +378,7 @@ async fn execute(
             force,
         },
         words == ["rollback"],
+        turn,
     )
     .await
 }

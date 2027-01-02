@@ -322,3 +322,344 @@ fn a_legacy_http_waiver_keeps_the_script_identity_and_does_not_enable_the_cli() 
             .contains("waived by a script or tool without a turn: Out of scope")
     );
 }
+
+#[test]
+fn a_personal_agent_records_the_chat_answer_when_resolving_its_own_card() {
+    let place = Place::new("chat-answer");
+    let at = scene(&place);
+    let (status, asked) = at.host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({"session":at.open,"question":"Use the blue one?"})),
+    );
+    assert_eq!(status, 201);
+    let id = asked["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        at.from(
+            "",
+            "POST",
+            &format!("/decisions/{id}/resolve"),
+            &json!({"choice":"accepted","expected_revision":1})
+        )
+        .0,
+        403
+    );
+    let answer = [
+        "pod-admin",
+        "decision",
+        "answer",
+        id,
+        "--revision",
+        "1",
+        "--accept",
+    ];
+    assert_ne!(at.tool(&place, &answer).0, 0);
+    let quote = "yes, use the blue one.";
+    let with_quote = [&answer[..], &["--reason", quote]].concat();
+    let (code, _, refusal) = at.tool(&place, &with_quote);
+    assert_ne!(code, 0);
+    assert!(refusal.contains("card stays open"), "{refusal}");
+    assert_eq!(at.host.get("/attention")["count"], 1);
+    at.host
+        .send(&at.open, "YES, use\nthe blue one.", "chat-yes");
+    wait_for("user reply", || at.host.state(&at.open) == "done");
+    let done = at.said(&place, &[&answer[..], &["--reason", quote]].concat());
+    let decision = &done["artifact"]["decision"];
+    assert_eq!(decision["chat_answer"]["message_id"], "u-chat-yes");
+    assert_eq!(decision["chat_answer"]["quote"], "YES, use\nthe blue one.");
+    assert!(
+        decision["question"]
+            .as_str()
+            .unwrap()
+            .contains("Answered in chat")
+    );
+    assert!(done["artifact"]["payload"]["answer_reason"].is_null());
+    assert_eq!(
+        done["artifact"]["decision"]["resolved_by"],
+        format!("agent:{}", at.open)
+    );
+    let history = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(history["actions"][0]["action"], "decision answer");
+    assert!(!history.to_string().contains(quote));
+}
+
+#[test]
+fn a_connector_question_needs_fresh_user_words_in_the_asking_agents_chat() {
+    let place = Place::new("connector-chat-quote");
+    let at = scene(&place);
+    let words = "Allow this lookup once";
+    at.host.send(&at.open, words, "before");
+    wait_for("previous words", || at.host.state(&at.open) == "done");
+    let (status,asked)=at.host.ask("POST","/decisions",Some(&json!({
+        "session":at.open,"title":"Connector approval","question":"Allow notes to run lookup once?",
+        "payload":{"oauth_connector":"notes","tool":"lookup","answer_reason":words},
+        "yes_label":"Allow once","no_label":"Deny"
+    })));
+    assert_eq!(status, 201, "{asked}");
+    assert!(asked["artifact"]["decision"]["chat_answer"].is_null());
+    let id = asked["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    let answer = |revision: i32| {
+        at.ask("POST",&format!("/decisions/{id}/resolve"),&json!({
+        "expected_revision":revision,"on_behalf_session":at.open,"choice":"accepted","reason":words
+    }))
+    };
+    assert_eq!(answer(1).0, 403);
+    let other = at.host.new_agent("Somebody");
+    at.host.send(&other, words, "elsewhere");
+    at.host.post("/send",json!({"session":at.open,"client_msg_id":"from-agent","text":words,"origin":"agent","sender":{"session":other}}));
+    wait_for("agent message", || at.host.state(&at.open) == "done");
+    assert_eq!(answer(1).0, 403);
+    at.host.send(&at.open, words, "too-soon");
+    wait_for("first answer", || at.host.state(&at.open) == "done");
+    at.said(
+        &place,
+        &["pod-admin", "decision", "snooze", id, "--minutes", "1"],
+    );
+    assert_eq!(answer(2).0, 403);
+    at.host.send(&at.open, words, "confirmed");
+    wait_for("fresh answer", || at.host.state(&at.open) == "done");
+    let (status, done) = answer(2);
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(
+        done["artifact"]["decision"]["chat_answer"]["message_id"],
+        "u-confirmed"
+    );
+}
+
+#[test]
+fn managed_hosts_keep_approval_policy_for_personal_and_other_agents_cards() {
+    let place = Place::new("managed-chat-quote");
+    let at = scene_with(&place, &[("POD_HOST_MODE", "managed")]);
+    for session in [&at.open, &at.host.new_agent("Other")] {
+        let (status, card) = at.host.ask(
+            "POST",
+            "/decisions",
+            Some(&json!({"session":session,"question":"Ready?"})),
+        );
+        assert_eq!(status, 201);
+        let id = card["artifact"]["decision"]["decision_id"]
+            .as_str()
+            .unwrap();
+        at.host.send(session, "Proceed", "ready");
+        assert_eq!(at.ask("POST",&format!("/decisions/{id}/resolve"),&json!({
+            "choice":"accepted","expected_revision":1,"on_behalf_session":at.open,"reason":"Proceed"
+        })).0,403);
+    }
+}
+
+#[test]
+fn an_agent_command_on_a_paired_app_cannot_supply_the_users_own_answer() {
+    let place = Place::new("through-app-quote");
+    let at = scene(&place);
+    let (phone, _) = pair(&at.host, "Phone", "full");
+    let device = "ios-independent-id";
+    let state = json!({"device_id":device,"name":"Phone","platform":"ios","settings":{},"supported_actions":["agent.prompt","composer.send","window.pointer","decision.resolve","decision.dismiss"]});
+    assert_eq!(
+        at.host
+            .ask_as(&phone, "POST", "/client-control/state", Some(&state))
+            .0,
+        200
+    );
+    let command = |action: &str, params: Value| {
+        at.ask(
+            "POST",
+            "/client-control/commands",
+            &json!({"target":device,"action":action,"params":params}),
+        )
+    };
+    let send = |text: &str, id: &str| {
+        let (status, answer) = at.host.ask_as(
+            &phone,
+            "POST",
+            "/send",
+            Some(&json!({"session":at.open,"text":text,"client_msg_id":id})),
+        );
+        assert_eq!(status, 200, "{answer}");
+    };
+    let (status, question) = at.host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({"session":at.open,"question":"Proceed?"})),
+    );
+    assert_eq!(status, 201);
+    let id = question["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    let resolve = |words: &str| {
+        command(
+            "decision.resolve",
+            json!({"id":id,"option_id":"accepted","reason":words}),
+        )
+    };
+    assert_eq!(resolve("made up").0, 403);
+    for (i, action) in ["agent.prompt", "composer.send", "window.pointer"]
+        .into_iter()
+        .enumerate()
+    {
+        let words = format!("Through device {i}");
+        let (status, queued) = command(
+            action,
+            json!({"text":words,"prompt":words,"session":at.open}),
+        );
+        assert_eq!(status, 200, "{queued}");
+        let cmd = queued["commands"][0]["command_id"].as_str().unwrap();
+        assert_eq!(
+            at.host
+                .ask_as(
+                    &phone,
+                    "GET",
+                    &format!("/client-control/devices/{device}/pending"),
+                    None
+                )
+                .0,
+            200
+        );
+        let pending = format!("/client-control/devices/{device}/pending");
+        assert_eq!(at.host.ask_as(&phone, "GET", &pending, None).0, 200);
+        send(&words, &format!("app-{i}"));
+        let route = format!("/decisions/{id}/resolve");
+        assert_eq!(
+            at.host
+                .ask_as(
+                    &phone,
+                    "POST",
+                    &route,
+                    Some(&json!({"choice":"accepted","expected_revision":1}))
+                )
+                .0,
+            403
+        );
+        let receipt = format!("/client-control/commands/{cmd}/receipt");
+        assert_eq!(
+            at.host
+                .ask_as(
+                    &phone,
+                    "POST",
+                    &receipt,
+                    Some(&json!({"device_id":device,"status":"applied"}))
+                )
+                .0,
+            200
+        );
+        assert_eq!(resolve(&words).0, 403);
+    }
+    send("Please proceed", "my-words");
+    wait_for("the paired user's own message", || {
+        at.host
+            .get(&format!("/log?session={}", at.open))
+            .to_string()
+            .contains("my-words")
+    });
+    let (status, answer) = resolve("please PROCEED");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["commands"][0]["status"], "applied");
+    let actions = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(
+        actions["actions"][0]["action"],
+        "decision answer through app"
+    );
+}
+
+#[test]
+fn a_private_agents_own_quote_cannot_be_written_to_another_agents_public_card() {
+    let place = Place::new("private-quote");
+    let at = scene(&place);
+    let (private, turn) = at.private(&place);
+    let (status, card) = at.host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({"session":at.open,"question":"Proceed?"})),
+    );
+    assert_eq!(status, 201);
+    let id = card["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    let words = "Personal confirmation";
+    at.host.send(&private, words, "private-quote");
+    wait_for("private user message", || at.host.state(&private) == "done");
+    let action = json!({"on_behalf_session":private,"expected_revision":1,"choice":"accepted","reason":words});
+    assert_eq!(
+        at.from(&turn, "POST", &format!("/decisions/{id}/resolve"), &action)
+            .0,
+        403
+    );
+    assert!(!at.host.get("/attention").to_string().contains(words));
+    assert_eq!(
+        at.ask(
+            "POST",
+            "/client-control/commands",
+            &json!({
+                "target":"all","action":"decision.dismiss","params":{"id":id}
+            })
+        )
+        .0,
+        200
+    );
+}
+
+#[test]
+fn a_draft_waits_for_its_own_words_in_its_own_chat() {
+    let place = Place::new("draft-origin");
+    let at = scene(&place);
+    let (key, _) = pair(&at.host, "Phone", "full");
+    let a = at.host.new_agent("Aster");
+    let b = at.host.new_agent("Birch");
+    let state = json!({"device_id":"app-test","platform":"desktop","name":"App","settings":{},"active_chat":a,"supported_actions":["composer.set"]});
+    assert_eq!(
+        at.host
+            .ask_as(&key, "POST", "/client-control/state", Some(&state))
+            .0,
+        200
+    );
+    let cmd =
+        json!({"target":"app-test","action":"composer.set","params":{"text":"Original draft"}});
+    let (status, sent) = at.ask("POST", "/client-control/commands", &cmd);
+    assert_eq!(status, 200, "{sent}");
+    let id = sent["commands"][0]["command_id"].as_str().unwrap();
+    assert_eq!(
+        at.host
+            .ask_as(
+                &key,
+                "GET",
+                "/client-control/devices/app-test/pending",
+                None
+            )
+            .0,
+        200
+    );
+    let ack = json!({"device_id":"app-test","status":"applied"});
+    assert_eq!(
+        at.host
+            .ask_as(
+                &key,
+                "POST",
+                &format!("/client-control/commands/{id}/receipt"),
+                Some(&ack)
+            )
+            .0,
+        200
+    );
+    let send = |chat: &str, text: &str, id: &str| {
+        let body = json!({"session":chat,"text":text,"client_msg_id":id});
+        let (status, answer) = at.host.ask_as(&key, "POST", "/send", Some(&body));
+        assert_eq!(status, 200, "{answer}");
+        let row = || {
+            at.host
+                .turns(chat)
+                .into_iter()
+                .find(|r| r["id"] == format!("u-{id}"))
+        };
+        wait_for("message in the right chat", || row().is_some());
+        row().unwrap()
+    };
+    assert_eq!(send(&b, "Original draft", "elsewhere")["origin"], "user");
+    assert_eq!(send(&a, "My replacement", "replacement")["origin"], "user");
+    let matched = send(&a, "Original draft", "draft");
+    assert_eq!(matched["origin"], "agent", "{matched}");
+    assert_eq!(matched["sender_session"], at.open);
+    assert_eq!(send(&a, "Original draft", "after")["origin"], "user");
+}

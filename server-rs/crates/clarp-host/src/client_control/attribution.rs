@@ -1,0 +1,206 @@
+//! The command queue carries the authenticated caller, independently of the
+//! label supplied by the caller. No turn credential is stored with a command.
+use super::*;
+use crate::{bound_privacy::Reader, edge::Principal};
+use clarp_kernel::conversation::Sender;
+
+pub(super) fn unknown() -> Sender {
+    Sender {
+        name: clarp_kernel::conversation::SCRIPT_AUTHOR.into(),
+        ..Default::default()
+    }
+}
+
+pub(super) fn source(app: &App, reader: &Reader) -> Option<Sender> {
+    if *reader == Reader::Owner {
+        return None;
+    }
+    let roster = app.fleet.directory();
+    Some(
+        reader
+            .agent_id()
+            .and_then(|id| roster.by_id(id))
+            .map(|m| Sender {
+                session: m.record.session.clone(),
+                name: m.record.persona.clone(),
+                agent_id: m.record.agent_id.clone(),
+            })
+            .unwrap_or_else(unknown),
+    )
+}
+
+pub(super) fn sign_in(
+    app: &App,
+    principal: &Principal,
+    headers: &axum::http::HeaderMap,
+) -> Option<String> {
+    if principal.is_agent_request(headers) || !principal.connector_owner(app) {
+        return None;
+    }
+    Some(principal.device_id().unwrap_or_default().to_owned())
+}
+
+pub(super) fn app_key(app: &App, p: &Principal, h: &axum::http::HeaderMap) -> Result<String> {
+    sign_in(app, p, h).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Only the app can report device state or receipts.",
+        )
+    })
+}
+
+use std::sync::Arc;
+pub(crate) struct Stream {
+    bus: Arc<Bus>,
+    id: String,
+}
+impl Drop for Stream {
+    fn drop(&mut self) {
+        let mut all = self.bus.streams.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(n) = all.get_mut(&self.id) {
+            *n -= 1;
+            if *n == 0 {
+                all.remove(&self.id);
+            }
+        }
+    }
+}
+
+// Caller holds the queue writer from registration through subscription,
+// excluding a concurrent handout between those two operations.
+pub(crate) fn stream_for(
+    app: &App,
+    p: &Principal,
+    headers: &axum::http::HeaderMap,
+) -> Option<Stream> {
+    let id = sign_in(app, p, headers)?;
+    let bus = app.client_control.clone();
+    *bus.streams
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .entry(id.clone())
+        .or_default() += 1;
+    Some(Stream { bus, id })
+}
+pub(super) fn connected(app: &App, id: &str) -> bool {
+    app.client_control
+        .streams
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains_key(id)
+}
+
+#[derive(Default)]
+pub(super) struct Control {
+    pub all: bool,
+    pub key: Option<String>,
+    pub commands: Vec<(Option<String>, Sender, Option<String>)>,
+}
+
+tokio::task_local! {static ACTIVE:Control;}
+
+/// The absence of a mark never grants authority. This scope follows the
+/// actual HTTP request, not a whole connection or another device.
+pub(crate) fn controlled() -> bool {
+    ACTIVE.try_with(|v| v.all).unwrap_or(false)
+}
+
+/// A positive attribution needs the command's actual words. An unmatched
+/// message stays visibly the user's, even while it cannot authorize work.
+pub(crate) async fn command_sender(
+    app: &App,
+    session: &str,
+    words: &str,
+) -> (bool, Option<Sender>) {
+    let target = app
+        .anyone(session.trim())
+        .map(|m| m.record.agent_id.clone());
+    let Ok((controlled, matched, key)) = ACTIVE.try_with(|v| {
+        let mut marked = v.all;
+        let mut matched = None;
+        for (chat, actor, text) in &v.commands {
+            if chat.is_some() && *chat != target {
+                continue;
+            }
+            marked = true;
+            if text
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty() && s.trim() == words.trim())
+                && matched.is_none()
+                && !actor.agent_id.is_empty()
+            {
+                matched = Some(actor.clone());
+            }
+        }
+        (marked, matched, v.key.clone())
+    }) else {
+        return (false, None);
+    };
+    if let (Some(key), Some(chat)) = (key, target) {
+        match queue::take_draft(app, &key, &chat, words).await {
+            Ok(Some(sender)) => return (true, (!sender.agent_id.is_empty()).then_some(sender)),
+            Err(_) => return (true, None),
+            _ => {}
+        }
+    }
+    (controlled, matched)
+}
+
+/// The access decision is about this chat, independently of the editor.
+pub(crate) fn driven_chat(id: &str) -> bool {
+    ACTIVE
+        .try_with(|v| {
+            v.all
+                || v.commands
+                    .iter()
+                    .any(|(target, _, _)| target.as_deref() == Some(id))
+        })
+        .unwrap_or(false)
+}
+
+pub(crate) fn driving_agent() -> Option<String> {
+    ACTIVE
+        .try_with(|v| {
+            v.commands.iter().find_map(|(target, s, _)| {
+                ((v.all || target.is_none()) && !s.agent_id.is_empty()).then(|| s.agent_id.clone())
+            })
+        })
+        .ok()
+        .flatten()
+}
+
+pub(crate) async fn scope_request(
+    app: &App,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let Some(principal) = request.extensions().get::<Principal>() else {
+        return next.run(request).await;
+    };
+    let headers = request.headers();
+    let marked = headers.contains_key("x-pod-agent-action")
+        || principal.device_id().is_some() && !principal.connector_owner(app);
+    let path = request.uri().path();
+    let mut state = Control::default();
+    if !matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD
+    ) && (!path.starts_with("/client-control/") || path == "/client-control/commands")
+        && let Some(id) = sign_in(app, principal, headers)
+    {
+        state = match queue::controls(app, &id, path).await {
+            Ok(state) => state,
+            Err(_) => {
+                eprintln!(
+                    "clarp-host: cannot read app commands, withholding authority for this request"
+                );
+                Control {
+                    all: true,
+                    ..Control::default()
+                }
+            }
+        };
+    }
+    state.all |= marked;
+    ACTIVE.scope(state, next.run(request)).await
+}

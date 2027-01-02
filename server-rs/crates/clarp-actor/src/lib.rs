@@ -44,6 +44,8 @@ use clarp_kernel::failures;
 mod afterthoughts;
 mod ahead;
 pub mod bookkeeping;
+mod chat_answer;
+pub use chat_answer::proof as quoted_answer;
 use clarp_kernel::launch_refused;
 pub mod delegation;
 pub mod fork;

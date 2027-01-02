@@ -166,7 +166,7 @@ fn object(parsed: &Parsed, name: &str) -> Result<Option<Value>, String> {
 
 /// The user's answer to a question, given for them by the agent that calls.
 fn answer(rest: &[String], own: &str) -> Result<Ask, String> {
-    let valued = ["--revision", "--answer"];
+    let valued = ["--revision", "--answer", "--reason"];
     let parsed = parse(rest, &valued, &["--accept", "--reject"], &["decision_id"])?;
     let Some(revision) = parsed.whole("--revision")? else {
         return Err("the following arguments are required: --revision".to_owned());
@@ -177,6 +177,9 @@ fn answer(rest: &[String], own: &str) -> Result<Ask, String> {
         Some("--reject") => body["choice"] = json!("rejected"),
         Some(_) => body["answer"] = object(&parsed, "--answer")?.unwrap_or_default(),
         None => return Err("one of --accept, --reject, --answer is required".to_owned()),
+    }
+    if let Some(why) = parsed.option("--reason") {
+        body["reason"] = json!(why);
     }
     if !own.is_empty() {
         body["on_behalf_session"] = json!(own);

@@ -189,7 +189,16 @@ pub(super) async fn events(
         let farewell = app.hub.farewell_frame().map(Ok);
         Either::Left(stream::iter(farewell))
     } else {
-        Either::Right(event_frames(app, principal, caller, headers, query))
+        use futures_util::StreamExt as _;
+        let bus = app.client_control.clone();
+        let _joining = bus.subscribing().await;
+        let watching = crate::client_control::stream_for(&app, &principal, &headers);
+        Either::Right(
+            event_frames(app, principal, caller, headers, query).map(move |frame| {
+                let _alive = &watching;
+                frame
+            }),
+        )
     };
     sse_response(frames)
 }

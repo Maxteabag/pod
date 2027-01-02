@@ -52,6 +52,9 @@ impl Principal {
     }
 
     pub(crate) fn connector_owner(&self, app: &App) -> bool {
+        if crate::client_control::controlled() {
+            return false;
+        }
         match self {
             Self::Administrator => true,
             Self::Device {
@@ -490,7 +493,7 @@ pub(super) async fn authorize(
                 };
                 request.extensions_mut().insert(principal);
                 request.extensions_mut().insert(presented);
-                let response = next.run(request).await;
+                let response = crate::client_control::scope_request(&app, request, next).await;
                 if let Some((method, route, caller)) = audit {
                     let who = caller.map_or_else(
                         || "unattributed agent".to_owned(),

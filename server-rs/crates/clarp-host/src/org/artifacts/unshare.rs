@@ -86,6 +86,15 @@ pub(super) async fn asked(
         true => Asking::Without,
         false => Asking::Leaving,
     };
+    if crate::client_control::controlled() {
+        drop(one);
+        let card = asker.for_artifact_change(app);
+        return if link.is_closed() {
+            cards::ask_without(app, &card, shared, link).await
+        } else {
+            cards::ask_end(app, &card, shared, link).await
+        };
+    }
     if asker.0 == Reader::Owner {
         return ended(app, shared, link, asking, one).await;
     }
