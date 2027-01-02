@@ -215,7 +215,30 @@ async fn after_seven_days_it_is_gone_and_the_text_stays() {
     assert_eq!(s.transcript(&played).await.0, "ready");
 }
 
-/// Somebody may go back from a later version, which wrote down a word that this one does not know.
+/// A later version may write down a word that this one does not know, and then somebody goes back.
+#[tokio::test]
+async fn whoever_goes_back_to_this_version_loses_no_recording() {
+    let s = Scene::new().await;
+    let id = s.heard().await;
+    s.org.sql(
+        "UPDATE calls SET end_reason = 'a_later_word';
+         UPDATE call_people SET consent_source = 'a_later_word';",
+    );
+    let job = s.job().await;
+    assert_eq!(job["call_id"], id.as_str());
+    s.saves(&job, json!({})).await;
+    let listed = s.org.get(&s.calls(), &s.bob).await;
+    let call = &listed["calls"][0];
+    assert_eq!(
+        (&call["state"], &call["end_reason"]),
+        (&json!("ended"), &Value::Null)
+    );
+    let played = s.org.read(&recording(&id), &s.bob).await;
+    assert_eq!(&played.body[..], b"both of them");
+    // Whoever goes forward again finds their word.
+    assert_eq!(s.org.look("SELECT end_reason FROM calls"), "a_later_word");
+}
+
 #[tokio::test]
 async fn a_call_that_cannot_be_read_goes_after_seven_days_and_so_do_the_others() {
     let s = Scene::new().await;
@@ -223,9 +246,7 @@ async fn a_call_that_cannot_be_read_goes_after_seven_days_and_so_do_the_others()
     s.pass(60_000);
     let other = s.played().await;
     let each = [&strange, &other].map(|id| s.keeps_audio_of(id));
-    s.org.sql(&format!(
-        "UPDATE calls SET end_reason = 'a_later_word' WHERE id = '{strange}'"
-    ));
+    s.cannot_be_read(&strange);
     let mut his = s.org.listen(EVENTS, &s.bob, "").await.opened().await;
     s.pass(KEPT);
     org_calls::sweep(&s.org.state).unwrap();

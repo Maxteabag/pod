@@ -189,6 +189,16 @@ impl Scene {
         ));
     }
 
+    /// Somebody went back from a later version, whose table knows more words than this one. This
+    /// call has one of them.
+    pub fn cannot_be_read(&self, call: &str) {
+        self.org.sql(&format!(
+            "PRAGMA ignore_check_constraints = ON;
+             UPDATE calls SET media = 'a_later_word' WHERE id = '{call}';
+             PRAGMA ignore_check_constraints = OFF;"
+        ));
+    }
+
     /// Says once and for all whether calls may be recorded, as somebody who was shown the text.
     pub async fn answers(&self, who: &Person, answer: &str) {
         let body = json!({"answer":answer,"text_version":3});

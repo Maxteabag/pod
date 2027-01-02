@@ -244,6 +244,22 @@ async fn a_choice_that_this_server_does_not_know_is_no_yes() {
 }
 
 #[tokio::test]
+async fn a_yes_that_only_a_later_version_can_explain_is_none() {
+    let s = Scene::new().await;
+    s.answers(&s.alice, "ask").await;
+    s.answers(&s.bob, "always").await;
+    let id = s.talks().await;
+    s.consents(&s.alice, &id, "yes").await;
+    s.org
+        .sql("UPDATE call_people SET consent_source = 'a_later_word'");
+    s.look(&id).await;
+    // His holds by what he said beforehand. She is asked again.
+    let unasked = ("unasked".to_string(), Value::Null);
+    let standing = ("yes".to_string(), json!("standing"));
+    assert_eq!(s.said(&id).await, [unasked, standing]);
+}
+
+#[tokio::test]
 async fn an_always_for_a_conversation_holds_for_what_was_known_then() {
     let mut s = Scene::with(false).await;
     // There was nothing to agree to when she chose it, and so she is asked.

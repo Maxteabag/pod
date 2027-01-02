@@ -129,6 +129,25 @@ async fn it_looks_by_itself_where_no_word_comes() {
 }
 
 #[tokio::test]
+async fn a_call_that_cannot_be_read_holds_up_no_other() {
+    let s = Scene::new().await;
+    let strange = s.rings().await;
+    s.cannot_be_read(&strange);
+    let dave = s.org.join(&s.carol, "dave", json!({})).await;
+    let room = open(&s.org, &s.carol, &dave).await;
+    let call = json!({"media":"audio","client_nonce":"another"});
+    let path = format!("/v1/rooms/{room}/calls");
+    let made = s.org.post(&path, &s.carol, call).await.is(201);
+    let other = text(&made["call"]["call_id"]);
+    s.later(RING).await;
+    assert_eq!(s.state_kept(&other), "missed");
+    // Whether anything can be recorded concerns all that go on, and the recorder gets its answer.
+    let full = json!({"wait_ms":0,"fault":"no_room"});
+    s.scribe("", full).await.is(200);
+    assert_eq!(s.state_kept(&strange), "ringing");
+}
+
+#[tokio::test]
 async fn whoever_is_cut_off_has_half_a_minute_to_come_back() {
     let s = Scene::new().await;
     let id = s.talks().await;

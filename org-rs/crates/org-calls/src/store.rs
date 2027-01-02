@@ -4,6 +4,7 @@ use crate::consent::{self, words, Answer, Consent, Rule, Said, Setting, Source, 
 use crate::recording::{Recording, Status};
 use crate::rules::*;
 use crate::token::scribe_identity;
+use crate::watch::complain_of;
 use org_core::calls::Recorder;
 use org_core::events::record_call_updated;
 use org_core::media::Room;
@@ -171,7 +172,8 @@ fn written(row: &Row<'_>) -> rusqlite::Result<Written> {
     })
 }
 
-/// The word in its meaning. `None` stays, and one that is not known is a mistake.
+/// The word in its meaning. `None` stays, and one that is not known is a mistake: the table has a
+/// list of them.
 fn meant<T>(
     word: Option<&str>,
     parse: impl Fn(&str) -> Option<T>,
@@ -206,14 +208,15 @@ fn person(conn: &Connection, call_id: &str, user_id: &str) -> Result<Person, Api
         "unasked" => Consent::Unasked,
         "no" => Consent::No,
         "withdrawn" => Consent::Withdrawn,
-        // One without the terms it was given to is none.
-        _ => match (source, terms(text_version, &locality)) {
-            (Some(source), Some(terms)) => Consent::Yes {
-                source: Source::parse(&source).ok_or_else(|| unknown("source"))?,
-                terms,
-            },
-            _ => Consent::Unasked,
-        },
+        // One without the terms it was given to is none, and so is one from somewhere that only a
+        // later version knows.
+        _ => {
+            let source = source.as_deref().and_then(Source::parse);
+            match (source, terms(text_version, &locality)) {
+                (Some(source), Some(terms)) => Consent::Yes { source, terms },
+                _ => Consent::Unasked,
+            }
+        }
     };
     Ok(person)
 }
@@ -291,7 +294,8 @@ fn select(
         } = row?;
         call.media = meant(media.as_deref(), Media::parse, "medium")?.unwrap_or(call.media);
         call.state = meant(state.as_deref(), State::parse, "state")?.unwrap_or(call.state);
-        call.reason = meant(reason.as_deref(), Reason::parse, "reason")?;
+        // A later version may have another, and the call is as good without it.
+        call.reason = reason.as_deref().and_then(Reason::parse);
         let state = meant(transcript.as_deref(), transcript_state, "transcript")?;
         call.transcript.state = state.unwrap_or(TranscriptState::Off);
         call.transcript.detail = detail.as_deref().and_then(Detail::parse);
@@ -337,8 +341,38 @@ pub(crate) fn history(
 
 const UNDER_WAY: &str = "state IN ('ringing', 'connecting', 'active')";
 
-pub(crate) fn under_way(conn: &Connection) -> Result<Vec<Kept>, ApiError> {
-    select(conn, &format!("WHERE {UNDER_WAY}"), [])
+/// Does this inside a transaction as if it had one of its own: of what fails nothing is left, and
+/// whatever else is done stands.
+pub(crate) fn apart<T>(
+    conn: &Connection,
+    act: impl FnOnce() -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    conn.execute_batch("SAVEPOINT apart")?;
+    let done = act();
+    conn.execute_batch(match &done {
+        Ok(_) => "RELEASE apart",
+        Err(_) => "ROLLBACK TO apart; RELEASE apart",
+    })?;
+    done
+}
+
+/// Does this with each call that goes on. One that cannot be read holds up no other.
+pub(crate) fn each_under_way(
+    conn: &Connection,
+    mut act: impl FnMut(&mut Kept) -> Result<(), ApiError>,
+) -> Result<(), ApiError> {
+    let mut stmt = conn.prepare_cached(&format!("SELECT id FROM calls WHERE {UNDER_WAY}"))?;
+    let calls = stmt.query_map([], |row| row.get(0))?;
+    for call_id in calls.collect::<Result<Vec<String>, _>>()? {
+        let done = apart(conn, || match find(conn, &call_id)? {
+            Some(mut kept) => act(&mut kept),
+            None => Ok(()),
+        });
+        if let Err(err) = done {
+            complain_of(&err);
+        }
+    }
+    Ok(())
 }
 
 /// Those that this person is part of, whether they have answered or not.
@@ -721,7 +755,8 @@ fn save(
     kept.revision += 1;
     let (before, call) = (&was.call, &kept.call);
     conn.prepare_cached(
-        "UPDATE calls SET state = ?2, end_reason = ?3, answered_at = ?4, active_at = ?5,
+        "UPDATE calls SET state = ?2, end_reason = coalesce(?3, end_reason), answered_at = ?4,
+                active_at = ?5,
                 ended_at = ?6, transcript_state = ?7, transcript_detail = ?8,
                 transcript_since = ?9, transcript_artifact_id = ?10, revision = ?11,
                 sfu_lost_at = ?12

@@ -56,6 +56,17 @@ impl Scene {
         job
     }
 
+    /// A call that was recorded and is over.
+    pub async fn heard(&self) -> String {
+        let id = self.agreed().await;
+        let run = self.records(&id).await;
+        self.act(&self.alice, &id, "end", json!({})).await.is(200);
+        let path = format!("/{id}/captured");
+        let captured = self.scribe(&path, json!({ "run": run["run"] }));
+        captured.await.is(200);
+        id
+    }
+
     /// What it has of a call while that goes on.
     pub fn keeps_audio_of(&self, call: &str) -> PathBuf {
         let dir = self.audio.join(call);
@@ -564,11 +575,7 @@ async fn nothing_is_recorded_on_a_disk_that_is_full() {
 #[tokio::test]
 async fn nothing_is_put_together_on_a_disk_that_is_full() {
     let mut s = Scene::new().await;
-    let id = s.agreed().await;
-    let run = s.records(&id).await;
-    s.act(&s.alice, &id, "end", json!({})).await.is(200);
-    let captured = json!({ "run": run["run"] });
-    s.scribe(&format!("/{id}/captured"), captured).await.is(200);
+    let id = s.heard().await;
     let audio = s.audio.clone();
     s.records_in("/proc".into());
     for _ in 0..3 {
@@ -581,6 +588,56 @@ async fn nothing_is_put_together_on_a_disk_that_is_full() {
     let job = s.job().await;
     assert_eq!(job["phase"], "assemble", "{job}");
     s.saves(&job, json!({})).await;
+}
+
+/// The files take up to twice what was recorded, and so do those of each other call that is being
+/// put together at the time.
+#[tokio::test]
+async fn a_recording_is_put_together_once_all_that_it_takes_fits() {
+    let s = Scene::new().await;
+    let free = s.org.state.room_for_calls().unwrap().free;
+    // A file that nobody wrote anything into takes no room, however long it is.
+    let has = |call: &str, name: &str, tenths: u64| {
+        let dir = s.audio.join(call);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = std::fs::File::create(dir.join(name)).unwrap();
+        file.set_len(free / 10 * tenths).unwrap();
+    };
+    let first = s.heard().await;
+    has(&first, "part.flac", 6);
+    assert_eq!(s.job().await, Value::Null);
+    has(&first, "part.flac", 3);
+    // What a run that died had begun is deleted first.
+    has(&first, "call.new", 9);
+    s.pass(60_000);
+    let job = s.job().await;
+    assert_eq!(job["call_id"], first.as_str());
+    // By itself another one fits as well.
+    let second = s.heard().await;
+    has(&second, "part.flac", 3);
+    s.beat(&job, false).await.is(200);
+    assert_eq!(s.job().await, Value::Null);
+    s.saves(&job, json!({})).await;
+    s.pass(60_000);
+    assert_eq!(s.job().await["call_id"], second.as_str());
+}
+
+#[tokio::test]
+async fn a_call_that_cannot_be_read_keeps_no_other_from_being_put_together() {
+    let s = Scene::new().await;
+    let strange = s.heard().await;
+    s.pass(60_000);
+    let other = s.heard().await;
+    s.cannot_be_read(&strange);
+    let job = s.job().await;
+    assert_eq!(job["call_id"], other.as_str());
+    s.saves(&job, json!({})).await;
+    // It waits until somebody can read it, and is not tried again every second.
+    let known = format!("UPDATE calls SET media = 'audio' WHERE id = '{strange}'");
+    s.org.sql(&known);
+    assert_eq!(s.job().await, Value::Null);
+    s.pass(60_000);
+    assert_eq!(s.job().await["call_id"], strange.as_str());
 }
 
 #[tokio::test]

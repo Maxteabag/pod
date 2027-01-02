@@ -26,7 +26,7 @@ fn complain(why: &Unreachable) {
     eprintln!("the media server did not do what it was asked: {}", why.0);
 }
 
-fn complain_of(err: &ApiError) {
+pub(crate) fn complain_of(err: &ApiError) {
     eprintln!("could not look after the calls: {err}");
 }
 
@@ -127,19 +127,20 @@ fn round(state: &AppState, now: i64) -> Result<Round, ApiError> {
     let (round, changed) = state.db.write(|conn| {
         let place = last_place(conn)?;
         let mut round = Round::default();
-        for mut kept in store::under_way(conn)? {
+        store::each_under_way(conn, |kept| {
             let go_on = may_go_on(conn, &kept.call)?;
-            let errands = store::change(conn, state, &mut kept, now, &mut |call, _| {
+            let errands = store::change(conn, state, kept, now, &mut |call, _| {
                 if !go_on {
                     call.stop(Reason::PersonRemoved, now);
                 }
                 Ok(())
             })?;
-            round.errands.0.extend(errands);
             if configured && !kept.call.state.is_over() && is_due(conn, &kept.call, now)? {
-                round.looks.push(kept.call.id);
+                round.looks.push(kept.call.id.clone());
             }
-        }
+            round.errands.0.extend(errands);
+            Ok(())
+        })?;
         if configured {
             // What could not be closed when the call ended.
             let mut stmt = conn.prepare_cached(

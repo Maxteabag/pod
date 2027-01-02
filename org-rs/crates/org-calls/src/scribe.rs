@@ -7,7 +7,7 @@ use crate::routes::open;
 use crate::rules::TranscriptState;
 use crate::store::{self, Errand, Fault, Kept, Phase, LEASE_MS};
 use crate::token::{self, identity, scribe_identity};
-use crate::watch::Errands;
+use crate::watch::{complain_of, Errands};
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::routing::post;
@@ -27,8 +27,9 @@ const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// How long it waits after the first try that failed. It doubles, up to the longest.
 const RETRY_MS: i64 = 5_000;
 const RETRY_MOST_MS: i64 = 600_000;
-/// How often it looks whether somebody has made room on the disk.
-const ROOM_MS: i64 = 60_000;
+/// How long a job waits that nobody can be given now: until somebody has made room on the disk, or
+/// until its call can be read.
+const PUT_OFF_MS: i64 = 60_000;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -159,9 +160,10 @@ fn note(state: &AppState, fault: Option<Fault>) -> Result<(), ApiError> {
         store::set_fault(conn, fault)?;
         let now = now_ms();
         let mut errands = Vec::new();
-        for mut kept in store::under_way(conn)? {
-            errands.extend(store::look_again(conn, state, &mut kept, now)?);
-        }
+        store::each_under_way(conn, |kept| {
+            errands.extend(store::look_again(conn, state, kept, now)?);
+            Ok(())
+        })?;
         Ok(errands)
     })?;
     state.org_events.send_replace(());
@@ -190,7 +192,18 @@ fn take(state: &AppState) -> Result<Option<Value>, ApiError> {
         let mut errands = Vec::new();
         let mut job = None;
         for call_id in free {
-            job = claim(conn, state, &call_id, now, &mut errands)?;
+            let mut left = Vec::new();
+            match store::apart(conn, || claim(conn, state, &call_id, now, &mut left)) {
+                Ok(found) => {
+                    errands.append(&mut left);
+                    job = found;
+                }
+                // One that cannot be read holds up no other.
+                Err(err) => {
+                    complain_of(&err);
+                    put_off(conn, &call_id, now)?;
+                }
+            }
             if job.is_some() {
                 break;
             }
@@ -202,6 +215,22 @@ fn take(state: &AppState) -> Result<Option<Value>, ApiError> {
     }
     Errands(errands).begin(state);
     Ok(job)
+}
+
+fn put_off(conn: &Connection, call_id: &str, now: i64) -> Result<(), ApiError> {
+    conn.prepare_cached("UPDATE call_jobs SET due_ms = ?2 WHERE call_id = ?1")?
+        .execute(params![call_id, now + PUT_OFF_MS])?;
+    Ok(())
+}
+
+/// This call, and those that are being put together by now.
+fn put_together_with(conn: &Connection, call_id: &str, now: i64) -> Result<Vec<String>, ApiError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT call_id FROM call_jobs
+         WHERE call_id = ?1 OR (phase = 'transcribe' AND lease_until > ?2)",
+    )?;
+    let found = stmt.query_map(params![call_id, now], |row| row.get(0))?;
+    Ok(found.collect::<Result<_, _>>()?)
 }
 
 fn claim(
@@ -225,9 +254,8 @@ fn claim(
             (0, now)
         }
         // What was recorded is there until somebody has made room, and the database keeps its own.
-        Phase::Assemble if !recording::fits(state, call_id) => {
-            conn.prepare_cached("UPDATE call_jobs SET due_ms = ?2 WHERE call_id = ?1")?
-                .execute(params![call_id, now + ROOM_MS])?;
+        Phase::Assemble if !recording::fit(state, &put_together_with(conn, call_id, now)?) => {
+            put_off(conn, call_id, now)?;
             return Ok(None);
         }
         Phase::Assemble => {

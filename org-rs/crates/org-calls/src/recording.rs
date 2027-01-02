@@ -272,12 +272,13 @@ pub(crate) fn size(state: &AppState, call: &Call) -> Option<u64> {
     each.collect::<Option<Vec<_>>>().and_then(|_| size(None))
 }
 
-/// Whether there is room to put it together. The files of both and of each take at most twice what is
-/// there until then.
-pub(crate) fn fits(state: &AppState, call_id: &str) -> bool {
-    let found = directory(state, call_id).and_then(|dir| std::fs::read_dir(dir).ok());
+/// Whether there is room to put all of these together. The files of both and of each take at most
+/// twice what is there until then.
+pub(crate) fn fit(state: &AppState, calls: &[String]) -> bool {
+    let dirs = calls.iter().filter_map(|call_id| directory(state, call_id));
+    let found = dirs.filter_map(|dir| std::fs::read_dir(dir).ok());
     let mut bytes = 0;
-    for part in found.into_iter().flatten().flatten() {
+    for part in found.flatten().flatten() {
         // What a run that died had begun is deleted before anything is written.
         let is_begun = part.path().extension().is_some_and(|kind| kind == "new");
         if let (false, Ok(part)) = (is_begun, part.metadata()) {
