@@ -48,12 +48,18 @@ impl Scene {
         )
     }
 
-    /// The owner shares it with somebody who is not there, while nobody can say so.
+    /// Something of this agent's that its owner shares with somebody who is not there.
     async fn shares_with_nobody(&self, session: &str) -> String {
         let id = self.writes(session, "One.").await;
+        self.is_for_nobody(&id).await;
+        id
+    }
+
+    /// The owner shares it with somebody who is not there, while nobody can say so.
+    async fn is_for_nobody(&self, id: &str) {
         self.org.away(true);
         let shared = self
-            .artifact("", &[&["share", &id], &FOR_NOBODY[..]].concat())
+            .artifact("", &[&["share", id], &FOR_NOBODY[..]].concat())
             .await;
         assert_eq!(
             (shared.exit, &shared.out["org_sync"]["state"]),
@@ -62,10 +68,9 @@ impl Scene {
         );
         self.org.away(false);
         until("the refusal", async || {
-            self.sync_of(&id).await["failed"] == "unknown_member"
+            self.sync_of(id).await["failed"] == "unknown_member"
         })
         .await;
-        id
     }
 
     /// An agent changes what bob wrote while the server is away.
@@ -205,6 +210,19 @@ async fn what_an_agent_wrote_is_sent_after_it_was_archived() {
         (&json!("Hers."), &json!(HERS))
     );
     scene.has_nothing_left().await;
+    assert!(scene.told_of(HERS).await.is_empty());
+}
+
+/// It is in no agent's chat. One of the organization's agents could do nothing about it, whatever
+/// its owner told that one, also where it was the last at work.
+#[tokio::test]
+async fn what_came_by_a_link_is_spoken_of_where_an_agent_can_act_on_it() {
+    let scene = Scene::new("refused-came").await;
+    let id = scene.receives("One.").await;
+    scene.host.tells(HERS, "Go on.").await;
+    scene.is_for_nobody(&id).await;
+    let (_, told) = scene.is_told(OWN).await;
+    assert!(told.contains("The plan"), "{told}");
     assert!(scene.told_of(HERS).await.is_empty());
 }
 

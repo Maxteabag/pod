@@ -59,9 +59,11 @@ fn plain(text: &str) -> String {
 }
 
 /// In whose chat its owner is told something about this agent: its own, or that of whoever made
-/// it, where they see that one. Otherwise an agent of the organization's, or one of none, and of
-/// these the one that was last at work. An agent that works for another organization hears nothing
-/// of this one, except of what it did here itself.
+/// it, where they see that one. Otherwise it is an agent on the same side, the organization's or
+/// its owner's alone: no other can do anything about what this one has. Where there is none, it is
+/// one of the organization's, or of none, and of these the one that was last at work. An agent
+/// that works for another organization hears nothing of this one, except of what it did here
+/// itself.
 fn holder(app: &App, org_id: &str, agent_id: &str) -> Option<Arc<Member>> {
     let directory = app.fleet.directory();
     let seen = |member: &Arc<Member>| member.record.archived_at_ms.is_none();
@@ -79,11 +81,14 @@ fn holder(app: &App, org_id: &str, agent_id: &str) -> Option<Arc<Member>> {
         }
         next = member.record.parent_agent_id.clone();
     }
+    let of = directory.by_id(agent_id);
+    let side = of.map(|agent| agent.record.org_id.as_deref());
     let rank = |member: &&Arc<Member>| {
         let (record, view) = (&member.record, member.agent.view());
         let last = view.status.last.as_ref();
         (
             seen(member),
+            side == Some(record.org_id.as_deref()),
             app.org.works_for(record.org_id.as_deref(), org_id),
             !record.is_helper_chat(),
             last.map_or(record.created_at_ms, |last| last.ended_at_ms),

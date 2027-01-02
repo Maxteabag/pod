@@ -6119,7 +6119,9 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
 - **What is refused**, and not only for now, goes on waiting as it was wanted, with the reason's code in
   `failed`. Its owner is told once for each reason: in the answer where they asked for it in person, and else
   on a card in the chat of the artifact's agent, a `document` whose `reference_id` begins with `org-refused:`. Where
-  that agent is archived the card is in its maker's chat, or that of another agent here. The agent reads on it that
+  that agent is archived the card is in its maker's chat, or that of another agent here: one on the same side where
+  there is one, the organization's or its owner's alone, since no other can do anything about it. That holds for what
+  came by a link too, which is in no agent's chat. The agent reads on it that
   something was refused and by which code, and never what the server said about it. A first share that is
   refused to whoever asks for it is not written down; one that is refused later is `sending` with `failed`, and is
   not tried again before somebody shares it once more, asks for it with `org-sync` or takes it back.
