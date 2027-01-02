@@ -120,6 +120,9 @@ pub(super) async fn hear(
     let language_chosen = resolved.fields["language"]["source"] != "global"
         || app.config.speech_language_chosen
         || !languages::selected(directory.setting(languages::LANGUAGE_KEY), "").is_empty();
+    // A call with an agent whose conversation stays off cloud speech is heard by this Host's
+    // own engine, or by none.
+    let local_only = super::hears_locally_only(&directory, session);
     if resolved.fields["engines"]["source"] == "global" {
         for step in steps.iter_mut().skip(1) {
             if heard::inventory::is_local_model(&step.engine)
@@ -132,7 +135,8 @@ pub(super) async fn hear(
                 } else {
                     app.ears.variants.ready_model().as_ref() == Some(&step.engine)
                 };
-                if !hot {
+                // With cloud speech disabled, local is the primary, not a standby.
+                if !hot && !local_only {
                     step.skip = Some("local_not_ready");
                 }
             }
@@ -150,9 +154,6 @@ pub(super) async fn hear(
         (Value::Null, 0)
     };
     let listen_for = audit["payload"].as_str().unwrap_or("");
-    // A call with an agent whose conversation stays off cloud speech is heard by this Host's
-    // own engine, or by none.
-    let local_only = super::hears_locally_only(&directory, session);
     let mut retry = false;
     for (i, step) in steps.iter().enumerate() {
         if let Some(reason) = step.skip_reason(&contacted) {

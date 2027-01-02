@@ -97,11 +97,20 @@ impl Ears {
         let ears = self.clone();
         let id = id.to_owned();
         tokio::spawn(async move {
-            if let Some((worker, _)) = &ears.own {
-                let _ = ears
+            if let Some((worker, _)) = &ears.own
+                && let Err(error) = ears
                     .variants
                     .select(worker, &id, &ears.inventory, true)
-                    .await;
+                    .await
+            {
+                let why = match &error {
+                    AttemptError::Failed {
+                        detail: Some(detail),
+                        ..
+                    } => detail.as_str(),
+                    _ => error.word(),
+                };
+                eprintln!("clarp-host: could not warm local speech backup: {why}");
             }
         });
     }
