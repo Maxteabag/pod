@@ -67,6 +67,15 @@ pub(super) fn text(fields: &Map<String, Value>, key: &str) -> String {
     text.trim().to_string()
 }
 
+/// The names or ids that a field lists.
+pub(super) fn names(fields: &Map<String, Value>, key: &str) -> Result<Vec<String>, OrgRefusal> {
+    match fields.get(key).filter(|given| !given.is_null()) {
+        None => Ok(Vec::new()),
+        Some(given) => serde_json::from_value(given.clone())
+            .map_err(|_| OrgRefusal::new(400, "invalid_request", format!("{key} is a list."))),
+    }
+}
+
 /// The value of a query's field.
 pub(super) fn queried(query: Option<&str>, key: &str) -> Option<String> {
     let mut fields = url::form_urlencoded::parse(query.unwrap_or_default().as_bytes());

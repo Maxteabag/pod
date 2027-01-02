@@ -4741,7 +4741,10 @@ is not known which), `org.ask.after_change` (`agent`, `org`, `artifact`) and `or
 whom it is for in the agent's words, or empty), and one about [a device that an agent
 paired](#a-device-that-an-agent-paired) is `device.confirm` (`device`, and `agent`, which is null where it is not
 known). `org.ask.delete_recording` and `org.ask.delete_transcript` (`asker`, `person`: whom the call was with,
-and `at`) are about what is left of a call.
+and `at`) are about what is left of a call. `org.ask.join` (`asker`, `place`, and `invitation`: whether the
+owner becomes a member by it), `org.ask.leave` (`asker`, `org`, and `release`: whether the agents that work for
+it are the owner's own then, null where none does) and `org.ask.invite` (`asker`, `org`, `email`, `role`,
+`groups`, and `rooms`, where an empty one is a room that the owner is not in) are about belonging to one.
 
 An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
 list or a search, in `GET /attention`, and in the answer to what it does with it. There `title`,
@@ -6030,7 +6033,8 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   with what the server answers and a `join_url` that also says where the organization is. Needs a
   computer that joined with an invitation or a renewable sign-in (`can_invite`). An agent does it at once in the
   owner's own turn. In any other it is answered `202 {ok, asked, note}`, and is given the invitation after the
-  owner's yes.
+  owner's yes. The card names whom it is for, by name and address, what they come as, and each group and room
+  that they come into. `groups` and `room_ids` are lists (otherwise `400 invalid_request`).
 - `GET /orgs/{org_id}/settings`: what the owner decides for themselves there, where the policy leaves it to
   them. `{ok, org_id, scrub_contact_info, personal_agent_read}` is what holds now, `chosen` what the owner
   chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}` and

@@ -47,10 +47,11 @@ to the user, and send it to nobody yourself unless they said whom.
 Where the user told you to in their own chat with you, leaving and inviting are done at once: say what you did.
 In any other turn, and always where you join with an invitation, the answer has `asked`: they got a card, and
 this computer does it after their yes. Do not do it again. With an invitation that card also says what everybody
-agrees to who joins: calls in the organization are recorded. Tell them that it waits, and let them read it
-there. You are told once it is done, with the invitation where you invited somebody. The organization is told
-that it was you who did it. `org_server_outdated` means that its server cannot tell you from the user yet: then
-they do it in an app.
+agrees to who joins: calls in the organization are recorded. Where you invite somebody it names each group and
+room that they come into (`--groups`, `--rooms`): give only those that the user meant. Tell them that it waits,
+and let them read it there. You are told once it is done, with the invitation where you invited somebody. The
+organization is told that it was you who did it. `org_server_outdated` means that its server cannot tell you
+from the user yet: then they do it in an app.
 
 `settings` shows whether e-mail addresses and phone numbers are taken out of what goes there from this
 computer, whether the user's own agents read what is published there, and who decides each; only the user in

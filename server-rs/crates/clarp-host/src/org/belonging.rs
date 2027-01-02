@@ -12,7 +12,7 @@ use axum::Json;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use clarp_kernel::artifacts::decisions::{Ask, CardSaid, ForAgent};
+use clarp_kernel::artifacts::decisions::{Ask, ByName, CardSaid, ForAgent};
 use clarp_privacy::policy::Belonging;
 use serde_json::{Map, Value, json};
 
@@ -28,11 +28,12 @@ use super::{artifacts, rooms, says};
 use crate::bound_privacy::{Asked, Change, asked_no_more};
 use crate::edge::{ApiError, App};
 
-/// Puts the question to the owner in the chat of whoever asks for it. Answers what that one is told.
+/// Puts the question to the owner in the chat of whoever asks for it. `question` is that for agents,
+/// and `elsewhere` what is said of the card where it says too much. Answers what whoever asks is told.
 async fn ask(
     app: &App,
     doer: &Doer,
-    (question, card): (String, CardSaid),
+    (question, card, elsewhere): (String, CardSaid, Option<ByName>),
     what: Belonging,
 ) -> Result<Value, OrgRefusal> {
     let agent = doer.by.agent(app);
@@ -46,6 +47,7 @@ async fn ask(
     };
     let card = Ask {
         by_host: true,
+        by_name: elsewhere,
         ..card.ask(told)
     };
     let asked = asked_by(app, &agent, Change::Belonging(what), card).await?;
@@ -98,7 +100,7 @@ pub(super) async fn join_one(
             url: way.url().to_owned(),
             asked: Value::Object(asked),
         };
-        let asked = ask(&app, &doer, (question, card), what).await?;
+        let asked = ask(&app, &doer, (question, card, None), what).await?;
         return Ok((StatusCode::ACCEPTED, Json(asked)).into_response());
     }
     let answer = joins(&app, way, doer.called(&app)).await?;
@@ -147,7 +149,8 @@ pub(super) async fn leave_one(
         let called = app.org.called(&org_id);
         let card = says::leaves(&persona, called.as_deref(), works_there.then_some(release));
         let what = Belonging::Leave { org_id, release };
-        return Ok(Json(ask(&app, &doer, (question, card), what).await?));
+        let asked = ask(&app, &doer, (question, card, None), what).await?;
+        return Ok(Json(asked));
     }
     let by = doer.on_behalf(&app, &org).await;
     Ok(Json(leaves(&app, &org_id, agents, by).await?))
@@ -210,14 +213,21 @@ pub(super) async fn invite_one(
     if doer.has_to_ask() {
         let persona = asks(&app, &doer.by);
         let email = whom["email"].as_str().unwrap_or_default();
-        let question = format!("{persona} asks to invite {email} to {org_id}.");
+        let (groups, rooms) = (into(&whom, "groups"), into(&whom, "room_ids"));
+        let question = format!(
+            "{persona} asks to invite {email} to {org_id}{}{}.",
+            and_into("groups", &groups),
+            and_into("rooms", &rooms)
+        );
+        let server = org.server();
+        let rooms = beside(move || rooms::called(&server, &rooms)).await?;
         let called = app.org.called(&org_id);
-        let card = says::invites(&persona, called.as_deref(), &whom);
+        let (card, elsewhere) = says::invites(&persona, called.as_deref(), &whom, &rooms);
         let what = Belonging::Invite {
             org_id,
             asked: whom,
         };
-        let asked = ask(&app, &doer, (question, card), what).await?;
+        let asked = ask(&app, &doer, (question, card, Some(elsewhere)), what).await?;
         return Ok((StatusCode::ACCEPTED, Json(asked)).into_response());
     }
     let mut made = invites(&app, &org_id, &whom, by).await?;
@@ -225,6 +235,20 @@ pub(super) async fn invite_one(
         made["note"] = json!(SAY_SO);
     }
     Ok((StatusCode::CREATED, Json(made)).into_response())
+}
+
+/// What somebody who is invited comes into, by its names or ids there.
+fn into(whom: &Value, which: &str) -> Vec<String> {
+    let all = whom[which].as_array().into_iter().flatten();
+    all.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// The same as an agent is told of it.
+fn and_into(which: &str, all: &[String]) -> String {
+    match all.is_empty() {
+        true => String::new(),
+        false => format!(", into the {which} {}", all.join(", ")),
+    }
 }
 
 async fn invites(

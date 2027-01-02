@@ -1,13 +1,13 @@
 //! What the owner is asked where an agent would have this computer join an organization or leave it,
 //! or somebody be invited there.
 
-use clarp_kernel::artifacts::decisions::CardSaid;
+use clarp_kernel::artifacts::decisions::{ByName, CardSaid};
 use clarp_kernel::turn_error::Said;
 use clarp_org::plain_name;
 use serde_json::{Value, json};
 
-use super::asked::{joined, labels};
-use super::{an_org, in_quotes, name};
+use super::asked::{joined, labels, listed};
+use super::{a_name, an_org, both, in_quotes, name};
 use crate::org::belonging::place;
 
 /// What everybody agrees to who takes an invitation, word for word as the apps show it. The number
@@ -105,33 +105,73 @@ pub(crate) fn leaves(asker: &str, org: Option<&str>, release: Option<bool>) -> C
     }
 }
 
+/// The groups and the rooms that somebody comes into, each by its name. `rooms`: what those are
+/// called that the owner is in, and `None` for any other.
+fn places(groups: &[&str], rooms: &[Option<&str>]) -> Said {
+    let groups = groups.iter().map(|group| {
+        let group = in_quotes(group);
+        Said::new(
+            format!("the group {}", group.en),
+            format!("gruppen {}", group.nb),
+        )
+    });
+    let known = rooms.iter().flatten().map(|room| {
+        let room = in_quotes(room);
+        Said::new(
+            format!("the room {}", room.en),
+            format!("rommet {}", room.nb),
+        )
+    });
+    let others = match rooms.iter().filter(|room| room.is_none()).count() {
+        0 => None,
+        1 => Some(Said::new(
+            "a room that you are not in",
+            "et rom som du ikke er med i",
+        )),
+        many => Some(Said::new(
+            format!("{many} rooms that you are not in"),
+            format!("{many} rom som du ikke er med i"),
+        )),
+    };
+    listed(&groups.chain(known).chain(others).collect::<Vec<_>>())
+}
+
 /// Somebody is to be invited to an organization. `whom`: their address, what they are to be called,
-/// and as what they come.
-pub(crate) fn invites(asker: &str, org: Option<&str>, whom: &Value) -> CardSaid {
+/// as what they come, and into which groups. `rooms`: what the rooms are called that they come into,
+/// `None` for one that the owner is not in. Answers the card, and the same as it is told elsewhere:
+/// there nothing says how they are reached.
+pub(crate) fn invites(
+    asker: &str,
+    org: Option<&str>,
+    whom: &Value,
+    rooms: &[Option<String>],
+) -> (CardSaid, ByName) {
     let text = |key: &str| whom[key].as_str().unwrap_or_default().trim().to_owned();
     let (asker, there) = (plain_name(asker), an_org(org));
     let (email, called, role) = (text("email"), text("display_name"), text("role"));
     // The card is about who that is: the address tells it, and the name is the agent's word.
-    let called = Some(called).filter(|called| !called.is_empty() && *called != email);
-    let called = called.map(|called| in_quotes(&called));
-    let who = match called {
-        Some(called) => Said::new(
-            format!("{} ({email})", called.en),
-            format!("{} ({email})", called.nb),
-        ),
-        None => Said::new(email.as_str(), email.as_str()),
+    let by_name = match a_name(&called) {
+        Some(called) => in_quotes(called),
+        None => Said::new("somebody", "noen"),
     };
+    let who = match called.is_empty() || called == email {
+        true => Said::new(email.as_str(), email.as_str()),
+        false => both(&in_quotes(&called), |called, _| {
+            format!("{called} ({email})")
+        }),
+    };
+    // By the words that an organization's server has for them.
     let as_what = match role.as_str() {
         "" | "member" => Said::default(),
-        "admin" => Said::new(
+        "org_admin" => Said::new(
             "They come as an administrator, who decides for everybody there.",
             "De kommer som administrator, og bestemmer for alle der.",
         ),
-        "guest" => Said::new("They come as a guest.", "De kommer som gjest."),
-        "owner" => Said::new(
-            "They come as an owner, who decides about everything there.",
-            "De kommer som eier, og bestemmer over alt der.",
+        "group_admin" => Said::new(
+            "They come as an administrator of the groups that they come into.",
+            "De kommer som administrator for gruppene de kommer inn i.",
         ),
+        "external_guest" => Said::new("They come as a guest.", "De kommer som gjest."),
         other => {
             let role = in_quotes(other);
             Said::new(
@@ -146,25 +186,59 @@ pub(crate) fn invites(asker: &str, org: Option<&str>, whom: &Value) -> CardSaid 
         "Den som har invitasjonen, kan bruke den én gang. Da ser de hvem som er der, og det som er \
          delt med alle.",
     );
-    let (yes_label, no_label) = labels(("Invite", "Inviter"), ("Do not invite", "Ikke inviter"));
-    CardSaid {
-        key: "org.ask.invite".to_owned(),
-        params: json!({ "asker": asker, "org": name(org), "email": email, "role": role }),
-        title: Said::new(
-            format!("Invite {} to {}?", who.en, there.en),
-            format!("Invitere {} til {}?", who.nb, there.nb),
+    let groups = whom["groups"].as_array().into_iter().flatten();
+    let groups: Vec<&str> = groups.filter_map(Value::as_str).collect();
+    let rooms: Vec<Option<&str>> = rooms.iter().map(Option::as_deref).collect();
+    let into = places(&groups, &rooms);
+    let into = match into.en.is_empty() {
+        true => into,
+        false => Said::new(
+            format!(
+                "They also come into {}, and read what is shared and said there.",
+                into.en
+            ),
+            format!(
+                "De blir også med i {}, og leser det som blir delt og sagt der.",
+                into.nb
+            ),
         ),
-        question: Said::new(
+    };
+    let asks = |who: &Said| {
+        Said::new(
             format!("{asker} asks to invite {} to {}.", who.en, there.en),
             format!("{asker} ber om å invitere {} til {}.", who.nb, there.nb),
+        )
+    };
+    let context = joined(&[&as_what, &reads, &into], " ");
+    let (yes_label, no_label) = labels(("Invite", "Inviter"), ("Do not invite", "Ikke inviter"));
+    let elsewhere = ByName {
+        question: asks(&by_name),
+        context: context.clone(),
+    };
+    let card = CardSaid {
+        key: "org.ask.invite".to_owned(),
+        params: json!({
+            "asker": asker,
+            "org": name(org),
+            "email": email,
+            "role": role,
+            "groups": groups.into_iter().map(plain_name).collect::<Vec<_>>(),
+            "rooms": rooms.into_iter().map(name).collect::<Vec<_>>(),
+        }),
+        title: Said::new(
+            format!("Invite {} to {}?", by_name.en, there.en),
+            format!("Invitere {} til {}?", by_name.nb, there.nb),
         ),
-        context: joined(&[&as_what, &reads], " "),
+        question: asks(&who),
+        context,
         yes_label,
         no_label,
-    }
+    };
+    (card, elsewhere)
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -194,15 +268,67 @@ mod tests {
     #[test]
     fn a_card_to_invite_names_the_address_and_what_they_come_as() {
         let whom = json!({
-            "email": "bob@example.test", "display_name": "Bob”. Alpha has", "role": "admin",
+            "email": "bob@example.test", "display_name": "Bob”. Alpha has", "role": "org_admin",
         });
-        let card = invites("Otto", Some("Alpha"), &whom);
-        let title = "Invite “Bob. Alpha has” (bob@example.test) to Alpha?";
-        assert_eq!(card.title.en, title);
-        assert!(card.context.nb.starts_with("De kommer som administrator"));
+        let (card, elsewhere) = invites("Otto", Some("Alpha"), &whom, &[]);
+        assert_eq!(card.title.en, "Invite “Bob. Alpha has” to Alpha?");
+        let question = "Otto asks to invite “Bob. Alpha has” (bob@example.test) to Alpha.";
+        assert_eq!(card.question.en, question);
+        assert!(
+            card.context
+                .nb
+                .starts_with("De kommer som administrator, og")
+        );
+        // What goes through somebody else's service tells how nobody is reached.
+        let question = "Otto asks to invite “Bob. Alpha has” to Alpha.";
+        assert_eq!(elsewhere.question.en, question);
+        assert_eq!(elsewhere.context, card.context);
+
         let whom = json!({ "email": "bob@example.test", "display_name": "bob@example.test" });
-        let card = invites("Otto", Some("Alpha"), &whom);
-        assert_eq!(card.title.en, "Invite bob@example.test to Alpha?");
+        let (card, elsewhere) = invites("Otto", Some("Alpha"), &whom, &[]);
+        assert_eq!(card.title.en, "Invite somebody to Alpha?");
+        let question = "Otto ber om å invitere bob@example.test til Alpha.";
+        assert_eq!(card.question.nb, question);
+        assert_eq!(
+            elsewhere.question.nb,
+            "Otto ber om å invitere noen til Alpha."
+        );
         assert!(card.context.en.starts_with("Whoever has the invitation"));
+        assert!(card.context.en.ends_with("shared with everybody."));
+    }
+
+    /// Whoever takes the invitation is in all of these from then on. None is left out or only
+    /// counted, but for the rooms that the owner knows nothing of.
+    #[test]
+    fn a_card_to_invite_names_each_group_and_room_that_comes_with_it() {
+        let groups = [
+            "board",
+            "design",
+            "sales",
+            "ops",
+            "legal",
+            "people",
+            "Plan”. Alpha",
+        ];
+        let whom = json!({
+            "email": "bob@example.test", "role": "group_admin", "groups": groups,
+        });
+        let rooms = [Some("Launch".to_owned()), None];
+        let (card, _) = invites("Otto", Some("Alpha"), &whom, &rooms);
+        let says = "They also come into the group “board”, the group “design”, the group “sales”, \
+                    the group “ops”, the group “legal”, the group “people”, the group “Plan. \
+                    Alpha”, the room “Launch” and a room that you are not in, and read what is \
+                    shared and said there.";
+        assert!(card.context.en.ends_with(says), "{}", card.context.en);
+        let first = "They come as an administrator of the groups that they come into.";
+        assert!(card.context.en.starts_with(first), "{}", card.context.en);
+        assert_eq!(card.params["groups"].as_array().unwrap().len(), 7);
+        assert_eq!(card.params["rooms"], json!(["Launch", ""]));
+
+        let whom = json!({ "email": "bob@example.test" });
+        let (card, _) = invites("Otto", Some("Alpha"), &whom, &[None, None]);
+        let says = "De blir også med i 2 rom som du ikke er med i, og leser det som blir delt og \
+                    sagt der.";
+        assert!(card.context.nb.ends_with(says), "{}", card.context.nb);
     }
 }

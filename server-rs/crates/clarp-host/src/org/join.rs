@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use super::members::{DEVICE_KIND, DeviceSession, Joined, Membership, Orgs, now_ms, valid_org_id};
+use super::routes::names;
 use super::server::{OnBehalf, OrgRefusal, Server};
 
 /// What this computer calls itself there unless it is told otherwise: its own name often holds
@@ -375,9 +376,16 @@ pub(super) fn invitation(asked: &Map<String, Value>) -> Result<Value, OrgRefusal
         "email": email,
         "display_name": name.unwrap_or_else(|| email.clone()),
     });
-    for key in ["role", "groups", "room_ids", "ttl_seconds"] {
+    for key in ["role", "ttl_seconds"] {
         if let Some(value) = asked.get(key).filter(|value| !value.is_null()) {
             body[key] = value.clone();
+        }
+    }
+    // Whoever says yes to it reads the name of each of these.
+    for key in ["groups", "room_ids"] {
+        let named = names(asked, key)?;
+        if !named.is_empty() {
+            body[key] = json!(named);
         }
     }
     Ok(body)

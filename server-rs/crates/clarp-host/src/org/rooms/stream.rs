@@ -198,11 +198,16 @@ fn looked_at(
     Ok((room, places))
 }
 
-/// A room of this member's, as its server lists it.
-pub(super) fn room(server: &Server, room_id: &str) -> Result<Option<Value>, OrgRefusal> {
+/// The rooms of this member, as its server lists them.
+pub(super) fn rooms(server: &Server) -> Result<Vec<Value>, OrgRefusal> {
     let said = server.get("/v1/rooms")?;
-    let rooms = said["rooms"].as_array().cloned().unwrap_or_default();
-    Ok(rooms.into_iter().find(|room| room["room_id"] == room_id))
+    Ok(said["rooms"].as_array().cloned().unwrap_or_default())
+}
+
+/// One of them.
+pub(super) fn room(server: &Server, room_id: &str) -> Result<Option<Value>, OrgRefusal> {
+    let mut rooms = rooms(server)?.into_iter();
+    Ok(rooms.find(|room| room["room_id"] == room_id))
 }
 
 impl Hearing {

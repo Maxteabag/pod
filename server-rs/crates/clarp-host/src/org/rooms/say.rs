@@ -9,7 +9,7 @@ use crate::edge::App;
 use crate::fleet::Member;
 use crate::org::artifacts;
 use crate::org::members::Membership;
-use crate::org::routes::{beside, text};
+use crate::org::routes::{beside, names, text};
 use crate::org::server::OrgRefusal;
 use crate::org::who::Asker;
 
@@ -24,14 +24,6 @@ pub(super) struct Saying {
     answers: String,
     /// A text that goes there with it, as it is published.
     brings: Option<Map<String, Value>>,
-}
-
-fn names(asked: &Map<String, Value>, key: &str) -> Result<Vec<String>, OrgRefusal> {
-    match asked.get(key).filter(|given| !given.is_null()) {
-        None => Ok(Vec::new()),
-        Some(given) => serde_json::from_value(given.clone())
-            .map_err(|_| OrgRefusal::new(400, "invalid_request", format!("{key} is a list."))),
-    }
 }
 
 impl Saying {

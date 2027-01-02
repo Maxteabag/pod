@@ -201,6 +201,22 @@ pub(super) fn known(server: &Server, room_id: &str) -> Result<Value, OrgRefusal>
     stream::room(server, room_id)?.ok_or_else(no_such_room)
 }
 
+/// What each of these rooms is called. `None`: this member is not in it. Blocks.
+pub(super) fn called(
+    server: &Server,
+    room_ids: &[String],
+) -> Result<Vec<Option<String>>, OrgRefusal> {
+    if room_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rooms = stream::rooms(server)?;
+    let called = |id: &String| {
+        let room = rooms.iter().find(|room| room["room_id"] == **id)?;
+        room["name"].as_str().map(str::to_owned)
+    };
+    Ok(room_ids.iter().map(called).collect())
+}
+
 impl From<Unavailable> for OrgRefusal {
     fn from(why: Unavailable) -> Self {
         OrgRefusal::new(503, "not_kept", why.0)

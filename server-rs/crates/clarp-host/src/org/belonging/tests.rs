@@ -57,6 +57,16 @@ impl Scene {
         card
     }
 
+    /// What the apps were told of this card, which a phone is told as well.
+    fn notice(&self, card: &Value) -> Value {
+        let (told, _) = self.host.app.hub.subscribe(None);
+        let told = told.iter().map(|event| serde_json::from_str(&event.json));
+        let mut told = told.map(Result::<Value, _>::unwrap);
+        let asked = &card["decision"]["decision_id"];
+        told.find(|event| event["type"] == "user-notification" && event["decision_id"] == *asked)
+            .unwrap()
+    }
+
     fn belongs(&self) -> bool {
         self.host.app.org.knows("org-alpha")
     }
@@ -187,10 +197,7 @@ async fn an_agent_invites_somebody_on_its_owners_word_alone() {
     assert!(said["join_url"].is_null(), "{said}");
     assert_eq!(scene.came("POST", "/v1/invites"), []);
     let card = scene.answers("accepted").await;
-    assert_eq!(
-        card["title"],
-        "Invite “Bob” (bob@example.test) to Organization alpha?"
-    );
+    assert_eq!(card["title"], "Invite “Bob” to Organization alpha?");
     until("the agent to have the invitation", async || {
         scene.host.told(OWN).await.contains("pod://org-join?")
     })
@@ -204,6 +211,51 @@ async fn an_agent_invites_somebody_on_its_owners_word_alone() {
     scene.host.turns_end().await;
     let twice = [by_its_word(), by_its_word()].concat();
     assert_eq!(scene.came("POST", "/v1/invites"), twice);
+}
+
+/// Whoever takes an invitation is in its groups and rooms from then on. The owner reads which these
+/// are where they say yes, and says it there: a notification does not tell how somebody is reached.
+#[tokio::test]
+async fn what_comes_with_an_invitation_the_owner_reads_before_their_yes() {
+    let scene = Scene::joined("belonging-comes-with").await;
+    scene.org.room("room-launch", &["usr-alice"], &[]);
+    let invites = "/orgs/org-alpha/invites";
+    let whom = json!({
+        "email": "bob@example.test", "display_name": "Bob", "groups": ["board"],
+        "room_ids": ["room-launch", "room-elsewhere"],
+    });
+    let (status, said) = scene.asks(OWN, Method::POST, invites, whom.clone()).await;
+    assert_eq!(status, 202, "{said}");
+    let card = scene.answers("accepted").await;
+    let question = "agent-own asks to invite “Bob” (bob@example.test) to Organization alpha.";
+    assert_eq!(card["decision"]["question"], question);
+    let beside = card["decision"]["context"].as_str().unwrap();
+    let into = "the group “board”, the room “launch” and a room that you are not in";
+    assert!(beside.contains(into), "{beside}");
+    let notice = scene.notice(&card);
+    let preview = "agent-own asks to invite “Bob” to Organization alpha.";
+    assert_eq!(notice["preview"], preview);
+    assert!(!notice.to_string().contains("example.test"), "{notice}");
+    assert_eq!(notice["response_type"], "", "{notice}");
+    assert!(notice["options"].is_null(), "{notice}");
+
+    until("the agent to hear of it", async || {
+        let told = scene.host.told(OWN).await;
+        told.contains("into the groups board, into the rooms room-launch, room-elsewhere.")
+    })
+    .await;
+    let mut received = scene.org.received().into_iter();
+    let asked = received.find(|it| it.path == "/v1/invites").unwrap();
+    let asked: Value = serde_json::from_str(&asked.body).unwrap();
+    for into in ["groups", "room_ids"] {
+        assert_eq!(asked[into], whom[into]);
+    }
+
+    // Nobody is asked for what the card could not name.
+    let whom = json!({ "email": "bob@example.test", "groups": "board" });
+    let (status, why) = scene.asks(OWN, Method::POST, invites, whom).await;
+    assert_eq!((status, &why["error"]), (400, &json!("invalid_request")));
+    assert_eq!(scene.cards(), Vec::<Value>::new());
 }
 
 /// An app that an agent uses may not say which one that is. The organization is then told of none,
