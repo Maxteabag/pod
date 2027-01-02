@@ -17,7 +17,8 @@ use crate::fleet::Member;
 use crate::org::ask::tell;
 
 const WAITS: &str = "Your user was asked on a card. No link is made until they say yes. This \
-    computer makes it then and tells you: do not ask again. You find it with `links` too.";
+    computer makes it then and tells you: do not ask again, and go on with your other work. You \
+    find it with `links` too.";
 
 /// What an agent asks for.
 pub(super) struct Asking {

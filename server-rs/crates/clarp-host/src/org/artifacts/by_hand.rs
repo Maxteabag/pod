@@ -28,7 +28,7 @@ use crate::org::who::{Asker, Wants};
 /// `POST /artifacts/<id>/share-to-org` `{org_id, auto_push, scope, scope_role, members,
 /// source_room_id}`: shares an artifact with an organization. One that is shared there already is
 /// brought up to date. What came to its owner by a link an agent hands on only where they wrote to
-/// it in this turn, and otherwise asks them on a card.
+/// it in this turn, while that runs, and otherwise asks them on a card.
 pub(crate) async fn share(
     app: &App,
     asker: &Asker,

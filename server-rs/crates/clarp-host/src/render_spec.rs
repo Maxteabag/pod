@@ -527,12 +527,13 @@ fn checked(app: &App, member: &Member, asked: &Publish) -> Result<(), Refused> {
 
 /// `POST /artifacts/<id>/submit` to a render spec: the receipt (`render_spec_store.submit`).
 /// `form` is the spec, also one that was thrown away, and `holder` the agent that has it.
+/// `by_a_tool`: an agent's tool sends the answers.
 pub(crate) async fn submit(
     app: &App,
-    holder: &Member,
-    form: &Artifact,
+    (holder, form): (&Member, &Artifact),
     data: &J,
     capable: Access,
+    by_a_tool: bool,
 ) -> Result<Value, ApiError> {
     let catalog = Catalog::embedded_version(version(form));
     let known = catalog.as_ref().map_err(|e| *e);
@@ -582,6 +583,7 @@ pub(crate) async fn submit(
         elsewhere: elsewhere.map(Box::new),
         capable,
         hold_ms,
+        by_a_tool,
     };
     let done = holder.agent.artifact(want).await?;
     let done = done.map_err(|why| refused(why, Ok(catalog)))?;

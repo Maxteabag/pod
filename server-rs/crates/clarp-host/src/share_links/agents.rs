@@ -1,13 +1,16 @@
 //! Links from an agent's command line: `pod-agent-artifacts link`, `links` and `end-link`.
 //!
 //! A link lets anybody in who has it, and what an agent reads can tell it to make one. So it
-//! makes and ends links only in a turn in which its user wrote to it themselves, and not where a
-//! room, another agent or a schedule began it. There it can ask them for one on a card
-//! ([`super::asking`]). It is given the links it made, and of the others only how they stand.
+//! makes and ends links only in a turn in which its user wrote to it themselves, for as long as
+//! that turn runs, and not where a room, another agent or a schedule began it. There it can ask
+//! them for one on a card ([`super::asking`]). It is given the links it made, and of the others
+//! only how they stand.
 
 use std::sync::Arc;
 
-use clarp_actor::conversation::Which;
+use clarp_actor::conversation::{Versioned, Which};
+use clarp_kernel::conversation::Entry;
+use clarp_kernel::turn_identity::Standing;
 use serde_json::{Value, json};
 
 use super::asking::{self, Asking};
@@ -22,11 +25,13 @@ use crate::library;
 use crate::tools::ToolCall;
 use crate::turn_identity::TURN_ENV;
 
-const NOT_ASKED: &str = "your user did not write to you in this turn, so this is theirs to decide. \
-    To ask them on a card for one link: link ARTIFACT_ID --ask [--to WHOM] with the same options";
+const NOT_ASKED: &str = "this is your user's to decide: a link is made without asking only in a turn \
+    in which they wrote to you, and while it runs. Ask them on a card for one link, and go on with \
+    your other work: link ARTIFACT_ID --ask [--to WHOM] with the same options";
 const UNCHECKED: &str = "No link was made. Whether it goes all the same is your user's to say, on a \
     card: link ARTIFACT_ID --ask with the same options";
-const NOT_ASKED_TO_END: &str = "only your user can ask for this, in a message of their own to you";
+const NOT_ASKED_TO_END: &str = "only your user can ask for this, in a message of their own to you, and \
+    while that turn runs. Tell them which link you would end, and go on with your other work";
 /// So many rows are read at a time to find what a turn was told.
 const ROWS: usize = 200;
 
@@ -40,8 +45,16 @@ async fn caller(app: &App, call: &ToolCall) -> Result<(Arc<Member>, bool), Strin
     whose_turn(app, token).await
 }
 
+/// Whether the user wrote this row themselves. What an agent's tool sent or asked for stands as
+/// theirs where it names no agent, and is none of their words.
+fn wrote(row: &Versioned) -> bool {
+    reading::by_user(row) && matches!(&row.entry, Entry::Message(said) if !said.by_a_tool)
+}
+
 /// The agent or the janitor whose turn shows itself by this, and whether its user wrote to it in
-/// that turn. By the same rule it hands on to an organization what came by a link.
+/// that turn, which still runs. By the same rule it hands on to an organization what came by a
+/// link. Once the turn is over, neither what it left running nor what the agent goes on with by
+/// itself does that on the user's word. One that waits for a tool, a job or a card is not over.
 pub(crate) async fn whose_turn(
     app: &App,
     token: Option<&str>,
@@ -57,13 +70,16 @@ pub(crate) async fn whose_turn(
     let member = member.cloned();
     let member = member.ok_or("this agent is not here any more")?;
     let agent = member.agent.clone();
+    if agent.standing(turn).await.map_err(|why| why.0)? != Standing::Live {
+        return Ok((member, false));
+    }
     let mut page = agent.tail(ROWS, Which::All).await;
     loop {
         let read = page.map_err(|why| why.0)?;
         let of_it = |number: Option<u64>| number == Some(turn);
         let asked = read.entries.iter().any(|row| {
             let into = row.read_into.as_ref().map(|into| into.turn);
-            reading::by_user(row) && (of_it(row.turn_number) || of_it(into))
+            wrote(row) && (of_it(row.turn_number) || of_it(into))
         });
         let older = read.entries.iter().any(|row| {
             let number = row.turn_number;

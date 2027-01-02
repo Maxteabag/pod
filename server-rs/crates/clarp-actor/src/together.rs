@@ -54,6 +54,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         speak,
         text_chat,
         in_person,
+        by_a_tool,
         unheard,
         call,
         voice_call,
@@ -77,6 +78,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         && !speak
         && !text_chat
         && !in_person
+        && !by_a_tool
         && !unheard
         && call.is_none()
         && voice_call.is_none()

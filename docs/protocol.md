@@ -4743,9 +4743,10 @@ organization](#an-artifact-that-an-organization-has-too-org_artifact_share-org_a
 artifact of an agent's here. From then on it is kept together with what others there make of it, and is found
 by either of its ids (contract 383). An HTML page cannot yet: it is `409 not_shareable`, for the user and for
 every agent, and goes on by a link. An agent hands on what came only where it may make a link of it: in a turn
-in which its user wrote to it. In any other the same request puts a card (`asked`, with `said.key`
-`org.ask.share`) that says what it is, from whom it says that it is, with whom it is to be shared and what
-they may do with it. The user's own yes, and nobody's on their behalf, has the Host share it with those once.
+in which its user wrote to it, while that turn runs. Everywhere else the same request puts a card (`asked`,
+with `said.key` `org.ask.share`) that says what it is, from whom it says that it is, with whom it is to be
+shared and what they may do with it. The user's own yes, and nobody's on their behalf, has the Host share it
+with those once.
 There it asks for people, for a group or for everybody, and not for a chat (`400 invalid_request`).
 
 An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
@@ -4753,8 +4754,10 @@ of the sender's in `framed`. So is what its commands find, and a file that came 
 history of what was played gives it no titles of them. What the Host itself answers, where an agent shares one
 with an organization, sends it, ends that or throws it away, stands beside the frame as for any other
 artifact. It makes and ends links only in a turn in which its
-user wrote to it. In any other it can ask for one: `pod-agent-artifacts link ID --ask [--to WHOM]` puts an
-ordinary decision card that says what, for whom and for how long. The user's own yes, and nobody's on their
+user wrote to it, for as long as that turn runs, also while it waits for a tool, a job or a card. What an
+agent's tool sent or asked for is not the user's word here, whether or not it says in whose turn. In every
+other turn, and once that one is over, it can ask for a link: `pod-agent-artifacts link ID --ask [--to WHOM]`
+puts an ordinary decision card that says what, for whom and for how long. The user's own yes, and nobody's on their
 behalf, has the Host make that one link once, for the time it names from the yes on. Where the artifact was
 changed after the card was made, no link is made. The agent is told either in a
 [note of the Host's](#cards-in-the-hosts-own-words-host_words-rust-host-contract-357) that its user is not
@@ -6109,7 +6112,8 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
   chat between two people. Left out, it is `private` where `members` (`[{user_id, role}]`) are named, the
   chat where `source_room_id` is one between two people, and `org` otherwise. `scope_role` is what the
   others may do, `view` or `edit`. What came here [by a link](#sharing-with-a-link-share_links) an agent
-  shares for the first time only in a turn in which its user wrote to it, and else asks them on a card. All of
+  shares for the first time only in a turn in which its user wrote to it, while that turn runs, and else asks
+  them on a card. All of
   it goes along: its kind, its payload, `version_label`, and every file the payload names, at any depth. It
   answers `{ok, artifact_id, org_sync, sent, taken_out, note?}`. What its owner shared in person, or is
   ending, no agent changes by this: other readers are `409 already_shared`, also while it is on its way

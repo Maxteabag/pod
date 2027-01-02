@@ -232,6 +232,7 @@ mod tests {
             answers: None,
             hold_until: None,
             reopen_status: None,
+            by_a_tool: false,
         });
         let cards = change(&mut book, sent, 20);
         assert_eq!(cards.len(), 1);

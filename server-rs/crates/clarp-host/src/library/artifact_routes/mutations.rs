@@ -262,9 +262,9 @@ pub(in crate::library) async fn post_artifact(
     }
     let capable = render_spec::capable(&app, &headers);
     if let Some(artifact_id) = rest.trim_matches('/').strip_suffix("/submit") {
-        return Ok(Json(
-            submit(&app, artifact_id.trim_matches('/'), &body, capable).await?,
-        ));
+        let by_a_tool = principal.is_agent_request(&headers);
+        let id = artifact_id.trim_matches('/');
+        return Ok(Json(submit(&app, id, &body, capable, by_a_tool).await?));
     }
     let writer = Writer::of(&principal, &headers);
     // A render spec is revised as a whole, from the body as the Python Host reads it.
@@ -283,12 +283,14 @@ pub(in crate::library) async fn post_artifact(
 }
 
 /// `POST /artifacts/<id>/submit`: a user sends answers to a form. Answered with a receipt;
-/// the same answers under the same id are answered with the same.
+/// the same answers under the same id are answered with the same. `by_a_tool`: an agent's tool
+/// sends them.
 pub(in crate::library) async fn submit(
     app: &App,
     artifact_id: &str,
     body: &[u8],
     capable: render_spec::Access,
+    by_a_tool: bool,
 ) -> Result<Value, ApiError> {
     // Answers to a render spec are read as the Python Host reads them.
     let spec = {
@@ -310,7 +312,7 @@ pub(in crate::library) async fn submit(
         let Some(data @ J::Object(_)) = render_spec::body(body) else {
             return Err(refused(StatusCode::BAD_REQUEST, "JSON object required"));
         };
-        return render_spec::submit(app, &member, &form, &data, capable).await;
+        return render_spec::submit(app, (&member, &form), &data, capable, by_a_tool).await;
     }
     let Ok(Value::Object(data)) = serde_json::from_slice(body) else {
         return Err(refused(StatusCode::BAD_REQUEST, "JSON object required"));
@@ -349,6 +351,7 @@ pub(in crate::library) async fn submit(
     let want = Want::Submit {
         artifact_id: artifact_id.to_string(),
         sent: Box::new(sent),
+        by_a_tool,
     };
     let done = change_form(app, member, artifact_id, want)
         .await?

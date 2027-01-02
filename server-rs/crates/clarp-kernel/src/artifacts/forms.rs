@@ -89,6 +89,21 @@ pub struct Submission {
     /// The status the form had before these answers closed it, for an undo to open it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reopen_status: Option<String>,
+    /// An agent's tool sent them, and not the form's user.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_a_tool: bool,
+}
+
+/// What a form's agent is told of answers to it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Told {
+    /// The form as it is after.
+    pub form: Artifact,
+    pub prompt: String,
+    /// Whether the agent's reply is to be spoken.
+    pub synthesize_audio: bool,
+    /// An agent's tool sent them ([`Submission::by_a_tool`]).
+    pub by_a_tool: bool,
 }
 
 impl Submission {
@@ -323,6 +338,7 @@ impl ArtifactBook {
             answers: None,
             hold_until: (sent.hold_ms > 0).then_some(now + sent.hold_ms),
             reopen_status: None,
+            by_a_tool: false,
         };
         let receipt = submission.receipt(artifact_id);
         let mut form = form.clone();
@@ -419,14 +435,8 @@ impl ArtifactBook {
         Ok(Taken::Back { form, queued })
     }
 
-    /// A submission is told to its agent: the form as it is after, and what the agent is
-    /// told. `None` when it is not there or was told before.
-    pub fn told(
-        &self,
-        artifact_id: &str,
-        submission_id: &str,
-        now: i64,
-    ) -> Option<(Artifact, String, bool)> {
+    /// A submission is told to its agent. `None` when it is not there or was told before.
+    pub fn told(&self, artifact_id: &str, submission_id: &str, now: i64) -> Option<Told> {
         let mut form = self.any(artifact_id)?.clone();
         let submission = form
             .submissions
@@ -437,7 +447,12 @@ impl ArtifactBook {
         }
         let prompt = submission.prompt.take()?;
         submission.delivered_at = Some(now);
-        let audio = submission.synthesize_audio;
-        Some((form, prompt, audio))
+        let (synthesize_audio, by_a_tool) = (submission.synthesize_audio, submission.by_a_tool);
+        Some(Told {
+            form,
+            prompt,
+            synthesize_audio,
+            by_a_tool,
+        })
     }
 }

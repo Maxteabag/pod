@@ -657,6 +657,7 @@ pub(super) async fn agent_diff_comments(
         trace_id: Some(ids::hex(8)),
         sender: None,
         client: None,
+        by_a_tool: by.is_agent(),
         lockdown_gate,
         ..Message::default()
     };

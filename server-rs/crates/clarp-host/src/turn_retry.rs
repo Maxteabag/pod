@@ -52,6 +52,9 @@ struct Planned {
     /// The user wrote it in person, and asked for this try so.
     #[serde(default)]
     in_person: bool,
+    /// An agent's tool wrote it or asked for this try.
+    #[serde(default)]
+    by_a_tool: bool,
 }
 
 /// When the next planned try is due, as the runner knows it without reading the store.
@@ -196,6 +199,7 @@ async fn retry(
     }
     let own_app = crate::voice::thinker::own_app(&app, &principal, &headers);
     let in_person = message.in_person && own_app.is_some();
+    let by_a_tool = message.by_a_tool || principal.is_agent_request(&headers);
     let now = app.clock.now_ms();
     if at_ms.is_some_and(|at| at > now + FURTHEST_MS) {
         return bad("at_ms is more than a week ahead");
@@ -207,6 +211,7 @@ async fn retry(
             text: message.text.clone(),
             at_ms,
             in_person,
+            by_a_tool,
         };
         let key = planned_key(&planned.agent_id, &planned.message_id);
         let Ok(stored) = serde_json::to_vec(&planned) else {
@@ -246,7 +251,8 @@ async fn retry(
         &app,
         &member.record.session,
         &member.record.agent_id,
-        (&message.id, &message.text, in_person),
+        (&message.id, &message.text),
+        (in_person, by_a_tool),
     )
     .await
     {
@@ -261,12 +267,13 @@ async fn retry(
 
 /// The user's words, sent to the agent again as a new message of theirs. It waits behind a
 /// turn that runs (the compaction asked for just before, say). `in_person`: they wrote them so,
-/// and asked for this so.
+/// and asked for this so. `by_a_tool`: an agent's tool had a part in it.
 async fn send_again(
     app: &App,
     session: &str,
     agent_id: &str,
-    (message_id, text, in_person): (&str, &str, bool),
+    (message_id, text): (&str, &str),
+    (in_person, by_a_tool): (bool, bool),
 ) -> Result<(), ApiError> {
     let request = SendRequest {
         session: session.to_string(),
@@ -280,7 +287,7 @@ async fn send_again(
         client: Some("turn-retry".to_string()),
         ..SendRequest::default()
     };
-    let sent = crate::edge::send_again(app, request, in_person).await;
+    let sent = crate::edge::send_again(app, request, (in_person, by_a_tool)).await;
     sent.map(|_| ())
 }
 
@@ -359,7 +366,8 @@ pub async fn run_due(app: &App) {
             app,
             &member.record.session,
             &planned.agent_id,
-            (&planned.message_id, &planned.text, planned.in_person),
+            (&planned.message_id, &planned.text),
+            (planned.in_person, planned.by_a_tool),
         )
         .await
         {
@@ -418,6 +426,7 @@ mod tests {
                 text: "again".into(),
                 at_ms,
                 in_person: false,
+                by_a_tool: false,
             })
             .unwrap()
         };

@@ -1,9 +1,9 @@
 //! What somebody sent the owner by a link, and an agent would share with an organization.
 //!
 //! It is somebody else's, and what an agent reads can tell it to hand that on. So it does that by
-//! itself only where it could make a link as well: in a turn in which its owner wrote to it. In
-//! every other turn it asks them on a card, which says who would read it there and from whom it
-//! came. What the agents of this computer made is shared as before.
+//! itself only where it could make a link as well: in a turn in which its owner wrote to it, and
+//! while that turn runs. Everywhere else it asks them on a card, which says who would read it there
+//! and from whom it came. What the agents of this computer made is shared as before.
 
 use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 use clarp_org::{LinkState as State, OrgLink};
@@ -22,8 +22,8 @@ use crate::org::says;
 use crate::org::server::{OrgRefusal, Server};
 
 /// What the agent is told of why this is a card.
-const WHY: &str = "This came to your owner by a link from somebody else, and your owner did not \
-                   write to you in this turn.";
+const WHY: &str = "This came to your owner by a link from somebody else. You hand it on without \
+                   asking only in a turn in which your owner wrote to you, and while it runs.";
 
 /// Whether this wish has somebody read there what came by a link, whom nobody had said that of yet.
 pub(super) fn is_so(shared: &Shared, wish: &Wish) -> bool {
@@ -90,7 +90,7 @@ pub(super) async fn asks(
         "artifact_id": id,
         "org_sync": shared.link().as_ref().map_or(Value::Null, OrgLink::told),
         "asked": asked,
-        "note": format!("{WHY} {WAITS}"),
+        "note": format!("{WHY} {WAITS} Go on with your other work."),
     }))
 }
 

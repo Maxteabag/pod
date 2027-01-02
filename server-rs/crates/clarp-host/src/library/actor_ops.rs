@@ -104,21 +104,21 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
     // message for an agent that is busy: it waits its turn in the queue, where its user can
     // still take it back, and starts at once when the agent is free.
     for (artifact_id, submission_id) in actor.artifacts().untold_due(now) {
-        let told = actor.artifacts().told(&artifact_id, &submission_id, now);
-        let Some((form, prompt, spoken)) = told else {
+        let Some(told) = actor.artifacts().told(&artifact_id, &submission_id, now) else {
             continue;
         };
         let message = Message {
             id: clarp_kernel::artifacts::forms::answer_row_id(&submission_id),
-            speak: spoken,
-            text: prompt,
+            speak: told.synthesize_audio,
+            text: told.prompt,
             origin: Origin::User,
+            by_a_tool: told.by_a_tool,
             trace_id: Some(ids::hex(8)),
             sender: None,
             client: None,
             ..Message::default()
         };
-        let told = [form];
+        let told = [told.form];
         let said = actor.keep_with(
             &kept(&told),
             &message,
@@ -129,6 +129,14 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
         outs.push(said.1);
     }
     Ok(outs)
+}
+
+/// The form with the answers it was just given, which say so where an agent's tool sent them.
+fn answered(mut form: Artifact, by_a_tool: bool) -> Artifact {
+    if let Some(given) = form.submissions.last_mut() {
+        given.by_a_tool = by_a_tool;
+    }
+    form
 }
 
 /// Carries out what is asked of an agent's artifacts. On the agent's own thread. `pages` is
@@ -463,14 +471,18 @@ pub fn carry_out(
             Want::Links { artifact_id, links } => changed(book.linked_to(artifact_id, *links)),
             // Answers that came before under their id are answered as they were: two that
             // were sent at once come here one after the other.
-            Want::Submit { artifact_id, sent } => match book.submission(&sent.submission_id) {
+            Want::Submit {
+                artifact_id,
+                sent,
+                by_a_tool,
+            } => match book.submission(&sent.submission_id) {
                 Some((form, before)) => before.again(&form.artifact_id, sent).map(|said| {
                     receipt = Some(said);
                     (form.clone(), false, None)
                 }),
                 None => book.submitted(artifact_id, sent, now).map(|(form, said)| {
                     receipt = Some(said);
-                    (form, true, None)
+                    (answered(form, *by_a_tool), true, None)
                 }),
             },
             Want::SpecPublish(asked, _) => {
@@ -496,6 +508,7 @@ pub fn carry_out(
                 elsewhere,
                 capable,
                 hold_ms,
+                by_a_tool,
             } => {
                 let elsewhere = elsewhere
                     .as_deref()
@@ -518,6 +531,10 @@ pub fn carry_out(
                     })
                     .map(|(form, said, changed)| {
                         receipt = Some(said);
+                        let form = match changed {
+                            true => answered(form, *by_a_tool),
+                            false => form,
+                        };
                         (form, changed, None)
                     })
             }

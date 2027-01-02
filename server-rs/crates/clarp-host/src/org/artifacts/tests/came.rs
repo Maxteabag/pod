@@ -104,6 +104,7 @@ async fn what_came_by_a_link_is_kept_together_with_what_others_there_make_of_it(
 async fn what_the_host_says_to_an_agent_about_it_is_the_hosts_own_word() {
     let scene = Scene::new("came-words").await;
     let id = scene.receives("One.").await;
+    scene.host.turns_run();
     scene.org.away(true);
     let (waits, _) = scene.told(OWN, &SHARE, &id).await;
     assert_eq!(
@@ -169,11 +170,14 @@ async fn a_page_that_came_by_a_link_is_not_shared_with_an_organization() {
     assert!(scene.org.artifacts().is_empty());
 }
 
-/// Its owner wrote to it in this turn, as where it makes a link.
+/// Its owner wrote to it in this turn, and it is at work on that, as where it makes a link. Once the
+/// turn is over they are asked.
 #[tokio::test]
 async fn an_agent_hands_on_what_came_by_a_link_where_its_owner_wrote_to_it() {
     let scene = Scene::new("came-told").await;
     let id = scene.receives("One.").await;
+    let later = scene.receives("Two.").await;
+    scene.host.turns_run();
     let (shared, _) = scene.told(OWN, &SHARE, &id).await;
     assert_eq!(
         (shared.exit, &shared.out["org_sync"]["state"]),
@@ -181,6 +185,12 @@ async fn an_agent_hands_on_what_came_by_a_link_where_its_owner_wrote_to_it() {
         "{shared:?}"
     );
     assert!(shared.out["asked"].is_null() && scene.cards(OWN).is_empty());
+
+    scene.host.turns_end().await;
+    let card = scene.puts_a_card(&SHARE, &later).await;
+    assert_eq!(card["decision"]["said"]["key"], "org.ask.share");
+    assert!(scene.sync_of(&later).await.is_null());
+    assert_eq!(scene.org.artifacts().len(), 1);
 }
 
 /// What it has read by then may have told it to. Its owner is asked who is to read it.
@@ -188,7 +198,13 @@ async fn an_agent_hands_on_what_came_by_a_link_where_its_owner_wrote_to_it() {
 async fn in_a_turn_that_something_else_began_an_agent_asks_first_whether_it_may_hand_it_on() {
     let scene = Scene::new("came-asked").await;
     let id = scene.receives("One.").await;
+    scene.host.turns_run();
     scene.is_woken(OWN).await;
+    let (asked, note) = scene.told(OWN, &SHARE, &id).await;
+    assert!(
+        asked.exit == 0 && note.ends_with("Go on with your other work."),
+        "{asked:?}"
+    );
     let card = scene.puts_a_card(&SHARE, &id).await;
     let said = &card["decision"]["said"];
     let question = "agent-own asks to share “The plan” with Organization alpha, for: everybody in \

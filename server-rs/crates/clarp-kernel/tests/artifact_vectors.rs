@@ -832,9 +832,9 @@ impl Fleet {
                     let form = agent.artifacts.submission(&id);
                     let form = form.map(|(form, _)| form.artifact_id.clone());
                     if let Some(form) = form
-                        && let Some((form, _, _)) = agent.artifacts.told(&form, &id, now)
+                        && let Some(told) = agent.artifacts.told(&form, &id, now)
                     {
-                        agent.keep(&form, now);
+                        agent.keep(&told.form, now);
                     }
                 }
                 Ok(Value::Null)

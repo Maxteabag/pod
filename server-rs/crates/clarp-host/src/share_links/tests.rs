@@ -21,6 +21,7 @@ use crate::edge::App;
 use crate::org::testing::{Host, done, photo, settled, until};
 
 mod server;
+mod whose_word;
 
 const AGENT: &str = "agent-alice";
 const SECRET: &str = "canary-in-the-text";
@@ -647,11 +648,13 @@ async fn an_agent_neither_makes_nor_opens_a_link_by_these_routes() {
     }
 }
 
-/// An agent makes a link where its user wrote to it, and not where the Host or another began.
+/// An agent makes a link where its user wrote to it and while it is at work on that, and not where
+/// the Host or another began.
 #[tokio::test]
 async fn an_agent_makes_a_link_only_where_its_user_wrote_to_it() {
     let scene = Scene::new("links-command").await;
     let (alice, id) = (&scene.alice, scene.artifact.as_str());
+    alice.turns_run();
     let words = ["link", id, "--expires", "2h", "--one-person"];
     let tool = "pod-agent-artifacts";
     let made = alice.tool(AGENT, tool, &words).await;
@@ -689,6 +692,19 @@ async fn an_agent_makes_a_link_only_where_its_user_wrote_to_it() {
     ];
     let refused = alice.tool("agent-other", tool, &ends).await;
     assert!(refused.err.contains("only your user"), "{refused:?}");
+    // The turn that its user began is over.
+    alice.turns_end().await;
+    for (words, hint) in [
+        (&["link", id][..], "link ARTIFACT_ID --ask"),
+        (&ends[..], "only your user"),
+    ] {
+        let refused = alice.tool(AGENT, tool, words).await;
+        assert!(
+            refused.exit != 0 && refused.err.contains(hint),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(scene.links().await["links"].as_array().unwrap().len(), 2);
 }
 
 /// An agent in a turn that its user did not begin, and what it may do there.
@@ -1158,7 +1174,9 @@ async fn an_agent_asks_its_user_whether_an_unchecked_photo_may_go() {
     let scene = &night.scene;
     let id = with_a_raw_photo(&scene.alice).await;
     let tool = "pod-agent-artifacts";
+    scene.alice.turns_run();
     let refused = scene.alice.tool(AGENT, tool, &["link", &id]).await;
+    scene.alice.turns_end().await;
     assert_ne!(refused.exit, 0);
     for words in ["could not be checked", "link ARTIFACT_ID --ask"] {
         assert!(refused.err.contains(words), "{refused:?}");

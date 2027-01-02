@@ -499,6 +499,7 @@ impl Desk {
             managed_model: None,
             text_chat: false,
             in_person: false,
+            by_a_tool: false,
             sent_at_ms: None,
             id: filed,
             marked,

@@ -177,10 +177,11 @@ pub(super) async fn made_by(
             && presented == Presented::Header
             && !crate::features::package_control::managed(app));
     made.tools = agent;
+    made.by_a_tool = agent && !matches!(made.turn, Some((_, Some(_))));
     made.caller_device_id = principal.device_id().map(str::to_owned);
     made.own_app = crate::voice::thinker::own_app(app, principal, headers);
     made.in_person = made.own_app.is_some();
-    if agent && !matches!(made.turn, Some((_, Some(_)))) {
+    if made.by_a_tool {
         eprintln!(
             "clarp-host: unattributed agent send to {:?} (sender={:?})",
             request.session, request.sender
@@ -497,14 +498,16 @@ pub(crate) async fn send_own(app: &App, request: SendRequest) -> Result<SendResp
 }
 
 /// A message of the user's sent again at their word (`POST /turn-retry`): the user's send,
-/// from nobody's turn. `in_person`: they wrote it so, and ask for this so.
+/// from nobody's turn. `in_person`: they wrote it so, and ask for this so. `by_a_tool`: an
+/// agent's tool had a part in it.
 pub(crate) async fn send_again(
     app: &App,
     request: SendRequest,
-    in_person: bool,
+    (in_person, by_a_tool): (bool, bool),
 ) -> Result<SendResponse, ApiError> {
     let made = crate::coordination::Made {
         in_person,
+        by_a_tool,
         ..Default::default()
     };
     send_as(app, request, false, None, &made, None).await

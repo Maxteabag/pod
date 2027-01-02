@@ -337,9 +337,44 @@ impl Host {
         call
     }
 
+    /// The turns that begin from now on run until [`Self::turns_end`]: whoever asks in one that its
+    /// user wrote to it in is working on their word.
+    pub(crate) fn turns_run(&self) {
+        self.place.turns_run();
+    }
+
+    /// The turns that run come to their end.
+    pub(crate) async fn turns_end(&self) {
+        self.place.turns_end();
+        let turns: Vec<_> = self.turns.lock().await.values().cloned().collect();
+        for (agent_id, token) in turns {
+            let claim = clarp_kernel::turn_identity::read(&KEY, &token).unwrap();
+            let directory = self.app.fleet.directory();
+            if let Some(member) = directory.by_id(&agent_id) {
+                Self::comes_to(member, claim.turn, false).await;
+            }
+        }
+    }
+
+    /// Has what this agent asks from now on come from the turn that this message of its chat began.
+    pub(crate) async fn works_on(&self, session: &str, message_id: &str) {
+        let member = self.app.member(session).unwrap();
+        let number = async || {
+            let row = member.agent.row(message_id.to_owned()).await.unwrap();
+            row.and_then(|row| row.turn_number)
+        };
+        until("the turn of the message", async || number().await.is_some()).await;
+        let turn = number().await.unwrap();
+        Self::comes_to(&member, turn, self.place.do_turns_run()).await;
+        let agent_id = member.record.agent_id.clone();
+        let token = make(&KEY, &agent_id, turn);
+        let mut turns = self.turns.lock().await;
+        turns.insert(session.to_string(), (agent_id, token));
+    }
+
     /// The token of a turn of this agent's. That turn is over at once, since there is no tool here
-    /// that would run it; for some days its token still says whose it was.
-    async fn turn_of(&self, session: &str) -> String {
+    /// that would run it ([`Self::turns_run`]); for some days its token still says whose it was.
+    pub(crate) async fn turn_of(&self, session: &str) -> String {
         let mut turns = self.turns.lock().await;
         let member = self.app.member(session);
         // Another agent may have the session since.
@@ -355,31 +390,41 @@ impl Host {
             text: "Begin.".to_string(),
             ..Message::default()
         };
-        let (agent_id, token) = Self::turn_begun_by(&member, message).await;
+        let (agent_id, token) = self.turn_begun_by(&member, message).await;
         turns.insert(session.to_string(), (agent_id, token.clone()));
         token
     }
 
     /// Has what this agent asks from now on come from a turn that this message began.
     pub(crate) async fn began(&self, session: &str, member: &Member, message: Message) {
-        let turn = Self::turn_begun_by(member, message).await;
+        let turn = self.turn_begun_by(member, message).await;
         self.turns.lock().await.insert(session.to_string(), turn);
     }
 
     /// The agent's id, and the token of the turn.
-    async fn turn_begun_by(member: &Member, message: Message) -> (String, String) {
+    async fn turn_begun_by(&self, member: &Member, message: Message) -> (String, String) {
         let sent = member.agent.send(message, Admission::Queue).await.unwrap();
         let turn = sent.turn.unwrap().0;
-        until("the turn to be over", async || {
-            matches!(
-                member.agent.standing(turn).await,
-                Ok(Standing::Ended { .. })
-            )
-        })
-        .await;
+        Self::comes_to(member, turn, self.place.do_turns_run()).await;
         let agent_id = member.record.agent_id.clone();
         let token = make(&KEY, &agent_id, turn);
         (agent_id, token)
+    }
+
+    /// Waits until this turn runs, or is over.
+    async fn comes_to(member: &Member, turn: u64, runs: bool) {
+        let what = match runs {
+            true => "the turn to run",
+            false => "the turn to be over",
+        };
+        until(what, async || {
+            let standing = member.agent.standing(turn).await.unwrap();
+            match runs {
+                true => standing == Standing::Live,
+                false => matches!(standing, Standing::Ended { .. }),
+            }
+        })
+        .await;
     }
 }
 

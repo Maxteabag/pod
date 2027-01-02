@@ -604,6 +604,7 @@ impl ArtifactBook {
             answers: Some(answers),
             hold_until: (hold_ms > 0).then_some(now + hold_ms),
             reopen_status: Some(form.status.clone()),
+            by_a_tool: false,
         };
         let receipt = submission.receipt(artifact_id);
         let mut form = form.clone();

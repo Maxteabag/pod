@@ -157,10 +157,11 @@ pub enum Want {
         linked: Box<Linked>,
         texts: Vec<(Page, String)>,
     },
-    /// A user's answers to a form.
+    /// A user's answers to a form. `by_a_tool`: an agent's tool sent them.
     Submit {
         artifact_id: String,
         sent: Box<Sent>,
+        by_a_tool: bool,
     },
     /// A render spec published, or published again as its next revision.
     SpecPublish(Box<Publish>, Author),
@@ -173,6 +174,8 @@ pub enum Want {
         capable: render_spec::Access,
         /// How long the answers are held from the agent, for their user to take them back.
         hold_ms: i64,
+        /// An agent's tool sent them, and not the form's user.
+        by_a_tool: bool,
     },
 }
 

@@ -100,8 +100,9 @@ impl Asker {
         Ok(owners_turn(app, self.1.as_deref()).await?)
     }
 
-    /// The agent or the janitor that asks, and whether its owner wrote to it in this turn: the rule
-    /// by which it makes a link. What somebody else wrote may have been put into such a turn too.
+    /// The agent or the janitor that asks, and whether its owner wrote to it in this turn, which
+    /// still runs: the rule by which it makes a link. What somebody else wrote may have been put
+    /// into such a turn too.
     pub(super) async fn is_written_to(&self, app: &App) -> Result<(Arc<Member>, bool), OrgRefusal> {
         let whose = whose_turn(app, self.1.as_deref()).await;
         whose.map_err(|why| OrgRefusal::new(503, NOT_KEPT, why))
