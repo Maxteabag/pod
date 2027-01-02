@@ -39,10 +39,10 @@ mod agent_moved;
 mod agent_portraits;
 #[path = "host/agent_profile_edit.rs"]
 mod agent_profile_edit;
-#[path = "host/agent_tags.rs"]
-mod agent_tags;
 #[path = "host/agent_read_parity.rs"]
 mod agent_read_parity;
+#[path = "host/agent_tags.rs"]
+mod agent_tags;
 #[path = "host/agent_transit.rs"]
 mod agent_transit;
 #[path = "host/agents_together.rs"]
