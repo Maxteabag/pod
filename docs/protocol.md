@@ -2454,6 +2454,23 @@ twice: a provider the recording reached (it answered, or failed after the audio 
 again with another of its models. A refusal before any audio left (a language set the engine cannot
 take, no key, an unknown model) does not use up its provider, so its next model may still try.
 
+With `transcription_fallbacks` (389), `GET /transcription-providers` and its
+settings writes support `engines`, a comma-separated list in priority order.
+`engine` remains its first entry. When both are sent they must agree. Saving
+the same `engine` alone preserves the list, changing it alone replaces it.
+Clients may supply `expected_engines` with a list edit. A stale list returns 409. Where a remedy is known, the model row includes a fixed HTTPS `problem_url`.
+An explicit agent list, call policy, device request, managed route or
+long-form override retains its own scope. A Janitor still receives only
+the chosen cloud engine and eligible local alternatives.
+
+After personal cloud transcription fails, a ready local worker able to
+hear the configured languages may hear the upload once. The answer then
+has `stt.local_fallback: true`, `stt.effective_engine` and `stt.backup_for`.
+The optional `last_problem` on each cloud model is a short error code
+from a real request since startup. A successful request clears it.
+`provider_quota_exceeded` indicates a billing refusal, while
+`provider_rate_limited` is temporary. No provider probe is needed.
+
 A storage failure does not prevent transcription. The Host returns the
 words even when it cannot save the clip or cache the answer for replay.
 If transcription also fails and no copy was kept, the failure includes

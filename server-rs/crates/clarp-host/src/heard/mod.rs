@@ -28,6 +28,7 @@ pub(crate) mod inventory;
 pub(crate) mod live;
 mod managed;
 mod port;
+mod problems;
 mod routes;
 mod staging;
 mod variants;
@@ -79,6 +80,7 @@ pub struct Ears {
     inventory: inventory::Inventory,
     variants: variants::Variants,
     settings_lock: tokio::sync::Mutex<()>,
+    problems: problems::Problems,
     /// ElevenLabs Scribe v2 and v3, which are there when their key is.
     scribe: Arc<dyn Listener>,
     scribe_v3: Arc<dyn Listener>,
@@ -127,11 +129,24 @@ use errors::{AttemptError, DisabledReason, deaf, disabled_response, engine_failu
 
 /// The upload's ordinary order and the Host choice retained if a language set is refused.
 struct ChatPlan {
+    explicit_model: bool,
     order: heard::Plan,
     selected: String,
 }
 
+const ENGINE_ORDER: &str = "transcription.engines";
+
 impl Ears {
+    fn defaults(&self, directory: &Directory) -> Vec<String> {
+        let primary = self.default_engine(directory);
+        let list = languages::engines(directory.setting(ENGINE_ORDER).unwrap_or(""));
+        if list.first() == Some(&primary) {
+            list
+        } else {
+            vec![primary]
+        }
+    }
+
     pub(crate) fn ready(&self) -> bool {
         self.own.as_ref().is_some_and(|(engine, _)| engine.ready())
     }
@@ -257,6 +272,7 @@ impl Ears {
             workspace: Default::default(),
             curated: Default::default(),
             settings_lock: Default::default(),
+            problems: Default::default(),
             scribe: scribe("scribe_v2"),
             scribe_v3: scribe("scribe_v3"),
             openrouter,
@@ -400,8 +416,21 @@ impl Ears {
         let stands_in =
             heard::wants_cloud_engine(requested, own, false) && self.stands_in(&selected);
         let cloud = if stands_in { &selected } else { "" };
-        let order = heard::plan(requested, own, cloud, long_model, false);
-        ChatPlan { order, selected }
+        let mut order = heard::plan(requested, own, cloud, long_model, false);
+        // An explicitly requested engine and a long-form override each
+        // have their own scope. Neither authorizes a new cloud route.
+        if own.is_empty()
+            && requested.is_empty()
+            && long_model.is_empty()
+            && (order.model == selected || (order.model.is_empty() && selected == "local"))
+        {
+            order.fallbacks = self.defaults(directory).into_iter().skip(1).collect();
+        }
+        ChatPlan {
+            explicit_model: !requested.is_empty() && own.is_empty(),
+            order,
+            selected,
+        }
     }
 
     fn stands_in(&self, model: &str) -> bool {
@@ -519,6 +548,9 @@ impl Ears {
         } else {
             None
         };
+        let credential = chosen
+            .provider
+            .map(|provider| self.credential_stamp(provider, model));
         let (engine, listen_for) = (chosen.engine, listen_for.to_string());
         let (audio, kind) = (clip.0.clone(), clip.1.to_string());
         let mut captured = std::mem::take(observed);
@@ -547,7 +579,11 @@ impl Ears {
         .await;
         let (result, captured) = said.map_err(|why| engine_failure(Failure::Failed, why))?;
         *observed = captured;
-        result.map_err(|error| deaf(error, model))
+        let result = result.map_err(|error| deaf(error, model));
+        if let Some(stamp) = credential {
+            self.problems.record(model, stamp, result.as_ref().err());
+        }
+        result
     }
 
     /// The one who may answer this job now. A job without a name is nobody's twice.

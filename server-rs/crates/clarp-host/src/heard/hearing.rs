@@ -120,6 +120,103 @@ fn tier_label(tier: clarp_heard::ReadinessTier) -> &'static str {
     }
 }
 
+pub(crate) async fn settings(app: &App, args: &[String]) -> ToolAnswer {
+    let options = [
+        "--engines",
+        "--call-engines",
+        "--call-languages",
+        "--language",
+    ];
+    let actions = ["--add", "--move", "--remove", "--problem"];
+    let mut all = options.to_vec();
+    all.extend(actions);
+    all.push("--to");
+    let parsed = match parse(args, &all, &[], &[]) {
+        Ok(parsed) if parsed.positional.is_empty() => parsed,
+        Ok(_) => return ToolAnswer::said(2, "unexpected transcription settings argument"),
+        Err(why) => return ToolAnswer::said(2, why),
+    };
+    let mut change = Map::new();
+    for name in options {
+        if let Some(value) = parsed.option(name) {
+            change.insert(name[2..].replace('-', "_"), json!(value));
+        }
+    }
+    let selected: Vec<_> = actions
+        .into_iter()
+        .filter_map(|op| parsed.option(op).map(|id| (op, id)))
+        .collect();
+    if selected.len() > 1
+        || (!selected.is_empty() && !change.is_empty())
+        || (parsed.option("--move").is_some() != parsed.option("--to").is_some())
+    {
+        return ToolAnswer::said(
+            2,
+            "Choose a single action. Use --move ENGINE --to POSITION.",
+        );
+    }
+    if let Some(&(action, id)) = selected.first() {
+        let current = super::routes::status_value(app);
+        if action == "--problem" {
+            let row = current["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|r| r["id"] == id);
+            return match row {
+                Some(r)=>ToolAnswer::printed(0,json!({"id":id,"last_problem":r["last_problem"],"problem_url":r["problem_url"]}).to_string()),
+                None=>ToolAnswer::said(1,"Unknown engine"),
+            };
+        }
+        let mut order = languages::engines(current["engines"].as_str().unwrap_or(""));
+        let existing = order.iter().position(|v| v == id);
+        match (action, existing) {
+            ("--add", None) if !id.contains(',') && !id.trim().is_empty() => {
+                order.push(id.to_string())
+            }
+            ("--move", Some(index)) => {
+                let Some(position) = parsed
+                    .option("--to")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|i| (1..=order.len()).contains(i))
+                else {
+                    return ToolAnswer::said(2, "Use a position from 1 to the length of the list");
+                };
+                let item = order.remove(index);
+                order.insert(position - 1, item);
+            }
+            ("--remove", Some(index)) if order.len() > 1 => {
+                order.remove(index);
+            }
+            ("--add", _) => return ToolAnswer::said(1, "Choose one engine outside the list"),
+            ("--remove", Some(_)) => return ToolAnswer::said(1, "Keep at least one engine"),
+            _ => return ToolAnswer::said(1, "Engine is not in the list"),
+        }
+        change.insert("expected_engines".into(), current["engines"].clone());
+        change.insert("engines".into(), json!(order.join(",")));
+    }
+    let status = if change.is_empty() {
+        super::routes::status_value(app)
+    } else {
+        match super::routes::set_providers_map(app, change).await {
+            Ok(s) => s,
+            Err(e) => return ToolAnswer::said(1, e.message()),
+        }
+    };
+    let view: Map<String, Value> = [
+        "engine",
+        "engines",
+        "language",
+        "call_engines",
+        "call_languages",
+        "models",
+    ]
+    .into_iter()
+    .map(|k| (k.into(), status[k].clone()))
+    .collect();
+    ToolAnswer::printed(0, Value::Object(view).to_string())
+}
+
 pub(crate) async fn agent(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     let valued = ["--session", "--language", "--engines"];
     let parsed = match parse(args, &valued, &[], &[]) {

@@ -839,11 +839,13 @@ fn the_host_lists_transcription_with_its_reference_contract() {
         info["contract"]["features"]["transcription_openrouter"],
         302
     );
-    assert_eq!(listed.len(), 11);
+    assert_eq!(info["contract"]["features"]["transcription_fallbacks"], 389);
+    assert_eq!(listed.len(), 12);
     let later = [
         "transcription_gemini",
         "transcription_scribe_v3",
         "transcription_openrouter",
+        "transcription_fallbacks",
     ];
     listed.retain(|name| !later.contains(&name.as_str()));
     expected.sort();

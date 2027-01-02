@@ -32,6 +32,23 @@ pub(super) enum AttemptError {
 }
 
 impl AttemptError {
+    pub(super) fn problem(&self) -> &'static str {
+        if let Self::Failed {
+            kind: Failure::Failed,
+            detail: Some(detail),
+        } = self
+            && let Some(class) = classify_failure_detail(detail, "transcription failed")
+        {
+            if class.error_code == "provider_quota_exceeded"
+                && class.status != StatusCode::PAYMENT_REQUIRED
+            {
+                return "provider_rate_limited";
+            }
+            return class.error_code;
+        }
+        "transcription_failed"
+    }
+
     pub(super) fn word(&self) -> &'static str {
         match self {
             Self::LanguageSet => Failure::Failed.client_words().1,

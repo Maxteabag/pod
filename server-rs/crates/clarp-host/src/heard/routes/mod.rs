@@ -7,6 +7,7 @@ pub(crate) use recording::{
     JanitorTranscript, RecordingUpload, split_for_janitor, transcribe_for_janitor,
 };
 mod upload;
+pub(super) use attempt::ready_local;
 use attempt::{chat_attempt, hear_chat, local_language_support};
 
 pub(super) fn refuse(status: StatusCode, why: impl Into<String>) -> Told {
@@ -375,9 +376,11 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         )
         .await
         .map_err(failed)?;
-        let report = (recorded_for.is_some_and(|m| m.record.is_janitor)
-            || result.fallback.is_some())
-        .then(|| {
+        let local_backup = result.backup_for.is_some()
+            && !heard::is_cloud(&result.engine)
+            && !written_down
+            && result.fallback.is_none();
+        let report = (written_down || result.fallback.is_some() || local_backup).then(|| {
             json!({
                 "effective_engine":result.engine,
                 "backup_for":result.backup_for,
@@ -385,6 +388,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
                 "timed_segments":result.times
             })
         });
+        let mut report = report;
+        if local_backup && let Some(r) = &mut report {
+            r["local_fallback"] = json!(true);
+        }
         (result.said, report, id, result.fallback)
     };
     let model_used = engine_fallback

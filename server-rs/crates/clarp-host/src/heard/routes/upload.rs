@@ -150,6 +150,7 @@ pub(super) fn project(app: &App, directory: &Directory, value: &mut Value) {
     } else {
         "local"
     };
+    value["engines"] = json!(engine);
     let Value::Array(mut models) = value["models"].take() else {
         return;
     };
