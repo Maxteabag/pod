@@ -205,7 +205,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     // Durably save raw audio BEFORE any routing plan or STT engine runs so a recording
     // can never be lost on upstream billing/auth/network errors, conflicts, or crashes.
     // A janitor has the recording it writes down; its pieces would push out the user's clips.
-    if !written_down {
+    let retained = if written_down {
+        false
+    } else {
         let root = app.config.data_dir.clone();
         let pre_audio = audio.clone();
         let pre_trace = trace.clone();
@@ -228,22 +230,21 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
                     job_id: (!pre_job.is_empty()).then_some(pre_job.as_str()),
                 },
                 received_at,
-            )
+            )?;
+            Ok::<_, std::io::Error>(crate::vocabulary::audio::exists(&root, &pre_trace))
         })
         .await;
         match saved {
-            Ok(Ok(())) => {}
-            Ok(Err(why)) => {
-                eprintln!("clarp-host: failed to pre-retain raw audio clip {trace}: {why}");
-            }
-            Err(why) => {
-                eprintln!("clarp-host: failed to pre-retain raw audio clip {trace}: {why}");
+            Ok(Ok(true)) => true,
+            other => {
+                eprintln!("clarp-host: failed to save incoming transcription audio: {other:?}");
+                false
             }
         }
-    }
+    };
 
     let retain_failed = |err: Told| -> (Told, Option<String>) {
-        if written_down {
+        if !retained || !crate::vocabulary::audio::exists(&app.config.data_dir, &trace) {
             return (err, None);
         }
         eprintln!(
@@ -308,6 +309,16 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
             Ok(Err(why)) => return Err(retain_failed(refuse(StatusCode::CONFLICT, why))),
             Ok(Ok(None)) | Err(_) => {}
         }
+    }
+
+    // A replay already answered above needs no new copy. A new upload
+    // must be recoverable before it can spend a request at a provider.
+    if !written_down && !retained {
+        let why = "The computer couldn’t save this recording. Keep the audio and try again.";
+        return Err(no_clip((
+            StatusCode::INSUFFICIENT_STORAGE,
+            json!({"error":why, "detail":why, "error_code":"clip_storage_failed"}),
+        )));
     }
 
     let failed = |err: Told| {

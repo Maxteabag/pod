@@ -425,3 +425,50 @@ fn listening_stream_retains_raw_wav_when_stream_fails_mid_turn_with_retain_audio
     );
     assert_eq!(wav_bytes.len(), 44 + 3200);
 }
+
+#[test]
+fn an_unwritable_clip_store_never_acknowledges_audio_or_spends_a_request() {
+    let place = Place::new("speech-storage");
+    let (url, sent) = scribe_stand_in(r#"{"text":"Saved.","words":[]}"#);
+    let host = place.start_in(
+        "admin",
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("ELEVEN_API_KEY", "test-eleven"),
+        ],
+    );
+    let (phone, _) = pair(&host, "Phone", "full");
+    let session = host.new_agent("Listener");
+    let store = place.root.join("data/heard");
+    let upload = |id: &str| {
+        fetch(
+            &host,
+            &phone,
+            "POST",
+            "/transcribe",
+            &[
+                ("X-Transcription-Session", &session),
+                ("X-Transcription-ID", id),
+            ],
+            b"example",
+        )
+    };
+    assert_eq!(upload("complete").status, 200);
+    let aside = place.root.join("aside");
+    std::fs::rename(&store, &aside).unwrap();
+    std::fs::write(&store, b"blocked").unwrap();
+    // A completed job still has its answer. Only a new upload needs storage.
+    assert_eq!(upload("complete").status, 200);
+    let failed = upload("new");
+    assert_eq!(failed.status, 507, "{}", failed.text());
+    assert!(failed.header("x-retained-clip-trace").is_empty());
+    let body: Value = serde_json::from_slice(&failed.body).unwrap();
+    assert_eq!(body["error_code"], "clip_storage_failed");
+    assert_eq!(sent.lock().unwrap().len(), 1);
+    std::fs::remove_file(&store).unwrap();
+    std::fs::rename(&aside, &store).unwrap();
+    assert_eq!(upload("new").status, 200);
+    assert_eq!(sent.lock().unwrap().len(), 2);
+}
