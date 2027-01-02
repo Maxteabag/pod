@@ -18,6 +18,10 @@ struct Entry {
     pending: bool,
     #[serde(default = "unknown_source")]
     source: Option<clarp_kernel::conversation::Sender>,
+    /// An agent sent it in a turn of its user's own. Of a command from before this was kept
+    /// nobody knows it.
+    #[serde(default)]
+    asked_for: bool,
     #[serde(default)]
     sign_in: Option<String>,
     #[serde(default)]
@@ -34,6 +38,25 @@ struct Entry {
 // the user. An explicitly null source denotes the owner's own command.
 fn unknown_source() -> Option<clarp_kernel::conversation::Sender> {
     Some(super::attribution::unknown())
+}
+
+impl Entry {
+    /// The command as it is told: with who has the app do it, and whether the user had asked them
+    /// to. Both are null where it is the user's own, and only there. That goes by what the queue
+    /// knows of the caller, not by what the caller wrote.
+    fn told(&self, mut command: Value) -> Value {
+        let by = self.source.as_ref().map(|source| {
+            let actor = command["actor"].as_str().unwrap_or_default();
+            attribution::name(source, actor)
+        });
+        let turn = by.as_ref().map(|_| match self.asked_for {
+            true => "owner",
+            false => "person",
+        });
+        command["by_agent"] = json!(by);
+        command["turn"] = json!(turn);
+        command
+    }
 }
 
 impl Index {
@@ -141,10 +164,9 @@ async fn record(app: &App, id: &str) -> Result<Value> {
 pub(super) async fn command(app: &App, id: &str) -> Result<Value> {
     let _guard = app.client_control.writer.lock().await;
     let index = Index::load(app).await?;
-    if !index.0.iter().any(|e| e.id == id) {
-        return Err(missing("unknown_command"));
-    }
-    Ok(public(record(app, id).await?))
+    let entry = index.0.iter().find(|e| e.id == id);
+    let entry = entry.ok_or_else(|| missing("unknown_command"))?;
+    Ok(entry.told(public(record(app, id).await?)))
 }
 
 pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool) -> Result<Value> {
@@ -165,7 +187,7 @@ pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool
         .take(limit)
     {
         let item = record(app, &e.id).await?;
-        commands.push(public(item));
+        commands.push(e.told(public(item)));
     }
     Ok(json!({"commands":commands}))
 }
@@ -219,7 +241,7 @@ pub(super) async fn receipt(
             if cmd["status"] != body["status"] {
                 return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
             }
-            return Ok(json!({"ok":true,"command":public(cmd)}));
+            return Ok(json!({"ok":true,"command":entry.told(public(cmd))}));
         }
         if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
             return Err(bad("invalid_device_state"));
@@ -272,6 +294,7 @@ pub(super) async fn receipt(
         cmd["applied_at_ms"] = json!(app.clock.now_ms());
         let cmd = public(cmd);
         rows.push(row(COMMANDS, &id, &cmd)?);
+        let cmd = entry.told(cmd);
         index.commit(&app, rows).await?;
         if let Some(tx) = waiters.remove(&id) {
             let _ = tx.send(cmd.clone());
@@ -304,7 +327,12 @@ fn empty() -> Value {
 
 type Pending = (Value, Option<oneshot::Receiver<Value>>);
 
-async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pending>> {
+async fn enqueue(
+    app: App,
+    request: Dispatch,
+    rollback: bool,
+    asked_for: bool,
+) -> Result<Vec<Pending>> {
     if request.action.trim().is_empty() || !request.params.is_object() {
         return Err(bad("invalid_command"));
     }
@@ -368,20 +396,22 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
         let recipient = sign_in
             .clone()
             .filter(|_| (request.source.is_none() || delivered) && !hold);
-        index.0.push(Entry {
+        rows.push(row(COMMANDS, &id, &command)?);
+        let entry = Entry {
             id: id.clone(),
             device: device.into(),
             created: now,
             pending: true,
             source: request.source.clone(),
+            asked_for,
             sign_in,
             delivered,
             narrowed: false,
             draft: draft && agent_id.is_some() && request.source.is_some(),
             agent_id,
-        });
-        rows.push(row(COMMANDS, &id, &command)?);
-        commands.push((id, command, recipient, legacy));
+        };
+        commands.push((id, entry.told(command), recipient, legacy));
+        index.0.push(entry);
     }
     index.commit(&app, rows).await?;
     let mut pending = Vec::new();
@@ -400,6 +430,8 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             "action",
             "params",
             "actor",
+            "by_agent",
+            "turn",
             "created_at_ms",
         ] {
             event[k] = command[k].clone();
@@ -428,8 +460,12 @@ pub(super) async fn dispatch(
     {
         return crate::library::app_decision(&app, &request.action, &request.params, turn).await;
     }
+    // By the time that the app fetches it the agent may be in another turn. Where nobody can say
+    // whose turn this is, it is not the user's.
+    let asked_for = crate::turn_identity::owners_turn(&app, turn).await;
+    let asked_for = asked_for.unwrap_or(false);
     let wait = Duration::from_millis(request.wait_ms.min(15_000));
-    let pending = tokio::spawn(enqueue(app, request, rollback))
+    let pending = tokio::spawn(enqueue(app, request, rollback, asked_for))
         .await
         .map_err(storage)??;
     let deadline = Instant::now() + wait;
@@ -494,7 +530,7 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
                 changed = true;
             }
         }
-        commands.push(cmd);
+        commands.push(e.told(cmd));
     }
     if changed || !rows.is_empty() {
         index.commit(app, rows).await?;
@@ -592,8 +628,32 @@ pub(super) async fn take_draft(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_from_before_its_sender_was_kept_is_somebodys_but_not_the_users() {
+        let told = |kept: Value, actor: &str| {
+            let entry: Entry = serde_json::from_value(kept).unwrap();
+            let told = entry.told(json!({"actor": actor}));
+            (told["by_agent"].clone(), told["turn"].clone())
+        };
+        let old = json!({"id": "c", "device": "d", "created": 1, "pending": true});
+        let script = clarp_kernel::conversation::SCRIPT_AUTHOR;
+        for (actor, by) in [("", script), ("user", script), ("nightly", "nightly")] {
+            assert_eq!(told(old.clone(), actor), (json!(by), json!("person")));
+        }
+        // One that kept its sender, and not yet whether the user had asked for it.
+        let mut kept = old;
+        kept["source"] = json!({"session": "aster", "name": "Aster", "agent_id": "a1"});
+        assert_eq!(
+            told(kept.clone(), "user"),
+            (json!("Aster"), json!("person"))
+        );
+        kept["source"] = Value::Null;
+        assert_eq!(told(kept, "nightly"), (Value::Null, Value::Null));
+    }
 
     #[test]
     fn expiry_and_history_never_evict_live_pending() {
@@ -605,6 +665,7 @@ mod tests {
                     created: i as i64,
                     pending: i < 2,
                     source: None,
+                    asked_for: false,
                     sign_in: None,
                     delivered: false,
                     narrowed: false,

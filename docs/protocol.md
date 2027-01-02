@@ -6872,6 +6872,29 @@ For Cancel or Clear send `POST /agent-schedules/one-offs/cancel` with
 list and show the error. Older apps keep the unchanged repeating schedule list.
 
 
+### Who a command is from: `by_agent` and `turn` (feature `client_control_by_agent`, Rust Host contract 394)
+
+Every command says who has the app do it. The fields are in the event `client_control.command`, in
+`GET /client-control/devices/{device_id}/pending`, `GET /client-control/commands/{command_id}` and
+`GET /client-control/history`, and in the answers to sending a command and to its receipt.
+
+- `by_agent`: the agent's name, or what a script calls itself. `null` where the command is the user's own, and only
+  there. It is never empty.
+- `turn`: whether the user had asked for it when the agent sent it. `"owner"`: everything the agent had been given in
+  that turn was written by the user in person. `"person"`: somebody else's words had a part in it, or the Host does not
+  know. `null` where `by_agent` is `null`.
+
+Both say what was so when the command was sent. They stay as they are when the app fetches the command later and the
+agent is in another turn by then. Take a word you don't know as `"person"`. A third one, `"other"`, is kept for what
+neither the user nor anybody else asked for just then, as when a schedule began the turn. The Host does not say it yet.
+
+Do what the command says with `X-Pod-Agent-Action: 1` where `by_agent` is not `null`, and without it where it is:
+what the user has one of their apps do from another device or from a terminal is theirs. Never go by `actor`: it is only
+what the caller calls itself, and a script can say `user` there.
+
+A Host without this feature sends neither field. A field that is missing is not `null`: it says nothing of who sent the
+command. Take every command of such a Host as an agent's whose turn is not known. Tell the two apart by the feature.
+
 ### App command attribution
 
 On a send, decision answer or dismissal, form submission, or turn retry, set

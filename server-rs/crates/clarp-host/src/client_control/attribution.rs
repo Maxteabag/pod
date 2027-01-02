@@ -2,11 +2,12 @@
 //! label supplied by the caller. No turn credential is stored with a command.
 use super::*;
 use crate::{bound_privacy::Reader, edge::Principal};
-use clarp_kernel::conversation::Sender;
+use clarp_kernel::control;
+use clarp_kernel::conversation::{SCRIPT_AUTHOR, Sender};
 
 pub(super) fn unknown() -> Sender {
     Sender {
-        name: clarp_kernel::conversation::SCRIPT_AUTHOR.into(),
+        name: SCRIPT_AUTHOR.into(),
         ..Default::default()
     }
 }
@@ -27,6 +28,18 @@ pub(super) fn source(app: &App, reader: &Reader) -> Option<Sender> {
             })
             .unwrap_or_else(unknown),
     )
+}
+
+/// The name of whoever has the app do something, where that is not its user. It is never empty:
+/// an app would take that for nobody. What a caller calls itself counts only where the Host knows
+/// no agent, and never as the user.
+pub(super) fn name(source: &Sender, actor: &str) -> String {
+    let known = !source.agent_id.is_empty();
+    let as_the_user = actor.trim().eq_ignore_ascii_case(control::USER);
+    let actor = if known || as_the_user { "" } else { actor };
+    let names = [actor, &source.name, &source.session, SCRIPT_AUTHOR].map(str::trim);
+    let name = names.into_iter().find(|name| !name.is_empty());
+    name.unwrap_or_default().to_owned()
 }
 
 /// A pairing can identify its own app without speaking for a person.

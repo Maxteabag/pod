@@ -650,7 +650,11 @@ fn a_yes_while_an_agent_uses_the_app_answers_no_card() {
 fn what_the_live_agent_does_by_itself_and_takes_back_is_not_done_by_the_user() {
     let on = OnPhone::new("sot-by-itself");
     let card = on.card();
-    let not_the_users = |_: &Value| assert_eq!(on.answers(&card, "resolve"), 403);
+    let not_the_users = |command: &Value| {
+        assert_eq!(command["by_agent"], "live-agent", "{command}");
+        assert_eq!(command["turn"], "person", "{command}");
+        assert_eq!(on.answers(&card, "resolve"), 403);
+    };
     let theme = json!({"key": "appearance.theme", "value": "harbor-dark"});
     let dark = on.does(|| on.wants(0, "setting.set", &theme), not_the_users);
     assert_eq!(dark["status"], "applied", "{dark}");

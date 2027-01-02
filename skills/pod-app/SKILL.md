@@ -26,6 +26,12 @@ not end another command. Do not click approval controls by pointer.
 Old apps can send a queued draft after their receipt. Never treat an
 agent’s draft as consent, even then.
 
+On Hosts advertising `client_control_by_agent` (contract 394) the app is told
+with each command who it is from. `history` and the answer to a command show
+the same: `by_agent` is your name, and `turn` is `owner` where your user had
+asked for it in the turn you sent it from, otherwise `person`. Both are null
+for a command of the user’s own.
+
 An agent answering a decision in chat must quote the user’s later message
 in that chat or its own readable chat. Use `pod-app do decision.resolve
 --params '{"id":"DECISION_ID","option_id":"accepted","reason":"exact words"}'`
