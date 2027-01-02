@@ -215,7 +215,7 @@ async fn create_room(
             stopped: false,
             created_at: now_ms(),
             notices: Some(Vec::new()),
-            settings: Some(json!({"tags":[]})),
+            settings: Some(Prefs::default().settings(Kind::Group)),
             reading: Some(Reading::begun(&principal)),
         };
         conn.execute(

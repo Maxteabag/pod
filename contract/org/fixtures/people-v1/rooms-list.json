@@ -18,6 +18,8 @@
           "created_at": 1767225600000,
           "notices": [],
           "settings": {
+            "muted_until": null,
+            "notify": "all",
             "tags": [
               "Launch",
               "Work"

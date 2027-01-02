@@ -284,7 +284,8 @@ pub async fn they_talk_in_a_group(wire: &mut Wire) {
         wire,
         &[
             "room-tags",
-            "room-tags-alone",
+            "room-notify",
+            "room-settings-of-a-chat",
             "rooms-list",
             "rooms-list-host",
             "rooms-list-not-in-it",

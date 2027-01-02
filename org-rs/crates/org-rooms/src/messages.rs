@@ -1,5 +1,6 @@
 //! What is said in a room: to post a message, and to read them page by page.
 use crate::files::{self, File};
+use crate::mentions;
 use crate::seats;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -528,8 +529,15 @@ fn post_new(
         message.ts_ms,
         None,
     )?;
-    if room.kind == Kind::Dm && state.push.is_some() {
-        push::message_came(
+    if room.kind == Kind::Group {
+        mentions::note(conn, &message, by_agent)?;
+    }
+    if state.push.is_some() {
+        let tell = match room.kind {
+            Kind::Dm => push::message_came,
+            Kind::Group => push::message_came_to_a_group,
+        };
+        tell(
             conn,
             &message.room_id,
             message.seq,

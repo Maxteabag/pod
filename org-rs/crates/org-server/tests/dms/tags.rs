@@ -19,7 +19,8 @@ async fn a_member_tags_a_room_for_themselves_alone() {
         ..
     } = &two;
     let made = group(&two, json!({"member_user_ids":[bob.id]})).await;
-    assert_eq!(made["settings"], json!({"tags":[]}));
+    let none = json!({"muted_until":null,"notify":"mentions","tags":[]});
+    assert_eq!(made["settings"], none);
     let team = text(&made["room_id"]);
     let desktop = org.second(carol, alice, "alice").await;
     two.say(alice, "hello").await;
@@ -32,7 +33,8 @@ async fn a_member_tags_a_room_for_themselves_alone() {
 
     // As on a Host they are names on one line, and come back sorted, each of them once.
     let answer = tags(alice, &team, json!([" Work ", "home", WORK, "Home"])).await;
-    let hers = json!({"tags":["Home","Work","home"]});
+    let mut hers = none.clone();
+    hers["tags"] = json!(["Home", "Work", "home"]);
     assert_eq!(answer.is(200), json!({"room_id":team,"settings":hers}));
     let told = own.next("room_notice").await.data;
     let told = json!([told["room_id"], told["notice"], told["seq"]]);
@@ -41,7 +43,7 @@ async fn a_member_tags_a_room_for_themselves_alone() {
     for (who, expected) in [
         (alice, &hers),
         (&desktop, &hers),
-        (bob, &json!({"tags":[]})),
+        (bob, &none),
         (carol, &Value::Null),
     ] {
         assert_eq!(listed(org, who, &team).await["settings"], *expected);
@@ -114,4 +116,38 @@ async fn an_agent_reads_and_changes_them_from_a_host_that_works_for_its_owner() 
     for room in [&team, &two.room] {
         assert_eq!(listed(org, &host, room).await["settings"], Value::Null);
     }
+}
+
+/// The address of whoever is let in again may be somebody else's by then.
+#[tokio::test]
+async fn what_somebody_set_for_a_room_ends_with_their_membership() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let team = json!({"slug":"team","name":"Team"});
+    org.post("/v1/groups", carol, team).await.is(201);
+    let comes = || {
+        org.post(
+            "/v1/groups/team/members",
+            carol,
+            json!({"user_id":alice.id}),
+        )
+    };
+    comes().await.is(200);
+    let room = json!({"name":"team","group_slug":"team"});
+    let room = org.post("/v1/rooms", carol, room).await.is(201);
+    let room = text(&room["room_id"]);
+    let begins = listed(org, alice, &room).await["settings"].clone();
+    let all = json!({"tags":[WORK],"notify":"none","muted_until":1});
+    let set = org.ask("PATCH", &settings(&room), alice).json(all).await;
+    assert_ne!(set.is(200)["settings"], begins);
+
+    org.offboard(carol, alice).await;
+    let path = format!("/v1/users/{}", alice.id);
+    let back = json!({"active":true});
+    org.ask("PATCH", &path, carol).json(back).await.is(200);
+    let new = org.again(carol, "alice", "alice tablet", "app").await;
+    comes().await.is(200);
+    assert_eq!(listed(org, &new, &room).await["settings"], begins);
 }

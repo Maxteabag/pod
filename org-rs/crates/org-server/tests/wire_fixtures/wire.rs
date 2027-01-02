@@ -71,6 +71,7 @@ fn is_made_up(id: &str) -> bool {
         "_id",
         "_seq",
         "org_call",
+        "org_room",
         "call_transcript",
         "_unknown",
         "_example",
@@ -98,7 +99,8 @@ impl Wire {
     /// The examples of a directory, in an organization of their own.
     pub fn new(dir: &str) -> Self {
         let (org, phones) = organization();
-        let ids = "usr|dev|dvc|dva|act|org|room|msg|art|med|upl|call|seat|hst|inv|code|sub|after|before|\
+        let ids =
+            "usr|dev|dvc|dva|act|org|room|msg|art|med|upl|call|seat|hst|inv|code|sub|after|before|\
                    cursor|pod_rt";
         // A code that somebody may type is none of these. It is known by its form.
         let typed = "[A-Z2-9]{4}-[A-Z2-9]{4}";

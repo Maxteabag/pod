@@ -7,6 +7,7 @@ use crate::usage::Remote;
 use org_core::push::{Address, Kind, Notification, Outcome, Push};
 use org_core::ringing::RUNG_BY;
 use org_core::{now_ms, ApiError, AppState};
+use org_rooms::{Meant, News};
 use rusqlite::{params, Connection, Row};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -66,6 +67,15 @@ fn say(payload: &mut Value, key: &str, args: &[&str], english: String) {
     payload["body_loc_args"] = json!(args);
 }
 
+/// The name of a room may be of any length, and a push not.
+fn shortened(name: &str) -> String {
+    const MOST: usize = 80;
+    match name.char_indices().nth(MOST) {
+        Some((end, _)) => format!("{}…", &name[..end]),
+        None => name.to_string(),
+    }
+}
+
 impl Phone {
     /// The phone of a member who is there, on a device that may read direct messages.
     fn load(conn: &Connection, device_id: &str) -> Result<Option<Self>, ApiError> {
@@ -107,9 +117,12 @@ impl Phone {
         now: i64,
     ) -> Result<Option<(String, Notification)>, ApiError> {
         let news = org_rooms::news(conn, room_id, &self.user_id, self.since_ms, now)?;
-        let (Some(message), Some(alert_to)) = (news, self.alert.clone()) else {
+        let (Some(News { message, room }), Some(alert_to)) = (news, self.alert.clone()) else {
             return Ok(None);
         };
+        // What a room is called goes out only where nobody on the way can read it.
+        let room = room.filter(|_| self.sealing_key.is_some());
+        let room = room.map(|(room, meant)| (shortened(&room), meant));
         let name = message.from_agent.as_ref();
         let name = name.unwrap_or(&message.from_display_name);
         let shown = self.previews
@@ -130,7 +143,18 @@ impl Phone {
             "seq": message.seq,
         });
         if shown {
-            payload["aps"]["alert"] = json!({"title": name, "body": message.preview()});
+            let said = message.preview();
+            payload["aps"]["alert"] = match &room {
+                Some((room, _)) => json!({"title": room, "body": format!("{name}: {said}")}),
+                None => json!({"title": name, "body": said}),
+            };
+        } else if let Some((room, meant)) = &room {
+            let (key, english) = match meant {
+                Meant::ByName => ("room_mention", format!("{name} mentioned you in {room}")),
+                Meant::AsAnAnswer => ("room_reply", format!("{name} replied to you in {room}")),
+                Meant::ForAll => ("room_message", format!("New message from {name} in {room}")),
+            };
+            say(&mut payload, key, &[name, room], english);
         } else {
             let english = format!("New message from {name}");
             say(&mut payload, "message_from", &[name], english);

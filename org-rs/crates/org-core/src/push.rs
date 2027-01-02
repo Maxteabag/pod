@@ -202,6 +202,43 @@ pub fn message_came(
     Ok(())
 }
 
+/// The same for a room that is no direct message. There each member says what they want to hear, and
+/// where they have said nothing it is what is meant for them. Only an app is told that can open such
+/// a room.
+pub fn message_came_to_a_group(
+    conn: &Connection,
+    room_id: &str,
+    seq: i64,
+    ts_ms: i64,
+    from_user_id: &str,
+    by_agent: bool,
+) -> Result<(), ApiError> {
+    conn.prepare_cached(
+        "INSERT INTO push_queue (device_id, topic, id, mark, due_ms)
+         SELECT p.device_id, 'message', ?1, ?2, ?3
+         FROM push_devices p JOIN devices d ON d.id = p.device_id
+         JOIN room_people m ON m.room_id = ?1 AND m.user_id = d.user_id
+         LEFT JOIN room_prefs w ON w.room_id = ?1 AND w.user_id = d.user_id
+         WHERE p.alert IS NOT NULL AND (?5 OR d.user_id != ?4)
+           AND EXISTS (SELECT 1 FROM json_each(p.features_json) WHERE value = 'org_room/1')
+           AND CASE coalesce(w.hears, 'mentions')
+                   WHEN 'all' THEN 1
+                   WHEN 'mentions' THEN EXISTS (SELECT 1 FROM room_mentions
+                       WHERE room_id = ?1 AND user_id = d.user_id AND seq = ?2)
+                   ELSE 0 END
+         ON CONFLICT (device_id, topic, id) DO UPDATE SET
+             mark = excluded.mark, due_ms = min(due_ms, excluded.due_ms), tries = 0",
+    )?
+    .execute(params![
+        room_id,
+        seq,
+        ts_ms + READ_WITHIN_MS,
+        from_user_id,
+        by_agent
+    ])?;
+    Ok(())
+}
+
 /// Has the phones of those told who run the organization that something needs them. `id` is what.
 pub fn administrators_needed(conn: &Connection, id: &str, now: i64) -> Result<(), ApiError> {
     conn.prepare_cached(

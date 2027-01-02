@@ -26,6 +26,8 @@ mod org;
 mod phones;
 #[path = "push/registration.rs"]
 mod registration;
+#[path = "push/rooms.rs"]
+mod rooms;
 #[path = "push/sealed.rs"]
 mod sealed;
 #[path = "calls/sfu.rs"]

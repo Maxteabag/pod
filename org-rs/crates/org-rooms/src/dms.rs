@@ -1,7 +1,7 @@
 //! Direct messages: to open the one with somebody, and to list one's own.
 use crate::files::Files;
 use crate::messages::{latest, RoomMessage};
-use crate::prefs::Prefs;
+use crate::prefs::{Prefs, NONE};
 use crate::reading::{last_read, Reading};
 use crate::seats;
 use axum::extract::State;
@@ -178,13 +178,12 @@ pub fn wants_news(
         )?
         .exists([room_id, user_id])?;
     let prefs = Prefs::load(conn, room_id, user_id)?;
-    let muted = prefs.notify == "none" || prefs.muted_until.is_some_and(|until| until > now);
-    Ok(present && !muted)
+    Ok(present && prefs.notify != NONE && !prefs.is_muted(now))
 }
 
 /// The latest message that somebody has not seen, for a device of theirs that reads from
 /// `since_ms` on. `None` also where they do not want to hear of it.
-pub fn news(
+pub(crate) fn news(
     conn: &Connection,
     room_id: &str,
     user_id: &str,

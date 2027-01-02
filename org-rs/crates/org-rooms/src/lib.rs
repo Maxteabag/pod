@@ -3,16 +3,19 @@
 mod dms;
 mod events;
 mod files;
+mod mentions;
 mod messages;
+mod news;
 mod prefs;
 mod reading;
 mod rooms;
 mod search;
 mod seats;
 
-pub use dms::{is_shown, news, tell_of_copy, tell_of_new_device, telling_of_agents, wants_news};
+pub use dms::{is_shown, tell_of_copy, tell_of_new_device, telling_of_agents, wants_news};
 pub use events::artifact_changed;
 pub use messages::{last_said, RoomMessage};
+pub use news::{news, Meant, News};
 pub use rooms::{all, listed};
 
 use axum::extract::{Path, State};
@@ -68,6 +71,7 @@ async fn get_peer_card(
         "room_max_hops",
         "room_scope",
         "room_tags",
+        "room_notify",
         "seat_requests",
         "seat_moves",
         "acts_by_agent",

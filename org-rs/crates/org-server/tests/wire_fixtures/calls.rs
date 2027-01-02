@@ -384,6 +384,21 @@ pub async fn phones_that_gave_a_key(wire: &mut Wire) {
     said.await.is(201);
     wire.pushed("push-message-preview").await;
 
+    // In a room for more than two a message reaches the phone of whoever it is meant for.
+    let team = json!({"name":"Launch team","member_user_ids":[wire.person("bob").id]});
+    let team = wire.org.post("/v1/rooms", wire.person("alice"), team).await;
+    let team = text(&team.is(201)["room_id"]);
+    wire.name("room_team", &team);
+    let messages = format!("/v1/rooms/{team}/messages");
+    let says = json!({"body":"The release is ready","mentions":["@bob"]});
+    for (previews, example) in [(0, "push-room-mention"), (1, "push-room-preview")] {
+        let set = format!("UPDATE push_devices SET previews = {previews}");
+        wire.org.sql(&set);
+        let said = wire.org.post(&messages, wire.person("alice"), says.clone());
+        said.await.is(201);
+        wire.pushed(example).await;
+    }
+
     wire.calls("call_first", "video").await;
     wire.pushed("push-call").await;
     wire.act("alice", "call_first", "cancel", json!({})).await;

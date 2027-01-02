@@ -11,7 +11,7 @@
     "status": 400,
     "body": {
       "error": "invalid_settings",
-      "message": "only a direct message has more than tags"
+      "message": "only a direct message has calls and transcribe"
     }
   }
 }

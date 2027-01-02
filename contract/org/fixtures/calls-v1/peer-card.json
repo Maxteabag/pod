@@ -37,6 +37,7 @@
         "room_max_hops",
         "room_scope",
         "room_tags",
+        "room_notify",
         "seat_requests",
         "seat_moves",
         "acts_by_agent",

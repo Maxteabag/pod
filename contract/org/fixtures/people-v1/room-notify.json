@@ -1,0 +1,24 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/rooms/room_team/settings",
+    "body": {
+      "notify": "all"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "room_id": "room_team",
+      "settings": {
+        "muted_until": null,
+        "notify": "all",
+        "tags": [
+          "Launch",
+          "Work"
+        ]
+      }
+    }
+  }
+}

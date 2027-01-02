@@ -15,6 +15,8 @@
     "body": {
       "room_id": "room_team",
       "settings": {
+        "muted_until": null,
+        "notify": "mentions",
         "tags": [
           "Launch",
           "Work"

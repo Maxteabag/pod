@@ -48,6 +48,17 @@ CREATE TABLE IF NOT EXISTS room_prefs (
     PRIMARY KEY (room_id, user_id)
 );
 
+-- Whom a message in a room that is no direct message is meant for, as it was when it was sent.
+CREATE TABLE IF NOT EXISTS room_mentions (
+    room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL REFERENCES room_messages(seq) ON DELETE CASCADE,
+    -- 1: it answers a message of theirs, and does not name them.
+    is_answer INTEGER NOT NULL,
+    PRIMARY KEY (room_id, user_id, seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS room_mention_of ON room_mentions(seq);
+
 -- What a sender calls a message of theirs, so that sending it twice posts it once.
 CREATE TABLE IF NOT EXISTS message_keys (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,

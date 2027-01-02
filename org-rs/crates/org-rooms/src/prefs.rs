@@ -16,10 +16,17 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/v1/rooms/{id}/settings", patch(change_settings))
 }
 
+/// What somebody hears of a room: of every message, of those that are meant for them, or of none.
+pub(crate) const ALL: &str = "all";
+const MENTIONS: &str = "mentions";
+pub(crate) const NONE: &str = "none";
+
 /// What a member has decided about the room.
 pub(crate) struct Prefs {
     pub muted_until: Option<i64>,
+    /// Of a direct message. Of any other room it is `hears`, where they have said it.
     pub notify: String,
+    hears: Option<String>,
     calls: String,
     transcribe: String,
     pub opened_at: Option<i64>,
@@ -30,7 +37,7 @@ impl Prefs {
     pub fn load(conn: &Connection, room_id: &str, user_id: &str) -> Result<Self, ApiError> {
         let found = conn
             .prepare_cached(
-                "SELECT muted_until, notify, calls, transcribe, opened_at, tags_json
+                "SELECT muted_until, notify, calls, transcribe, opened_at, tags_json, hears
                  FROM room_prefs WHERE room_id = ?1 AND user_id = ?2",
             )?
             .query_row([room_id, user_id], |row| {
@@ -41,21 +48,24 @@ impl Prefs {
                     transcribe: row.get(3)?,
                     opened_at: row.get(4)?,
                     tags: serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default(),
+                    hears: row.get(6)?,
                 })
             })
             .optional()?;
-        Ok(found.unwrap_or(Self {
-            muted_until: None,
-            notify: "all".to_string(),
-            calls: "ring".to_string(),
-            transcribe: "default".to_string(),
-            opened_at: None,
-            tags: Vec::new(),
-        }))
+        Ok(found.unwrap_or_default())
     }
 
-    /// As they stand in an answer. Only a direct message has more than tags.
-    fn settings(&self, kind: Kind) -> Value {
+    /// Of a room that is no direct message. To begin with only what is meant for them.
+    pub fn hears(&self) -> &str {
+        self.hears.as_deref().unwrap_or(MENTIONS)
+    }
+
+    pub fn is_muted(&self, now: i64) -> bool {
+        self.muted_until.is_some_and(|until| until > now)
+    }
+
+    /// As they stand in an answer.
+    pub fn settings(&self, kind: Kind) -> Value {
         match kind {
             Kind::Dm => json!({
                 "muted_until": self.muted_until,
@@ -64,7 +74,11 @@ impl Prefs {
                 "transcribe": self.transcribe,
                 "tags": self.tags,
             }),
-            Kind::Group => json!({"tags": self.tags}),
+            Kind::Group => json!({
+                "muted_until": self.muted_until,
+                "notify": self.hears(),
+                "tags": self.tags,
+            }),
         }
     }
 
@@ -84,6 +98,21 @@ impl Prefs {
             true => self.settings(access.kind),
             false => Value::Null,
         })
+    }
+}
+
+/// Of somebody who has said nothing.
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            muted_until: None,
+            notify: ALL.to_string(),
+            hears: None,
+            calls: "ring".to_string(),
+            transcribe: "default".to_string(),
+            opened_at: None,
+            tags: Vec::new(),
+        }
     }
 }
 
@@ -127,8 +156,15 @@ impl SettingsPatch {
     }
 
     fn check(&self, kind: Kind) -> Result<(), ApiError> {
+        let notify: (&[&str], &str) = match kind {
+            Kind::Dm => (&[ALL, NONE], "notify is 'all' or 'none'"),
+            Kind::Group => (
+                &[ALL, MENTIONS, NONE],
+                "notify is 'all', 'mentions' or 'none'",
+            ),
+        };
         let fields: [(&Option<String>, &[&str], &str); 3] = [
-            (&self.notify, &["all", "none"], "notify is 'all' or 'none'"),
+            (&self.notify, notify.0, notify.1),
             (
                 &self.calls,
                 &["ring", "silent"],
@@ -154,13 +190,12 @@ impl SettingsPatch {
                 "muted_until is a time in milliseconds, or null",
             ));
         }
-        let is_of_a_dm =
-            self.muted_until.is_some() || fields.iter().any(|(value, ..)| value.is_some());
-        if is_of_a_dm && kind != Kind::Dm {
-            let message = "only a direct message has more than tags";
+        if kind != Kind::Dm && (self.calls.is_some() || self.transcribe.is_some()) {
+            let message = "only a direct message has calls and transcribe";
             return Err(ApiError::bad_request("invalid_settings", message));
         }
-        if !is_of_a_dm && self.tags.is_none() {
+        let is_empty = fields.iter().all(|(value, ..)| value.is_none());
+        if is_empty && self.muted_until.is_none() && self.tags.is_none() {
             return Err(ApiError::bad_request(
                 "empty_patch",
                 "name at least one of muted_until, notify, calls, transcribe and tags",
@@ -193,9 +228,14 @@ async fn change_settings(
         }
         let agreed = patch.transcribe.is_some();
         let before = Prefs::load(conn, &room_id, &who.user_id)?;
+        let (notify, hears) = match access.kind {
+            Kind::Dm => (patch.notify, None),
+            Kind::Group => (None, patch.notify),
+        };
         let after = Prefs {
             muted_until: patch.muted_until.unwrap_or(before.muted_until),
-            notify: patch.notify.unwrap_or(before.notify),
+            notify: notify.unwrap_or(before.notify),
+            hears: hears.or(before.hears),
             calls: patch.calls.unwrap_or(before.calls),
             transcribe: patch.transcribe.unwrap_or(before.transcribe),
             tags: tags.unwrap_or(before.tags),
@@ -203,11 +243,12 @@ async fn change_settings(
         };
         conn.execute(
             "INSERT INTO room_prefs (room_id, user_id, muted_until, notify, calls, transcribe,
-                                     tags_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                                     tags_json, hears)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (room_id, user_id) DO UPDATE SET muted_until = excluded.muted_until,
                  notify = excluded.notify, calls = excluded.calls,
-                 transcribe = excluded.transcribe, tags_json = excluded.tags_json",
+                 transcribe = excluded.transcribe, tags_json = excluded.tags_json,
+                 hears = excluded.hears",
             params![
                 room_id,
                 who.user_id,
@@ -215,7 +256,8 @@ async fn change_settings(
                 after.notify,
                 after.calls,
                 after.transcribe,
-                json!(after.tags).to_string()
+                json!(after.tags).to_string(),
+                after.hears
             ],
         )?;
         let errands = if agreed {
