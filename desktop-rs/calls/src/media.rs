@@ -106,8 +106,8 @@ async fn carry(mut asks: UnboundedReceiver<Ask>, back: Back) {
     back.say(Heard::Out(why));
 }
 
-/// The camera's track, and where its pictures go in.
-type Film = (NativeVideoSource, LocalTrackPublication);
+/// Where the camera's pictures go in, and its track.
+type Film = (NativeVideoSource, LocalVideoTrack);
 
 /// A call this process is in.
 struct Carried {
@@ -123,7 +123,9 @@ struct Carried {
     /// What was last said of this device's line.
     away: bool,
     audio: Option<PlatformAudio>,
-    microphone: Option<LocalTrackPublication>,
+    /// The track, and not what it is published as: where the library has to
+    /// go in anew, it publishes the same track once more.
+    microphone: Option<LocalAudioTrack>,
     wishes: Wishes,
     /// What would be sent is not what a microphone hears.
     no_microphone: bool,
@@ -267,12 +269,11 @@ impl Carried {
         let options = TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() };
         let person = self.room.local_participant();
         let Some(sent) = self.wishes.during(asks, person.publish_track(LocalTrack::Audio(track), options), or_not).await else { return false };
-        self.microphone = sent.ok();
+        self.microphone = sent.is_ok().then_some(heard);
         if self.microphone.is_none() {
             self.back.say(Heard::Trouble(Trouble::NoMicrophone));
-        } else if self.is_silent() {
-            self.speak_or_not();
         }
+        self.speak_or_not();
         true
     }
 
@@ -401,7 +402,7 @@ impl Carried {
         // The last thing that was heard of somebody stays, also when nothing comes any more.
         let other = self.room.remote_participants().into_values().find(is_person).filter(|_| !self.away && !self.dead.theirs);
         let theirs = other.map_or(0., |other| other.audio_level());
-        let muted = self.microphone.as_ref().is_none_or(LocalTrackPublication::is_muted);
+        let muted = self.microphone.as_ref().is_none_or(LocalAudioTrack::is_muted);
         let now = (if muted { 0. } else { self.room.local_participant().audio_level() }, theirs);
         if (now.0 - self.levels.0).abs() > 0.02 || (now.1 - self.levels.1).abs() > 0.02 {
             self.levels = now;
@@ -442,8 +443,8 @@ impl Carried {
             let options = TrackPublishOptions { source: TrackSource::Camera, ..Default::default() };
             let person = self.room.local_participant();
             self.filming = Some(tokio::spawn(async move {
-                let film = person.publish_track(LocalTrack::Video(track), options).await.ok()?;
-                Some((source, film))
+                person.publish_track(LocalTrack::Video(track.clone()), options).await.ok()?;
+                Some((source, track))
             }));
         }
         self.show();
