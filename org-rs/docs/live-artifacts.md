@@ -225,6 +225,10 @@ shows it or did at an earlier revision. One that no artifact has ever shown is
 open to every member who has its ID. Everybody else gets 404 `media_not_found`,
 and cannot show it in an artifact either.
 
+Some servers delete a file that no artifact has ever shown, seven days after it
+was last sent and unless a message names it. Send it once more if you get 404
+for one of your own.
+
 ## Hear of it
 
 `GET /v1/events` is a stream of server-sent events about everything the caller

@@ -6,7 +6,7 @@ fn stored(id: &str) -> String {
 }
 
 impl Org {
-    async fn fetch(&self, id: &str, who: &Person) -> Reply {
+    pub(super) async fn fetch(&self, id: &str, who: &Person) -> Reply {
         let head = request("GET", &stored(id), who);
         self.ask(head.body(Body::empty()).unwrap()).await
     }

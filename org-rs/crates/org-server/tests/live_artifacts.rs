@@ -24,6 +24,8 @@ mod revisions;
 mod rooms;
 #[path = "live_artifacts/sse.rs"]
 mod sse;
+#[path = "live_artifacts/unshown.rs"]
+mod unshown;
 #[path = "live_artifacts/uploads.rs"]
 mod uploads;
 

@@ -20,12 +20,15 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::SeekFrom;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
+mod unshown;
 mod uploads;
-pub use uploads::run;
 
 const READ_BYTES: usize = 256 * 1024;
+/// Seven days, for what nobody gets on with or shows.
+const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Names the room that a file was sent to, and says when that was.
 const ROOM_ID: &str = "pod-room-id";
 const SENT_MS: &str = "pod-sent-ms";
@@ -35,6 +38,23 @@ pub fn router() -> Router<AppState> {
         .route("/v1/media", post(upload))
         .route("/v1/media/{id}", get(download))
         .merge(uploads::router())
+}
+
+/// Looks every hour for uploads that nobody gets on with, and every day for files that nothing
+/// shows.
+pub async fn run(state: AppState) {
+    let mut hour = tokio::time::interval(Duration::from_secs(3600));
+    let mut hours = 0_u64;
+    loop {
+        hour.tick().await;
+        if let Err(err) = uploads::clear(&state) {
+            eprintln!("could not clear old uploads: {err}");
+        }
+        if hours % 24 == 0 {
+            unshown::look(&state).await;
+        }
+        hours += 1;
+    }
 }
 
 pub(crate) struct Media {
@@ -247,7 +267,8 @@ fn too_large(most: u64) -> ApiError {
     ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "media_too_large", message).with("max_bytes", most)
 }
 
-/// The ID of these bytes as a file of this type. The same bytes sent before have one already.
+/// The ID of these bytes as a file of this type. The same bytes sent before have one already, and
+/// count as sent now.
 pub(crate) fn name(
     conn: &Connection,
     sha256: &str,
@@ -255,14 +276,12 @@ pub(crate) fn name(
     content_type: &str,
 ) -> Result<String, ApiError> {
     let new_id = format!("med_{}", uuid::Uuid::new_v4().simple());
-    conn.execute(
-        "INSERT INTO media_blobs (id, sha256, size_bytes, content_type, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sha256, content_type) DO NOTHING",
-        params![new_id, sha256, size_bytes, content_type, now_ms()],
-    )?;
     let id = conn.query_row(
-        "SELECT id FROM media_blobs WHERE sha256 = ?1 AND content_type = ?2",
-        [sha256, content_type],
+        "INSERT INTO media_blobs (id, sha256, size_bytes, content_type, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(sha256, content_type) DO UPDATE SET created_at = excluded.created_at
+         RETURNING id",
+        params![new_id, sha256, size_bytes, content_type, now_ms()],
         |row| row.get(0),
     )?;
     Ok(id)
@@ -320,8 +339,9 @@ fn send_to_room(
 ) -> Result<String, ApiError> {
     let id = format!("med_{}", uuid::Uuid::new_v4().simple());
     conn.execute(
-        "INSERT INTO room_media (id, room_id, user_id, sha256, size_bytes, content_type, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO room_media (id, room_id, user_id, sha256, size_bytes, content_type, created_at,
+                                 shown)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
         params![
             id,
             room,

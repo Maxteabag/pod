@@ -108,6 +108,8 @@ pub struct AppState {
     pub media: Arc<media::MediaStore>,
     /// How large a file may be that a member sends.
     pub max_file_bytes: u64,
+    /// Whether files go that nothing has shown for seven days.
+    pub deletes_unshown: bool,
     /// Strictly `false` in production; enabled only in explicit local-mock tests.
     pub allow_loopback_outbound: bool,
 }
@@ -238,6 +240,7 @@ impl AppState {
             passing: tokio::sync::broadcast::Sender::new(256),
             media: Arc::new(media),
             max_file_bytes,
+            deletes_unshown: media::deletes_unshown(std::env::var("POD_ORG_UNSHOWN_FILES").ok())?,
             allow_loopback_outbound: false,
         };
 

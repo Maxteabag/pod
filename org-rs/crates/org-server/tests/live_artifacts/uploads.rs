@@ -40,13 +40,13 @@ impl Org {
         most / 4 * 3
     }
 
-    async fn begin(&self, who: &Person, name: &str, length: usize) -> Value {
+    pub(super) async fn begin(&self, who: &Person, name: &str, length: usize) -> Value {
         self.call("POST", UPLOADS, who, wish(name, length), 201)
             .await
     }
 
     /// Sends these bytes of the file, which begin at this place of it.
-    async fn piece(
+    pub(super) async fn piece(
         &self,
         who: &Person,
         upload: &Value,

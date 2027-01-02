@@ -18,6 +18,8 @@ services:
       POD_ORG_PERSONAL: ${POD_ORG_PERSONAL:-}
       # How large a file may be, in MiB. Empty: 1024.
       POD_ORG_MAX_FILE_MIB: ${POD_ORG_MAX_FILE_MIB:-}
+      # "delete": files that nothing has shown for seven days go. Empty: they stay.
+      POD_ORG_UNSHOWN_FILES: ${POD_ORG_UNSHOWN_FILES:-}
       # Empty: a phone whose app is closed hears of no message and rings for no call.
       POD_ORG_PUSH: ${POD_ORG_PUSH:-}
       RUST_LOG: ${RUST_LOG:-info}
