@@ -56,7 +56,7 @@ When a queue counter is unavailable, the Host gives the buffered tail up
 to 30 extra seconds. Chirp keeps its own response budget per piece.
 
 The Host logs `speech_upload_retry cause=timeout` for another upload
-attempt after a timeout in the same fallback sequence or
+attempt after a timeout in the same fallback sequence, adapter retry or
 saved recording job. Retrying a whole clip as pieces counts once when
 the first piece goes out. This marker includes no audio, transcript,
 identity or destination. It counts retry attempts, not provider charges.

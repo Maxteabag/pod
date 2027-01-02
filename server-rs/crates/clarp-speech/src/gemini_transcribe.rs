@@ -13,7 +13,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Map, Value, json};
 
 use crate::chirp::{self, SAMPLE_RATE};
-use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, shared_http_agent, strip};
+use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, google, strip};
 use crate::scribe::Key;
 
 /// Default batch Gemini Transcribe 1 endpoint.
@@ -173,35 +173,6 @@ impl GeminiTranscribe {
         })
     }
 
-    fn post_once(&self, key: &str, body: &[u8], observed: &Observation) -> Result<Value, String> {
-        let request = crate::listen::batch_request(
-            shared_http_agent().post(&self.endpoint),
-            crate::listen::response_wait(body.len()).min(self.timeout),
-        )
-        .header("x-goog-api-key", key)
-        .header("Content-Type", "application/json");
-        let failed =
-            |error: &dyn std::fmt::Display| format!("Gemini Transcribe request failed: {error}");
-        let mut response = observed
-            .send_http(|| request.send(body))
-            .map_err(|error| failed(&error))?;
-        let status = response.status().as_u16();
-        let said = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|error| failed(&error))?;
-        if !(200..300).contains(&status) {
-            let detail: String = said.chars().take(300).collect();
-            let detail = if detail.is_empty() {
-                "no reason given"
-            } else {
-                detail.as_str()
-            };
-            return Err(format!("Gemini Transcribe HTTP {status}: {detail}"));
-        }
-        serde_json::from_str(&said).map_err(|error| failed(&error))
-    }
-
     /// Why the answer is not all of what was said, where Gemini says so: it refused the clip,
     /// or stopped before the end of it. A reason that is not given is none.
     fn stopped_early(response: &Value) -> Option<String> {
@@ -259,17 +230,26 @@ impl Listener for GeminiTranscribe {
         let body = self
             .build_request_body(&wav, asked.listen_for, asked.language)
             .to_string();
-        let mut answer = Err(String::new());
-        for attempt in 0..2 {
-            answer = self.post_once(&key, body.as_bytes(), observed);
-            let Err(why) = &answer else { break };
-            let transient =
-                why.contains("timed out") || why.contains("HTTP 5") || why.contains("HTTP 429");
-            if attempt == 1 || !transient {
-                break;
-            }
-        }
-        let response = answer.map_err(Deaf::Failed)?;
+        let headers = [
+            ("x-goog-api-key", key.as_str()),
+            ("Content-Type", "application/json"),
+        ];
+        let wait = crate::listen::response_wait(body.len()).min(self.timeout);
+        let response = google::upload(
+            observed,
+            |piece| {
+                google::post(
+                    &self.endpoint,
+                    &headers,
+                    body.as_bytes(),
+                    wait,
+                    "Gemini Transcribe",
+                    Some(piece),
+                )
+            },
+            None,
+        )
+        .map_err(Deaf::Failed)?;
         // A part of the words is not given as all of them: the next engine hears the clip.
         if let Some(why) = Self::stopped_early(&response) {
             return Err(Deaf::Failed(why));
