@@ -397,9 +397,9 @@ A member lets in their next device by themselves, on one that they use. A server
 
 - Until the member says yes, whoever has the code has nothing. Only the device that shows a code is told of it and answers (`404 code_not_found` for anybody else).
 - Each device shows one code at a time: a new one ends the one before, if that has no answer yet. A code also ends with the sign-in of the device that shows it, and with the membership. Who was let in by then stays in.
-- An app shows one if it may read the member's direct messages (`403 device_not_approved`, `app_update_required`). The new device reads what that one reads, or more where the member [opened to new devices](#settings), and the conversations are told of no new device.
-- A computer that is signed in as the member, a device of kind `host`, may show one too. It reads no direct messages, and so neither does the new device, until the member approves it or has opened to new devices.
-- A Host token stands for nobody (`403 person_required`). An agent does this only where its owner leaves it `decide` ([`403 agents_may_not`](#what-an-agent-does-for-its-owner)).
+- Only an app of the member's shows one and answers, and only if it may read their direct messages (`403 device_not_approved`, `app_update_required`). The new device reads what that one reads, or more where the member [opened to new devices](#settings), and the conversations are told of no new device.
+- A computer lets in nobody (`403 person_required`): neither a Host token nor a device of kind `host`, which is signed in as the member. Agents work there, and what it let in would be the person. So it stays also where the member has opened to new devices, for that is about somebody who signs in.
+- In such an app an agent does this only where its owner leaves it `decide` ([`403 agents_may_not`](#what-an-agent-does-for-its-owner)).
 - It is no joining: what the member said about [transcription](#consent-to-transcription) stays as it is.
 - `403 org_policy_forbids` where the organization does not leave it to its members, for a code and for a yes.
 

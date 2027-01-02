@@ -124,13 +124,11 @@ fn hashed(code: &str) -> String {
     sha256_hex(typed.collect::<String>().to_ascii_uppercase().as_bytes())
 }
 
-/// Whoever may let in a device: the member, in an app that reads their messages, or a computer that
-/// is signed in as them. An agent does it only where they leave to it what they decide themselves.
+/// Whoever may let in a device: the member, in an app that reads their messages. A computer that is
+/// signed in as them lets in nobody, for what it let in would be the person, and agents work there.
+/// In the app an agent does it only where they leave to it what they decide themselves.
 fn vouching(conn: &Connection, session: &Session) -> Result<Principal, ApiError> {
-    let mut who = session.principal(conn)?;
-    if !who.is_human() || who.device_kind != DeviceKind::Host {
-        who = Session::require_person(who)?;
-    }
+    let who = session.person(conn)?;
     if who.by.is_some() {
         acts::allow(conn, &who, &settings::DECIDE)?;
     }
@@ -308,7 +306,7 @@ async fn answer(
 /// Puts the new device among those of the member. It comes for its tokens by itself.
 fn let_in(conn: &Connection, by: &Principal, asking: &Asking) -> Result<String, ApiError> {
     require_leave(conn)?;
-    // It reads what this one reads. A Host reads nothing by its device, and passes on nothing.
+    // It reads what this one reads, or more where the member has opened to new devices.
     let opened = settings::new_device_reads_from(conn, &by.user_id)?;
     let device = NewDevice {
         user_id: &by.user_id,

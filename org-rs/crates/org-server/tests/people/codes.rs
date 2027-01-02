@@ -216,39 +216,24 @@ async fn nobody_lets_in_a_device_for_a_member_but_they_themselves() {
     ] {
         org.post(CODES, who, json!({})).await.refused(403, code);
     }
-    // An agent in her app, or at a computer that is signed in as her.
-    let computer = org.again(&carol, "alice", "alice computer", "host").await;
     let by_agent = |who: &Person| {
         let ask = org.ask("POST", CODES, who);
         ask.header("pod-by-agent", "agent-alice")
             .header("pod-turn", "owner")
     };
-    for who in [&alice, &computer] {
-        let refused = by_agent(who).json(json!({})).await;
-        refused.refused(403, "agents_may_not");
-        assert_eq!(refused.json()["act"], "decide");
-    }
-    let leaves = json!({"agents_may":{"decide":"always"}});
+    let refused = by_agent(&alice).json(json!({})).await;
+    refused.refused(403, "agents_may_not");
+    assert_eq!(refused.json()["act"], "decide");
+    let leaves = json!({"agents_may":{"decide":"always"},"new_devices":"open"});
     settings::decide(&org, &alice, leaves).await.is(200);
-    by_agent(&computer).json(json!({})).await.is(201);
-}
-
-/// Agents work there, so its word alone opens nobody's messages.
-#[tokio::test]
-async fn a_computer_lets_in_a_phone_and_passes_on_no_reading() {
-    let org = Org::memory();
-    let carol = org.found("carol").await;
-    let alice = org.join(&carol, "alice", json!({})).await;
+    by_agent(&alice).json(json!({})).await.is(201);
+    // Whatever she leaves to others, nothing that works at her computer turns into her: with a
+    // code of its own it would let itself in as an app of hers.
     let computer = org.again(&carol, "alice", "alice computer", "host").await;
-    let phone = lets_in(&org, &computer, "alice iphone").await;
-    assert_eq!(devices::opens_from(&org, &phone), Value::Null);
-    org.approve(&alice, &phone).await.is(200);
-    assert_eq!(devices::opens_from(&org, &phone), 0);
-    // She wants no device of hers to wait, and this is one.
-    let open = json!({"new_devices":"open"});
-    settings::decide(&org, &alice, open).await.is(200);
-    let tablet = lets_in(&org, &computer, "alice tablet").await;
-    assert_eq!(devices::opens_from(&org, &tablet), 0);
+    for ask in [org.ask("POST", CODES, &computer), by_agent(&computer)] {
+        let refused = ask.json(json!({})).await;
+        refused.refused(403, "person_required");
+    }
 }
 
 /// Whoever had it in their hands may have let in another with it.
