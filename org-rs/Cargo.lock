@@ -954,6 +954,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "clarp-protocol",
+ "futures-util",
  "http",
  "http-body-util",
  "hyper",

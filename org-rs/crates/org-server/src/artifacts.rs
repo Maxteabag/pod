@@ -10,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 pub(crate) use fields::{is_lean, Body};
 use org_core::artifacts::{self, Access, Placed, TRANSCRIPT};
+use org_core::aside::Turn;
 use org_core::auth::Session;
 use org_core::events::{record_artifact, ARTIFACT_CREATED};
 use org_core::paging::{self, Page};
@@ -563,6 +564,7 @@ struct ListQuery {
 struct List {
     state: AppState,
     session: Session,
+    whose: String,
     scope: Option<String>,
     sought: Option<Sought>,
     kind: Option<String>,
@@ -682,9 +684,16 @@ impl List {
         Ok((page, end, is_over))
     }
 
+    /// Their turn to search on in it. Where nothing is looked for, they need none.
+    async fn turn(&self) -> Option<Turn<'static>> {
+        self.sought.as_ref()?;
+        Some(SEARCHES.turn(&self.whose).await)
+    }
+
     /// The next of it, as much as `page` takes, and where it goes on after that.
     async fn part(
         self: &Arc<Self>,
+        turn: Option<Turn<'_>>,
         mut place: Place,
         mut page: Page<Value>,
     ) -> Result<(Page<Value>, Place), ApiError> {
@@ -692,8 +701,8 @@ impl List {
         while !is_over && !page.has_more {
             let list = Arc::clone(self);
             let step = move || list.step(place, page);
-            (page, place, is_over) = match self.sought {
-                Some(_) => SEARCHES.run(step).await??,
+            (page, place, is_over) = match &turn {
+                Some(turn) => turn.run(step).await??,
                 None => step()?,
             };
             tokio::task::yield_now().await;
@@ -717,9 +726,9 @@ async fn list_artifacts(
     let before = before.transpose()?;
     // Whoever does not ask for a part of it gets all of it.
     let is_paged = before.is_some() || query.limit.is_some();
-    let place = session.read(&state.db, |conn, _| {
+    let (whose, place) = session.read(&state.db, |conn, who| {
         let Some((moment, last)) = before else {
-            return Ok((i64::MAX, i64::MAX));
+            return Ok((who.whose(), (i64::MAX, i64::MAX)));
         };
         // The one that the page before ended with may be gone. Then those of its moment come once
         // more, for it is not known which of them were there before it.
@@ -727,13 +736,16 @@ async fn list_artifacts(
             .prepare_cached("SELECT rowid FROM artifacts WHERE id = ?1")?
             .query_row([last], |row| row.get(0))
             .optional()?;
-        Ok((moment, number.unwrap_or(i64::MAX)))
+        Ok((who.whose(), (moment, number.unwrap_or(i64::MAX))))
     })?;
+    let sought = Sought::read(&whose, query.q.unwrap_or_default()).await?;
+    let (sought, turn) = sought.unzip();
     let list = Arc::new(List {
         state,
         session,
+        whose,
         scope: given(query.scope),
-        sought: Sought::read(query.q.unwrap_or_default()).await?,
+        sought,
         kind: given(query.kind),
         is_lean,
     });
@@ -741,7 +753,7 @@ async fn list_artifacts(
         true => Page::new(query.limit.unwrap_or(PAGE).clamp(1, PAGE)),
         false => Page::piece(),
     };
-    let (page, place) = list.part(place, page).await?;
+    let (page, place) = list.part(turn, place, page).await?;
     if is_paged {
         let last = page.rows.last().filter(|_| page.has_more);
         let next = last.map(|row| paging::mark(&[&row["created_at"], &row["id"]]));
@@ -757,7 +769,7 @@ async fn list_artifacts(
         answer.text(r#"{"artifacts":["#);
         while page.has_more {
             answer.rows(page.rows).await?;
-            (page, place) = list.part(place, Page::piece()).await?;
+            (page, place) = list.part(list.turn().await, place, Page::piece()).await?;
         }
         answer.rows(page.rows).await?;
         answer.text("]}");

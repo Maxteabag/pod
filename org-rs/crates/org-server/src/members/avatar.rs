@@ -87,10 +87,10 @@ async fn set(
 ) -> Result<Response, ApiError> {
     // Nothing is taken in from somebody who has no picture here. They are asked again when it is
     // all there.
-    session.read(&state.db, |_, principal| Session::require_device(principal))?;
+    let who = session.read(&state.db, |_, principal| Session::require_device(principal))?;
     let file = received(&state, &headers, body).await?;
     let work = move || picture::portrait(&file.read()?);
-    let jpeg = PICTURES.run(work).await??;
+    let jpeg = PICTURES.turn(&who.whose()).await.run(work).await??;
     let mut upload = state.media.receive(Some(jpeg.len() as u64))?;
     upload.write(&jpeg).await?;
     let received = upload.finish().await?;

@@ -25,6 +25,7 @@ pub mod renewal;
 pub mod rooms;
 pub mod search;
 pub mod settings;
+pub mod turns;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{

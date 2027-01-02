@@ -54,6 +54,13 @@ impl Principal {
         self
     }
 
+    /// Who waits for it where each person has one thing done at a time: a member for their own, and
+    /// the agents on one Host for theirs.
+    pub fn whose(&self) -> String {
+        let host = self.host_id.as_deref().unwrap_or_default();
+        format!("{} {host}", self.user_id)
+    }
+
     pub fn is_human(&self) -> bool {
         !self.is_runner && self.host_id.is_none() && self.device_id.is_some()
     }

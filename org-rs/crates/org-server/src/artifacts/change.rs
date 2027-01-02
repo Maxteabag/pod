@@ -12,30 +12,20 @@ use org_core::artifacts;
 use org_core::aside::Aside;
 use org_core::auth::Session;
 use org_core::events::ARTIFACT_UPDATED;
+use org_core::turns::Turns;
 use org_core::{now_ms, ApiError, AppState, Principal};
 use org_merge::{Merged, Version};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::hash::{DefaultHasher, Hash, Hasher};
-use tokio::sync::{Mutex, MutexGuard};
 
 /// Two texts of many lines take many times their length while they are put together.
 static MERGES: Aside = Aside::new("merges");
 
-/// A place for each artifact, where those who change it wait for each other. Two that happen to
-/// have the same place only have to wait for no reason.
-static PLACES: [Mutex<()>; 256] = [const { Mutex::const_new(()) }; 256];
-
-/// The turn to change this artifact. Whoever puts something together with what is there has it until
-/// that is stored. So nobody else is first again and again while it goes on.
-async fn turn(id: &str) -> MutexGuard<'static, ()> {
-    let mut hash = DefaultHasher::new();
-    id.hash(&mut hash);
-    let places = PLACES.len() as u64;
-    PLACES[(hash.finish() % places) as usize].lock().await
-}
+/// Who may change which artifact now. Whoever puts something together with what is there has the turn
+/// until that is stored. So nobody else is first again and again while it goes on.
+static CHANGES: Turns = Turns::new();
 
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct UpdateRequest {
@@ -400,7 +390,7 @@ pub(super) async fn update(
     headers: HeaderMap,
     Body(req): Body<UpdateRequest>,
 ) -> Result<Response, ApiError> {
-    let turn = turn(&id).await;
+    let turn = CHANGES.wait(&id).await;
     let update = Update {
         state,
         session,
@@ -411,13 +401,18 @@ pub(super) async fn update(
     match update.step(None)? {
         Step::Over(stored) => Ok(publish(&update.state, stored)),
         Step::Apart(both) => {
-            // They are read again then. Whoever waits keeps none of them in the memory.
-            drop(both);
+            // They are read again then. Whoever waits keeps none of them in the memory, and nobody
+            // from changing the artifact.
+            drop((both, turn));
+            let (session, db) = (&update.session, &update.state.db);
+            let whose = session.read(db, |_, who| Ok(who.whose()))?;
+            let mine = MERGES.turn(&whose).await;
+            let turn = CHANGES.wait(&update.id).await;
             let merge = move || {
                 let _turn = turn;
                 update.merge()
             };
-            MERGES.run(merge).await?
+            mine.run(merge).await?
         }
     }
 }
@@ -531,7 +526,7 @@ pub(super) async fn restore(
     Body(req): Body<RestoreRequest>,
 ) -> Result<Response, ApiError> {
     let org_id = &state.org_id;
-    let _turn = turn(&id).await;
+    let _turn = CHANGES.wait(&id).await;
     let stored = session.write(&state.db, |conn, who| {
         let now = to_change(conn, &who, &id)?;
         let agent = fields::agent(&who, req.updated_by_agent, None)?;

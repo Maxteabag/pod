@@ -143,6 +143,38 @@ async fn nobody_goes_on_looking_for_somebody_who_has_gone() {
     }
 }
 
+/// Bob only waits for a part of one of them.
+#[tokio::test]
+async fn whoever_looks_for_a_lot_at_once_keeps_nobody_else_waiting() {
+    let _alone = ALONE.lock().await;
+    let (org, alice, bob) = library(12, MIB).await;
+    let carol = org.join(&alice, "carol", json!({})).await;
+    let chat = org.post("/v1/dms", &bob, json!({"user_id":carol.id})).await;
+    let chat = text(&chat.is(201)["room_id"]);
+    let messages = format!("/v1/rooms/{chat}/messages");
+    let hello = org.post(&messages, &bob, json!({"body":"hello"})).await;
+    hello.is(201);
+
+    let hers = format!("/v1/artifacts?limit=50&q={}", pasted());
+    let before = worked();
+    org.get(&hers, &alice).await;
+    let one = worked() - before;
+    let many = join_all((0..40).map(|_| org.get(&hers, &alice)));
+    let his = async {
+        let before = worked();
+        let path = format!("/v1/dms/search?room_id={chat}&q=hello");
+        let found = org.get(&path, &bob).await;
+        assert_eq!(found["messages"][0]["body"], "hello");
+        worked() - before
+    };
+    let meanwhile = tokio::select! {
+        biased;
+        _ = many => unreachable!(),
+        meanwhile = his => meanwhile,
+    };
+    assert!(meanwhile < one, "{meanwhile:?}, and {one:?} for one");
+}
+
 /// However many look for something at once, one of them has a text in the memory at a time.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn many_searches_take_as_little_memory_as_one() {
@@ -208,6 +240,40 @@ async fn of_many_changes_one_is_in_the_memory_at_a_time() {
     join_all(changes.map(|(who, path)| put_together(&org, who, path, &end))).await;
     let taken = memory::most() - before;
     assert!(taken < 70 * MIB, "{} MiB for 12 of them", taken / MIB);
+}
+
+/// Bob changes what she has not come to yet, and only waits for one of hers where his own has to be
+/// put together too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whoever_changes_a_lot_at_once_keeps_nobody_else_waiting() {
+    let _alone = ALONE.lock().await;
+    let org = Org::memory();
+    let alice = org.found("alice").await;
+    let bob = org.join(&alice, "bob", json!({})).await;
+    let mut hers = Vec::new();
+    for _ in 0..25 {
+        hers.push(changed_since(&org, &alice, "").await);
+    }
+    let his = changed_since(&org, &bob, "").await;
+    let before = worked();
+    put_together(&org, &alice, &hers.pop().unwrap(), "").await;
+    let one = worked() - before;
+    let many = join_all(hers.iter().map(|path| put_together(&org, &alice, path, "")));
+    let bobs = async {
+        let before = worked();
+        for path in hers.iter().rev().take(10) {
+            let title = json!({"title":"B","expected_revision":2,"on_conflict":"merge"});
+            org.ask("PUT", path, &bob).json(title).await.is(200);
+        }
+        put_together(&org, &bob, &his, "").await;
+        worked() - before
+    };
+    let meanwhile = tokio::select! {
+        biased;
+        _ = many => unreachable!(),
+        meanwhile = bobs => meanwhile,
+    };
+    assert!(meanwhile < 8 * one, "{meanwhile:?}, and {one:?} for one");
 }
 
 /// Alice gets her change in, however often somebody else changes another part of it meanwhile.

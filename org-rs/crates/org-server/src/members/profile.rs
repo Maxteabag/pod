@@ -204,11 +204,15 @@ async fn list(
         }
         Ok(())
     };
-    session.read(&state.db, |_, who| check(&who))?;
-    let sought = Sought::read(query.q.unwrap_or_default()).await?;
+    let whose = session.read(&state.db, |_, who| {
+        check(&who)?;
+        Ok(who.whose())
+    })?;
+    let sought = Sought::read(&whose, query.q.unwrap_or_default()).await?;
     let mut members = session.read(&state.db, |conn, who| {
         check(&who)?;
-        people::page(conn, sought.as_ref(), after.as_ref(), limit + 1)
+        let sought = sought.as_ref().map(|(sought, _)| sought);
+        people::page(conn, sought, after.as_ref(), limit + 1)
     })?;
     let more = members.len() > limit;
     members.truncate(limit);

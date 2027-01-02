@@ -1,5 +1,5 @@
 //! What somebody looks for in the texts of the organization.
-use crate::aside::Aside;
+use crate::aside::{Aside, Turn};
 use crate::ApiError;
 use aho_corasick::{AhoCorasick, AhoCorasickKind};
 
@@ -11,12 +11,17 @@ pub static SEARCHES: Aside = Aside::new("searches");
 pub struct Sought(AhoCorasick);
 
 impl Sought {
-    /// `None`: there is no word in it.
-    pub async fn read(words: String) -> Result<Option<Self>, ApiError> {
+    /// What somebody looks for, and their turn to do that. `None`: there is no word in it.
+    pub async fn read(
+        whose: &str,
+        words: String,
+    ) -> Result<Option<(Self, Turn<'static>)>, ApiError> {
         if words.trim().is_empty() {
             return Ok(None);
         }
-        SEARCHES.run(move || Self::new(&words)).await?.map(Some)
+        let turn = SEARCHES.turn(whose).await;
+        let sought = turn.run(move || Self::new(&words)).await??;
+        Ok(Some((sought, turn)))
     }
 
     fn new(words: &str) -> Result<Self, ApiError> {

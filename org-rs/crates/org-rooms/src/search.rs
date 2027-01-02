@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::paging::Page;
 use org_core::rooms::{self, Since};
-use org_core::search::{Sought, SEARCHES};
+use org_core::search::Sought;
 use org_core::{ApiError, AppState, Principal};
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -95,11 +95,13 @@ async fn search(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let room_id = query.room_id;
-    session.read(&state.db, |conn, who| {
-        rooms_of(conn, who, room_id.as_deref())
+    let whose = session.read(&state.db, |conn, who| {
+        let whose = who.whose();
+        rooms_of(conn, who, room_id.as_deref())?;
+        Ok(whose)
     })?;
-    let sought = Sought::read(query.q).await?;
-    let sought = sought.ok_or_else(|| ApiError::bad_request("empty_query", "q is required"))?;
+    let empty = || ApiError::bad_request("empty_query", "q is required");
+    let (sought, turn) = Sought::read(&whose, query.q).await?.ok_or_else(empty)?;
     let search = Arc::new(Search {
         state,
         session,
@@ -111,7 +113,7 @@ async fn search(
     while !page.has_more && before.is_none_or(|before| before > 0) {
         let search = Arc::clone(&search);
         let step = move || search.step(before, page);
-        (page, before) = SEARCHES.run(step).await??;
+        (page, before) = turn.run(step).await??;
     }
     search.session.read(&search.state.db, |conn, who| {
         files::tell(conn, &who, &mut page.rows)

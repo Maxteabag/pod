@@ -30,4 +30,5 @@ uuid.workspace = true
 webpki-roots = "1"
 
 [dev-dependencies]
+futures-util.workspace = true
 hyper = { version = "1", features = ["http1", "http2", "server"] }
