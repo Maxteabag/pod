@@ -156,6 +156,8 @@ pub(super) async fn perform(
         &["codex", "--no-quota", "--json"]
     };
     let active = match &lock {
+        // A queued switch can have waited behind an explicit disable.
+        Some(_) if !desk.selected() => Err(Failed::DidNotRun),
         Some(file) => desk
             .run_command(active_args, reading_seconds(), Some(file), false)
             .await

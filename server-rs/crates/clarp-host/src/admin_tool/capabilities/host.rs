@@ -10,11 +10,13 @@ use crate::artifact_tool::{Parsed, parse};
 use crate::edge::path_segment;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 36] = [
+pub(super) const COMMANDS: [&str; 38] = [
     "accounts usage",
     "accounts status",
     "accounts desk",
     "accounts enable-switching",
+    "accounts disable-switching",
+    "accounts summary",
     "accounts switch",
     "artifact-export",
     "audio-central status",
@@ -122,8 +124,9 @@ fn plain(command: &str, rest: &[String]) -> Result<Ask, String> {
     let given = parse(rest, &[], &[], wanted)?.positional;
     let segment = || path_segment(&given[0]);
     Ok(match command {
+        "accounts disable-switching" => Ask::post("/hotseat/switching", json!({"enabled":false})),
         "accounts usage" => Ask::get("/backend-usage"),
-        "accounts status" => Ask::get("/backend-auth"),
+        "accounts status" | "accounts summary" => Ask::get("/backend-auth"),
         "accounts desk" => Ask::get("/hotseat/desk"),
         "accounts enable-switching" => Ask::post("/hotseat/switching", json!({"enabled":true})),
         "accounts switch" => Ask::post(
