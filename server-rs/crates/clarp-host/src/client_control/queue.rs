@@ -437,10 +437,13 @@ async fn enqueue(
             "result":null,"error":null,"applied_at_ms":null});
         if let Some(until) = until {
             command["expires_at_ms"] = json!(until);
-            // The app knows what is in front when it presses. The Host only hears of it later.
-            if let Some(chats) = &withheld {
-                command["withheld"] = json!(chats);
-            }
+        }
+        // The app knows what is in front when it presses. The Host only hears of it later. A key
+        // presses what is in front too.
+        if let Some(chats) = &withheld
+            && (until.is_some() || request.action == "keyboard.perform")
+        {
+            command["withheld"] = json!(chats);
         }
         let registration = super::device(&app, device).await?;
         let hold = waits_for_owner(&app, &registration, request.source.is_none(), &command);

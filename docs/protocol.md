@@ -6980,7 +6980,8 @@ does not begin one after that time: where its clock says that it has passed, it 
 
 A caller may not be allowed to read every chat. Its `ui.*` command then has `withheld`, the sessions that it may not read.
 The app answers `private_chat`, and presses nothing, where the page in front is of one of these, or where it cannot say of
-which chat it is. A session that the app does not know counts as one of these.
+which chat it is. A session that the app does not know counts as one of these. `keyboard.perform` has `withheld` too, for
+the same: a key can press what is in front. A key that only leads to another page may still do so.
 
 Those words are for the caller that waits for the receipt (`wait_ms`), and for no other:
 

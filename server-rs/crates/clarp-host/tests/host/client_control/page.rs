@@ -15,7 +15,12 @@ const ON_PAGE: &str = "what-the-page-says";
 fn phone(host: &Host, chat: &str) -> String {
     let (key, _) = pair(host, "Test phone", "full");
     let mut app = state(APP, "android", "plain");
-    app["supported_actions"] = json!(["state.refresh", "ui.row_open", "ui.row_write"]);
+    app["supported_actions"] = json!([
+        "state.refresh",
+        "ui.row_open",
+        "ui.row_write",
+        "keyboard.perform"
+    ]);
     app["ui"] = json!({
         "route": format!("chats/{chat}"), "visible_tabs": ["chats"],
         "active_chat": chat, "composer_text": ON_PAGE,
@@ -583,4 +588,27 @@ fn what_plays_and_what_is_searched_for_have_no_words_for_who_may_not_read_every_
     }
     let history = host.get("/client-control/history");
     assert_eq!(history["commands"][0]["result"], plays);
+}
+
+#[test]
+fn a_key_has_the_chats_that_its_agent_may_not_read_and_another_command_has_not() {
+    let (_place, host, [ada, _], [_, ben_turn]) = private_and_plain("app-page-keys");
+    let key = phone(&host, &ada);
+    let mut events = stream(&host, &key);
+    let mut told = |turn: &str, action: &str, params: Value| {
+        let asks = json!({"target": APP, "action": action, "params": params});
+        has_it_do(&host, turn, &asks);
+        event(&mut events)
+    };
+
+    let press = told(
+        &ben_turn,
+        "keyboard.perform",
+        json!({"id": "composer.send"}),
+    );
+    assert_eq!(press["withheld"], json!([ada]));
+    // It is not over when a page is: a key waits for the app as it always did.
+    assert_eq!(press["expires_at_ms"], Value::Null);
+    let asks = told(&ben_turn, "state.refresh", json!({}));
+    assert_eq!(asks["withheld"], Value::Null);
 }
