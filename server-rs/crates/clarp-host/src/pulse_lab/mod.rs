@@ -745,7 +745,6 @@ mod installed;
 pub(crate) use installed::{owns_timer, preference, restore_timer, retire_timer};
 mod handlers;
 use handlers::{get_pulse_lab, patch_pulse_lab, refresh_pulse_lab_tier};
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
