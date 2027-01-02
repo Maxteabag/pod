@@ -1,0 +1,14 @@
+{
+  "to": [
+    "alice",
+    "bob"
+  ],
+  "stream": "/v1/rooms/room_alice_bob/events?knows=room-resumed",
+  "event": "room-stopped",
+  "data": {
+    "room_id": "room_alice_bob",
+    "stopped": true,
+    "stopped_by": "usr_bob",
+    "ts_ms": 1767225600000
+  }
+}

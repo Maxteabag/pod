@@ -7,10 +7,10 @@ use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
     AgentSeat, DirectChange, DirectFrom, DirectPost, DirectSetting, MemberChange, OrgApiBuilder, OrgApiRequest, OrgEvent,
-    OrgCreateRoom, OrgFailure, OwnChange, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name, format_api_error,
+    OrgCreateRoom, OrgFailure, OrgRoomStreamEvent, OwnChange, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name, format_api_error,
     parse_device, parse_devices, parse_direct_chat, parse_direct_chats, parse_direct_message, parse_direct_page,
     parse_direct_search, parse_direct_settings, parse_member, parse_members, parse_org_event, parse_peer_card,
-    parse_profile, parse_read_mark, parse_rooms_list, parse_seat, parse_seats,
+    parse_profile, parse_read_mark, parse_room_stream_event, parse_rooms_list, parse_seat, parse_seats,
 };
 use clarp_core::sse::SseMessage;
 use clarp_core::ui_text::is_sentence;
@@ -597,6 +597,24 @@ fn members_and_chats_say_what_changed() {
     }
     let Some(OrgEvent::Room(notice)) = event("event-room-notice") else { panic!() };
     assert_eq!((notice.room_id.as_str(), notice.notice.as_str(), notice.seq), ("room_alice_bob", "message", 1));
+}
+
+/// An open room hears it in its own stream, which an app opens with the
+/// events that it knows.
+#[test]
+fn a_room_says_whether_its_agents_may_go_on() {
+    for (name, stopped) in [("event-room-stopped", true), ("event-room-resumed", false)] {
+        let example = example(name);
+        let stream = format!("{BASE}{}", example["stream"].as_str().unwrap());
+        assert_eq!(address(&api().room_events("room_alice_bob", 0).url), address(&stream), "{name}");
+        let message = SseMessage {
+            event: example["event"].as_str().unwrap().into(),
+            data: example["data"].as_object().unwrap().clone(),
+            ..SseMessage::default()
+        };
+        let wanted = OrgRoomStreamEvent::RoomStopped { room_id: "room_alice_bob".into(), stopped, stopped_by: "usr_bob".into(), ts_ms: THEN };
+        assert_eq!(parse_room_stream_event(&message), Some(wanted), "{name}");
+    }
 }
 
 fn told(event: &str, data: Value) -> Option<OrgEvent> {
