@@ -1,6 +1,13 @@
 //! Five-field UTC cron expression parser and next-run calculator.
 
+use jiff::{
+    Timestamp,
+    civil::Date,
+    tz::{AmbiguousOffset, TimeZone},
+};
 use std::collections::BTreeSet;
+
+const AHEAD_DAYS: usize = 367;
 
 use crate::text;
 
@@ -180,4 +187,51 @@ impl Cron {
 /// Parses `expression` and returns the next matching UTC epoch millisecond after `from_ms`.
 pub fn next_run(expression: &str, from_ms: i64) -> Result<Option<i64>, String> {
     Ok(parse(expression)?.next_run(from_ms))
+}
+
+/// The first moment after `from_ms` that the expression names on the zone's clocks, in
+/// milliseconds; `None` when there is none within a year and two days.
+pub fn next_in(cron: &Cron, zone: &TimeZone, from_ms: i64) -> Option<i64> {
+    let from = Timestamp::from_millisecond(from_ms).ok()?;
+    let mut date = Date::from(zone.to_datetime(from));
+    for _ in 0..AHEAD_DAYS {
+        let weekday = i64::from(date.weekday().to_sunday_zero_offset());
+        let named = cron.months.contains(&i64::from(date.month()))
+            && cron.days.contains(&i64::from(date.day()))
+            && cron.weekdays.contains(&weekday);
+        if named {
+            for hour in &cron.hours {
+                for minute in &cron.minutes {
+                    let (Ok(hour), Ok(minute)) = (i8::try_from(*hour), i8::try_from(*minute))
+                    else {
+                        continue;
+                    };
+                    let on_the_clock = zone.to_ambiguous_timestamp(date.at(hour, minute, 0, 0));
+                    // A time the clock is put forward over does not come.
+                    if matches!(on_the_clock.offset(), AmbiguousOffset::Gap { .. }) {
+                        continue;
+                    }
+                    // One the clock is put back over comes twice: the first time is it.
+                    let Ok(at) = on_the_clock.earlier() else {
+                        continue;
+                    };
+                    if at.as_millisecond() > from_ms {
+                        return Some(at.as_millisecond());
+                    }
+                }
+            }
+        }
+        date = date.tomorrow().ok()?;
+    }
+    None
+}
+
+impl Cron {
+    pub(crate) fn next_on_clock(&self, from: i64, local: bool) -> Option<i64> {
+        if local {
+            next_in(self, &TimeZone::system(), from)
+        } else {
+            self.next_run(from)
+        }
+    }
 }

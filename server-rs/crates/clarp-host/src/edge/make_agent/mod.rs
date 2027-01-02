@@ -194,6 +194,15 @@ pub(crate) async fn make_agent_as(
     asked: &serde_json::Map<String, Value>,
     making: &Making,
 ) -> Result<Value, (StatusCode, Value)> {
+    make_with_origin(app, asked, making, false).await
+}
+
+pub(crate) async fn make_with_origin(
+    app: &App,
+    asked: &serde_json::Map<String, Value>,
+    making: &Making,
+    from_folder: bool,
+) -> Result<Value, (StatusCode, Value)> {
     let owner = making.reader == Reader::Owner;
     let refused = |status: StatusCode, code: &str, message: &str| {
         (status, json!({ "error": code, "message": message }))
@@ -228,6 +237,7 @@ pub(crate) async fn make_agent_as(
         }
     }
     let mut request = CreateAgentRequest {
+        from_folder,
         name: plain("name").unwrap_or_default(),
         agent_id: making.agent_id.clone(),
         test: match asked.get("test") {
@@ -681,6 +691,26 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
     match app.fleet.remove(session.clone()).await {
         Ok(true) => {
             crate::share_links::of_deleted_agents(&app);
+            if let Some(person) = &agent {
+                let id = &person.record.agent_id;
+                if let Err(why) = app
+                    .schedules
+                    .ask(&app, |book| {
+                        let own = book
+                            .rows()
+                            .iter()
+                            .filter(|r| r.agent_id == *id)
+                            .map(|r| r.schedule_id.clone())
+                            .collect::<Vec<_>>();
+                        for key in own {
+                            book.delete(&key);
+                        }
+                    })
+                    .await
+                {
+                    return ApiError::from(why).into_response();
+                }
+            }
             if let Some(agent) = agent
                 && let Err(why) = crate::org::rooms::deleted(&app, &agent.record.agent_id).await
             {

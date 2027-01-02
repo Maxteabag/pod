@@ -1,8 +1,8 @@
 //! An agent's portable definition. Preview never creates a session or runs a file.
 mod definition;
 mod local;
-pub(crate) use definition::{Reviewed, decode, initial};
-pub(crate) use local::{ensure, materialize, standing, warning};
+pub(crate) use definition::{Reviewed, decode, folder, initial, unzip};
+pub(crate) use local::{ensure, materialize, retire, standing, start, warning};
 
 use crate::bound_privacy::{self, Reader};
 use crate::edge::{ApiError, App, Principal};
@@ -109,7 +109,7 @@ impl Input {
         tokio::task::spawn_blocking(move || {
             Reviewed::parse(match self {
                 Input::Folder { files } => files,
-                Input::File { archive } => package::unzip(&archive)?,
+                Input::File { archive } => unzip(&archive)?,
             })
         })
         .await
@@ -193,7 +193,7 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
                 return Err(conflict());
             }
             return Ok(Json(
-                json!({"session":member.record.session,"agent_id":id,"skill_warning":warning(&dir,&id,&member.record.backend)}),
+                json!({"session":member.record.session,"name":member.record.persona,"agent_id":id,"skill_warning":warning(&dir,&id,&member.record.backend)}),
             ));
         }
     } else {
@@ -209,7 +209,7 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
         tokio::task::spawn_blocking(move || materialize(&dest, &files))
             .await
             .map_err(disk)??;
-    } else if package::folder(&path).map_err(bad)? != source.files {
+    } else if folder(&path).map_err(bad)? != source.files {
         return Err(conflict());
     }
     let mut fields = serde_json::Map::new();
@@ -227,23 +227,35 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
         reader,
         ..Default::default()
     };
-    crate::edge::make_agent_as(&app, &fields, &making)
-        .await
-        .map_err(|(status, value)| ApiError::custom(status, "agent_not_created", value))?;
+    if let Err((status, value)) = crate::edge::make_with_origin(&app, &fields, &making, true).await
+    {
+        // A rejected setup has not launched anything. Keep a partial creation
+        // only if the fleet already accepted it and a retry must finish it.
+        if app.anyone(&id).is_none() && status.is_client_error() {
+            std::fs::remove_dir_all(&path).map_err(disk)?;
+            std::fs::remove_dir_all(&receipt).map_err(disk)?;
+        }
+        return Err(ApiError::custom(status, "agent_not_created", value));
+    }
     let member = app.anyone(&id).ok_or_else(conflict)?;
     let r = &member.record;
     install_dashboard(dir.join("dashboards"), &id, &source)?;
     if let Some(task) = &source.manifest.schedule {
+        let made = clarp_schedules::Made {
+            agent: Some((&id, &r.session)),
+            named: &id,
+            name: &task.name,
+            cron: &task.cron,
+            prompt: &task.prompt,
+            enabled: true,
+        };
         app.schedules
-            .create(
-                &app,
-                (&id, &task.name, &task.cron, &task.prompt),
-                true,
-                id.clone(),
-            )
+            .ask(&app, |book, now| {
+                book.create_on_clock(&made, &id, now, task.clock == definition::Clock::Local)
+                    .map(|_| ())
+            })
             .await?
             .map_err(bad)?;
-        app.schedules.wake();
     }
     if let Some(text) = source.text.get("first.md").filter(|s| !s.trim().is_empty())
         && !crate::admin_tool::delayed::send_local(
@@ -261,6 +273,6 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
     }
     std::fs::write(done, []).map_err(disk)?;
     Ok(Json(
-        json!({"session":r.session,"agent_id":id,"skill_warning":warning(&dir,&id,&r.backend)}),
+        json!({"session":r.session,"name":r.persona,"agent_id":id,"skill_warning":warning(&dir,&id,&r.backend)}),
     ))
 }

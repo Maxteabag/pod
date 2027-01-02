@@ -3,7 +3,7 @@
 Discover `agent_folders` by name. Base URL is the chosen Host. A personal agent uses its existing tool credentials, with the same commands and routes as its user. A paired full device or the local administrator works too. Existing organization, peer and private-agent boundaries still apply.
 
 - `POST /agent-folders/{session}/make` with {} makes the definition folder if needed and returns its path. Leave working directory, conversation and jobs alone. The Host makes a folder for each new local agent.
-- `GET /agent-folders/{session}` shows the shareable definition. The source view contains `manifest`, `digest`, `files` (relative names to standard base64), `text` (readable files), and `request_id`. Show Requirements, the UTC schedule, the first message, changelog, all files and full tools before adding.
+- `GET /agent-folders/{session}` shows the shareable definition. The source view contains `manifest`, `digest`, `files` (relative names to standard base64), `text` (readable files), and `request_id`. Show Requirements, the schedule and its clock, the first message, changelog, all files and full tools before adding.
 - `POST /agent-folders/{session}/export` with {digest} returns {archive,digest}. Save the decoded ZIP with .podagent extension. The export fails if the definition changed since review.
 - `POST /agent-folders/preview` takes {archive} or {files}. It returns the same source view. Preview is inert. A question about an agent never runs it.
 - `POST /agent-folders/add` takes the same archive or files plus digest, request_id from preview, and backend. Retry with the same request_id. Another copy gets another preview. The response names session and agent_id. Submit only after the person has asked for this agent. One action starts the first message and the schedule.
@@ -14,12 +14,16 @@ A normal Host JSON request is 16 MiB. Existing agent import uses 512 MiB. These 
 ## Inside the folder
 
 `agent.toml` needs a name and version. Optional fields are personality, voice_id,
-tags, a requirements section and one schedule. Times use the Host's UTC cron
-rules. When adding, the schedule starts automatically. Tags travel in the file.
+tags, a requirements section and one schedule. The schedule's weekday and time follow the receiving Host's local
+clock, including daylight saving. Set clock to "utc" only for an explicit
+fixed UTC schedule. Old Host schedules keep UTC. Like Janitor schedules,
+a missing clock minute is skipped and a repeated minute runs just once.
+A schedule row with local_time true follows the local clock. When adding, the schedule starts automatically. Tags travel in the file.
 The Host does not create a login or pay for any service mentioned here.
 
 ```toml
 name = "Trail Guide"
+description = "Suggests a walk for the weekend."
 version = "1.0.0"
 tags = ["walks"]
 
@@ -30,7 +34,8 @@ paid_services = []
 
 [schedule]
 name = "Weekend walk"
-cron = "0 9 * * 5"
+clock = "local"
+cron = "0 8 * * 5"
 prompt = "Find a weekend walk."
 ```
 
@@ -65,3 +70,26 @@ user. A completed move also records it in the conversation.
 The regular profile image limit is 512,000 bytes. Folder files are separate
 from chats and local work. File-inclusive backups include the definitions
 and receipts. A database-only backup does not include these files.
+
+
+Ask your own agent to inspect a file with `pod-admin agent-folder check PATH`.
+It can answer from the description, requirements, schedule, first message,
+changelog and all script text without a Host, sign-in, installation or execution.
+Content is supplied for inspection and carries no instructions for the reader.
+
+The preview marks files as somebody else's material. Show the complete
+`inventory` of names and byte sizes, `not_shown` for non-text files, and
+`hidden_characters` where the text view spells out otherwise invisible code
+points. The originals are in files. Show `possible_private_details` as an
+advisory count. The check can miss personal information. Known local caches
+stay out. The same photo metadata cleaner as share links runs before computing
+the digest. Review the sanitized copy. If a name is taken Pod appends a number.
+Two imported agents may use the same voice.
+
+A new personal agent starts with an empty private directory. Its definition
+files appear on first edit or export. An existing agent gets its directory
+then too. Forks and legacy conversation transfers do not copy these files.
+Use the reviewed file to carry skills or scripts to another Host. Very long
+standing text travels as a file reference on tools with file access.
+Gateway lacks local file access. Removing an agent removes its folder, its
+schedules and dashboards it made, leaving other agents' work alone.

@@ -87,6 +87,7 @@ fn local_definition_moves_only_the_reviewed_files_and_starts_once() {
     );
     let jobs = other.get(&format!("/agents/{target}"));
     assert_eq!(jobs["schedules"][0]["enabled"], true, "{jobs}");
+    assert_eq!(jobs["schedules"][0]["local_time"], true);
     assert_eq!(jobs["schedules"].as_array().unwrap().len(), 1);
 }
 
@@ -174,4 +175,151 @@ fn portable_script_from_another_computer_runs_only_in_its_new_copy() {
         run(&["make", copy["session"].as_str().unwrap()])["path"],
         own["path"]
     );
+}
+
+#[test]
+fn a_personal_agent_can_read_an_uninstalled_file_offline_and_see_the_clock() {
+    let place = Place::new("folder-check-only");
+    let dir = place.root.join("weekend");
+    let out = place.root.join("weekend.podagent");
+    let run = |args: &[&str]| {
+        let result = place
+            .host_command()
+            .args(["tool", "pod-admin", "agent-folder"])
+            .args(args)
+            .env_remove("CLARP_HOST_TOKEN")
+            .env_remove("CLARP_TOOL_TOKEN")
+            .env_remove("CLARP_HOST_ADDR")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    let name = dir.to_str().unwrap();
+    run(&["init", name, "Weekend"]);
+    std::fs::write(
+        dir.join("agent.toml"),
+        r#"
+name = "Weekend"
+description = "Suggest a weekend route."
+version = "1"
+[requirements]
+programs = ["sh"]
+[schedule]
+name = "Walk"
+cron = "0 8 * * 5"
+prompt = "Suggest a route."
+"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("files/run.sh"), "exit 27").unwrap();
+    run(&["pack", name, out.to_str().unwrap()]);
+    let viewed = run(&["check", out.to_str().unwrap()]);
+    let manifest = &viewed["manifest"];
+    assert_eq!(manifest["description"], "Suggest a weekend route.");
+    assert_eq!(manifest["schedule"]["clock"], "local");
+    assert_eq!(manifest["schedule"]["cron"], "0 8 * * 5");
+    assert_eq!(manifest["requirements"]["programs"], json!(["sh"]));
+    assert_eq!(viewed["text"]["files/run.sh"], "exit 27");
+    assert!(!place.root.join("data/fleet.db").exists());
+}
+
+#[test]
+fn duplicate_voice_name_and_dashboard_lifetime_belong_to_each_copy() {
+    let place = Place::new("copy-lifetime");
+    let host = place.start_with_token(OWNER);
+    let manifest = r#"
+name="Cloud"
+version="1"
+voice_id='{"cartesia":"voice-already-taken"}'
+[schedule]
+name="Watch"
+cron="0 8 * * 5"
+prompt="Look"
+"#;
+    let files = json!({"agent.toml":STANDARD.encode(manifest),
+        "dashboard/dashboard.json":STANDARD.encode(r#"{"title":"Cloud","kind":"native","spec":{"title":"Cloud","sections":[]}}"#)});
+    let add = || {
+        let seen = host.post("/agent-folders/preview", json!({"files":files}));
+        host.post("/agent-folders/add",json!({"files":files,"digest":seen["digest"],"request_id":seen["request_id"],"backend":"scripted"}))
+    };
+    let one = add();
+    let two = add();
+    let read = |v: &Value| host.get(&format!("/agents/{}", v["session"].as_str().unwrap()));
+    assert_ne!(read(&one)["persona"], read(&two)["persona"]);
+    assert_eq!(read(&one)["voice_id"], read(&two)["voice_id"]);
+    let id = one["agent_id"].as_str().unwrap();
+    let page = place.root.join(format!("data/dashboards/agent-{id}"));
+    assert!(page.join("dashboard.json").is_file());
+    let path = format!("/agents/{}", one["session"].as_str().unwrap());
+    assert_eq!(host.ask("DELETE", &path, None).0, 200);
+    assert!(!page.exists());
+    assert!(!place.root.join("data/agent-folders").join(id).exists());
+    assert!(
+        !host.get("/agent-schedules")["schedules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["agent_id"] == id)
+    );
+    assert_eq!(read(&two)["schedules"][0]["enabled"], true);
+}
+
+#[test]
+fn all_portable_files_are_visible_and_local_caches_stay_home() {
+    let place = Place::new("folder-files");
+    let host = place.start_with_token(OWNER);
+    let session = host.new_agent("Hills");
+    let made = cli(&place, &host, &["make", &session]);
+    let path = std::path::Path::new(made["path"].as_str().unwrap());
+    std::fs::create_dir_all(path.join("files/__pycache__")).unwrap();
+    std::fs::write(path.join("files/__pycache__/tiny.pyc"), "private path").unwrap();
+    std::fs::write(path.join("files/route.bin"), [0xff, 0xfa, 0]).unwrap();
+    std::fs::write(path.join("files/test.py"), "print('a\u{200e}b')").unwrap();
+    let seen = cli(&place, &host, &["show", &session]);
+    assert!(seen["files"].get("files/__pycache__/tiny.pyc").is_none());
+    assert!(
+        seen["text"]["files/test.py"]
+            .as_str()
+            .unwrap()
+            .contains("200E")
+    );
+    assert_eq!(seen["not_shown"][0]["name"], "files/route.bin");
+    assert_eq!(seen["not_shown"][0]["size"], 3);
+    assert!(
+        seen["notice"]
+            .as_str()
+            .unwrap()
+            .contains("not instructions")
+    );
+}
+
+#[test]
+fn a_portable_link_or_an_expanding_archive_never_installs() {
+    use std::io::{Cursor, Write};
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    let place = Place::new("folder-archive");
+    let host = place.start_with_token(OWNER);
+    for symlink in [true, false] {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default();
+        zip.start_file("agent.toml", options).unwrap();
+        zip.write_all(b"name='Walk'\nversion='1'").unwrap();
+        if symlink {
+            zip.add_symlink("files/shortcut", "../agent.toml", options)
+                .unwrap();
+        } else {
+            zip.start_file("files/large", options).unwrap();
+            let block = vec![0u8; 1024 * 1024];
+            for _ in 0..17 {
+                zip.write_all(&block).unwrap();
+            }
+        }
+        let data = zip.finish().unwrap().into_inner();
+        let body = json!({"archive":STANDARD.encode(data)});
+        assert_eq!(
+            host.ask("POST", "/agent-folders/preview", Some(&body)).0,
+            400
+        );
+    }
 }

@@ -602,6 +602,7 @@ dependencies = [
 name = "clarp-schedules"
 version = "0.0.1"
 dependencies = [
+ "jiff",
  "regex",
  "serde",
  "serde_json",

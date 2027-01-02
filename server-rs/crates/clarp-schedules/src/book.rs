@@ -13,6 +13,9 @@ pub struct Schedule {
     pub session: String,
     pub name: String,
     pub cron_expression: String,
+    /// Older schedules and explicitly fixed UTC times retain UTC semantics.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_time: bool,
     pub prompt: String,
     pub enabled: bool,
     pub last_run_at: Option<i64>,
@@ -90,6 +93,16 @@ impl Schedules {
         new_id: &str,
         now_ms: i64,
     ) -> Result<&Schedule, String> {
+        self.create_on_clock(made, new_id, now_ms, false)
+    }
+    /// A portable agent can specify wall-clock time on its new Host.
+    pub fn create_on_clock(
+        &mut self,
+        made: &Made<'_>,
+        new_id: &str,
+        now_ms: i64,
+        local_time: bool,
+    ) -> Result<&Schedule, String> {
         let Some((agent_id, session)) = made.agent else {
             return Err(format!(
                 "Agent session {} not found",
@@ -109,10 +122,14 @@ impl Schedules {
             session: session.to_string(),
             name: text::strip(made.name).to_string(),
             cron_expression: text::strip(made.cron).to_string(),
+            local_time,
             prompt: text::strip(made.prompt).to_string(),
             enabled: made.enabled,
             last_run_at: None,
-            next_run_at: made.enabled.then(|| parsed.next_run(now_ms)).flatten(),
+            next_run_at: made
+                .enabled
+                .then(|| parsed.next_on_clock(now_ms, local_time))
+                .flatten(),
             created_at: now_ms,
             updated_at: now_ms,
         });
@@ -145,7 +162,7 @@ impl Schedules {
                 Some(parsed) => parsed,
                 None => cron::parse(&was.cron_expression)?,
             };
-            read.next_run(now_ms)
+            read.next_on_clock(now_ms, was.local_time)
         } else if enabled {
             was.next_run_at
         } else {
@@ -228,7 +245,8 @@ impl Schedules {
             // Advance first so a failed send never causes a double fire.
             schedule.last_run_at = Some(now_ms);
             let parsed = cron::parse(&schedule.cron_expression).ok();
-            schedule.next_run_at = parsed.and_then(|parsed| parsed.next_run(now_ms));
+            schedule.next_run_at =
+                parsed.and_then(|parsed| parsed.next_on_clock(now_ms, schedule.local_time));
             schedule.updated_at = now_ms;
             sent.push((
                 schedule.agent_id.clone(),

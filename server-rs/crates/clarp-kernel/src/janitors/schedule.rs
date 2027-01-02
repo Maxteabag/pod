@@ -11,14 +11,10 @@
 //! (`server-rs/tools/janitor-schedule-vectors.py`): the next run after each of three
 //! thousand moments around the days clocks change, in zones with rules of every kind.
 
-use jiff::Timestamp;
-use jiff::civil::Date;
-use jiff::tz::{AmbiguousOffset, TimeZone};
+use crate::schedules;
+pub use crate::schedules::cron::next_in;
+use jiff::tz::TimeZone;
 
-use crate::schedules::{self, Cron};
-
-/// How many days ahead a next run is looked for: a year and a day, and one more.
-const AHEAD_DAYS: usize = 367;
 /// What a schedule that names no second run is taken to be apart: a day.
 const A_DAY_S: i64 = 86_400;
 /// The most runs a preview shows.
@@ -47,43 +43,6 @@ pub fn zone(name: &str) -> Option<TimeZone> {
     }
     let found = TimeZone::get(name).ok()?;
     (found.iana_name() == Some(name)).then_some(found)
-}
-
-/// The first moment after `from_ms` that the expression names on the zone's clocks, in
-/// milliseconds; `None` when there is none within a year and two days.
-pub fn next_in(cron: &Cron, zone: &TimeZone, from_ms: i64) -> Option<i64> {
-    let from = Timestamp::from_millisecond(from_ms).ok()?;
-    let mut date = Date::from(zone.to_datetime(from));
-    for _ in 0..AHEAD_DAYS {
-        let weekday = i64::from(date.weekday().to_sunday_zero_offset());
-        let named = cron.months.contains(&i64::from(date.month()))
-            && cron.days.contains(&i64::from(date.day()))
-            && cron.weekdays.contains(&weekday);
-        if named {
-            for hour in &cron.hours {
-                for minute in &cron.minutes {
-                    let (Ok(hour), Ok(minute)) = (i8::try_from(*hour), i8::try_from(*minute))
-                    else {
-                        continue;
-                    };
-                    let on_the_clock = zone.to_ambiguous_timestamp(date.at(hour, minute, 0, 0));
-                    // A time the clock is put forward over does not come.
-                    if matches!(on_the_clock.offset(), AmbiguousOffset::Gap { .. }) {
-                        continue;
-                    }
-                    // One the clock is put back over comes twice: the first time is it.
-                    let Ok(at) = on_the_clock.earlier() else {
-                        continue;
-                    };
-                    if at.as_millisecond() > from_ms {
-                        return Some(at.as_millisecond());
-                    }
-                }
-            }
-        }
-        date = date.tomorrow().ok()?;
-    }
-    None
 }
 
 /// When a schedule runs next after `from_ms`. `Err`: the expression is none, or the zone

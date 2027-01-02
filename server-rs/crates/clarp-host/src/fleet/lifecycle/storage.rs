@@ -353,6 +353,8 @@ impl Fleet {
                 agent::CLOSE_WITHIN.as_secs()
             )));
         }
+        crate::agent_folders::retire(&self.works.config.data_dir, &record.agent_id)
+            .map_err(|e| Unavailable::new(e.message().into()))?;
         self.closing.remove(&record.agent_id);
         self.gone.insert(
             record.agent_id.clone(),

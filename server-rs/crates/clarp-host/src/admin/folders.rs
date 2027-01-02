@@ -65,7 +65,7 @@ fn archive(input: &str) -> Result<Value> {
         return Err("Expected an ordinary folder or file".into());
     }
     if path.is_dir() {
-        return Ok(json!({"files":package::folder(path)?}));
+        return Ok(json!({"files":crate::agent_folders::folder(path)?}));
     }
     if input.ends_with(".podagent") && path.is_file() {
         return Ok(
@@ -99,14 +99,16 @@ fn command(
         }
         ["check", path] => {
             let files = if Path::new(path).is_dir() {
-                package::folder(Path::new(path))?
+                crate::agent_folders::folder(Path::new(path))?
             } else {
-                package::unzip(archive(path)?["archive"].as_str().ok_or(HELP)?).map_err(reason)?
+                crate::agent_folders::unzip(archive(path)?["archive"].as_str().ok_or(HELP)?)
+                    .map_err(reason)?
             };
             Ok(Reviewed::parse(files).map_err(reason)?.view())
         }
         ["pack", folder, out] => {
-            let source = Reviewed::parse(package::folder(Path::new(folder))?).map_err(reason)?;
+            let source = Reviewed::parse(crate::agent_folders::folder(Path::new(folder))?)
+                .map_err(reason)?;
             save(out, &source.digest, &package::archive(source.files)?)
         }
         ["make", key] => call("POST", &format!("{}/make", session(key)), Some(json!({}))),

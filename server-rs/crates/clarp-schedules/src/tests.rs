@@ -135,3 +135,24 @@ fn request_parsers_validate_and_normalize_inputs() {
     assert_eq!(request::clamp_poll_interval_ms(10), 50);
     assert_eq!(request::clamp_poll_interval_ms(5_000), 5_000);
 }
+
+#[test]
+fn local_friday_stays_at_eight_across_dst_and_weekday_boundaries() {
+    use jiff::{Timestamp, tz::TimeZone};
+    let at = |instant: &str| instant.parse::<Timestamp>().unwrap().as_millisecond();
+    let friday = crate::parse("0 8 * * 5").unwrap();
+    let ny = TimeZone::get("America/New_York").unwrap();
+    let before = at("2027-03-11T15:00:00Z");
+    let winter = crate::cron::next_in(&friday, &ny, before).unwrap();
+    assert_eq!(winter, at("2027-03-12T13:00:00Z"));
+    assert_eq!(
+        crate::cron::next_in(&friday, &ny, winter),
+        Some(at("2027-03-19T12:00:00Z"))
+    );
+    let tokyo = TimeZone::get("Asia/Tokyo").unwrap();
+    assert_eq!(
+        crate::cron::next_in(&friday, &tokyo, before),
+        Some(at("2027-03-11T23:00:00Z"))
+    );
+    assert_eq!(friday.next_run(before), Some(at("2027-03-12T08:00:00Z")));
+}

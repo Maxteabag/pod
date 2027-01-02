@@ -42,7 +42,7 @@ pub(crate) fn materialize(dest: &Path, files: &Files) -> Result<()> {
             directory(&tmp.join(name))?;
         }
         for (name, value) in files {
-            if !package::valid_path(name) {
+            if !definition::valid(name) {
                 return Err(bad("invalid file"));
             }
             let path = tmp.join(name);
@@ -64,17 +64,48 @@ pub(crate) fn materialize(dest: &Path, files: &Files) -> Result<()> {
     result
 }
 
+pub(crate) fn start(base: &Path, id: &str) -> Result<()> {
+    let dir = location(base, id)?;
+    directory(&dir)
+}
+pub(crate) fn retire(base: &Path, id: &str) -> Result<()> {
+    if !package::valid_path(id) || id.contains('/') {
+        return Ok(());
+    }
+    let pages = base.join("dashboards");
+    if !pages.is_symlink() {
+        for page in clarp_dashboards::discover_all(&pages) {
+            if page.manifest.maker.as_deref() == Some(id) {
+                clarp_dashboards::store::delete(&pages, &page.id)?;
+            }
+        }
+    }
+    let parent = base.join("agent-folders");
+    let path = parent.join(id);
+    if !parent.is_symlink() && path.is_dir() && !path.is_symlink() {
+        fs::remove_dir_all(path).map_err(disk)?;
+    }
+    Ok(())
+}
 pub(crate) fn ensure(base: &Path, r: &AgentRecord) -> Result<PathBuf> {
     let path = location(base, &r.agent_id)?;
     if path.is_symlink() {
         return Err(bad("unsafe agent directory"));
     }
-    if !path.try_exists().map_err(disk)? {
+    directory(&path)?;
+    if !path.join("agent.toml").exists() {
         let files = initial(&r.persona, &r.personality, &r.voice_id)?;
-        if let Err(why) = materialize(&path, &files)
-            && !path.join("agent.toml").is_file()
-        {
-            return Err(why);
+        for dir in ["skills", "files"] {
+            directory(&path.join(dir))?;
+        }
+        for (name, content) in files {
+            match fs::File::create_new(path.join(name)) {
+                Ok(mut file) => {
+                    std::io::Write::write_all(&mut file, &decode(&content)?).map_err(disk)?
+                }
+                Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(why) => return Err(disk(why)),
+            }
         }
     }
     Ok(path)
@@ -82,7 +113,7 @@ pub(crate) fn ensure(base: &Path, r: &AgentRecord) -> Result<PathBuf> {
 
 pub(super) fn read(app: &App, r: &AgentRecord) -> Result<Reviewed> {
     let path = ensure(&app.config.data_dir, r)?;
-    let mut files = package::folder(&path).map_err(bad)?;
+    let mut files = folder(&path).map_err(bad)?;
     if let Some(digest) = r.avatar.as_deref() {
         let key = crate::fleet::picture_name(digest);
         let picture = app.blobs.read(&key, 0, package::LIMIT).map_err(disk)?;
@@ -142,26 +173,32 @@ pub(crate) fn standing(root: &Path, id: &str) -> Option<String> {
         }
     }
     skills.sort();
-    if skills.is_empty()
-        && instructions.is_empty()
-        && !dir
-            .join("files")
-            .read_dir()
-            .is_ok_and(|mut d| d.next().is_some())
-    {
+    let has_files = dir
+        .join("files")
+        .read_dir()
+        .is_ok_and(|mut files| files.next().is_some());
+    if skills.is_empty() && instructions.is_empty() && !has_files {
         return None;
     }
     let mut result = format!("Your agent folder is {}.\n{instructions}", dir.display());
-    if dir
-        .join("files")
-        .read_dir()
-        .is_ok_and(|mut files| files.next().is_some())
-    {
+    if has_files {
         result.push_str("\nCheck that your scripts work here using sample data. Fix local problems in your own copy. Show your user any proposed changes and wait for approval before sending them anywhere.");
     }
     if !skills.is_empty() {
         result.push_str("\nYour own skills. Read the relevant SKILL.md before using it.\n");
         result.push_str(&skills.join("\n"));
+    }
+    // Linux bounds a single argument. Use a small, stable instruction
+    // pointing to the full files, never a truncated copy of their contents.
+    if result.len() > 64 * 1024 {
+        let mut message = format!(
+            "Your agent folder is {}. Read instructions.md there before starting.",
+            dir.display()
+        );
+        if !skills.is_empty() {
+            message.push_str(" Read relevant skills in skills/*/SKILL.md there.");
+        }
+        return Some(message);
     }
     Some(result)
 }
@@ -228,6 +265,9 @@ mod tests {
         assert!(warning_at(&src, "claude").is_none());
         assert!(warning_at(&other, "muse").is_none());
         assert!(standing(&base, "../source").is_none());
+        std::fs::write(src.join("instructions.md"), "Repeat. ".repeat(32_000)).unwrap();
+        let late = standing(&base, "source").unwrap();
+        assert!(late.contains("instructions.md") && late.len() < 1024);
         fs::remove_dir_all(base).unwrap();
     }
 }
