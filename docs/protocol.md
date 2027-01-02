@@ -1665,7 +1665,8 @@ it that is open then is withdrawn (`cancelled`, `resolved_choice` `withdrawn`), 
 for later too, and so is each of its requests to come into a chat of its owner's. A quiet line in
 its chat says what that was, with `said.key` `agent.asked_no_more` for the decisions and
 `org.request_gone` for a request. The agent is told nothing of it, and taking it back brings none of
-them back. What it asks while it is away stands: its owner wrote to it there.
+them back. What it asks while it is away stands: its owner wrote to it there. What came meanwhile of
+what it follows in an organization is looked at as soon as it is taken back.
 
 #### Durable chat reads (feature `chat_read_cursor`, Rust Host contract 250)
 
@@ -2431,8 +2432,9 @@ decision deliveries) are refused at the same admission. Compaction and the inter
 terminal are refused too. In the rooms and chats of an organization this Host says nothing in
 its name, seats it nowhere it had asked to come into, and wakes it with nothing that it
 follows. Its seats stay, and go on with what is said there: a `/stop` holds also once the move
-is taken back. What it was asked there meanwhile is not answered then. What is new in what it
-follows is read with the next that happens in that organization. Items already queued stay
+is taken back. What it was asked there meanwhile is not answered then. What came meanwhile of what
+it follows, and of what it had asked to come into, is looked at as soon as the move is taken back.
+Items already queued stay
 queued, are not dispatched, and run in their order when the move is taken back. A turn already
 running when the mark is set is not cut. Snapshot rows carry `moved`: `{"to": {"host", "id"}, "at"}`, or `null`; an `agent-roster`
 event with `kind: agent-moved` follows each change.

@@ -7,12 +7,20 @@ use super::*;
 impl Scene {
     /// This agent is moved to another computer, or is back from there.
     async fn is_away(&self, session: &str, away: bool) {
-        let to = clarp_kernel::agent_moves::Target {
-            host: "another-host".into(),
-            id: "another-server".into(),
-        };
-        let member = self.host.app.member(session).unwrap();
-        member.agent.set_move(away.then_some(to)).await.unwrap();
+        let to = json!({ "host": "another-host", "id": "another-server" });
+        let asked = json!({ "session": session, "moved_to": away.then_some(to) });
+        done(self.host.asks(Method::POST, "/agent-moved", asked).await);
+    }
+
+    /// Waits until this agent's place in the chat has heard this message.
+    async fn has_heard(&self, session: &str, said: &Value) {
+        let agent_id = self.host.record(session).agent_id;
+        until("its place to have heard it", async || {
+            let seats = crate::org::rooms::seats(&self.host.app).await.unwrap();
+            let mut its = seats.iter().filter(|seat| seat.agent_id == agent_id);
+            its.any(|seat| seat.room_id == CHAT && json!(seat.memory.after_seq) == said["seq"])
+        })
+        .await;
     }
 
     /// The chat is heard anew from the last that was heard of it, as after a sleep of this computer.
@@ -76,9 +84,7 @@ async fn one_that_was_moved_away_sits_down_nowhere_here_until_it_is_back() {
     settled().await;
     assert_eq!(scene.seated_in(CHAT).await, [LATE]);
 
-    // It is looked at with the next that is heard of that chat.
     scene.is_away(HERS, false).await;
-    org.lets_in_from(CHAT, "usr-bob", "agent-bob", "host-bob", "all");
     until("its seat", async || scene.seated_in(CHAT).await.len() == 2).await;
 }
 
@@ -89,10 +95,11 @@ async fn what_it_was_asked_meanwhile_is_left_alone_also_where_the_chat_is_heard_
     scene.answers(|_, _| says("On Monday."));
     scene.is_let_in(HERS).await;
     scene.is_away(HERS, true).await;
+    let mut last = Value::Null;
     for asked in ["when is it?", "and where?", "are you there?"] {
-        org.say(CHAT, to(&[HERS], &format!("@agent-alice {asked}")));
+        last = org.say(CHAT, to(&[HERS], &format!("@agent-alice {asked}")));
     }
-    settled().await;
+    scene.has_heard(HERS, &last).await;
     scene.is_away(HERS, false).await;
     scene.hears_anew().await;
     assert_eq!((scene.between(HERS).len(), scene.read().len()), (0, 0));
@@ -117,8 +124,8 @@ async fn a_stop_that_was_said_meanwhile_holds_once_it_is_back() {
         scene.is_let_in(agent).await;
     }
     scene.is_away(HERS, true).await;
-    org.say(CHAT, to(&[], "/stop"));
-    settled().await;
+    let stop = org.say(CHAT, to(&[], "/stop"));
+    scene.has_heard(HERS, &stop).await;
     scene.is_away(HERS, false).await;
     let both = [HERS, LATE];
     org.say(CHAT, to(&both, "@agent-alice @agent-late when is it?"));
@@ -139,12 +146,9 @@ async fn its_seat_goes_on_with_what_is_said_though_it_is_away() {
     scene.is_away(HERS, true).await;
     let mut last = Value::Null;
     for word in 0..30 {
-        last = org.say(CHAT, to(&[], &format!("word {word}")))["seq"].clone();
+        last = org.say(CHAT, to(&[], &format!("word {word}")));
     }
-    until("both to have heard it", async || {
-        let seats = crate::org::rooms::seats(&scene.host.app).await.unwrap();
-        let mut there = seats.iter().filter(|seat| seat.room_id == CHAT);
-        there.all(|seat| json!(seat.memory.after_seq) == last)
-    })
-    .await;
+    for agent in [HERS, LATE] {
+        scene.has_heard(agent, &last).await;
+    }
 }

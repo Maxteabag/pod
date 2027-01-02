@@ -263,6 +263,15 @@ pub(super) async fn goes_on(app: &App, seat: &Seat) -> Result<(), Unavailable> {
     Ok(())
 }
 
+/// This agent can be woken here again. What came meanwhile of what it follows is looked at now.
+pub(super) async fn is_back(app: &App, agent_id: &str) -> Result<(), Unavailable> {
+    let waits = |of: &Subscription| of.agent_id == agent_id && of.memory.waiting() > 0;
+    for of in all(app).await?.into_iter().filter(waits) {
+        wake(app, &of.id);
+    }
+    Ok(())
+}
+
 /// A person wrote in the room of this seat.
 pub(super) async fn a_person_wrote(app: &App, seat: &Seat) -> Result<(), Unavailable> {
     let to = To::Room(seat.room_id.clone());

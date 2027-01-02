@@ -83,6 +83,9 @@ pub(crate) async fn set(
         _ => return Err(bad("moved_to must be {host, id} or null")),
     };
     let receipt = member.agent.set_move(to).await?;
+    if receipt.changed && receipt.moved.is_none() {
+        crate::org::rooms::is_back(&app, &member.record.agent_id).await;
+    }
     Ok(Json(json!({
         "ok": true, "session": member.record.session, "changed": receipt.changed, "moved": receipt.moved,
     })))

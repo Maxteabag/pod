@@ -378,6 +378,26 @@ pub(crate) async fn put_away(app: &App, since: &HashMap<String, i64>) -> Result<
     Ok(())
 }
 
+/// This agent was moved to another computer, or put away, and is back. What came meanwhile of what
+/// it asked to come into, and of what it follows, is looked at now.
+pub(crate) async fn is_back(app: &App, agent_id: &str) {
+    let looked = async {
+        let asked = sit::wishes(app).await?.into_iter();
+        let asked = asked.filter(|wish| wish.agent_id == agent_id);
+        let orgs: BTreeSet<String> = asked.map(|wish| wish.org_id).collect();
+        for org in orgs.iter().filter_map(|org_id| app.org.reach(org_id)) {
+            sit::let_in_meanwhile(app, &org, None);
+        }
+        follow::is_back(app, agent_id).await
+    };
+    if let Err(why) = looked.await {
+        eprintln!(
+            "clarp-host: what came while agent {agent_id} was away is looked at later: {}",
+            why.0
+        );
+    }
+}
+
 /// Takes an agent out of the rooms of these organizations. Nobody waits for their servers to hear
 /// of it.
 async fn leaves(app: &App, agent_id: &str, of: impl Fn(&str) -> bool) -> Result<(), Unavailable> {

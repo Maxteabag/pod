@@ -856,33 +856,40 @@ async fn one_that_cannot_be_read_just_now_waits_alone() {
     assert_eq!(order, [false, false, true]);
 }
 
-/// One that was moved to another computer is woken here by nothing that it follows. What is new is
-/// read once it is back.
+/// One that was moved to another computer, or put away, is woken here by nothing that it follows.
+/// What is new is read as soon as it is back.
 #[tokio::test]
-async fn one_that_was_moved_away_is_woken_here_by_nothing_until_it_is_back() {
-    let scene = Scene::new("follow-moved").await;
-    let id = scene
-        .org
-        .publish("usr-bob", "org", "The plan", &plan("Friday"));
-    scene.answers(|_, _| says("The day moved."));
-    scene.follows(json!({ "artifact_id": id })).await;
-    scene.stays_at(0).await;
+async fn one_that_is_away_is_woken_here_by_nothing_until_it_is_back() {
+    let to = json!({ "host": "another-host", "id": "another-server" });
+    let moved = |to: Value| json!({ "session": HERS, "moved_to": to });
+    let archived = |archived: bool| json!({ "session": HERS, "archived": archived });
+    for (path, goes, returns) in [
+        ("/agent-moved", moved(to), moved(Value::Null)),
+        ("/agent-archive", archived(true), archived(false)),
+    ] {
+        let scene = Scene::new(&format!("follow{}", path.replace('/', "-"))).await;
+        crate::library::put_away::start(&scene.host.app);
+        let id = scene
+            .org
+            .publish("usr-bob", "org", "The plan", &plan("Friday"));
+        scene.answers(|_, _| says("The day moved."));
+        scene.follows(json!({ "artifact_id": id })).await;
+        scene.stays_at(0).await;
 
-    let member = scene.host.app.member(HERS).unwrap();
-    let to = clarp_kernel::agent_moves::Target {
-        host: "another-host".into(),
-        id: "another-server".into(),
-    };
-    member.agent.set_move(Some(to)).await.unwrap();
-    scene.org.revise("usr-bob", &id, &plan("Monday"));
-    scene.stays_at(0).await;
+        done(scene.host.asks(Method::POST, path, goes).await);
+        scene.org.revise("usr-bob", &id, &plan("Monday"));
+        until("it to wait", async || {
+            scene.followed("").await[0]["waiting"] == 1
+        })
+        .await;
+        scene.stays_at(0).await;
 
-    member.agent.set_move(None).await.unwrap();
-    scene.org.revise("usr-bob", &id, &plan("Tuesday"));
-    let read = scene.reads(1).await.remove(0);
-    assert!(
-        read.asked.contains("from revision 1 to revision 3"),
-        "{}",
-        read.asked
-    );
+        done(scene.host.asks(Method::POST, path, returns).await);
+        let read = scene.reads(1).await.remove(0);
+        assert!(
+            read.asked.contains("from revision 1 to revision 2"),
+            "{path}: {}",
+            read.asked
+        );
+    }
 }

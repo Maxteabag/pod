@@ -1,6 +1,6 @@
 //! An agent that is put away asks its owner nothing any more: nobody goes on with what they would
 //! answer. What it had asked by then is withdrawn, and a line in its chat says what that was. Taken
-//! back, it asks again where it has to.
+//! back, it asks again where it has to, and looks at what is new in what it follows.
 
 use std::collections::HashMap;
 
@@ -40,6 +40,10 @@ pub fn start(app: &App) {
                 left.retain(|id, since| now.get(id) == Some(since));
                 let new = now.iter().filter(new);
                 left.extend(new.map(|(id, since)| (id.clone(), *since)));
+            }
+            let back = known.keys().filter(|id| !now.contains_key(*id));
+            for id in back {
+                rooms::is_back(&app, id).await;
             }
             known = now;
             if !chats.is_empty() {

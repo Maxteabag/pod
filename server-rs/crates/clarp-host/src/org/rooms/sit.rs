@@ -296,7 +296,7 @@ impl Wish {
 }
 
 /// What the agents of this computer wait for.
-async fn wishes(app: &App) -> Result<Vec<Wish>, Unavailable> {
+pub(super) async fn wishes(app: &App) -> Result<Vec<Wish>, Unavailable> {
     let kept = app.fleet.kept_listed(ASKED).await?;
     Ok(kept
         .into_iter()
