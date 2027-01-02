@@ -22,19 +22,13 @@ pub(crate) use marks::{Signs, footprint, on_panel};
 use sheet::{Open, Stands, What};
 
 use crate::artifact_panel::{self, show_save_toast};
-use crate::people_view::{self, names, person};
+use crate::commands::Below;
+use crate::people_view::{self, names};
 use crate::{App, AppWindow, ShareBridge, artifacts_view, commands, control, publications_view};
 
 pub(crate) const OVERLAY: &str = "share";
 /// How long typing waits before the organization is asked.
 const PAUSE: Duration = Duration::from_millis(120);
-
-/// What the sheet lies on, and what had the keyboard there.
-struct Below {
-    overlay: String,
-    panel: bool,
-    region: &'static str,
-}
 
 thread_local! {
     static OPEN: RefCell<Option<(Open, Below)>> = const { RefCell::new(None) };
@@ -98,14 +92,10 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow, name: &str) {
         }
         before => {
             before.into_iter().for_each(|(before, _)| leave_behind(before));
-            Below {
-                overlay: app.overlay.borrow().clone(),
-                panel: window.get_artifact_panel_focused(),
-                region: commands::keyboard_region(app, window),
-            }
+            Below::now(app, window)
         }
     };
-    if below.overlay == publications_view::OVERLAY {
+    if below.overlay() == publications_view::OVERLAY {
         publications_view::covered();
     }
     let mut open = Open::new(app, what, wake);
@@ -154,27 +144,11 @@ pub(crate) fn give_back(app: &App, window: &AppWindow) -> bool {
     TYPING.with(slint::Timer::stop);
     leave_behind(open);
     drawn::clear(app, window);
-    let panel = artifact_panel::is_open(window);
-    match below.overlay.as_str() {
-        "report" | crate::block_view::OVERLAY if panel => commands::open_overlay(app, window, &below.overlay),
-        person::OVERLAY => return person::resume(app, window),
-        publications_view::OVERLAY => return false,
-        _ => {}
+    let elsewhere = below.overlay() == publications_view::OVERLAY;
+    if !elsewhere {
+        below.show(app, window);
     }
-    if below.panel && panel {
-        window.invoke_focus_artifact_panel();
-    } else if !commands::surface_takes_keyboard(window) {
-        match below.region {
-            "sidebar" => window.invoke_focus_sidebar(),
-            "search" => window.invoke_focus_search(),
-            "pane" => {
-                artifacts_view::wake_tracking();
-                app.focus_transcript();
-            }
-            _ => app.focus_composer(),
-        }
-    }
-    true
+    !elsewhere
 }
 
 /// What the person said is done also when they don't wait for it.

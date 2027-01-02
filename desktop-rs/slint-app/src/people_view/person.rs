@@ -16,8 +16,9 @@ use clarp_presenter::people::{self as presenter, Standing, status};
 use slint::ComponentHandle;
 
 use super::{invite, menu, things};
+use crate::commands::Below;
 use crate::model_sync::{sync_model_rc, sync_strings};
-use crate::{App, AppWindow, PersonAgent, PersonBridge, PersonThing, avatar_view, commands, control, view};
+use crate::{App, AppWindow, PersonAgent, PersonBridge, PersonThing, artifact_panel, avatar_view, commands, control, view};
 
 // i18n-screen: Colleague's profile
 
@@ -26,8 +27,8 @@ pub(crate) const OVERLAY: &str = "person";
 const NEWEST: usize = 5;
 
 thread_local! {
-    /// Whose profile is open, and what had the keyboard before.
-    static OPEN: RefCell<Option<(ChatKey, &'static str)>> = const { RefCell::new(None) };
+    /// Whose profile is open, and what it was opened over.
+    static OPEN: RefCell<Option<(ChatKey, Below)>> = const { RefCell::new(None) };
 }
 
 fn shown() -> Option<ChatKey> {
@@ -39,8 +40,12 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
     if !chat.is_teammate() {
         return;
     }
-    let from = if app.overlay.borrow().is_empty() { commands::keyboard_region(app, window) } else { "" };
-    OPEN.set(Some((chat.clone(), from)));
+    let below = match OPEN.take() {
+        // Somebody else's takes its place.
+        Some((_, below)) if app.overlay.borrow().as_str() == OVERLAY => below,
+        _ => Below::now(app, window),
+    };
+    OPEN.set(Some((chat.clone(), below)));
     {
         let mut people = app.people.borrow_mut();
         // It reads who they are, also when nothing was ever said.
@@ -69,18 +74,10 @@ pub(crate) fn close(app: &App, window: &AppWindow) {
     }
 }
 
-/// The keyboard goes back to where it was. False when nothing here had it.
+/// What it was opened over is there again. False when nobody's was open.
 pub(crate) fn give_back(app: &App, window: &AppWindow) -> bool {
-    let Some((_, from)) = OPEN.take() else { return false };
-    if window.get_surface() != "chats" {
-        return false;
-    }
-    match from {
-        "sidebar" => window.invoke_focus_sidebar(),
-        "search" => window.invoke_focus_search(),
-        "pane" => app.focus_transcript(),
-        _ => app.focus_composer(),
-    }
+    let Some((_, below)) = OPEN.take() else { return false };
+    below.show(app, window);
     true
 }
 
@@ -196,8 +193,11 @@ pub(crate) fn wire(window: &AppWindow) {
     });
     bridge.bind_close(|| crate::with_window(|app, window| close(app, window)));
     bridge.bind_write(|| act(|app, window, chat| {
-        OPEN.take();
+        let below = OPEN.take().map(|(_, below)| below).unwrap_or_default();
         close(app, window);
+        below.show_panel(app, window);
+        // What fills the window would hide the chat.
+        artifact_panel::leave_fullscreen(window);
         super::open(app, window, chat);
         app.focus_composer();
     }));

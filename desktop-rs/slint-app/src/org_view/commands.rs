@@ -30,6 +30,7 @@ pub(crate) fn apply(command: DesktopCommand, app: &Rc<App>, window: &AppWindow, 
         DesktopCommand::OrgProfile => profile(app, window, params),
         DesktopCommand::OrgDirectOpen => {
             let chat = met(app, params)?;
+            control::routes::clear(app, window);
             people_view::open(app, window, &chat);
             Ok(())
         }

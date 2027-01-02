@@ -2,6 +2,7 @@
 //! the keyboard is, which picks the map's state.
 
 
+mod below;
 pub(crate) mod dispatch;
 mod keyboard;
 mod switcher_ops;
@@ -9,6 +10,7 @@ mod switcher_ops;
 pub fn run(app: &std::rc::Rc<App>, window: &AppWindow, action: &str) -> bool {
     crate::control::registry::DesktopCommandRegistry::shortcut(app, window, action)
 }
+pub(crate) use below::Below;
 pub(crate) use dispatch::show_voice_page;
 pub use keyboard::{context, has_a_dialog, keyboard_region, regain_keyboard};
 pub use switcher_ops::{

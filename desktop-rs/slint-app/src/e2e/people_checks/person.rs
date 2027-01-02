@@ -314,6 +314,13 @@ fn shared(out: &str) -> Vec<Stage> {
         let panel = window.global::<ArtifactPanelBridge>();
         (panel.get_open(), panel.get_title().to_string(), panel.get_from_organization())
     };
+    // Whether the keyboard was on the plan before something lay over it.
+    let keyboard = Rc::new(Cell::new(false));
+    let again = {
+        let keyboard = keyboard.clone();
+        move |window: &AppWindow| window.get_overlay() == "report" && panel(window).0 && window.get_artifact_panel_focused() == keyboard.get()
+    };
+    let (after_one, after_both) = (again.clone(), again);
     vec![
         when("bob shares a plan", |_, _| report().composer_focused, |_, _| {
             let made = org_does("alpha", "artifact", json!({"title": "Lake plan", "content": "# Lake plan\n\nNorth first.", "content_type": "text/markdown", "scope": "room:room_alice_bob", "source_room_id": "room_alice_bob"}));
@@ -330,10 +337,14 @@ fn shared(out: &str) -> Vec<Stage> {
             check(tabs() == [true, false, false, false], &format!("what Mike runs is not there, nor a terminal: {:?}", tabs()));
             let open: Vec<_> = window.get_chats().iter().filter(|row| row.selected).map(|row| row.name.to_string()).collect();
             check(window.get_selected_name() == "bob" && open == ["bob"], &format!("and is still the one that is open: {:?} {open:?}", window.get_selected_name()));
+            keyboard.set(window.get_artifact_panel_focused());
+            println!("     the keyboard is on the plan: {}", keyboard.get());
             ctrl("i");
         }),
         when("Ctrl+I opens bob's profile from there", |_, window| window.get_overlay() == "person", |_, _| press(Key::Escape)),
-        when("the profile is closed again", |_, window| window.get_overlay().is_empty(), |_, window| {
+        when("the plan is there again", move |_, window| after_one(window), crate::account_view::open),
+        when("the Account page lies over it too", |_, window| window.get_overlay() == "account", |_, _| press(Key::Escape)),
+        when("and gives it back", move |_, window| after_both(window), |_, window| {
             window.global::<ArtifactPanelBridge>().invoke_close();
         }),
         when("a message opens there too", move |_, window| !panel(window).0, |app, window| {

@@ -592,7 +592,13 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
         app.engine.borrow_mut().set_artifact_in_view(None);
     }
     // It was opened over something, which is there again.
-    if closed == crate::share_view::OVERLAY && crate::share_view::give_back(app, window) {
+    let given_back = match closed.as_str() {
+        crate::share_view::OVERLAY => crate::share_view::give_back(app, window),
+        crate::account_view::OVERLAY => crate::account_view::give_back(app, window),
+        crate::people_view::person::OVERLAY => crate::people_view::person::give_back(app, window),
+        _ => false,
+    };
+    if given_back {
         show_hints(app, window);
         return;
     }
@@ -606,10 +612,6 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
         return;
     }
     if closed == crate::processes_view::OVERLAY && crate::processes_view::give_back(app, window) {
-        show_hints(app, window);
-        return;
-    }
-    if closed == crate::people_view::person::OVERLAY && crate::people_view::person::give_back(app, window) {
         show_hints(app, window);
         return;
     }

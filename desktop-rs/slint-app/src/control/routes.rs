@@ -30,6 +30,16 @@ pub(super) fn dismiss(app: &Rc<App>, w: &AppWindow) {
     w.global::<crate::RowMenu>().invoke_dismiss();
 }
 
+/// Closes all that lies over the page. What a dialog was opened over is there
+/// again once it closes, and goes as well.
+pub(crate) fn clear(app: &Rc<App>, w: &AppWindow) {
+    let mut before = None;
+    while before.as_ref() != Some(&w.get_overlay()) {
+        before = Some(w.get_overlay());
+        dismiss(app, w);
+    }
+}
+
 pub(super) fn known(route: &str) -> bool {
     matches!(
         route,
@@ -76,7 +86,7 @@ pub(super) fn validate(app: &App, route: &str) -> Result<(), String> {
 
 pub(crate) fn open(app: &Rc<App>, w: &AppWindow, route: &str) -> Result<(), String> {
     validate(app, route)?;
-    dismiss(app, w);
+    clear(app, w);
     if route == "decisions" {
         crate::updates_view::open_filtered(app, w, route);
         return Ok(());

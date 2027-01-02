@@ -718,7 +718,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     true
 }
 
-/// A new tab (workspace) named `name` ("Workspace N" when empty), opened.
 /// The page of calls, of Oracle or of meetings.
 pub(crate) fn show_voice_page(window: &AppWindow, page: &str) {
     window.set_surface(page.into());
@@ -729,6 +728,7 @@ pub(crate) fn show_voice_page(window: &AppWindow, page: &str) {
     crate::org_view::clear_if_hidden(window);
 }
 
+/// A new tab (workspace) named `name` ("Workspace N" when empty), opened.
 fn new_workspace(app: &Rc<App>, name: &str) {
     let name = if name.trim().is_empty() {
         // i18n: the name a new workspace tab gets when the user gives none (noun); {} is its number

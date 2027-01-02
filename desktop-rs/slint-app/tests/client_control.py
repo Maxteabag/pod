@@ -215,9 +215,12 @@ def whose_doing(a):
         return message(text, ("desktop.run", None, dict(action="focus-composer")),
                        ("composer.set", writes, dict(text=text)), ("window.key", sends, dict(text="\n")))
 
-    # The player's panel is still open, and the keyboard is in it.
+    # The player still fills the window, and another page lies over it. Both
+    # go, for nothing may cover the chat or keep the keyboard from it.
+    a.enqueue("whose-page", "org.account.open")
+    a.result("whose-page")
     a.enqueue("whose-chat", "chat.open", session="nova")
-    a.result("whose-chat")
+    assert a.result("whose-chat")["ui"]["dialog"] == ""
     for text, by, mark in [("by an agent", "Nova", "1"), ("by the user", None, None), ("by nobody knows whom", UNTOLD, "1")]:
         assert message(text, ("composer.send", by, dict(text=text))) == [mark], (text, a.sent)
     assert composed("all the user's", None, None) == [None], a.sent
@@ -251,7 +254,7 @@ def organizations(a, first, catalog):
     a.enqueue("org-account", "org.account.open")
     assert a.result("org-account")["ui"]["dialog"] == "account"
     a.enqueue("org-account-closed", "sheet.dismiss")
-    assert a.result("org-account-closed")["ui"]["dialog"] == ""
+    assert a.result("org-account-closed")["ui"]["dialog"] == "report", "the player that it was opened over"
 
 
 def exercise(a, b):

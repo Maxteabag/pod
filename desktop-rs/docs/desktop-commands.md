@@ -69,9 +69,9 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
 - `org.profile.set` with `org_id` and `name`, `bio` or both changes what the
   member is called in that organization. An empty `bio` clears it. The receipt
   means that it was asked for; `profile` in `organizations` says how it went.
-- `org.dm.open` with `org_id` and `user_id` shows the chat with a teammate. They
-  hear nothing of it. A chat with somebody new is begun by the member, or by an
-  agent that they let use this app for them.
+- `org.dm.open` with `org_id` and `user_id` shows the chat with a teammate, and
+  closes what lies over the chats. They hear nothing of it. A chat with somebody
+  new is begun by the member, or by an agent that they let use this app for them.
 - `org.dm.send` with `org_id`, `user_id` and `text` shows that chat and puts the
   text in its composer, below what is written there. Where the member lets their
   agents send messages for them, nobody else's words led to it and the

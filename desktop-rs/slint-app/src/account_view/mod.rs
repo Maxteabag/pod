@@ -16,6 +16,7 @@ use clarp_presenter::people as presenter;
 use slint::ComponentHandle;
 
 use self::words::{Words, Written};
+use crate::commands::Below;
 use crate::model_sync::{sync_model_rc, sync_strings};
 use crate::org_view::account::{self as organizations, Belongs, Page as Place};
 use crate::{
@@ -31,6 +32,8 @@ pub(crate) const OVERLAY: &str = "account";
 
 #[derive(Default)]
 struct Page {
+    /// What it was opened over.
+    below: Below,
     /// Whose copy of the profile is shown.
     key: Option<OrgKey>,
     /// What the person wrote and did not save yet.
@@ -64,7 +67,8 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow) {
     bridge.set_name("".into());
     bridge.set_bio("".into());
     bridge.set_drop_here(false);
-    PAGE.set(Page { key: organizations::on_screen(app), ..Page::default() });
+    let below = if is_open(app) { PAGE.take().below } else { Below::now(app, window) };
+    PAGE.set(Page { below, key: organizations::on_screen(app), ..Page::default() });
     for org in organizations::mine(app) {
         app.people.borrow_mut().look_at_account(&org.key);
     }
@@ -77,6 +81,13 @@ pub(crate) fn close(app: &App, window: &AppWindow) {
     if is_open(app) {
         commands::close_overlay(app, window);
     }
+}
+
+/// What it was opened over is there again.
+pub(crate) fn give_back(app: &App, window: &AppWindow) -> bool {
+    let below = PAGE.with_borrow_mut(|page| std::mem::take(&mut page.below));
+    below.show(app, window);
+    true
 }
 
 /// Something about the member or their organizations changed.
