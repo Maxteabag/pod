@@ -141,7 +141,7 @@ fn a_card_says_what_its_server_can() {
             let most = record["response"]["body"]["limits"]["media_bytes"].as_u64();
             assert_eq!(
                 (card.refs, card.dms, Some(card.media_bytes)),
-                (true, true, most)
+                (true, true, most.map(|most| most.min(MEDIA_MOST)))
             );
         }
     }

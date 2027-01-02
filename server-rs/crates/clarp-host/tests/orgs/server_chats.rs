@@ -189,7 +189,10 @@ impl State {
             "owner_display_name": self.people[&seat.owner].name, "host_id": seat.host,
             "host_managed": false, "agent_name": seat.agent, "history": seat.history,
             "from_seq": seat.from_seq, "from_ms": seat.from_ms, "state": state,
-            "created_at": seat.created_at, "removed_at": null, "removed_by": null,
+            "created_at": seat.created_at,
+            // Nobody waits long for an answer here.
+            "joined_at": (state == "active").then_some(seat.created_at),
+            "removed_at": null, "removed_by": null,
         })
     }
 
