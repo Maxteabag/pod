@@ -175,8 +175,8 @@ for at, _, names in os.walk(sys.argv[1]):
         os.close(file)
 ";
 
-fn forgets(folder: &Path) {
-    let mut command = Command::new("python3");
+fn forgets(place: &Place, folder: &Path) {
+    let mut command = place.command("python3");
     let ended = command.args(["-c", FORGETS]).arg(folder).ended();
     assert!(ended.status.success(), "{ended:?}");
 }
@@ -285,7 +285,7 @@ fn what_the_first_start_takes_with_thousands_of_closed_agents() {
             None => std::fs::remove_file(alice.holders()).unwrap(),
         }
         if !is_warm {
-            forgets(&alice.place.root.join("data/agents"));
+            forgets(&alice.place, &alice.place.root.join("data/agents"));
         }
         let began = Instant::now();
         alice.starts();
