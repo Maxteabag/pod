@@ -93,25 +93,22 @@ fn what_was_written_in_an_organizations_text_goes_with_the_organization() {
     let (alpha, beta) = (org("org-alpha"), org("org-beta"));
     let (saved, waiting, namesake, mine) = (shared(&alpha, "plan"), shared(&alpha, "notes"), shared(&beta, "plan"), own("plan"));
     let bob = ChatKey::Teammate { org: alpha.clone(), user: UserId::new("usr_bob").unwrap() };
-    for left in [true, false] {
-        {
-            let mut app = folder.app();
-            for text in [&saved, &namesake, &mine] {
-                app.keep_unsaved_text(text, Some(written("marker words", 2)));
-            }
-            app.set_draft(&bob, "not sent yet");
-        }
+    {
         let mut app = folder.app();
-        app.keep_unsaved_text(&waiting, Some(written("marker words", 2)));
-        // Most of a text is what others wrote, so it does not stay where
-        // nobody is signed in. Words for a teammate do until the person leaves.
-        if left { app.forget_drafts_of(&alpha) } else { app.forget_texts_of(&alpha) }
-        assert_eq!((app.unsaved_text(&saved), app.unsaved_text(&waiting)), (None, None));
-        assert!(app.unsaved_text(&namesake).is_some() && app.unsaved_text(&mine).is_some());
-        assert_eq!(app.draft(&bob).is_empty(), left);
-        drop(app);
-        assert_eq!(folder.saved().matches("marker words").count(), 2, "nothing of it is left on the disk");
+        for text in [&saved, &namesake, &mine] {
+            app.keep_unsaved_text(text, Some(written("marker words", 2)));
+        }
+        app.set_draft(&bob, "not sent yet");
     }
+    let mut app = folder.app();
+    app.keep_unsaved_text(&waiting, Some(written("marker words", 2)));
+    app.forget_drafts_of(&alpha);
+    assert_eq!((app.unsaved_text(&saved), app.unsaved_text(&waiting)), (None, None));
+    assert!(app.unsaved_text(&namesake).is_some() && app.unsaved_text(&mine).is_some());
+    assert!(app.draft(&bob).is_empty());
+    drop(app);
+    assert_eq!(folder.saved().matches("marker words").count(), 2, "nothing of it is left on the disk");
+    assert!(!folder.saved().contains("not sent yet"));
     let names = ["org-alpha", "org-beta", "usr_alice", "plan", "notes"];
     assert!(!names.iter().any(|name| folder.saved().contains(name)), "nobody is named in the file");
 }

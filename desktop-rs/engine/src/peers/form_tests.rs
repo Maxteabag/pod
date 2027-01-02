@@ -408,7 +408,7 @@ fn switching_primary_drops_full_rows_books_and_already_queued_replies() {
     assert!(app.held_publication_artifact("older").is_some());
     assert_eq!(app.need_artifact("loading"), Hydration::Loading);
     app.start_list(Feed::Artifacts, Instant::now());
-    assert!(app.save_answer_as_artifact(&Session::new("author"), "message", "content"));
+    assert!(app.save_answer_as_artifact(&Session::new("author"), "message", "content").is_some());
     let tags = requests(&app);
     assert_eq!(tags.len(), 3);
     app.set_base_url("http://127.0.0.1:4");

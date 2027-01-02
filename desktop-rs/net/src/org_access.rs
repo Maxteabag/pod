@@ -12,8 +12,11 @@ use crate::org::{OrgHttpClient, unreadable};
 /// Why a request that needs a session did not go through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OrgAccess {
-    /// The organization does not take this token any more.
+    /// This token is not taken any more.
     Expired,
+    /// The organization has ended the sign-in for good, here or from another
+    /// device.
+    Ended,
     /// It has taken the member out, so that signing in again does not help.
     Removed,
     Failed(String),
@@ -57,7 +60,7 @@ impl OrgHttpClient {
             return Err(OrgAccess::Removed);
         }
         if status == 401 {
-            return Err(OrgAccess::Expired);
+            return Err(if OrgFailure::ends_sign_in(status, &body) { OrgAccess::Ended } else { OrgAccess::Expired });
         }
         let (_, _, answer) = Self::decode_object(status, etag, body).map_err(OrgAccess::Failed)?;
         Ok(answer)
@@ -89,7 +92,8 @@ impl OrgHttpClient {
     }
 
     /// Sends a request with the access that counts now, and once more with new
-    /// access when the organization refuses that.
+    /// access when the organization refuses that. Every request goes through
+    /// here, and none that says something goes where others can read it.
     pub(crate) async fn with_access<T, F>(
         &self,
         mut request: OrgApiRequest,
@@ -99,6 +103,11 @@ impl OrgHttpClient {
     where
         F: Future<Output = Result<T, String>>,
     {
+        let secret = |(name, _): &(String, String)| name.eq_ignore_ascii_case("authorization");
+        if (request.body.is_some() || request.headers.iter().any(secret)) && !org_client::keeps_secrets(&request.url) {
+            // i18n: Organization, an older version of this app joined at an address that is not encrypted, and nothing is sent there any more
+            return Err(clarp_core::tr!("Enter the organization’s full address, including https://."));
+        }
         // Joining needs no access, and a directory token is another secret.
         let own = bearer(self.api.access_token());
         let carried = request.headers.iter().position(|(_, value)| *value == own);
@@ -115,7 +124,7 @@ impl OrgHttpClient {
                 *renewal.access.lock().unwrap_or_else(PoisonError::into_inner) = access;
                 send(request).await
             }
-            Err(OrgAccess::Expired | OrgAccess::Removed) => Ok(answer),
+            Err(OrgAccess::Expired | OrgAccess::Ended | OrgAccess::Removed) => Ok(answer),
             Err(OrgAccess::Failed(error)) => Err(error),
         }
     }

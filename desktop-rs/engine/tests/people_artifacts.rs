@@ -15,7 +15,7 @@ use clarp_engine::history::Outcome;
 use clarp_engine::people::{Link, People, PeopleChange};
 use clarp_net::history::HistoryProblem;
 use common::Host;
-use desk::{Desk, answered, connection, org, say};
+use desk::{Desk, answered, connection, everything_in, org, say};
 use panel::Panel;
 use serde_json::{Value, json};
 
@@ -302,6 +302,71 @@ fn what_was_deleted_is_gone_from_the_chat_it_came_with() {
     org.control("/__control/delete_artifact", json!({"id": id}));
     desk.until("its card says so", |people| people.artifact_gone(&bob, &id));
     assert!(desk.people.artifact(&bob, &id).is_none() && desk.people.shared(&bob).next().is_none());
+}
+
+/// bob's plan, which came with a message of theirs.
+fn plan_in_chat(org: &Host) -> String {
+    say(org, "bob", "Hi");
+    let made = org.control_json("/__control/artifact", json!({
+        "by": "bob", "title": "Marigold plan", "content": "# Two boats", "content_type": "text/markdown", "scope": "room:room_alice_bob",
+        "source_room_id": "room_alice_bob",
+    }));
+    let id = made["artifact_id"].as_str().unwrap().to_owned();
+    org.control("/__control/say", json!({"from": "bob", "body": "Have a look", "artifacts": [id]}));
+    id
+}
+
+/// What it was called stands in the chat's own file, and nobody has that open.
+#[test]
+fn what_was_deleted_goes_from_every_chat_that_was_saved() {
+    let org = org("artifact-deleted-closed", &[]);
+    let id = plan_in_chat(&org);
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    desk.until("its card", |people| people.artifact(&bob, &id).is_some());
+    let folder = desk.folder.clone();
+    desk.close();
+    assert!(everything_in(&folder).contains("Marigold plan"));
+
+    let mut desk = Desk::new(&folder);
+    let key = desk.join(connection(&org, "org-alpha"));
+    desk.open("carol");
+    org.control("/__control/delete_artifact", json!({"id": id}));
+    desk.until("it is over", |people| people.artifact_closed(&key, &id));
+    desk.people.flush();
+    let kept = everything_in(&folder);
+    assert!(!kept.contains("Marigold plan") && kept.contains("Have a look"), "{kept}");
+    desk.close();
+
+    org.control("/__control/offline", json!({}));
+    let mut desk = Desk::new(&folder);
+    desk.join(connection(&org, "org-alpha"));
+    desk.people.open(&bob);
+    desk.until("what was saved", |people| people.conversation(&bob).is_some_and(|chat| chat.len() == 2));
+    assert!(desk.people.artifact(&bob, &id).is_none());
+}
+
+/// Nobody was there to hear of it. Its chat is read for the first time since
+/// the app began, so all that came with it is asked for.
+#[test]
+fn what_was_deleted_while_the_app_was_closed_goes_when_its_chat_is_read() {
+    let org = org("artifact-deleted-away", &[]);
+    let id = plan_in_chat(&org);
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    desk.until("its card", |people| people.artifact(&bob, &id).is_some());
+    let folder = desk.folder.clone();
+    desk.close();
+    org.control("/__control/delete_artifact", json!({"id": id}));
+
+    let mut desk = Desk::new(&folder);
+    desk.join(connection(&org, "org-alpha"));
+    desk.until("it listens", |people| people.organizations()[0].link == Link::Connected && people.chats().len() == 1);
+    desk.people.open(&bob);
+    desk.until("its card says so", |people| people.artifact_gone(&bob, &id));
+    assert!(desk.people.artifact(&bob, &id).is_none());
+    desk.close();
+    assert!(!everything_in(&folder).contains("Marigold plan"));
 }
 
 /// A computer lists what an agent made in this order, too.

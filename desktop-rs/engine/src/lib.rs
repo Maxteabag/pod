@@ -81,7 +81,7 @@ mod unsaved;
 mod updates;
 pub use shared_rows::{Keeper, KeptBy};
 pub use unsaved::{TextOf, Unsaved};
-pub use updates::{MediaCard, StatusTone, TranscriptImageReply, TranscriptImageRequest};
+pub use updates::{MediaCard, SavedAnswer, StatusTone, TranscriptImageReply, TranscriptImageRequest};
 mod viewport;
 mod artifact_summary;
 mod native_ui;

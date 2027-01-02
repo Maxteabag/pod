@@ -163,25 +163,40 @@ fn an_answer_is_said_to_be_saved_when_the_host_has_saved_it() {
     let mut engine = crate::connection::forget_order::idle_engine("https://host.test");
     engine.artifact_summary_server_info(json!({"server_id":"primary"}).as_object().unwrap());
     let save = |engine: &mut Engine, id: &str| {
-        assert!(engine.save_answer_as_artifact(&Session::new("rachel"), id, "# Plan"));
-        format!("save-artifact:rachel|{id}")
+        let ticket = engine.save_answer_as_artifact(&Session::new("rachel"), id, "# Plan").expect("it is asked for");
+        (format!("save-artifact:{ticket}"), ticket)
     };
-    let tag = save(&mut engine, "m1");
-    assert!(engine.take_saved_answers().is_empty(), "only asked");
+    let (tag, ticket) = save(&mut engine, "m1");
+    assert!(engine.take_saved_answers().is_empty() && engine.is_saving_answer(&ticket), "only asked");
     assert!(engine.updates_json(&tag, &Object::new()));
-    assert_eq!(engine.take_saved_answers(), ["m1"]);
+    assert!(!engine.is_saving_answer(&ticket));
+    assert_eq!(engine.take_saved_answers(), [SavedAnswer { ticket, message_id: "m1".into() }]);
     assert!(engine.take_saved_answers().is_empty(), "said once");
 
-    let tag = save(&mut engine, "m2");
+    let (tag, ticket) = save(&mut engine, "m2");
     assert!(engine.updates_failure(&tag, "full", 507, "full"));
-    assert!(engine.take_saved_answers().is_empty());
+    assert!(engine.take_saved_answers().is_empty() && !engine.is_saving_answer(&ticket));
     assert!(engine.error().contains("full"));
 
     // Nobody knows whether it was saved: say so.
-    save(&mut engine, "m3");
+    let (_, ticket) = save(&mut engine, "m3");
     engine.reset_artifact_summary();
-    assert!(engine.take_saved_answers().is_empty());
+    assert!(engine.take_saved_answers().is_empty() && !engine.is_saving_answer(&ticket));
     assert!(engine.outage.unanswered.contains("interrupted"));
+}
+
+#[test]
+fn two_saves_of_one_answer_are_told_apart() {
+    let mut engine = crate::connection::forget_order::idle_engine("https://host.test");
+    engine.artifact_summary_server_info(json!({"server_id":"primary"}).as_object().unwrap());
+    let mut save = |text: &str| engine.save_answer_as_artifact(&Session::new("rachel"), "m1", text).expect("it is asked for");
+    let (first, second) = (save("Edit A"), save("Edit B"));
+    assert_ne!(first, second);
+    // The second one is answered first, and refused.
+    assert!(engine.updates_failure(&format!("save-artifact:{second}"), "no", 409, "no"));
+    assert!(engine.is_saving_answer(&first) && !engine.is_saving_answer(&second));
+    assert!(engine.updates_json(&format!("save-artifact:{first}"), &Object::new()));
+    assert_eq!(engine.take_saved_answers(), [SavedAnswer { ticket: first, message_id: "m1".into() }], "the first alone is saved");
 }
 
 #[test]

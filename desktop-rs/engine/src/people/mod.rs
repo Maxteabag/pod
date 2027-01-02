@@ -23,6 +23,7 @@ mod choices;
 mod circles;
 mod copying;
 mod disk;
+mod ending;
 mod files;
 mod find;
 mod invite;
@@ -35,6 +36,7 @@ mod pictures;
 mod reading;
 mod saving;
 mod shelf;
+mod unsent;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -47,7 +49,7 @@ use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::{
     CallId, DirectMessage, OrgAbilities, OrgConnection, OrgDevice, OrgEvent, OrgFailure, OrgKey, OrgMember, OrgProfile, RoomId,
 };
-use clarp_core::people::{Attachments, Outbox, Place, Saved};
+use clarp_core::people::{Attachment, Attachments, Outbox, Place, Saved};
 use clarp_net::KeptFiles;
 use clarp_net::org::{OrgEventSignal, OrgHttpClient};
 use tokio::runtime::Handle;
@@ -87,9 +89,12 @@ pub enum Access {
     /// This computer is still looking for it. What was saved is shown, and
     /// what is written waits.
     Soon,
-    /// The person has to sign in again.
+    /// None was found, and nobody has said that it is over: what keeps it may
+    /// be locked. What was saved is shown, and the person signs in again.
+    Missing,
+    /// It is over for good. Nothing of the organization stays here.
     Ended,
-    /// The organization has taken the person out.
+    /// The organization has taken the person out, and nothing stays either.
     Removed,
     Open(OrgHttpClient),
 }
@@ -118,6 +123,9 @@ pub enum PeopleChange {
     Conversation(ChatKey),
     /// Who somebody is, or what is chosen for the chat with them.
     Person(ChatKey),
+    /// A chat is closed to this person, or without a name all those of an
+    /// organization. What was written there and not sent goes too.
+    Closed(OrgKey, Option<UserId>),
     /// The files that wait with the draft to somebody.
     Attached(ChatKey),
     /// Why a file that was to wait there cannot be sent.
@@ -189,6 +197,8 @@ pub struct Organization {
     listening: bool,
     /// What was saved is read.
     ready: bool,
+    /// See [`Organization::is_over`].
+    over: bool,
     /// What it can do was heard, and nothing was asked of it since.
     carded: bool,
     /// What it can do was heard since the app began.
@@ -235,6 +245,7 @@ pub struct Organization {
     next_picture: Option<Arc<[u8]>>,
     pictures: RefCell<HashMap<UserId, Shown>>,
     unsaved: Unsaved,
+    unwritten: unsent::Unwritten,
 }
 
 #[derive(Default)]
@@ -331,7 +342,7 @@ impl People {
     /// them any more takes along what was saved of it.
     pub fn set_memberships(&mut self, memberships: Vec<Membership>) {
         let mut before = std::mem::take(&mut self.orgs);
-        let mut begin = Vec::new();
+        let (mut begin, mut missing, mut ends) = (Vec::new(), Vec::new(), Vec::new());
         for Membership { connection, access } in memberships {
             let key = connection.key();
             let Some(me) = UserId::new(&connection.user_id) else { continue };
@@ -346,28 +357,25 @@ impl People {
             org.color = connection.color;
             match access {
                 Access::Open(client) => {
+                    org.over = false;
                     if org.client.replace(client).is_none() || matches!(org.link, Link::SignedOut | Link::Removed) {
                         org.set_link(Link::Connecting);
                         begin.push(org.run);
                     }
                 }
-                Access::Ended => {
-                    org.client = None;
+                Access::Missing => {
+                    let was_in = org.client.take().is_some();
                     org.listening = false;
                     org.close_files();
-                    if org.link != Link::Removed {
-                        org.set_link(Link::SignedOut);
+                    if org.link != Link::Removed && org.set_link(Link::SignedOut) || was_in {
+                        missing.push(org.run);
                     }
                 }
-                Access::Removed => {
-                    org.client = None;
-                    org.listening = false;
-                    org.close_files();
-                    org.set_link(Link::Removed);
-                }
+                Access::Ended => ends.push((org.run, Link::SignedOut)),
+                Access::Removed => ends.push((org.run, Link::Removed)),
                 // One that is open stays so while it is looked for again.
                 Access::Soon => {
-                    if org.client.is_none() {
+                    if org.client.is_none() && !org.over {
                         org.set_link(Link::Connecting);
                     }
                 }
@@ -382,15 +390,23 @@ impl People {
             let (root, keep) = (self.root.clone(), self.orgs.iter().map(|org| org.place.folder().to_owned()).collect::<Vec<_>>());
             self.disk.run(move || disk::sweep(&root, &keep));
         }
+        for (run, link) in ends {
+            if let Some(at) = self.place_of(run) {
+                self.end(at, link);
+            }
+        }
         for at in 0..self.orgs.len() {
             if !self.orgs[at].ready {
                 self.read_saved(at);
-            } else if self.orgs[at].link == Link::Removed {
-                self.let_go(at);
             } else if begin.contains(&self.orgs[at].run) {
                 self.greet(at);
             }
         }
+        for at in missing.into_iter().filter_map(|run| self.place_of(run)).collect::<Vec<_>>() {
+            self.calls_end_in(at, CallOver::SignedOut);
+            self.read_all_on(at);
+        }
+        self.forget_answers();
         self.calls_follow();
         self.tell(PeopleChange::Account);
         self.tell(PeopleChange::Chats);
@@ -403,18 +419,24 @@ impl People {
         }
         let (place, back) = (org.place.clone(), self.back(at));
         self.disk.run(move || {
+            disk::remove_halves(place.folder());
             let read = |path| std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
             let saved = read(place.list()).as_ref().map(Saved::from_json).unwrap_or_default();
             let outbox = read(place.outbox()).as_ref().map(Outbox::restore).unwrap_or_default();
-            let attachments = read(place.attached()).as_ref().map(Attachments::restore).unwrap_or_default();
+            let mut attachments = read(place.attached()).as_ref().map(Attachments::restore).unwrap_or_default();
+            let waiting: HashSet<_> = outbox.all().flat_map(|message| &message.files).map(|file| &file.path).collect();
+            // The app can end between writing the two. What went with a
+            // message does not wait with the draft as well.
+            let there = |file: &Attachment| file.problem.is_some() || std::path::Path::new(&file.path).is_file();
+            let went = attachments.retain(|file| !waiting.contains(&file.path) && there(file));
             // A copy that no message and no draft has any more is of no use.
-            let waiting = outbox.all().flat_map(|message| &message.files).map(|file| &file.path);
-            let kept: Vec<_> = waiting.chain(attachments.all().map(|file| &file.path)).map(PathBuf::from).collect();
+            let kept: Vec<_> = waiting.into_iter().chain(attachments.all().map(|file| &file.path)).map(PathBuf::from).collect();
             disk::remove_all(place.folder(), Place::FILES, &kept);
             let call: Option<serde_json::Value> = read(place.call());
             let was_in = call.and_then(|note| Some((CallId::restore(&note)?, note["muted"] == true)));
             back.send(move |people, at| {
                 people.orgs[at].was_in = was_in;
+                people.orgs[at].unsaved.attachments |= went;
                 people.take_saved(at, saved, outbox, attachments);
             });
         });
@@ -436,8 +458,8 @@ impl People {
         for user in org.talks.keys() {
             self.changes.push(PeopleChange::Attached(org.chat_with(user)));
         }
-        if org.link == Link::Removed {
-            self.let_go(at);
+        if org.waits {
+            self.forget_chats(at);
         }
         self.tell(PeopleChange::Chats);
         self.tell(PeopleChange::Account);
@@ -447,7 +469,8 @@ impl People {
     // ---- what the organization says by itself
 
     pub fn heard(&mut self, key: &OrgKey, signal: OrgEventSignal) {
-        let Some(at) = self.orgs.iter().position(|org| org.key == *key) else { return };
+        // Whoever listened for the sign-in that is over may not know it yet.
+        let Some(at) = self.orgs.iter().position(|org| org.key == *key && !org.over) else { return };
         match signal {
             OrgEventSignal::Connected(true) => {
                 self.orgs[at].listening = true;
@@ -537,49 +560,12 @@ impl People {
         if link == Link::SignedOut {
             self.calls_end_in(at, CallOver::SignedOut);
         }
+        self.read_all_on(at);
+    }
+
+    fn read_all_on(&mut self, at: usize) {
         for user in self.orgs[at].talks.keys().cloned().collect::<Vec<_>>() {
             self.read_on(at, &user);
-        }
-    }
-
-    /// The organization has taken the person out, so nothing of it stays here.
-    fn removed(&mut self, at: usize) {
-        if self.orgs[at].link != Link::Removed {
-            self.orgs[at].client = None;
-            self.let_go(at);
-            self.link(at, Link::Removed);
-        }
-    }
-
-    /// Nothing the person was given there stays with them.
-    fn let_go(&mut self, at: usize) {
-        self.calls_end_in(at, CallOver::Removed);
-        self.forget_chats(at);
-        self.close_all_opened(at);
-        self.orgs[at].close_files();
-    }
-
-    fn forget_chats(&mut self, at: usize) {
-        for user in self.orgs[at].chats.keys().cloned().collect::<Vec<_>>() {
-            self.forget_chat(at, &user);
-        }
-    }
-
-    /// This computer may not read chats of people until it is allowed to, and
-    /// keeps none.
-    fn must_wait(&mut self, at: usize) {
-        if !std::mem::replace(&mut self.orgs[at].waits, true) {
-            self.forget_chats(at);
-            self.tell(PeopleChange::Account);
-        }
-        if !std::mem::replace(&mut self.orgs[at].asks_later, true) {
-            self.after(at, ALLOWED_YET, |people, at| {
-                people.orgs[at].asks_later = false;
-                if people.orgs[at].waits {
-                    people.read_my_devices(at);
-                    people.read_list(at);
-                }
-            });
         }
     }
 
@@ -601,37 +587,6 @@ impl People {
         std::mem::take(&mut self.changes)
     }
 
-    /// Before the app closes: everything is taken in and written.
-    pub fn flush(&mut self) {
-        self.disk.flush();
-        let changes = self.pump();
-        self.changes = changes;
-        self.disk.flush();
-    }
-
-    fn save(&mut self) {
-        for org in &mut self.orgs {
-            if std::mem::take(&mut org.unsaved.list) && org.ready {
-                let text = org.to_save().to_json().to_string();
-                if text != org.unsaved.written {
-                    self.disk.write(org.place.list(), text.clone(), false);
-                    org.unsaved.written = text;
-                }
-            }
-            if org.ready && std::mem::take(&mut org.unsaved.outbox) {
-                self.disk.write(org.place.outbox(), org.outbox.saved().to_string(), true);
-            }
-            if org.ready && std::mem::take(&mut org.unsaved.attachments) {
-                self.disk.write(org.place.attached(), org.attachments.saved().to_string(), true);
-            }
-            for user in std::mem::take(&mut org.unsaved.talks) {
-                if let Some(open) = org.talks.get(&user) {
-                    self.disk.write(org.place.talk(&user), open.saved().to_string(), false);
-                }
-            }
-        }
-    }
-
     fn tell(&mut self, change: PeopleChange) {
         if matches!(change, PeopleChange::Arrived(_)) || !self.changes.contains(&change) {
             self.changes.push(change);
@@ -650,7 +605,7 @@ impl People {
     fn way_to(&self, at: usize) -> Option<OrgHttpClient> {
         let client = self.orgs[at].client.clone()?;
         Some(match &self.acting {
-            Some(Remote { agent: Some(agent), asked }) => client.signed(agent, *asked),
+            Some(Remote { agent: Some(agent), turn }) => client.signed(agent, *turn),
             _ => client,
         })
     }
@@ -673,7 +628,7 @@ impl People {
                 match &answer {
                     Err(OrgFailure::SignedOut) => people.link(at, Link::SignedOut),
                     Err(failure) if failure.is("device_not_approved") => people.must_wait(at),
-                    Err(failure) if failure.removes_member() => people.removed(at),
+                    Err(failure) if failure.removes_member() => people.end(at, Link::Removed),
                     _ => {}
                 }
                 then(people, at, answer);
@@ -681,6 +636,21 @@ impl People {
             });
         });
         true
+    }
+
+    /// The same for what the app does by itself, because it is on the screen
+    /// or comes before something else. No agent is named for it, even if one
+    /// of them brought it about: it decided nothing there.
+    fn ask_itself<T: Send + 'static, F: Future<Output = Result<T, OrgFailure>> + Send + 'static>(
+        &mut self,
+        at: usize,
+        request: impl FnOnce(OrgHttpClient) -> F,
+        then: impl FnOnce(&mut Self, usize, Result<T, OrgFailure>) + Send + 'static,
+    ) -> bool {
+        let before = self.acts_for(None);
+        let asked = self.ask(at, request, then);
+        self.acts_for(before);
+        asked
     }
 
     fn after(&self, at: usize, wait: Duration, then: impl FnOnce(&mut Self, usize) + Send + 'static) {
@@ -721,6 +691,7 @@ impl Organization {
             run,
             listening: false,
             ready: false,
+            over: false,
             carded: false,
             told: false,
             card: Once::default(),
@@ -753,6 +724,7 @@ impl Organization {
             next_picture: None,
             pictures: RefCell::default(),
             unsaved: Unsaved::default(),
+            unwritten: Default::default(),
         }
     }
 

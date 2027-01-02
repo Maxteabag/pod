@@ -54,6 +54,27 @@ fn a_profile_is_saved_against_the_one_that_was_shown() {
     assert_eq!(org.requests("PATCH", "/v1/me").len(), 3, "and nobody is asked about it");
 }
 
+/// The person wrote it before they could see what was saved on their phone.
+#[test]
+fn what_was_written_over_something_newer_is_refused_once() {
+    let org = org("account-outrun", &[]);
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("one's own profile", |people| people.organizations()[0].profile.is_some());
+    let bio = |people: &People| people.organizations()[0].profile.as_ref().unwrap().member.bio.clone();
+    let seen = desk.people.organizations()[0].profile.as_ref().unwrap().member.revision;
+    desk.people.save_profile(&key, change("alice", "From the phone"));
+    desk.until("the phone has saved", |people| !people.organizations()[0].account.saving && bio(people) == "From the phone");
+    desk.people.save_profile_over(&key, change("alice", "Mine"), seen);
+    desk.until("it is refused", |people| people.organizations()[0].account.problem.is_some());
+    assert!(desk.people.organizations()[0].account.outrun, "the person knows why");
+    assert_eq!(bio(&desk.people), "From the phone");
+    desk.people.save_profile(&key, change("alice", "Mine"));
+    desk.until("they meant it", |people| !people.organizations()[0].account.saving && bio(people) == "Mine");
+    let account = &desk.people.organizations()[0].account;
+    assert!(account.problem.is_none() && !account.outrun);
+}
+
 #[test]
 fn a_picture_goes_up_with_progress_and_is_refused_in_words() {
     let org = org("account-picture", &[]);
@@ -138,6 +159,37 @@ fn what_one_organization_has_of_the_person_is_given_to_all() {
     desk.until("it is refused", |people| people.organization(&there).unwrap().account.problem.is_some());
     desk.settle(Duration::from_millis(200));
     assert_eq!((beta.requests("PUT", "/v1/me/avatar").len(), member(&desk.people, &here).bio.as_str()), (1, "Once more"));
+}
+
+/// The picture before the one that is on its way is given to nobody.
+#[test]
+fn a_picture_that_is_being_replaced_goes_nowhere_else() {
+    let (alpha, beta) = (org("account-replaced-alpha", &[]), org("account-replaced-beta", &["--org", "org-beta"]));
+    let mut desk = Desk::new(&alpha.dir.join("people"));
+    let (here, there) = (desk.join(connection(&alpha, "org-alpha")), desk.join(connection(&beta, "org-beta")));
+    desk.until("both profiles", |people| people.organizations().iter().all(|org| org.profile.is_some()));
+    let alice = user("alice");
+    alpha.control("/__control/picture", json!({"user": "alice", "color": [58, 149, 205]}));
+    desk.until("the first picture", |people| people.picture(&here, &alice).is_some());
+
+    alpha.control("/__control/hold", json!({"path": "/v1/me/avatar"}));
+    let picture = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/fixtures/org/people-v1/avatar.png")).unwrap();
+    desk.people.set_picture(&here, "image/png", picture.clone());
+    desk.people.save_everywhere(&here, change("alice", "The same everywhere"));
+    desk.until("org-beta has the words", |people| {
+        let mine = people.organization(&there).unwrap();
+        !mine.account.saving && mine.profile.as_ref().unwrap().member.bio == "The same everywhere"
+    });
+    desk.settle(Duration::from_millis(200));
+    assert!(beta.requests("PUT", "/v1/me/avatar").is_empty(), "the old picture stays where it is");
+    assert!(desk.people.organization(&there).unwrap().account.picture_problem.is_some(), "and the person is told to wait");
+
+    alpha.control("/__control/release", json!({}));
+    desk.until("the new one", |people| people.picture(&here, &alice).is_some_and(|shown| *shown.bytes == *picture));
+    desk.until("everything is answered", |people| people.organizations().iter().all(|org| !org.account.saving && org.account.upload.is_none()));
+    desk.people.save_everywhere(&here, change("alice", "The same everywhere"));
+    desk.until("it is there too", |people| people.picture(&there, &alice).is_some_and(|shown| *shown.bytes == *picture));
+    assert_eq!(beta.requests("PUT", "/v1/me/avatar").len(), 1);
 }
 
 #[test]
@@ -336,6 +388,37 @@ fn people_are_looked_up_page_by_page_in_every_organization() {
     desk.until("the last question's", |people| !people.found().loading);
     desk.settle(Duration::from_millis(200));
     assert_eq!(names(&desk), ["bob", "bob"]);
+}
+
+/// Whom somebody looks for in one organization is nothing for the others to read.
+#[test]
+fn one_organization_alone_is_asked_who_is_there() {
+    let (alpha, beta) = (org("lookup-one-alpha", &["--members", "120"]), org("lookup-one-beta", &["--org", "org-beta"]));
+    let mut desk = Desk::new(&alpha.dir.join("people"));
+    desk.join(connection(&alpha, "org-alpha"));
+    desk.join(connection(&beta, "org-beta"));
+    desk.until("both are there", |people| people.organizations().iter().all(|org| org.link == Link::Connected));
+    let key = connection(&alpha, "org-alpha").key();
+    let asked = |org: &common::Host| org.requests("GET", "/v1/members").len();
+    let before = (asked(&alpha), asked(&beta));
+
+    desk.people.look_up_in(&key, "");
+    desk.until("the first page", |people| !people.found().loading);
+    assert!(desk.people.found().more && desk.people.found().only.as_ref() == Some(&key));
+    desk.people.look_further();
+    desk.until("the next page", |people| !people.found().loading);
+    desk.people.look_up_in(&key, "bob");
+    desk.until("who is called so", |people| !people.found().loading);
+    desk.settle(Duration::from_millis(200));
+    let chats = |desk: &Desk| desk.people.found().people.iter().map(|found| found.chat.clone()).collect::<Vec<_>>();
+    assert_eq!(chats(&desk), [desk.chat_in("org-alpha", "bob")]);
+    assert_eq!((asked(&alpha), asked(&beta)), (before.0 + 3, before.1), "the other organization hears nothing of it");
+
+    // New chat looks everywhere, as before.
+    desk.people.look_up("bob");
+    desk.until("the one in each", |people| !people.found().loading && people.found().people.len() == 2);
+    assert_eq!(chats(&desk), [desk.chat_in("org-alpha", "bob"), desk.chat_in("org-beta", "bob")]);
+    assert_eq!((asked(&beta), desk.people.found().only.is_none()), (before.1 + 1, true));
 }
 
 /// A list that is filtered while one types would empty itself at every letter.

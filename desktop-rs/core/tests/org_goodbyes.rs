@@ -56,6 +56,14 @@ fn what_nobody_can_tell_is_passed_over() {
     }
 }
 
+/// What it takes to say goodbye is a secret, and others would read it there.
+#[test]
+fn an_address_that_keeps_no_secret_is_told_nothing() {
+    let at = |address: &str| Goodbye::to(&OrgConnection { base_url: address.into(), ..left() }, THEN).is_some();
+    assert!(at("https://alpha.example.test") && at("http://127.0.0.1:7690"));
+    assert!(!at("http://alpha.example.test") && !at("http://192.0.2.5:7690"));
+}
+
 /// By then the organization has forgotten the sign-in by itself.
 #[test]
 fn it_is_over_after_a_month() {
@@ -92,4 +100,19 @@ fn only_a_word_of_the_organization_is_its_answer() {
     assert!(!decided(404, "<html>no such page</html>") && !decided(403, ""), "nobody there said that");
     assert!(!decided(503, r#"{"error": "unavailable"}"#) && !decided(429, r#"{"error": "slow_down"}"#), "it will take it later");
     assert!(!OrgFailure::Unreachable.is_decided());
+}
+
+/// What was saved goes with the sign-in, so nobody else can say that it is
+/// over: it may still be good.
+#[test]
+fn only_the_organization_says_that_a_sign_in_is_over() {
+    for code in ["refresh_token_revoked", "refresh_token_reused", "invalid_refresh_token"] {
+        let body = format!(r#"{{"error": "{code}", "message": "sign in again"}}"#);
+        assert!(OrgFailure::ends_sign_in(401, &body), "{code}");
+        assert!(!OrgFailure::ends_sign_in(503, &body), "{code}");
+    }
+    // Access alone lasts an hour, and somebody who was taken out is another matter.
+    for body in ["", "<html>Sign in to this network</html>", "{}", r#"{"error": "unauthorized"}"#, r#"{"error": "token_revoked_or_expired"}"#, r#"{"error": "user_inactive"}"#] {
+        assert!(!OrgFailure::ends_sign_in(401, body), "{body}");
+    }
 }

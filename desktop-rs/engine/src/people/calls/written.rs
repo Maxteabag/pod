@@ -123,7 +123,7 @@ impl People {
                 })
             }
             Telling::Sign(shown) => {
-                self.ask(at, move |client| async move { client.show_sign(&call, shown).await }, move |people, at, answer| {
+                self.ask_itself(at, move |client| async move { client.show_sign(&call, shown).await }, move |people, at, answer| {
                     let became = became(&answer);
                     if let Ok(call) = answer {
                         people.take_call(at, call);

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
-use clarp_core::org_client::{OrgKey, artifact_to_json, parse_artifact_summary, parse_direct_chats, parse_members, parse_profile};
+use clarp_core::org_client::{OrgKey, Turn, artifact_to_json, parse_artifact_summary, parse_direct_chats, parse_members, parse_profile};
 use clarp_core::people::{Attachment, Attachments, Outbox, Outgoing, OutgoingFile, Place, Saved};
 use serde_json::{Value, json};
 
@@ -111,7 +111,7 @@ fn what_was_not_sent_is_there_after_a_restart_with_its_files() {
     };
     outbox.push(user("bob"), Outgoing { files: vec![file], failure: Some("No.".into()), ..message("b1", "æøå\nline") });
     outbox.push(user("carol"), message("c1", ""));
-    outbox.push(user("carol"), Outgoing { written_by: Some("agent-alice".into()), asked: true, ..message("c2", "On my way") });
+    outbox.push(user("carol"), Outgoing { written_by: Some("agent-alice".into()), turn: Turn::Owner, ..message("c2", "On my way") });
     let read = Outbox::restore(&again(&outbox.saved()));
     assert!(read == outbox);
     assert_eq!(read.to(&user("bob")).count(), 1);

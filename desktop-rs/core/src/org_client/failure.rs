@@ -24,11 +24,27 @@ pub enum OrgFailure {
 /// Its account is not active any more.
 const REMOVED: &str = "user_inactive";
 
+/// A sign-in is over for good: this device was signed out, somebody else has
+/// used its last renewal, or nobody has used it for too long.
+const SIGN_IN_OVER: [&str; 3] = ["refresh_token_revoked", "refresh_token_reused", "invalid_refresh_token"];
+
+fn code_in(body: &str) -> String {
+    match serde_json::from_str::<Value>(body) {
+        Ok(Value::Object(reply)) => string(&reply, "error"),
+        _ => String::new(),
+    }
+}
+
 impl OrgFailure {
     /// A file is gone from this computer, or cannot be read, so nobody was
     /// asked to take it.
     pub fn no_file() -> Self {
         Self::here("file_missing")
+    }
+
+    /// This computer could not write it down, so nobody was asked to take it.
+    pub fn not_kept() -> Self {
+        Self::here("not_kept")
     }
 
     /// A file is over the organization's limit, so nobody was asked to take it.
@@ -55,15 +71,18 @@ impl OrgFailure {
     }
 
     pub fn read(status: u16, body: &str) -> Self {
-        let code = match serde_json::from_str::<Value>(body) {
-            Ok(Value::Object(reply)) => string(&reply, "error"),
-            _ => String::new(),
-        };
+        let code = code_in(body);
         // Signing in again does not help somebody who was taken out.
         if status == 401 && code != REMOVED {
             return Self::SignedOut;
         }
         Self::Refused { status, code, body: body.to_owned() }
+    }
+
+    /// Whether new access was refused because the sign-in is over for good. A
+    /// machine on the way can refuse a request too. It has no word for this.
+    pub fn ends_sign_in(status: u16, body: &str) -> bool {
+        status == 401 && SIGN_IN_OVER.contains(&code_in(body).as_str())
     }
 
     pub fn is(&self, wanted: &str) -> bool {
@@ -207,6 +226,8 @@ fn said(code: &str) -> Option<String> {
         "artifact_not_readable" => tr!("You can only send files that you can open yourself."),
         // i18n: a teammate's chat, a file that was to be sent is gone or can't be read
         "file_missing" => tr!("This file isn’t on this computer any more."),
+        // i18n: a teammate's chat, a message or a file that was to be sent could not be written down here: this computer's disk is full
+        "not_kept" => tr!("This computer couldn’t save this. Free up some space and try again."),
         // i18n: a teammate's chat, a file is over the organization's size limit
         "media_too_large" => tr!("This file is too large for your organization."),
         // i18n: a teammate's chat or sharing an artifact, the disk on which the organization keeps everything is nearly full

@@ -9,9 +9,10 @@ use clarp_core::json::{Object, array};
 use clarp_core::org_client::{
     OrgArtifactChange, OrgArtifactSummary, OrgFailure, RoomId, artifact_to_json, parse_artifact_summary,
 };
+use clarp_core::people::Place;
 use serde_json::Value;
 
-use super::{People, PeopleChange, Reading};
+use super::{People, PeopleChange, Reading, disk};
 
 #[derive(Default)]
 pub(super) struct Shelf {
@@ -21,6 +22,8 @@ pub(super) struct Shelf {
     /// Those of them that were refused in this connection. Nothing was missed
     /// since, so there is no need to ask again.
     refused: HashSet<String>,
+    /// All of it was asked for since the app began.
+    asked: bool,
     asking: Reading,
 }
 
@@ -35,6 +38,24 @@ impl Shelf {
         let mut rows: Vec<_> = self.known.values().collect();
         rows.sort_by(|a, b| a.artifact_id.cmp(&b.artifact_id));
         rows.into_iter().map(artifact_to_json).collect()
+    }
+
+    /// What was saved of a chat, but without this one. None where it did not
+    /// come with that chat.
+    fn without(saved: &str, id: &str) -> Option<String> {
+        // Most chats do not name it, and need not be taken apart for that.
+        let mut saved: Value = serde_json::from_str(Some(saved).filter(|saved| saved.contains(id))?).ok()?;
+        let rows = saved.get_mut("artifacts")?.as_array_mut()?;
+        let before = rows.len();
+        rows.retain(|row| row.as_object().is_none_or(|row| parse_artifact_summary(row).artifact_id != id));
+        (rows.len() < before).then(|| saved.to_string())
+    }
+
+    /// Leaves out what ended while the file was read.
+    pub fn leave_out(&mut self, closed: &HashSet<String>) {
+        for id in closed.iter().filter(|id| self.known.contains_key(*id)).cloned().collect::<Vec<_>>() {
+            self.refuse(&id);
+        }
     }
 
     pub fn known(&self, id: &str) -> Option<&OrgArtifactSummary> {
@@ -97,6 +118,8 @@ impl People {
     /// it when something may have been missed.
     pub(super) fn read_named(&mut self, at: usize, user: &UserId, only_new: bool) {
         let Some(open) = self.orgs[at].talks.get_mut(user) else { return };
+        // What was saved may have ended while the app was closed.
+        let only_new = only_new && open.shelf.asked;
         if !only_new {
             open.shelf.refused.clear();
         }
@@ -145,6 +168,21 @@ impl People {
         }
     }
 
+    /// Chats that were saved name it too, also those that nobody has open. A
+    /// file that cannot be written again without it goes as a whole: the
+    /// organization has what was said.
+    pub(super) fn off_the_disk(&self, at: usize, id: &str) {
+        let (folder, id) = (self.orgs[at].place.folder().to_owned(), id.to_owned());
+        self.disk.run(move || {
+            for path in disk::all(&folder, Place::TALKS) {
+                let rest = std::fs::read_to_string(&path).ok().and_then(|saved| Shelf::without(&saved, &id));
+                if rest.is_some_and(|rest| disk::write(&path, rest.as_bytes(), false).is_err()) {
+                    disk::remove(&path);
+                }
+            }
+        });
+    }
+
     /// This person may read it once more, or do more with it.
     pub(super) fn on_the_shelves_again(&mut self, at: usize, id: &str) {
         let mut concerned = Vec::new();
@@ -164,6 +202,7 @@ impl People {
         let Some(room) = org.chats.get(user).map(|known| known.chat.room.clone()).filter(|_| answers) else { return };
         let Some(open) = org.talks.get_mut(user) else { return };
         let Some(turn) = open.shelf.asking.begin() else { return };
+        open.shelf.asked = true;
         let user = user.clone();
         self.ask(at, |client| async move { client.direct_artifacts(&room, "").await }, move |people, at, answer| {
             let open = people.orgs[at].talks.get_mut(&user);
@@ -190,7 +229,10 @@ impl People {
                     people.shelf_changed(at, &user);
                     people.read_elsewhere(at, user, turn, elsewhere);
                 }
-                Err(_) => people.shelf_read(at, &user),
+                Err(_) => {
+                    open.shelf.asked = false;
+                    people.shelf_read(at, &user);
+                }
             }
         });
     }
@@ -208,6 +250,7 @@ impl People {
                 }
                 Err(failure) if failure.closes_artifact() => {
                     open.shelf.refuse(&id);
+                    people.off_the_disk(at, &id);
                     people.orgs[at].closed.insert(id);
                 }
                 // The next connection asks for it.

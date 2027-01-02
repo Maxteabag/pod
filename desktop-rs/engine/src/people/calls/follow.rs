@@ -11,6 +11,9 @@ use super::{AGAIN, CallOver, CallStage, Goodbye, Line, Ring, rings_for};
 
 /// How often somebody looks at the time while a call goes on.
 const TICK: Duration = Duration::from_millis(500);
+/// A connection that held this long is no bad one. Another one is asked for
+/// at once when it breaks.
+const STEADY: Duration = Duration::from_secs(5);
 /// How long a call may take to begin, by the organization's rules.
 const CONNECT: Duration = Duration::from_secs(20);
 /// The organization's word may come this much later than the limit it is
@@ -208,6 +211,7 @@ impl People {
             Heard::In => {
                 live.line = Line::In;
                 live.failed = false;
+                live.entered = Some(Instant::now());
             }
             Heard::Reconnecting if live.line == Line::In => live.line = Line::Away(Instant::now()),
             Heard::Reconnecting => {}
@@ -244,7 +248,9 @@ impl People {
                         self.say_goodbye(at, id, Goodbye::End, 0);
                     }
                     (Out::Failed | Out::Lost, Some(_)) => {
-                        let at_once = !live.failed;
+                        let held = live.entered.take().is_some_and(|since| since.elapsed() >= STEADY);
+                        let hurried = std::mem::replace(&mut live.hurried, true);
+                        let at_once = !live.failed && (held || !hurried);
                         live.failed |= why == Out::Failed;
                         if !matches!(live.line, Line::Away(_)) {
                             live.line = Line::Away(Instant::now());
@@ -265,7 +271,7 @@ impl People {
     fn come_back(&mut self, at: usize, number: u64) {
         let Some(id) = self.calls.live(number).and_then(|live| Some(live.call.as_ref()?.id.clone())) else { return };
         let asked = id.clone();
-        self.ask(at, move |client| async move { client.join_call(&asked).await }, move |people, at, answer| {
+        self.ask_itself(at, move |client| async move { client.join_call(&asked).await }, move |people, at, answer| {
             if people.calls.live(number).is_none() {
                 return;
             }
@@ -293,7 +299,7 @@ impl People {
         }
         let number = self.new_call(at, &user, news.caller == org.me, news.video, false);
         let (id, left) = (news.call.clone(), news.call.clone());
-        self.ask(at, move |client| async move { client.join_call(&id).await }, move |people, at, answer| {
+        self.ask_itself(at, move |client| async move { client.join_call(&id).await }, move |people, at, answer| {
             let Some(live) = people.calls.live(number) else {
                 // The person hung up meanwhile. Which call that was is known only here.
                 return people.say_goodbye(at, left, Goodbye::End, 0);
@@ -337,11 +343,13 @@ impl People {
             }
         }
         let run = self.calls.live.iter().filter(|live| live.over.is_none()).map(|live| live.run).chain(self.calls.rings.iter().map(|ring| ring.run)).next();
-        if let Some(at) = run.and_then(|run| self.place_of(run)).filter(|_| !self.calls.ticks) {
-            self.calls.ticks = true;
-            self.after(at, TICK, |people, _| {
-                people.calls.ticks = false;
-                people.look_at_the_time();
+        if let Some(at) = run.and_then(|run| self.place_of(run))
+            && let Some(number) = self.calls.ticks.begin()
+        {
+            self.after(at, TICK, move |people, _| {
+                if people.calls.ticks.ends(number) {
+                    people.look_at_the_time();
+                }
             });
         }
     }
@@ -390,10 +398,21 @@ impl People {
         if before != (self.calls.rings.len(), self.calls.live.is_some()) {
             self.tell(PeopleChange::Call);
         }
+        // Nobody answers for one that is gone, so nobody waits for that.
+        self.calls.leaving.retain(|(run, _)| runs.contains(run));
+        self.calls.given_up.retain(|one| runs.contains(&one.run));
         // Whoever was to look at the time may be gone, and so may answers.
-        self.calls.ticks = false;
+        self.calls.ticks.forget();
         self.calls.reads.clear();
         self.settle_calls();
+    }
+
+    /// An organization has another number from now on. Why its last call is
+    /// over stays on the screen.
+    pub(in crate::people) fn calls_renumber(&mut self, before: u64, now: u64) {
+        if let Some(live) = self.calls.live.as_mut().filter(|live| live.run == before) {
+            live.run = now;
+        }
     }
 
     /// Nobody of this organization is talked with any more.

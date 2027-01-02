@@ -5,7 +5,7 @@
 use clarp_core::artifact_summary::sha256_hex;
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{OrgKey, artifact_scope};
-use clarp_core::settings::{text_draft_key, text_drafts_of};
+use clarp_core::settings::text_draft_key;
 use serde_json::{Value, json};
 
 use crate::Engine;
@@ -68,11 +68,5 @@ impl Engine {
         let kept = text.map(|Unsaved { text, base, clash }| json!({"text": text, "base": base, "clash": clash}).to_string());
         self.pending_drafts.insert(of.0.clone(), kept.unwrap_or_default());
         self.write_drafts_soon();
-    }
-
-    /// What was written in an organization's texts. The person signed out of
-    /// it, and most of each text is what others wrote.
-    pub fn forget_texts_of(&mut self, org: &OrgKey) {
-        self.forget_drafts(text_drafts_of(org));
     }
 }

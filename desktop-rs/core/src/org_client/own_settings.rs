@@ -46,7 +46,8 @@ pub enum May {
     Never,
     /// Once the member has asked the agent for it, in their own chat with it.
     Asked,
-    /// Also when somebody else wrote to the agent, or nobody did.
+    /// Also by itself. Where somebody else's words led to it, the member is
+    /// asked first all the same.
     Always,
 }
 
@@ -58,6 +59,34 @@ impl May {
             Self::Never => "never",
             Self::Asked => "asked",
             Self::Always => "always",
+        }
+    }
+}
+
+/// Whose words made an agent do something.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Turn {
+    /// The member's, in their own chat with it, or their yes to it.
+    Owner,
+    /// Nobody else's either: a time that the member set, or another agent of
+    /// theirs.
+    Other,
+    /// Somebody else's: a message, a page, a file. It is taken to be so
+    /// wherever nobody says.
+    #[default]
+    Person,
+}
+
+impl Turn {
+    pub fn named(word: &str) -> Self {
+        [Self::Owner, Self::Other].into_iter().find(|turn| turn.word() == word).unwrap_or_default()
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Other => "other",
+            Self::Person => "person",
         }
     }
 }
@@ -109,24 +138,20 @@ impl OwnSettings {
         self.may[act as usize]
     }
 
-    /// Whether an agent does this now. `asked`: the member asked it for that.
-    /// Who may use the app for the member may do each of the rest too, since
-    /// it could change these settings first.
-    pub fn allows(&self, act: Act, asked: bool) -> bool {
-        [act, Act::Decide].into_iter().filter_map(|act| self.may(act)).any(|may| may == May::Always || may == May::Asked && asked)
-    }
-
-    /// Agents may see and do something in the member's app that is about
-    /// people.
-    pub fn reaches_app(&self) -> bool {
-        [Act::Write, Act::Decide].into_iter().any(|act| self.allows(act, true))
+    /// Whether an agent does this now.
+    pub fn allows(&self, act: Act, turn: Turn) -> bool {
+        match self.may(act) {
+            Some(May::Always) => turn != Turn::Person,
+            Some(May::Asked) => turn == Turn::Owner,
+            Some(May::Never) | None => false,
+        }
     }
 
     /// Who a chat is with, for a computer whose agents use the app for the
     /// member. This is the only way by which a teammate's ID leaves for one.
-    pub fn person(&self, chat: &ChatKey, asked: bool) -> Option<Value> {
+    pub fn person(&self, chat: &ChatKey, turn: Turn) -> Option<Value> {
         let ChatKey::Teammate { org, user } = chat else { return None };
-        self.allows(Act::Decide, asked).then(|| json!({"org_id": org.org_id, "origin": org.origin, "user_id": user.wire()}))
+        self.allows(Act::Decide, turn).then(|| json!({"org_id": org.org_id, "origin": org.origin, "user_id": user.wire()}))
     }
 
     pub fn with(mut self, change: OwnSetting) -> Self {

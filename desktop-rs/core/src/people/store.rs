@@ -43,7 +43,7 @@ impl Place {
     }
 
     pub fn talk(&self, with: &UserId) -> PathBuf {
-        self.0.join(format!("chat-{}.json", digest(&[with.wire()])))
+        self.0.join(format!("{}{}.json", Self::TALKS, digest(&[with.wire()])))
     }
 
     /// A version of somebody's picture. Its earlier ones begin with
@@ -51,6 +51,9 @@ impl Place {
     pub fn picture(&self, of: &UserId, version: &str) -> PathBuf {
         self.0.join(format!("{}{}", self.pictures_of(of), digest(&[version])))
     }
+
+    /// How the name of each chat's file begins.
+    pub const TALKS: &'static str = "chat-";
 
     /// The files that wait with drafts.
     pub fn attached(&self) -> PathBuf {

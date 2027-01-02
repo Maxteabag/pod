@@ -7,8 +7,8 @@ mod desk;
 
 use std::time::Duration;
 
-use clarp_core::org_client::{Act, May, OrgKey, OwnSetting};
-use clarp_engine::people::{Link, OwnWish, People, Remote};
+use clarp_core::org_client::{Act, May, OrgKey, OwnSetting, Turn};
+use clarp_engine::people::{Link, OwnWish, People, Remote, SignOut};
 use common::{Driver, Host};
 use desk::{Desk, connection, on_server, org, rows, say};
 use serde_json::{Value, json};
@@ -35,8 +35,8 @@ fn computer(name: &str, org: &Host, host_id: &str) -> (Host, Driver) {
     (host, driver)
 }
 
-fn agent(asked: bool) -> Remote {
-    Remote { agent: Some("agent-alice".into()), asked }
+fn agent(turn: Turn) -> Remote {
+    Remote { agent: Some("agent-alice".into()), turn }
 }
 
 fn sent(org: &Host) -> Vec<Value> {
@@ -58,7 +58,7 @@ fn an_older_organization_has_none_to_show() {
     desk.settle(Duration::from_millis(200));
     assert!(desk.people.own_settings(&key).is_none() && desk.people.acting_hosts(&key).is_empty());
     assert!(sent(&org).is_empty() && org.requests("GET", "/v1/me/hosts").is_empty(), "it is not asked for what it does not know");
-    assert!(!desk.people.lets(&key, Act::Write, &agent(true)));
+    assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Owner)));
 }
 
 #[test]
@@ -69,15 +69,15 @@ fn a_choice_is_shown_at_once_and_opens_nothing_before_it_is_kept() {
     org.control("/__control/hold", json!({"path": SETTINGS}));
     desk.people.decide(&key, setting(OwnSetting::AgentsMay(Act::Write, May::Always)));
     assert_eq!(desk.people.own_settings(&key).unwrap().may(Act::Write), Some(May::Always), "the page does not wait");
-    assert!(!desk.people.lets(&key, Act::Write, &agent(false)), "and an agent does");
+    assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Other)), "and an agent does");
     org.control("/__control/release", json!({}));
-    desk.until("the organization has it", |people| people.lets(&key, Act::Write, &agent(false)));
+    desk.until("the organization has it", |people| people.lets(&key, Act::Write, &agent(Turn::Other)));
     assert_eq!(sent(&org), [json!({"agents_may": {"write": "always"}})]);
 
     // What is closed is closed at once.
     org.control("/__control/hold", json!({"path": SETTINGS}));
     desk.people.decide(&key, setting(OwnSetting::AgentsMay(Act::Write, May::Never)));
-    assert!(!desk.people.lets(&key, Act::Write, &agent(true)));
+    assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Owner)));
     org.control("/__control/release", json!({}));
 }
 
@@ -121,9 +121,9 @@ fn what_another_device_decides_holds_here_too() {
     let (org, mut desk, key) = begun("decided-elsewhere", json!({"agents_may": {"write": "always"}}));
     let (_host, driver) = computer("decided-elsewhere-host", &org, "hst_alice");
     desk.people.driven_by(driver.engine.driver());
-    assert!(desk.people.lets(&key, Act::Write, &agent(false)));
+    assert!(desk.people.lets(&key, Act::Write, &agent(Turn::Other)));
     org.control("/__control/own", json!({"new_devices": "open"}));
-    desk.until("it is closed here too", |people| !people.lets(&key, Act::Write, &agent(false)));
+    desk.until("it is closed here too", |people| !people.lets(&key, Act::Write, &agent(Turn::Other)));
     assert_eq!(desk.people.own_settings(&key).unwrap().new_devices, Some(true));
     org.control("/__control/host", json!({"host_id": "hst_laptop", "name": "laptop"}));
     desk.until("one more of their computers works for it", |people| people.acting_hosts(&key).len() == 2);
@@ -151,7 +151,7 @@ fn an_older_answer_undoes_no_choice() {
     org.control("/__control/release", json!({}));
     for _ in 0..20 {
         desk.settle(Duration::from_millis(20));
-        assert!(!desk.people.lets(&key, Act::Write, &agent(true)));
+        assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Owner)));
     }
     assert_eq!(desk.people.own_settings(&key).unwrap().may(Act::Write), Some(May::Never));
 }
@@ -180,20 +180,44 @@ fn a_computer_that_waits_decides_nothing() {
 #[test]
 fn an_agent_does_what_the_person_lets_it() {
     let (org, mut desk, key) = begun("decided-lets", json!({"agents_may": {"write": "always", "share": "asked"}}));
-    assert!(!desk.people.lets(&key, Act::Write, &agent(true)), "no computer drives this app yet");
+    assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Owner)), "no computer drives this app yet");
     let (_host, driver) = computer("decided-lets-host", &org, "hst_alice");
     desk.people.driven_by(driver.engine.driver());
-    assert!(desk.people.lets(&key, Act::Write, &agent(false)));
-    assert!(!desk.people.lets(&key, Act::Write, &Remote { agent: None, asked: true }), "a message says who wrote it, or is not written");
-    assert!(desk.people.lets(&key, Act::Share, &agent(true)) && !desk.people.lets(&key, Act::Share, &agent(false)));
-    assert!(!desk.people.lets(&key, Act::Decide, &agent(true)));
+    assert!(desk.people.lets(&key, Act::Write, &agent(Turn::Other)));
+    assert!(!desk.people.lets(&key, Act::Write, &Remote { agent: None, turn: Turn::Owner }), "a message says who wrote it, or is not written");
+    assert!(desk.people.lets(&key, Act::Share, &agent(Turn::Owner)) && !desk.people.lets(&key, Act::Share, &agent(Turn::Other)));
+    assert!(!desk.people.lets(&key, Act::Decide, &agent(Turn::Owner)));
     // The answer to another change of the profile says nothing of it.
     desk.people.remove_picture(&key);
     desk.until("the picture is gone", |_| !org.requests("DELETE", "/v1/me/avatar").is_empty());
     desk.settle(Duration::from_millis(200));
-    assert!(desk.people.lets(&key, Act::Write, &agent(false)));
+    assert!(desk.people.lets(&key, Act::Write, &agent(Turn::Other)));
     desk.people.driven_by(None);
-    assert!(!desk.people.lets(&key, Act::Write, &agent(false)));
+    assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Other)));
+}
+
+/// What somebody else's words led to, and what the person never leaves to
+/// their agents, waits until they have said yes. An agent sees what they see.
+#[test]
+fn some_of_it_waits_for_the_persons_own_word() {
+    let all = json!({"write": "always", "seat": "always", "share": "always", "call": "always", "decide": "always"});
+    let (org, mut desk, key) = begun("decided-word", json!({"agents_may": all}));
+    let bob = desk.open("bob");
+    let (_host, driver) = computer("decided-word-host", &org, "hst_alice");
+    desk.people.driven_by(driver.engine.driver());
+    for act in Act::ALL {
+        let lets = |turn| (desk.people.lets(&key, act, &agent(turn)), desk.people.lets_at_their_word(&key, act, &agent(turn)));
+        assert_eq!([lets(Turn::Owner), lets(Turn::Other), lets(Turn::Person)], [(true, true), (true, false), (false, false)], "{act:?}");
+    }
+    assert!(desk.people.person_for(&bob, &agent(Turn::Person)).is_some(), "to look at the app is no act");
+
+    org.control("/__control/own", json!({"agents_may": {"decide": "asked"}}));
+    desk.until("only where they ask for it", |people| !people.lets(&key, Act::Decide, &agent(Turn::Other)));
+    assert!(desk.people.lets_at_their_word(&key, Act::Decide, &agent(Turn::Owner)));
+    assert!(desk.people.person_for(&bob, &agent(Turn::Owner)).is_some() && desk.people.person_for(&bob, &agent(Turn::Person)).is_none());
+    org.control("/__control/own", json!({"agents_may": {"decide": "never"}}));
+    desk.until("and never", |people| !people.lets(&key, Act::Decide, &agent(Turn::Owner)));
+    assert!(!desk.people.lets_at_their_word(&key, Act::Decide, &agent(Turn::Owner)), "then they do it themselves");
 }
 
 /// Once one of them does not act for the person any more, each has to show
@@ -210,15 +234,19 @@ fn a_computer_that_acts_no_more_does_nothing_here() {
 
     let (_laptop, driver) = computer("decided-hosts-laptop", &org, "hst_laptop");
     desk.people.driven_by(driver.engine.driver());
-    assert!(desk.people.lets(&key, Act::Write, &agent(false)));
+    assert!(desk.people.lets(&key, Act::Write, &agent(Turn::Other)));
     desk.people.decide(&key, OwnWish::Host("hst_alice".into(), false));
-    assert!(!desk.people.lets(&key, Act::Write, &agent(false)), "it may be this one");
-    desk.until("this is another one", |people| people.lets(&key, Act::Write, &agent(false)));
+    assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Other)), "it may be this one");
+    desk.until("this is another one", |people| people.lets(&key, Act::Write, &agent(Turn::Other)));
     desk.people.decide(&key, OwnWish::Host("hst_laptop".into(), false));
-    assert!(!desk.people.lets(&key, Act::Write, &agent(false)), "at once");
+    assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Other)), "at once");
     desk.until("the organization has both", |_| ["hst_alice", "hst_laptop"].iter().all(|host| !org.requests("PATCH", &format!("/v1/me/hosts/{host}")).is_empty()));
     desk.settle(Duration::from_millis(200));
-    assert!(acts(&desk.people).is_empty() && !desk.people.lets(&key, Act::Write, &agent(true)));
+    assert!(acts(&desk.people).is_empty() && !desk.people.lets(&key, Act::Write, &agent(Turn::Owner)));
+
+    desk.people.sign_out(&key, SignOut::Computer("hst_laptop".into()));
+    desk.until("it is in the list no more", |people| people.acting_hosts(&key).iter().all(|host| host.id != "hst_laptop"));
+    assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Owner)), "and that makes it no better");
 }
 
 /// That is for the person to say. Of one that another organization runs they
@@ -237,7 +265,7 @@ fn a_computer_that_the_organization_runs_acts_once_the_person_says_so() {
     let mut managed = driver.engine.driver().unwrap();
     managed.managed_by = Some("org-alpha".into());
     desk.people.driven_by(Some(managed));
-    let lets = |people: &People| people.lets(&key, Act::Write, &agent(false));
+    let lets = |people: &People| people.lets(&key, Act::Write, &agent(Turn::Other));
     desk.settle(Duration::from_millis(300));
     assert!(!lets(&desk.people));
     let on = |people: &People| people.acting_hosts(&key).iter().any(|host| host.id == "hst_shop" && host.for_owner);
@@ -267,16 +295,16 @@ fn signature(request: &Value) -> (String, String) {
 /// was refused and is sent once more is what the person wants.
 #[test]
 fn what_waited_goes_as_from_whoever_wrote_it() {
-    let (org, mut desk, key) = begun("decided-waits", json!({"agents_may": {"write": "asked"}}));
+    let (org, mut desk, key) = begun("decided-waits", json!({"agents_may": {"write": "asked", "decide": "asked"}}));
     let bob = desk.open("bob");
     org.control("/__control/offline", json!({}));
     desk.until("it is away", |people| people.organizations()[0].link == Link::Offline);
-    for (writer, text) in [(None, "Mine"), (Some(agent(true)), "On my way"), (None, "Mine too"), (Some(agent(false)), "Unasked")] {
+    for (writer, text) in [(None, "Mine"), (Some(agent(Turn::Owner)), "On my way"), (None, "Mine too"), (Some(agent(Turn::Other)), "Unasked")] {
         desk.people.acts_for(writer);
         assert!(desk.people.send(&bob, text, Vec::new()));
     }
     // An agent does something else when the organization is there again.
-    desk.people.acts_for(Some(agent(true)));
+    desk.people.acts_for(Some(agent(Turn::Owner)));
     org.control("/__control/online", json!({}));
     desk.until("what may go has gone", |_| on_server(&org, "bob") == ["Hi", "Mine", "On my way", "Mine too"]);
     desk.people.acts_for(None);
@@ -294,7 +322,7 @@ fn what_waited_goes_as_from_whoever_wrote_it() {
     assert_eq!(by, [("Mine", person()), ("On my way", agent("owner")), ("Mine too", person()), ("Unasked", agent("other")), ("Unasked", agent("owner"))]);
 
     // And so does what is decided one after the other.
-    for (decides, change) in [(Some(self::agent(true)), OwnSetting::AgentsRead(true)), (None, OwnSetting::NewDevices(true))] {
+    for (decides, change) in [(Some(self::agent(Turn::Owner)), OwnSetting::AgentsRead(true)), (None, OwnSetting::NewDevices(true))] {
         desk.people.acts_for(decides);
         desk.people.decide(&key, setting(change));
     }
@@ -303,14 +331,36 @@ fn what_waited_goes_as_from_whoever_wrote_it() {
     assert_eq!(by, [agent("owner"), person()]);
 }
 
+/// An agent opened a chat, or writes to somebody new. That the chat was on the
+/// screen then, and that there is one, is not for it to decide.
+#[test]
+fn what_the_app_does_by_itself_names_no_agent() {
+    let (org, mut desk, _) = begun("decided-itself", json!({"agents_may": {"write": "always", "seat": "never", "decide": "never"}}));
+    let carol = desk.chat("carol");
+    desk.people.acts_for(Some(agent(Turn::Person)));
+    let bob = desk.open("bob");
+    desk.people.seen(&bob);
+    desk.people.acts_for(Some(agent(Turn::Other)));
+    assert!(desk.people.send(&carol, "Hello", Vec::new()));
+    desk.people.acts_for(None);
+    desk.until("it is there", |_| on_server(&org, "carol") == ["Hello"]);
+    desk.until("bob's is read", |_| !org.requests("PUT", "/v1/rooms/room_alice_bob/read").is_empty());
+    let person = (String::new(), String::new());
+    for (method, path) in [("PUT", "/v1/rooms/room_alice_bob/read"), ("POST", "/v1/dms")] {
+        assert_eq!(org.requests(method, path).iter().map(signature).collect::<Vec<_>>(), std::slice::from_ref(&person), "{path}");
+    }
+    let sent = org.requests("POST", "/v1/rooms/room_alice_carol/messages");
+    assert_eq!(sent.iter().map(signature).collect::<Vec<_>>(), [("agent-alice".to_owned(), "other".to_owned())]);
+}
+
 /// It is the person's message, says who wrote it, and is news to them.
 #[test]
 fn an_agent_writes_in_the_persons_name_and_it_says_so() {
     let (org, mut desk, _) = begun("decided-write", json!({"agents_may": {"write": "always"}}));
     let bob = desk.open("bob");
-    assert_eq!(desk.people.acts_for(Some(agent(true))), None);
+    assert_eq!(desk.people.acts_for(Some(agent(Turn::Owner))), None);
     assert!(desk.people.send(&bob, "On my way", Vec::new()));
-    assert_eq!(desk.people.acts_for(None), Some(agent(true)));
+    assert_eq!(desk.people.acts_for(None), Some(agent(Turn::Owner)));
     let by = |desk: &Desk| rows(&desk.people, &bob).iter().map(|row| (row.role.clone(), row.sender_name.clone(), row.text.clone())).collect::<Vec<_>>();
     let wanted = ("user".to_owned(), "“agent-alice” wrote this in your name".to_owned(), "On my way".to_owned());
     assert_eq!(by(&desk).last(), Some(&wanted), "while it waits too");

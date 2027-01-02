@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{OrgFailure, OrgKey, Sharing};
+use clarp_core::org_client::{OrgFailure, OrgKey, OrgMember, Sharing};
 use clarp_core::versions::Version;
 use clarp_net::sharing::{OrganizationSharing, SharingSource};
 
@@ -69,7 +69,7 @@ impl Circles {
 impl People {
     /// Where the person is signed in.
     pub fn places(&self) -> Vec<Place> {
-        let here = self.orgs.iter().filter(|org| org.client.is_some() && org.link != Link::Removed);
+        let here = self.orgs.iter().filter(|org| org.client.is_some());
         here.map(|org| Place { org: org.key.clone(), me: org.me.clone() }).collect()
     }
 
@@ -143,12 +143,24 @@ impl People {
     /// The card of an artifact says whose it is. They are looked up once, and
     /// not while the organization is away.
     pub fn look_at_member(&mut self, org: &OrgKey, user: &UserId) {
+        if self.member_name(org, user).is_none() {
+            self.look_closer(org, user);
+        }
+    }
+
+    /// The same where a name alone doesn't say who it is.
+    pub fn look_closer(&mut self, org: &OrgKey, user: &UserId) {
         let Some(at) = self.at(org) else { return };
         let org = &mut self.orgs[at];
-        let known = *user == org.me || org.members.contains_key(user) || !org.name_of(user).is_empty();
+        let known = *user == org.me || org.members.contains_key(user);
         if !known && org.link == Link::Connected && org.circles.named.insert(user.clone()) {
             self.read_member(at, user);
         }
+    }
+
+    /// Everything that is known of somebody, if more is than their name.
+    pub fn member(&self, org: &OrgKey, user: &UserId) -> Option<&OrgMember> {
+        self.orgs[self.at(org)?].members.get(user)
     }
 
     /// The organization is there again.

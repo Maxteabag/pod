@@ -53,6 +53,25 @@ fn older(values: &[(&str, &str)]) -> Settings {
 }
 
 #[test]
+fn whose_account_it_is_is_known_without_a_session() {
+    let mut settings = Settings::in_memory();
+    let mut orgs = both(&mut settings);
+    let member = |settings: &Settings, org: &OrgKey| member_in(settings, org);
+    assert_eq!(member(&settings, &alpha()), UserId::new("alice"));
+    assert_eq!(member(&settings, &beta()), UserId::new("bob"));
+    assert_eq!(member(&settings, &OrgKey::new("org-alpha", "https://elsewhere.example.test")), None, "another address is another organization");
+    // Another person signs in to the one on screen, and then out of it.
+    orgs.sign_in(BETA, "org-beta", "Beta", &session("carol", "member"), &mut settings);
+    assert_eq!(member(&settings, &beta()), UserId::new("carol"));
+    orgs.sign_out(&mut settings);
+    assert_eq!(member(&settings, &beta()), None);
+    assert_eq!(member(&settings, &alpha()), UserId::new("alice"));
+
+    let single = older(&[(ORG_BASE_URL_KEY, ALPHA), (ORG_ID_KEY, "org-alpha"), (ORG_USER_ID_KEY, "alice")]);
+    assert_eq!(member(&single, &alpha()), UserId::new("alice"), "an older version kept one without a list");
+}
+
+#[test]
 fn a_single_saved_organization_becomes_the_first_connection() {
     let mut settings = older(&[
         (ORG_BASE_URL_KEY, ALPHA),
@@ -359,6 +378,21 @@ fn renewed_access_belongs_to_the_session_it_was_asked_for() {
     // An empty answer is no session.
     assert!(!orgs.renew(&alpha(), "refresh-alice-2", OrgRefreshResult::default()));
     assert_eq!(orgs.get(&alpha()).unwrap().access_token, "access-alice-2");
+}
+
+/// An older version took any address. What it kept counts no more where
+/// others can read it on the way, and the membership stays.
+#[test]
+fn nobody_is_signed_in_where_others_can_listen() {
+    let at = |address: &str| OrgConnection { base_url: address.into(), user_id: "usr_alice".into(), access_token: "access-alice".into(), ..Default::default() };
+    for open in ["http://alpha.example.test", "http://192.0.2.5:7690", "http://0.0.0.0:7690"] {
+        let org = at(open);
+        assert!(org.is_member() && !org.has_session() && org.has_secrets(), "{open}");
+    }
+    for closed in ["https://alpha.example.test", "http://127.0.0.1:7690", "http://localhost:7690", "http://[::1]:7690"] {
+        assert!(at(closed).has_session(), "{closed}");
+    }
+    assert!(!OrgConnection { access_token: " ".into(), ..at("https://alpha.example.test") }.has_session());
 }
 
 #[test]

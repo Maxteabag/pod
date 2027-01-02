@@ -9,7 +9,7 @@ use clarp_core::json::Object;
 use clarp_core::org_client::{
     self, ActingHost, AgentSeat, ArtifactEdit, ArtifactList, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
     DirectSettings, EditOutcome, OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
-    OrgPublishArtifact, OwnSetting, OwnSettings, ProfileChange, RoomId, SeatHistory, Sharing, SharingChange,
+    OrgPublishArtifact, OwnSetting, OwnSettings, ProfileChange, RoomId, SeatHistory, Sharing, SharingChange, Turn,
 };
 use clarp_core::versions::{Version, VersionPage};
 use futures_util::stream::try_unfold;
@@ -49,19 +49,15 @@ fn in_a_header(name: &str) -> String {
 
 impl OrgHttpClient {
     /// For what one of the person's agents does in their place: the
-    /// organization writes down which one, and whether the person asked it
-    /// for that.
-    pub fn signed(&self, agent: &str, asked: bool) -> Self {
+    /// organization is told which one, and whose words led to it. To read, it
+    /// needs no more than the person does, so nothing is said of that.
+    pub fn signed(&self, agent: &str, turn: Turn) -> Self {
         let mut signed = self.clone();
-        signed.by_agent = Some((in_a_header(agent), asked));
+        signed.by_agent = Some((in_a_header(agent), turn));
         signed
     }
 
-    pub(crate) async fn asked(&self, mut request: OrgApiRequest) -> Answer<Object> {
-        if let Some((agent, asked)) = &self.by_agent {
-            request.headers.push(("Pod-By-Agent".to_owned(), agent.clone()));
-            request.headers.push(("Pod-Turn".to_owned(), if *asked { "owner" } else { "other" }.to_owned()));
-        }
+    pub(crate) async fn asked(&self, request: OrgApiRequest) -> Answer<Object> {
         let ask = |request| async move {
             // The reason went to the log, without the address: that names people.
             let (status, _, body) = self.send_raw(request).await.map_err(|_| OrgFailure::Unreachable)?;

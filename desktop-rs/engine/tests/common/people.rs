@@ -60,6 +60,8 @@ pub struct Desk {
     pub looking: bool,
     /// Those the window knows to have taken the person out.
     pub removed: Vec<OrgKey>,
+    /// Those of which it knows that the sign-in is over for good.
+    pub ended: Vec<OrgKey>,
     streams: HashMap<OrgKey, JoinHandle<()>>,
     signals: Signals,
     woken: Arc<(Mutex<bool>, Condvar)>,
@@ -77,8 +79,8 @@ impl Desk {
             signal.1.notify_all();
         });
         Self {
-            people, changes: Vec::new(), folder: folder.to_owned(), memberships: Vec::new(), looking: false, removed: Vec::new(), streams: HashMap::new(),
-            signals: channel(), woken, runtime,
+            people, changes: Vec::new(), folder: folder.to_owned(), memberships: Vec::new(), looking: false, removed: Vec::new(), ended: Vec::new(),
+            streams: HashMap::new(), signals: channel(), woken, runtime,
         }
     }
 
@@ -108,8 +110,9 @@ impl Desk {
             access: match org.has_session() {
                 _ if self.looking => Access::Soon,
                 _ if self.removed.contains(&org.key()) => Access::Removed,
+                _ if self.ended.contains(&org.key()) => Access::Ended,
                 true => Access::Open(OrgHttpClient::from_connection(org)),
-                false => Access::Ended,
+                false => Access::Missing,
             },
             connection: org.clone(),
         });
@@ -117,14 +120,15 @@ impl Desk {
         if self.looking {
             return;
         }
+        let signed_in = |org: &OrgConnection| org.has_session() && !self.ended.contains(&org.key());
         self.streams.retain(|key, stream| {
-            let stays = self.memberships.iter().any(|org| org.key() == *key && org.has_session());
+            let stays = self.memberships.iter().any(|org| org.key() == *key && signed_in(org));
             if !stays {
                 stream.abort();
             }
             stays
         });
-        for org in self.memberships.iter().filter(|org| org.has_session()) {
+        for org in self.memberships.iter().filter(|org| signed_in(org)) {
             let key = org.key();
             if self.streams.contains_key(&key) {
                 continue;

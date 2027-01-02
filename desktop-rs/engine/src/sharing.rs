@@ -26,6 +26,14 @@ pub struct Place {
     pub me: UserId,
 }
 
+/// The one of `places` that has this ID, which is all that a computer says of
+/// the organization it shares something in. None where two of them have it, as
+/// two copies of one server do: one would be taken for the other.
+pub fn only_place<'a>(places: &'a [Place], org_id: &str) -> Option<&'a Place> {
+    let mut same = places.iter().filter(|place| place.org.org_id == org_id);
+    same.next().filter(|_| same.next().is_none())
+}
+
 /// An artifact of one's own, and the computer that shares it.
 pub struct OwnArtifact {
     id: String,
@@ -134,8 +142,7 @@ impl Readers {
             self.show(Open { own: Some((host.clone(), id)), mine, ..Open::default() });
             return self.look_around(host);
         };
-        let place = mine.into_iter().find(|place| place.org.org_id == share.org_id);
-        // Its computer knows the organization by its name alone.
+        let place = only_place(&mine, &share.org_id).cloned();
         let org = place.as_ref().map_or_else(|| OrgKey::new(&share.org_id, ""), |place| place.org.clone());
         let source: Arc<dyn SharingSource> = Arc::new(OwnSharing::new(host, &id, &org, &share.artifact_id));
         let waits = share.artifact_id.is_empty() && matches!(share.state, ShareState::Sending { .. });

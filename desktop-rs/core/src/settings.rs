@@ -592,16 +592,16 @@ pub fn text_draft_key(org: Option<&OrgKey>, kept: &str) -> String {
     format!("textDrafts/{keeper}/{kept}")
 }
 
-/// Tells the settings that hold what was written in an organization's texts.
-pub fn text_drafts_of(org: &OrgKey) -> impl Fn(&str) -> bool + use<> {
-    let texts = text_draft_key(Some(org), "");
-    move |key| key.starts_with(&texts)
+/// Tells the settings that hold what was written to an organization's people.
+pub fn message_drafts_of(org: &OrgKey) -> impl Fn(&str) -> bool + use<> {
+    let messages = format!("composerDrafts/{}", org.local_name());
+    move |key| key.starts_with(&messages)
 }
 
-/// The same, and what was written to its people.
+/// And those that hold what was written in its texts, too.
 pub fn drafts_of(org: &OrgKey) -> impl Fn(&str) -> bool + use<> {
-    let (messages, texts) = (format!("composerDrafts/{}", org.local_name()), text_drafts_of(org));
-    move |key| key.starts_with(&messages) || texts(key)
+    let (messages, texts) = (message_drafts_of(org), text_draft_key(Some(org), ""));
+    move |key| messages(key) || key.starts_with(&texts)
 }
 
 /// Per-Host flag: this machine shares the Host's filesystem (C++

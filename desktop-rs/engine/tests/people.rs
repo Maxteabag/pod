@@ -140,6 +140,61 @@ fn a_refused_message_says_why_and_waits_for_the_person() {
     assert!(!everything_in(&folder).contains("Never mind"));
 }
 
+/// The organization said no, and the app was closed. What this person writes
+/// on another device after that is no answer to it.
+#[test]
+fn a_refused_message_hides_nothing_from_another_device_after_a_restart() {
+    let org = org("people-refused-restart", &[]);
+    say(&org, "bob", "Hi");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    org.control("/__control/fail", json!({"method": "POST", "path": "/messages", "status": 400, "error": "message_too_large"}));
+    desk.people.send(&bob, "Too long", Vec::new());
+    desk.until("refused", |people| rows(people, &bob).last().is_some_and(|row| row.delivery_failed));
+    let folder = desk.folder.clone();
+    desk.close();
+
+    let mut desk = Desk::new(&folder);
+    desk.join(connection(&org, "org-alpha"));
+    desk.open("bob");
+    say(&org, "alice", "From my phone");
+    desk.until("what was written there", |people| words(people, &bob) == ["Hi", "From my phone", "Too long"]);
+    // One that was given up hides nothing either.
+    let row = rows(&desk.people, &bob).last().unwrap().id.clone();
+    desk.people.discard(&bob, &row);
+    say(&org, "alice", "And again");
+    desk.until("that as well", |people| words(people, &bob) == ["Hi", "From my phone", "And again"]);
+}
+
+/// The organization has it and nobody heard so. That is settled after the
+/// next start, before anybody opens the chat.
+#[test]
+fn a_message_that_was_settled_while_its_chat_was_closed_is_shown() {
+    let org = org("people-settled", &[]);
+    say(&org, "bob", "Hi");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    org.control("/__control/fail", json!({"method": "POST", "path": "/messages", "after": true, "times": 9}));
+    desk.people.send(&bob, "On my way", Vec::new());
+    desk.until("bob has it", |_| on_server(&org, "bob").len() == 2);
+    say(&org, "bob", "Good");
+    desk.until("what came after it", |people| words(people, &bob).contains(&"Good".to_owned()));
+    assert_eq!(words(&desk.people, &bob), ["Hi", "Good", "On my way"], "whether it is there is not clear yet");
+    let folder = desk.folder.clone();
+    desk.close();
+    assert!(everything_in(&folder).contains("\"client_id\""), "it is still to be sent");
+
+    org.control("/__control/mend", json!({}));
+    let mut desk = Desk::new(&folder);
+    desk.join(connection(&org, "org-alpha"));
+    desk.until("it is settled", |people| {
+        people.organizations()[0].link == Link::Connected && !everything_in(&folder).contains("\"client_id\"")
+    });
+    desk.open("bob");
+    assert_eq!(words(&desk.people, &bob), ["Hi", "On my way", "Good"]);
+    assert_eq!(on_server(&org, "bob"), ["Hi", "On my way", "Good"]);
+}
+
 #[test]
 fn a_break_leaves_no_hole_however_much_was_said() {
     let org = org("people-gap", &[]);

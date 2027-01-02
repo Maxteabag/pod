@@ -34,10 +34,10 @@ impl Disk {
         let _ = all.recv();
     }
 
-    /// `lasts` when it must be there also after the power went.
-    pub fn write(&self, path: PathBuf, text: String, lasts: bool) {
+    /// Only what the organization has as well: nobody hears when it fails.
+    pub fn write(&self, path: PathBuf, text: String) {
         self.run(move || {
-            if let Err(error) = write(&path, text.as_bytes(), lasts) {
+            if let Err(error) = write(&path, text.as_bytes(), false) {
                 eprintln!("Teammates: a file was not saved: {error}");
             }
         });
@@ -54,22 +54,55 @@ pub(super) fn keep(to: &Path, bytes: &[u8], most: u64) -> Result<(), OrgFailure>
         return Err(OrgFailure::too_large());
     }
     write(to, bytes, true).map_err(|error| {
-        eprintln!("Teammates: a file to send was not kept: {}", error.kind());
-        OrgFailure::no_file()
+        unwritten(&error)
     })
 }
 
-/// Whole or not at all.
+fn unwritten(error: &io::Error) -> OrgFailure {
+    eprintln!("Teammates: a file to send was not kept: {}", error.kind());
+    OrgFailure::not_kept()
+}
+
+/// What has not become the file it is for yet, by the end of its name.
+const HALVES: [&str; 2] = ["new", "now"];
+
+/// Whole or not at all. `lasts` when it must be there also after the power
+/// went.
 pub(super) fn write(path: &Path, bytes: &[u8], lasts: bool) -> io::Result<()> {
+    write_by(&path.with_extension(HALVES[0]), path, bytes, lasts)
+}
+
+/// The same, and not in the order things were asked for: the thread may be
+/// writing to this file too, and what was asked of it before is older.
+pub(super) fn write_now(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_by(&path.with_extension(HALVES[1]), path, bytes, false)
+}
+
+fn write_by(half: &Path, path: &Path, bytes: &[u8], lasts: bool) -> io::Result<()> {
     folder_of(path)?;
-    let new = path.with_extension("new");
-    let mut file = private_options().create(true).truncate(true).open(&new)?;
-    file.write_all(bytes)?;
-    if lasts {
-        file.sync_all()?;
+    whole(half, path, |file| {
+        file.write_all(bytes)?;
+        if lasts { file.sync_all() } else { Ok(()) }
+    })
+}
+
+/// A half of it takes the room that is missing, so it goes when this fails.
+fn whole(half: &Path, path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    let filled = private_options().create(true).truncate(true).open(half).and_then(|mut file| fill(&mut file));
+    let done = filled.and_then(|()| fs::rename(half, path));
+    if done.is_err() {
+        let _ = fs::remove_file(half);
     }
-    drop(file);
-    fs::rename(&new, path)
+    done
+}
+
+/// What an app that ended in the middle of it left behind.
+pub(super) fn remove_halves(folder: &Path) {
+    for path in all(folder, "") {
+        if path.extension().is_some_and(|end| HALVES.iter().any(|half| end == *half)) {
+            remove(&path);
+        }
+    }
 }
 
 fn folder_of(path: &Path) -> io::Result<()> {
@@ -91,13 +124,16 @@ pub(super) fn remove(path: &Path) {
     }
 }
 
-/// Everything in `folder` whose name begins with `start`, but for these.
+/// Everything in `folder` whose name begins with `start`.
+pub(super) fn all(folder: &Path, start: &str) -> Vec<PathBuf> {
+    let files = fs::read_dir(folder).into_iter().flatten().flatten();
+    files.filter(|file| file.file_name().to_string_lossy().starts_with(start)).map(|file| file.path()).collect()
+}
+
+/// All of that but for these.
 pub(super) fn remove_all(folder: &Path, start: &str, keep: &[PathBuf]) {
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if entry.file_name().to_string_lossy().starts_with(start) && !keep.contains(&path) {
-            remove(&path);
-        }
+    for path in all(folder, start).iter().filter(|path| !keep.contains(path)) {
+        remove(path);
     }
 }
 
@@ -125,13 +161,13 @@ pub(super) fn copy(from: &Path, to: &Path, most: u64) -> Result<(), OrgFailure> 
     if known.len() > most {
         return Err(OrgFailure::too_large());
     }
-    folder_of(to).map_err(unread)?;
-    let new = to.with_extension("new");
-    let mut copy = private_options().create(true).truncate(true).open(&new).map_err(unread)?;
-    io::copy(&mut file.take(most), &mut copy).map_err(unread)?;
-    copy.sync_all().map_err(unread)?;
-    drop(copy);
-    fs::rename(&new, to).map_err(unread)
+    let kept = folder_of(to).and_then(|()| {
+        whole(&to.with_extension(HALVES[0]), to, |copy| {
+            io::copy(&mut file.take(most), copy)?;
+            copy.sync_all()
+        })
+    });
+    kept.map_err(|error| unwritten(&error))
 }
 
 #[cfg(test)]
@@ -160,16 +196,36 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// Something else stands where the file is to be.
+    #[test]
+    fn what_cannot_be_written_says_so_and_leaves_no_half_behind() {
+        let folder = std::env::temp_dir().join(format!("teammates-full-{}", uuid::Uuid::new_v4()));
+        let to = folder.join("kept");
+        fs::create_dir_all(to.join("in the way")).unwrap();
+        fs::write(folder.join("notes.txt"), "0123456789").unwrap();
+        assert!(copy(&folder.join("notes.txt"), &to, 10).unwrap_err().is("not_kept"));
+        assert!(keep(&to, b"said aloud", 10).unwrap_err().is("not_kept"));
+        assert!(write(&to, b"one", true).is_err() && write_now(&to, b"two").is_err());
+        assert_eq!(all(&folder, "").len(), 2, "{:?}", all(&folder, ""));
+        assert!(write_now(&folder.join("new/a.json"), b"first").is_ok(), "also where there is no folder yet");
+        // As an app leaves it that ended in the middle.
+        fs::write(folder.join("new/a.now"), "fi").unwrap();
+        fs::write(folder.join("new/b.new"), "se").unwrap();
+        remove_halves(&folder.join("new"));
+        assert_eq!(all(&folder.join("new"), ""), [folder.join("new/a.json")]);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
     #[test]
     fn what_is_asked_for_is_done_in_order_and_all_of_it() {
         let folder = std::env::temp_dir().join(format!("teammates-order-{}", uuid::Uuid::new_v4()));
         let disk = Disk::new();
         for number in 0..50 {
-            disk.write(folder.join("a.json"), number.to_string(), number % 10 == 0);
+            disk.write(folder.join("a.json"), number.to_string());
         }
-        disk.write(folder.join("picture-1-a"), "old".into(), false);
-        disk.write(folder.join("picture-1-b"), "new".into(), false);
-        disk.write(folder.join("picture-2-a"), "somebody else".into(), false);
+        disk.write(folder.join("picture-1-a"), "old".into());
+        disk.write(folder.join("picture-1-b"), "new".into());
+        disk.write(folder.join("picture-2-a"), "somebody else".into());
         let (from, keep) = (folder.clone(), folder.join("picture-1-b"));
         disk.run(move || remove_all(&from, "picture-1-", &[keep]));
         disk.flush();

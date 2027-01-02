@@ -38,7 +38,7 @@ impl People {
 
     /// Whether this person may not read it any more.
     pub fn artifact_closed(&self, org: &OrgKey, id: &str) -> bool {
-        let open = |org: &Organization| org.link != Link::Removed && !org.closed.contains(id);
+        let open = |org: &Organization| !org.over && !org.closed.contains(id);
         !self.at(org).is_some_and(|at| open(&self.orgs[at]))
     }
 
@@ -142,16 +142,8 @@ impl People {
         self.orgs[at].close_files_of(id);
         self.orgs[at].named.end(id);
         self.orgs[at].circles.end(id);
+        self.off_the_disk(at, id);
         self.off_the_shelves(at, id);
-    }
-
-    /// The organization has taken the person out.
-    pub(super) fn close_all_opened(&mut self, at: usize) {
-        self.orgs[at].named = Default::default();
-        self.orgs[at].circles = Default::default();
-        for id in std::mem::take(&mut self.orgs[at].opened).into_keys() {
-            self.artifact_told(at, &id);
-        }
     }
 
     pub(super) fn artifact_told(&mut self, at: usize, id: &str) {

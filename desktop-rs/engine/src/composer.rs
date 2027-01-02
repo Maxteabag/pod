@@ -5,9 +5,9 @@
 
 use std::time::Duration;
 
-use clarp_core::chat_key::{ChatKey, Session};
+use clarp_core::chat_key::{ChatKey, Session, UserId};
 use clarp_core::json::{self, Object};
-use clarp_core::org_client::OrgKey;
+use clarp_core::org_client::{self, OrgKey};
 use serde_json::{Value, json};
 
 use crate::{Change, Engine, Message};
@@ -22,13 +22,18 @@ pub(crate) const DRAFT_FLUSH_DELAY: Duration = Duration::from_millis(1000);
 
 impl Engine {
     /// A peer chat's draft is kept here, under its Host's server id and its
-    /// session (never under an address, which can change).
+    /// session (never under an address, which can change). A teammate's is
+    /// under who is signed in with them.
     fn draft_key(&self, chat: &ChatKey) -> String {
+        let me = match chat {
+            ChatKey::Teammate { org, .. } => org_client::member_in(&self.settings, org),
+            ChatKey::Agent(_) => None,
+        };
         let scope = match clarp_core::all_hosts::split(&chat.session()) {
             Some((server_id, local)) => {
-                ChatKey::Agent(Session::new(local)).draft_scope(&format!("clarp-server:{server_id}"))
+                ChatKey::Agent(Session::new(local)).draft_scope(&format!("clarp-server:{server_id}"), None)
             }
-            None => chat.draft_scope(&self.base_url),
+            None => chat.draft_scope(&self.base_url, me.as_ref()),
         };
         format!("{scope}/text")
     }
@@ -46,7 +51,8 @@ impl Engine {
     }
 
     pub fn set_draft(&mut self, chat: &ChatKey, text: &str) {
-        let cache_hit = self
+        // Whose a teammate's is can change with the next sign-in.
+        let cache_hit = !chat.is_teammate() && self
             .last_draft_key
             .as_ref()
             .is_some_and(|(base, held, _)| base == &self.base_url && held == chat);
@@ -90,6 +96,18 @@ impl Engine {
     /// texts and not saved. The person has left it.
     pub fn forget_drafts_of(&mut self, org: &OrgKey) {
         self.forget_drafts(clarp_core::settings::drafts_of(org));
+    }
+
+    /// What was written to somebody there and not sent, or without a name to
+    /// anybody. The person may not read those chats any more.
+    pub fn forget_messages_to(&mut self, org: &OrgKey, user: Option<&UserId>) {
+        match user {
+            Some(user) => {
+                let gone = self.draft_key(&ChatKey::Teammate { org: org.clone(), user: user.clone() });
+                self.forget_drafts(|key| key == gone);
+            }
+            None => self.forget_drafts(clarp_core::settings::message_drafts_of(org)),
+        }
     }
 
     pub(crate) fn forget_drafts(&mut self, gone: impl Fn(&str) -> bool) {
@@ -472,5 +490,38 @@ mod tests {
         assert_eq!((engine.draft(&to(&beta, "bob")).as_str(), engine.draft(&agent).as_str()), ("stays", "stays too"));
         engine.set_draft(&to(&alpha, "carol"), "again");
         assert_eq!(engine.draft(&to(&alpha, "carol")), "again");
+        // One chat is closed to the person, and then all of them.
+        engine.set_draft(&to(&alpha, "bob"), "to bob");
+        engine.forget_messages_to(&alpha, UserId::new("bob").as_ref());
+        assert_eq!((engine.draft(&to(&alpha, "bob")).as_str(), engine.draft(&to(&alpha, "carol")).as_str()), ("", "again"));
+        engine.forget_messages_to(&alpha, None);
+        assert_eq!((engine.draft(&to(&alpha, "carol")).as_str(), engine.draft(&to(&beta, "bob")).as_str()), ("", "stays"));
+    }
+
+    /// They may use the same computer one after the other.
+    #[test]
+    fn a_draft_is_there_for_whoever_wrote_it() {
+        use clarp_core::org_client::{OrgAuthSession, OrgConnections, OrgUserProfile};
+        const ADDRESS: &str = "https://alpha.example.test";
+        let mut engine = test_engine();
+        let mut orgs = OrgConnections::default();
+        let mut signs_in = |engine: &mut Engine, user: &str| {
+            let session = OrgAuthSession {
+                user: OrgUserProfile { id: user.into(), ..Default::default() },
+                device_id: "dev_desktop".into(),
+                access_token: "access".into(),
+                refresh_token: "refresh".into(),
+            };
+            orgs.sign_in(ADDRESS, "org-alpha", "Alpha", &session, engine.settings_mut());
+        };
+        let bob = ChatKey::Teammate { org: OrgKey::new("org-alpha", ADDRESS), user: UserId::new("bob").unwrap() };
+        signs_in(&mut engine, "alice");
+        engine.set_draft(&bob, "from alice");
+        signs_in(&mut engine, "carol");
+        assert_eq!(engine.draft(&bob), "", "nobody reads what somebody else did not send");
+        engine.set_draft(&bob, "from carol");
+        engine.flush_drafts();
+        signs_in(&mut engine, "alice");
+        assert_eq!(engine.draft(&bob), "from alice");
     }
 }

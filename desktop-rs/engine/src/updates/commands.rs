@@ -141,26 +141,34 @@ impl Engine {
         self.api.post_json(&self.updates.artifact_tag(&format!("form-submit:{artifact_id}|{submission}|{version}")), &path, body, None);
     }
 
-    /// Saves an assistant answer as a persistent `research` artifact (`POST /artifacts`).
-    /// Returns `true` when the request was dispatched: it is saved once
-    /// `take_saved_answers` names it.
-    pub fn save_answer_as_artifact(&mut self, session: &Session, message_id: &str, markdown: &str) -> bool {
+    /// Saves an assistant answer, or what somebody made of it, as a persistent
+    /// `research` artifact (`POST /artifacts`). Returns a ticket when the
+    /// request was dispatched: it is saved once `take_saved_answers` has it.
+    pub fn save_answer_as_artifact(&mut self, session: &Session, message_id: &str, markdown: &str) -> Option<String> {
         on_peer!(self.peer_mut(session), |engine, local| {
             return engine.save_answer_as_artifact(local, message_id, markdown);
         });
         if session.is_empty() || markdown.trim().is_empty() || !self.artifact_identity_ready() {
-            return false;
+            return None;
         }
         // i18n: fallback title when saving an assistant message as an artifact
         let fallback = tr!("Saved answer");
         let body = clarp_core::text::save_answer_artifact_payload(session, markdown, &fallback);
-        self.api.create_artifact(&self.updates.artifact_tag(&format!("save-artifact:{session}|{message_id}")), body);
-        self.updates.saving_answers.insert(message_id.to_owned());
-        true
+        // One answer can be saved several times, each time with other words.
+        let ticket = uuid::Uuid::new_v4().to_string();
+        self.api.create_artifact(&self.updates.artifact_tag(&format!("save-artifact:{ticket}")), body);
+        self.updates.saving_answers.insert(ticket.clone(), message_id.to_owned());
+        Some(ticket)
     }
 
-    /// The messages the Hosts have saved as artifacts since the last call.
-    pub fn take_saved_answers(&mut self) -> Vec<String> {
+    /// Whether the Host did not say yet what became of it.
+    pub fn is_saving_answer(&self, ticket: &str) -> bool {
+        self.updates.saving_answers.contains_key(ticket)
+            || self.peers.list.iter().any(|peer| peer.engine.updates.saving_answers.contains_key(ticket))
+    }
+
+    /// The answers the Hosts have saved as artifacts since the last call.
+    pub fn take_saved_answers(&mut self) -> Vec<SavedAnswer> {
         let mut saved = std::mem::take(&mut self.updates.saved_answers);
         for peer in &mut self.peers.list {
             saved.append(&mut peer.engine.updates.saved_answers);

@@ -149,10 +149,11 @@ pub(crate) struct Updates {
     /// for): a patched list never grows past it.
     artifact_cap: usize,
     error: String,
-    /// Chat answers on their way to being artifacts, by message id, and
-    /// those the Host has saved that the window has not said yet.
-    pub(crate) saving_answers: std::collections::HashSet<String>,
-    saved_answers: Vec<String>,
+    /// Chat answers on their way to being artifacts, each message id by the
+    /// ticket of its save, and those the Host has saved that the window has
+    /// not said yet.
+    pub(crate) saving_answers: HashMap<String, String>,
+    saved_answers: Vec<SavedAnswer>,
     /// `decision:<id>` or `job:<id>` while in flight, each with the artifact its status is on.
     pending_actions: HashMap<String, String>,
     jobs: JobTracker,
@@ -786,6 +787,14 @@ impl Engine {
             }
         }
     }
+}
+
+/// An answer that a Host has saved as an artifact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedAnswer {
+    /// What `save_answer_as_artifact` gave for it.
+    pub ticket: String,
+    pub message_id: String,
 }
 
 mod handlers;

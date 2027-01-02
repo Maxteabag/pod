@@ -6,7 +6,7 @@
 //! this window for them.
 
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{Act, ActingHost, OrgFailure, OrgKey, OwnSetting, OwnSettings};
+use clarp_core::org_client::{Act, ActingHost, OrgFailure, OrgKey, OwnSetting, OwnSettings, Turn};
 use clarp_core::own_host::HostMembership;
 use serde_json::Value;
 
@@ -39,8 +39,8 @@ impl OwnWish {
 pub struct Remote {
     /// The agent's name. None where the computer does not say.
     pub agent: Option<String>,
-    /// The person asked that agent for it, in their own chat with it.
-    pub asked: bool,
+    /// Whose words made it do that.
+    pub turn: Turn,
 }
 
 /// The computer whose commands this app runs.
@@ -197,19 +197,30 @@ impl People {
             // organization's own, and the person has to have said it.
             Some(row) if managed => hosts.iter().any(|host| host.id == row.host_id && host.managed && host.for_owner),
             None if managed => false,
-            Some(row) => !hosts.iter().any(|host| host.id == row.host_id && !host.for_owner),
+            // One that was signed out is not in the list any more.
+            Some(row) => hosts.iter().any(|host| host.id == row.host_id && host.for_owner),
             // Once one of the computers acts for the person no more, each has
             // to show that it is another one.
             None => hosts.iter().all(|host| host.for_owner || host.managed),
         };
-        let allows = |own: Option<OwnSettings>| own.is_some_and(|own| own.allows(act, remote.asked));
+        let allows = |own: Option<OwnSettings>| own.is_some_and(|own| own.allows(act, remote.turn));
         acts(kept) && acts(&org.wanted_hosts()) && allows(org.kept()) && allows(org.wanted())
+    }
+
+    /// The same for what waits for the person's own word, whatever they leave
+    /// to their agents: what those may do and read, who else signs in as the
+    /// person or works for them, and a yes to somebody.
+    pub fn lets_at_their_word(&self, org: &OrgKey, act: Act, remote: &Remote) -> bool {
+        remote.turn == Turn::Owner && self.lets(org, act, remote)
     }
 
     /// Who a chat is with, for who may use this app for the person.
     pub fn person_for(&self, chat: &ChatKey, remote: &Remote) -> Option<Value> {
         let ChatKey::Teammate { org, .. } = chat else { return None };
-        if self.lets(org, Act::Decide, remote) { self.own_settings(org)?.person(chat, remote.asked) } else { None }
+        // To look is no act, so nobody is asked whose words led to it.
+        let turn = if remote.turn == Turn::Owner { Turn::Owner } else { Turn::Other };
+        let looks = Remote { turn, ..remote.clone() };
+        if self.lets(org, Act::Decide, &looks) { self.own_settings(org)?.person(chat, turn) } else { None }
     }
 
     /// What is asked for from now on is asked for by `remote`, and the

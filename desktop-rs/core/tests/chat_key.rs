@@ -92,11 +92,11 @@ fn a_layout_saved_before_teammates_loads_unchanged() {
 #[test]
 fn drafts_saved_before_teammates_are_found_under_the_same_chats() {
     let settings = Settings::at(saved("settings.json"));
-    let text = |host: &str, chat: &str| settings.string(&format!("{}/text", agent(chat).draft_scope(host)), "");
+    let text = |host: &str, chat: &str| settings.string(&format!("{}/text", agent(chat).draft_scope(host, None)), "");
     assert_eq!(text(HOST, "agent-alice"), "Half a thought\nand a second line");
     assert_eq!(text(HOST, "pair:agent-alice:agent-carol"), "To both");
     assert_eq!(text("clarp-server:host-beta", "agent-bob"), "For the other computer: æøå");
-    let files = settings.get(&format!("{}/attachments", agent("agent-alice").draft_scope(HOST))).unwrap();
+    let files = settings.get(&format!("{}/attachments", agent("agent-alice").draft_scope(HOST, None))).unwrap();
     assert_eq!(files[0]["name"], "note.txt");
 }
 
@@ -198,23 +198,43 @@ fn two_organizations_with_the_same_member_never_share_a_draft() {
         teammate("org-alpha", "usr_carol"),
         agent("usr_bob"),
     ];
-    let scopes: std::collections::BTreeSet<_> = keys.iter().map(|key| key.draft_scope(HOST)).collect();
+    let alice = UserId::new("usr_alice").unwrap();
+    let scope = |key: &ChatKey| key.draft_scope(HOST, Some(&alice));
+    let scopes: std::collections::BTreeSet<_> = keys.iter().map(scope).collect();
     assert_eq!(scopes.len(), keys.len());
     // An organization ID claimed by a server at another address is another one.
     let elsewhere = ChatKey::Teammate {
         org: OrgKey::new("org-alpha", "https://elsewhere.example.test"),
         user: UserId::new("usr_bob").unwrap(),
     };
-    assert!(!scopes.contains(&elsewhere.draft_scope(HOST)));
+    assert!(!scopes.contains(&scope(&elsewhere)));
     // The Host the app happens to use has no part in a teammate's draft.
-    assert_eq!(keys[0].draft_scope(HOST), keys[0].draft_scope("http://127.0.0.1:10"));
+    assert_eq!(scope(&keys[0]), keys[0].draft_scope("http://127.0.0.1:10", Some(&alice)));
     for scope in scopes {
         assert!(!scope.contains("bob") && !scope.contains("alpha"), "{scope}");
     }
 }
 
-/// Pins, snoozes and drafts of a teammate's chat are filed under one name that
-/// tells whoever reads the settings neither the person nor the organization.
+/// Another member may sign in on the same computer, and write to the same
+/// person.
+#[test]
+fn a_draft_to_a_teammate_belongs_to_whoever_is_signed_in() {
+    let bob = teammate("org-alpha", "usr_bob");
+    let [alice, carol] = ["usr_alice", "usr_carol"].map(|member| bob.draft_scope(HOST, UserId::new(member).as_ref()));
+    assert_ne!(alice, carol);
+    assert_eq!(alice, bob.draft_scope(HOST, UserId::new("usr_alice").as_ref()), "the same after a restart");
+    let nobody = bob.draft_scope(HOST, None);
+    assert!(nobody != alice && nobody != carol, "nobody is signed in there");
+    let ChatKey::Teammate { org, .. } = &bob else { unreachable!() };
+    for scope in [&alice, &carol, &nobody] {
+        assert!(clarp_core::settings::message_drafts_of(org)(&format!("{scope}/text")), "all of them go with the organization");
+        assert!(!scope.contains("alice") && !scope.contains("carol") && !scope.contains("bob"), "{scope}");
+    }
+    assert_eq!(agent("rachel").draft_scope(HOST, UserId::new("usr_alice").as_ref()), agent("rachel").draft_scope(HOST, None), "an agent's is its Host's");
+}
+
+/// Pins and snoozes of a teammate's chat are filed under one name that tells
+/// whoever reads the settings neither the person nor the organization.
 #[test]
 fn a_teammates_things_are_filed_under_a_name_that_says_nothing() {
     let alice = teammate("org-alpha", "usr_alice");
@@ -222,8 +242,6 @@ fn a_teammates_things_are_filed_under_a_name_that_says_nothing() {
     assert_eq!(name, teammate("org-alpha", "usr_alice").local_name().unwrap(), "the same after a restart");
     assert_eq!(name.len(), 64);
     assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    assert_eq!(alice.draft_scope(HOST), format!("composerDrafts/{name}"));
-    assert_eq!(alice.draft_scope("http://127.0.0.1:10"), alice.draft_scope(HOST), "whichever Host is on");
 
     for other in [teammate("org-beta", "usr_alice"), teammate("org-alpha", "usr_bob")] {
         assert_ne!(other.local_name().unwrap(), name);
@@ -237,7 +255,7 @@ fn a_teammates_things_are_filed_under_a_name_that_says_nothing() {
 fn what_is_filed_for_an_organization_goes_with_it() {
     let mut settings = Settings::in_memory();
     let (bob, namesake) = (teammate("org-alpha", "usr_bob"), teammate("org-beta", "usr_bob"));
-    let draft = |chat: &ChatKey| format!("{}/text", chat.draft_scope(HOST));
+    let draft = |chat: &ChatKey| format!("{}/text", chat.draft_scope(HOST, UserId::new("usr_alice").as_ref()));
     for chat in [&bob, &teammate("org-alpha", "usr_carol"), &namesake, &agent("rachel")] {
         settings.set(&draft(chat), "not sent yet");
     }

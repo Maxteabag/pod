@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{DirectFrom, DirectPost, DirectSetting, OrgAbilities, OrgFailure, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe};
+use clarp_core::org_client::{DirectFrom, DirectPost, DirectSetting, OrgAbilities, OrgFailure, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, Turn};
 use clarp_net::org::{OrgHttpClient, OrgAccess};
 use clarp_net::org_people::Sent;
 use serde_json::{Value, json};
@@ -23,7 +23,7 @@ struct Asked {
     access: String,
     content_type: String,
     length: Option<usize>,
-    /// The agent that asks for the person, and whether they asked it to.
+    /// The agent that asks for the person, and whose words led to it.
     agent: [String; 2],
     body: Vec<u8>,
 }
@@ -181,19 +181,25 @@ async fn a_member_reads_and_changes_their_profile() {
     assert!(org.asked().iter().all(|asked| asked.access == "Bearer access-alice"));
 }
 
-/// The organization writes down which agent it was, whatever it is called.
+/// The organization goes by which agent it was, whatever it is called, and by
+/// whose words led to it. What one only reads, it reads as the person does.
 #[tokio::test]
 async fn what_an_agent_does_says_so() {
-    let org = org(&["me"]).await;
+    let org = Org::start(|_| Reply(200, "application/json", b"{}".to_vec())).await;
     let person = org.client();
-    person.signed("agent-alice", true).my_profile().await.unwrap();
-    person.signed("Åse 100%", false).my_profile().await.unwrap();
-    person.my_profile().await.unwrap();
-    let by: Vec<_> = org.asked().into_iter().map(|asked| asked.agent).collect();
-    assert_eq!(by, [["agent-alice", "owner"], ["%C3%85se%20100%25", "other"], ["", ""]]);
+    let agents = [("agent-alice", Turn::Owner), ("Åse 100%", Turn::Other), ("agent-alice", Turn::Person)];
+    for client in agents.map(|(agent, turn)| person.signed(agent, turn)).iter().chain([&person]) {
+        client.let_host_act("hst_alice", false).await.unwrap();
+        client.stop_room("room_alice_bob").await.unwrap();
+        client.acting_hosts().await.unwrap();
+    }
+    let by = |method: &str| org.asked().into_iter().filter(|asked| asked.method == method).map(|asked| asked.agent).collect::<Vec<_>>();
+    let named = [["agent-alice", "owner"], ["%C3%85se%20100%25", "other"], ["agent-alice", "person"], ["", ""]];
+    assert_eq!((by("PATCH"), by("POST")), (named.map(|by| by.map(str::to_owned)).to_vec(), named.map(|by| by.map(str::to_owned)).to_vec()));
+    assert_eq!(by("GET"), vec![<[String; 2]>::default(); 4]);
     for name in ["agent-invite-for-owner", "message-in-owners-name"] {
         let example: Value = serde_json::from_slice(&std::fs::read(examples().join(format!("{name}.json"))).unwrap()).unwrap();
-        assert_eq!(example["request"]["headers"], json!({"Pod-By-Agent": by[0][0], "Pod-Turn": by[0][1]}), "{name}");
+        assert_eq!(example["request"]["headers"], json!({"Pod-By-Agent": named[0][0], "Pod-Turn": named[0][1]}), "{name}");
     }
 }
 

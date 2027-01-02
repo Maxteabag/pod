@@ -36,8 +36,8 @@ impl People {
         content_type: String,
         copy: impl FnOnce(&Path, u64) -> Result<(), OrgFailure> + Send + 'static,
     ) -> Option<String> {
-        let (at, user) = self.find(chat)?;
-        let org = &mut self.orgs[at];
+        let (at, user) = self.find(chat).filter(|(at, _)| !self.orgs[*at].over)?;
+        let org = &self.orgs[at];
         let id = uuid::Uuid::new_v4().to_string();
         let (path, most, back) = (org.place.file(&id), outgoing::most(org), self.back(at));
         let file = Attachment {

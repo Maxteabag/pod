@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use clarp_calls::fake::Stage as Media;
 use clarp_calls::{Ask, Heard, Out, Picture, Them, Trouble, Whose};
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{Call, CallState, DirectSetting, Standing, TranscriptState};
+use clarp_core::org_client::{Call, CallState, DirectSetting, OrgConnection, Standing, TranscriptState, Turn};
 use clarp_core::people::Note;
 use clarp_engine::people::{CallOver, CallStage, OnTheLine, People, PeopleChange, Remote};
 use common::Host;
@@ -488,7 +488,7 @@ fn a_call_that_an_agent_asked_for_says_so() {
     let org = org("call-by-agent", &[]);
     let (mut desk, _media, bob) = caller(&org);
     org.control("/__control/fail", json!({"method": "POST", "path": "/calls", "after": true}));
-    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), asked: true }));
+    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), turn: Turn::Owner }));
     assert!(desk.people.start_call(&bob, false));
     desk.people.acts_for(None);
     let asked_by = |people: &People| people.call().unwrap().asked_by().map(str::to_owned);
@@ -895,6 +895,22 @@ fn a_bad_beginning_is_not_held_against_a_call() {
     assert!(media.is_tidy());
 }
 
+/// It opens each time, and breaks at once.
+#[test]
+fn a_line_that_does_not_hold_is_tried_with_a_rest_in_between() {
+    let org = org("call-breaks", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    let begun = Instant::now();
+    for engines in 2..=4 {
+        media.say(Heard::Out(Out::Lost));
+        desk.until("another way in is taken", |_| media.engines() == engines && !media.asked().is_empty());
+        media.say(Heard::In);
+    }
+    assert!(begun.elapsed() >= Duration::from_secs(2), "only the first time at once: {:?}", begun.elapsed());
+    assert!(over(&desk.people).is_none() && media.is_tidy());
+}
+
 /// They have as long as anybody to come back.
 #[test]
 fn a_talk_is_not_given_up_because_a_way_in_does_not_open() {
@@ -939,6 +955,36 @@ fn a_call_ends_when_the_person_is_taken_out() {
     desk.tell();
     desk.until("it is over", |people| over(people) == Some(CallOver::Removed));
     assert_eq!(media.asked().last(), Some(&Ask::Leave));
+}
+
+/// The app keeps the organization in its list, without a sign-in.
+#[test]
+fn a_call_ends_when_the_person_signs_out() {
+    let org = org("call-signed-out", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.join(OrgConnection { access_token: String::new(), ..connection(&org, "org-alpha") });
+    assert_eq!(over(&desk.people), Some(CallOver::SignedOut));
+    assert_eq!(media.asked().last(), Some(&Ask::Leave), "nobody listens any more");
+}
+
+/// Why it is over stays on the screen, and nobody waits for a good-bye that
+/// cannot be said.
+#[test]
+fn a_call_ends_with_the_sign_in() {
+    let org = org("call-sign-in-over", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.ended.push(connection(&org, "org-alpha").key());
+    desk.tell();
+    assert_eq!(over(&desk.people), Some(CallOver::SignedOut));
+    assert_eq!(media.asked().last(), Some(&Ask::Leave), "nobody listens any more");
+    desk.settle(Duration::from_millis(700));
+    assert_eq!(over(&desk.people), Some(CallOver::SignedOut));
+    assert!(desk.people.call().is_some_and(|call| call.chat == bob));
+    let begun = Instant::now();
+    desk.people.leave_calls();
+    assert!(begun.elapsed() < Duration::from_millis(500), "the app closes at once");
 }
 
 #[test]
@@ -1082,8 +1128,12 @@ fn what_was_answered_once_holds_for_the_next_call_and_its_sign_is_asked_for_agai
     assert_eq!(in_the_list(&desk.people), OnTheLine::IsTranscribed, "in the list too");
     assert!(!desk.people.call().unwrap().asks(), "nobody is asked twice");
     assert!(!sign(&org), "and nobody says that it is there before it is");
+    // That it is there, the window knows, whoever does something in it now.
+    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), turn: Turn::Person }));
     desk.people.sign_seen(true);
+    desk.people.acts_for(None);
     desk.until("the organization knows it", |_| sign(&org));
+    assert!(asked_about(&org, "/sign")[0]["by_agent"].is_null());
     desk.people.sign_seen(false);
     desk.until("it knows that it cannot be seen", |_| !sign(&org));
     desk.people.sign_seen(true);

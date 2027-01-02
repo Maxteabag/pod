@@ -2,7 +2,7 @@
 //! event streams and their files never meet.
 mod common;
 
-use clarp_core::org_client::{OrgArtifactSummary, OrgConnection, OrgEvent, RoomId};
+use clarp_core::org_client::{DirectPost, OrgArtifactSummary, OrgConnection, OrgEvent, OrgFailure, RoomId};
 use clarp_net::credentials::Backend;
 use clarp_net::org::{OrgAccess, OrgEventSignal, OrgHttpClient, OrgRoomStreamSignal, Watch};
 use clarp_net::org_credentials;
@@ -274,6 +274,32 @@ async fn a_stream_ends_when_the_session_does_or_when_the_server_has_none() {
     }
 }
 
+/// An older version of this app took any address. 0.0.0.0 leads to this
+/// computer too, and is none of those where nobody else can listen.
+#[tokio::test]
+async fn nothing_secret_goes_where_others_can_read_it() {
+    let org = Org::start(|_, _| Reply::json(json!({"ok": true}))).await;
+    let base = org.base.replace("127.0.0.1", "0.0.0.0");
+    let client = OrgHttpClient::new(base.clone(), "access-alice");
+    let room = RoomId::new("room_alice_bob").unwrap();
+    let post = DirectPost { body: "Shall we ship on Friday?", agents: &[], artifacts: &[], client_id: "example-1", written_by: None };
+    assert!(client.list_rooms().await.is_err());
+    assert_eq!(client.post_direct(&room, &post).await, Err(OrgFailure::Unreachable));
+    assert!(matches!(client.renew("refresh-alice").await, Err(OrgAccess::Failed(_))));
+    assert!(client.join_invite("code-alice", "Laptop", None, None).await.is_err());
+    assert!(client.media("med_plan").await.is_err());
+    let nobody: clarp_net::org_people::Sent = Arc::new(|_| {});
+    assert!(client.upload_direct_file(&room, "text/plain", std::path::Path::new(file!()), nobody).await.is_err());
+    let stream = client.spawn_events_stream(&tokio::runtime::Handle::current(), "org-alpha".into(), Arc::default(), |_| {});
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    stream.abort();
+    assert!(org.lines().is_empty(), "{:?}", org.lines());
+
+    // Who is there is no secret, so that the person can be told.
+    assert!(client.healthz().await.is_ok());
+    assert_eq!(org.header("authorization"), [None]);
+}
+
 #[tokio::test]
 async fn expired_access_is_told_from_an_organization_that_is_away() {
     let org = Org::start(|request, before| match (request.line.as_str(), before) {
@@ -402,6 +428,28 @@ async fn a_member_who_was_taken_out_is_told_from_a_session_that_ran_out() {
     let client = OrgHttpClient::new(org.base.clone(), "access-alice");
     assert_eq!(client.renew("refresh-alice").await.unwrap_err(), OrgAccess::Removed);
     assert_eq!(client.member().await.unwrap_err(), OrgAccess::Removed);
+}
+
+/// What this computer saved goes with a sign-in that is over. Whoever refuses
+/// without the organization's word may only stand between.
+#[tokio::test]
+async fn a_sign_in_that_is_over_is_told_from_access_that_is_refused() {
+    for code in ["refresh_token_revoked", "refresh_token_reused", "invalid_refresh_token"] {
+        let org = Org::start(move |_, _| Reply::new(401, "application/json", format!(r#"{{"error":"{code}","message":"sign in again"}}"#))).await;
+        let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+        assert_eq!(client.renew("refresh-alice").await.unwrap_err(), OrgAccess::Ended, "{code}");
+    }
+    for (kind, body) in [("text/html", "<html>Sign in to this network</html>"), ("application/json", r#"{"error":"token_revoked_or_expired"}"#)] {
+        let org = Org::start(move |_, _| Reply::new(401, kind, body)).await;
+        let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+        assert_eq!(client.renew("refresh-alice").await.unwrap_err(), OrgAccess::Expired, "{body}");
+        assert_eq!(client.member().await.unwrap_err(), OrgAccess::Expired, "{body}");
+    }
+    // What was asked for gets its own answer, and nothing is asked again.
+    let org = after_an_hour().await;
+    let (client, asked) = renewing(&org, vec![Err(OrgAccess::Ended)]);
+    assert!(client.list_rooms().await.is_err());
+    assert_eq!(asked.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -554,6 +602,21 @@ async fn the_session_an_older_version_stored_moves_to_its_organization() {
     // The page somebody signed out on does not bring the session back.
     let mut page = OrgConnection { user_id: String::new(), ..stored(&alpha) };
     assert!(!org_credentials::load(&store.backend, &mut page).await && !page.has_secrets());
+}
+
+/// It would be found there at the next start, and refused once more.
+#[tokio::test]
+async fn a_session_that_ended_is_not_kept_and_a_newer_one_is() {
+    let store = Store::new();
+    let ended = member("org-alpha", "https://alpha.example.test", "alice");
+    let newer = OrgConnection { access_token: "access-newer".into(), refresh_token: "refresh-newer".into(), ..ended.clone() };
+    let mut read = stored(&ended);
+    org_credentials::store(&store.backend, &newer).await.unwrap();
+    org_credentials::remove_ended(&store.backend, &ended).await;
+    assert!(org_credentials::load(&store.backend, &mut read).await);
+    assert_eq!(read, newer);
+    org_credentials::remove_ended(&store.backend, &newer).await;
+    assert!(!org_credentials::load(&store.backend, &mut read).await && !read.has_secrets());
 }
 
 #[tokio::test]

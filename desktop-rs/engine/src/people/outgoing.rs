@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::mention;
-use clarp_core::org_client::{DirectPost, OrgFailure};
+use clarp_core::org_client::{DirectPost, OrgFailure, Turn};
 use clarp_core::people::{Outgoing, OutgoingFile};
 use clarp_net::org_people::Sent;
 
@@ -32,7 +32,7 @@ pub struct NewFile {
 
 /// How this computer's copy of a file comes to be: at this path, with no more
 /// bytes than this.
-type Make = Box<dyn FnOnce(&Path, u64) -> Result<(), OrgFailure> + Send>;
+type Make = Box<dyn Fn(&Path, u64) -> Result<(), OrgFailure> + Send>;
 
 /// A file of a message.
 struct Making {
@@ -52,40 +52,57 @@ pub(super) struct Going {
     rests: HashMap<UserId, Duration>,
     /// Bytes of a message's file that are there, and of how many.
     progress: HashMap<String, (u64, u64)>,
+    /// Files of a message that could not be made, and how they are, for when
+    /// the person wants it sent once more. What was said aloud is only here.
+    unmade: HashMap<String, Vec<(Make, PathBuf)>>,
+}
+
+impl Going {
+    /// Nothing becomes of this message any more.
+    pub fn forget(&mut self, client_id: &str) {
+        self.unmade.remove(client_id);
+    }
 }
 
 impl People {
     /// Sends `text` with these files, now or when the organization can be
-    /// reached. False when it cannot be sent, so that it stays with the person.
+    /// reached. False when it cannot be sent, or would be lost with the app
+    /// while it waits, so that it stays with the person.
     pub fn send(&mut self, chat: &ChatKey, text: &str, files: Vec<NewFile>) -> bool {
         let files = files.into_iter().map(|file| {
             let from = file.path;
             Making { name: file.name, content_type: file.content_type, make: Box::new(move |to, most| disk::copy(&from, to, most)) }
         });
-        self.send_with(chat, text, files.collect())
+        self.send_with(chat, text, files.collect(), false)
     }
 
     /// Sends what was recorded as a message of its own. What is written to
-    /// the person and waits with it stays there.
+    /// the person and waits with it stays there. It is taken also where it
+    /// cannot be written down: there is nowhere else for it to stay.
     pub fn send_recording(&mut self, chat: &ChatKey, name: &str, content_type: &str, bytes: Vec<u8>) -> bool {
         let make = Box::new(move |to: &Path, most| disk::keep(to, &bytes, most));
-        self.send_with(chat, "", vec![Making { name: name.into(), content_type: content_type.into(), make }])
+        self.send_with(chat, "", vec![Making { name: name.into(), content_type: content_type.into(), make }], true)
     }
 
-    fn send_with(&mut self, chat: &ChatKey, text: &str, files: Vec<Making>) -> bool {
+    fn send_with(&mut self, chat: &ChatKey, text: &str, files: Vec<Making>, only_here: bool) -> bool {
         let Some((at, user)) = self.find(chat) else { return false };
         let org = &self.orgs[at];
         if text.trim().is_empty() && files.is_empty() || !org.takes_messages_to(&user) {
             return false;
         }
-        let copies = files.iter().map(|file| OutgoingFile {
-            path: org.place.file(&uuid::Uuid::new_v4().to_string()).to_string_lossy().into_owned(),
-            name: file.name.clone(),
-            content_type: file.content_type.clone(),
-            ..OutgoingFile::default()
-        });
-        let message = self.put_out(at, &user, text, copies.collect());
-        self.keep_files(at, &user, &message, files);
+        let (making, files): (Vec<_>, Vec<_>) = files.into_iter().map(|file| {
+            let path = org.place.file(&uuid::Uuid::new_v4().to_string());
+            let sent = OutgoingFile {
+                path: path.to_string_lossy().into_owned(), name: file.name, content_type: file.content_type, ..OutgoingFile::default()
+            };
+            ((file.make, path), sent)
+        }).unzip();
+        let message = self.written(text, files);
+        if !only_here && !self.outlives(at, &user, &message) {
+            return false;
+        }
+        self.put_out(at, &user, &message);
+        self.make_files(at, user, message.client_id, making);
         self.send_due(at);
         true
     }
@@ -94,36 +111,44 @@ impl People {
     /// False while it cannot go, so that all of it stays with the person.
     pub fn send_draft(&mut self, chat: &ChatKey, text: &str) -> bool {
         let Some((at, user)) = self.find(chat).filter(|_| self.can_send(chat, text)) else { return false };
-        let org = &mut self.orgs[at];
-        let files = org.attachments.take(&user).into_iter().map(|file| OutgoingFile {
+        let files = self.orgs[at].attachments.to(&user).cloned().map(|file| OutgoingFile {
             path: file.path, name: file.name, content_type: file.content_type, ..OutgoingFile::default()
         });
-        let files: Vec<_> = files.collect();
-        if !files.is_empty() {
+        let message = self.written(text, files.collect());
+        if !self.outlives(at, &user, &message) {
+            return false;
+        }
+        let org = &mut self.orgs[at];
+        if !org.attachments.take(&user).is_empty() {
             org.unsaved.attachments = true;
             self.tell(PeopleChange::Attached(chat.clone()));
         }
-        self.put_out(at, &user, text, files);
+        self.put_out(at, &user, &message);
         self.send_due(at);
         true
     }
 
-    /// Puts a message where it waits for its turn, and shows it.
-    fn put_out(&mut self, at: usize, user: &UserId, text: &str, files: Vec<OutgoingFile>) -> Outgoing {
-        let (org, text) = (&mut self.orgs[at], text.trim());
+    /// The message with these words and files, from whoever acts now.
+    fn written(&self, text: &str, files: Vec<OutgoingFile>) -> Outgoing {
+        let text = text.trim();
         let names = || files.iter().map(|file| file.name.as_str()).collect::<Vec<_>>().join(", ");
-        let message = Outgoing {
+        Outgoing {
             // A message has words. A file that comes without any has its name.
             text: if text.is_empty() { names() } else { text.to_owned() },
             files,
             client_id: uuid::Uuid::new_v4().to_string(),
             at_ms: now_ms(),
             written_by: self.acting.as_ref().and_then(|remote| remote.agent.clone()),
-            asked: self.acting.as_ref().is_some_and(|remote| remote.asked),
+            turn: self.acting.as_ref().map(|remote| remote.turn).unwrap_or_default(),
             ..Outgoing::default()
-        };
+        }
+    }
+
+    /// Puts a message where it waits for its turn, and shows it.
+    fn put_out(&mut self, at: usize, user: &UserId, message: &Outgoing) {
+        let org = &mut self.orgs[at];
         if let Some(open) = org.talks.get_mut(user).filter(|open| open.restored) {
-            open.talk.write(&message);
+            open.talk.write(message);
         }
         org.outbox.push(user.clone(), message.clone());
         org.unsaved.outbox = true;
@@ -134,27 +159,26 @@ impl People {
         if message.written_by.is_none() {
             self.seen(&chat);
         }
-        message
     }
 
     /// A file is sent as it was when it was attached, whatever happens to it.
-    fn keep_files(&mut self, at: usize, user: &UserId, message: &Outgoing, files: Vec<Making>) {
+    fn make_files(&mut self, at: usize, user: UserId, client_id: String, files: Vec<(Make, PathBuf)>) {
         if files.is_empty() {
             return;
         }
         let org = &mut self.orgs[at];
-        org.out.copying.insert(message.client_id.clone());
-        let most = most(org);
-        let copies: Vec<_> = files.into_iter().zip(&message.files).map(|(file, kept)| (file.make, PathBuf::from(&kept.path))).collect();
-        let (back, user, client_id) = (self.back(at), user.clone(), message.client_id.clone());
+        org.out.copying.insert(client_id.clone());
+        let (most, back) = (most(org), self.back(at));
         self.disk.run(move || {
-            let copied = copies.into_iter().try_for_each(|(make, to)| make(&to, most));
+            let made = files.iter().try_for_each(|(make, to)| make(to, most));
             back.send(move |people, at| {
-                people.orgs[at].out.copying.remove(&client_id);
-                match copied {
-                    Ok(()) => people.send_due(at),
-                    Err(failure) => people.refuse(at, &user, &client_id, &failure),
+                let org = &mut people.orgs[at];
+                org.out.copying.remove(&client_id);
+                let Err(failure) = made else { return people.send_due(at) };
+                if org.outbox.find(&client_id).is_some() {
+                    org.out.unmade.insert(client_id.clone(), files);
                 }
+                people.refuse(at, &user, &client_id, &failure);
             });
         });
     }
@@ -181,7 +205,7 @@ impl People {
     /// A message goes as from whoever wrote it. It may have waited, and
     /// somebody else does something by now.
     fn step(&mut self, at: usize, user: UserId, message: Outgoing) {
-        let writer = message.written_by.clone().map(|agent| Remote { agent: Some(agent), asked: message.asked });
+        let writer = message.written_by.clone().map(|agent| Remote { agent: Some(agent), turn: message.turn });
         let before = self.acts_for(writer);
         self.next_step(at, user, message);
         self.acts_for(before);
@@ -194,7 +218,7 @@ impl People {
         let id = message.client_id;
         let Some(chat) = org.chats.get(&user).map(|known| &known.chat) else {
             let peer = user.clone();
-            self.ask(at, |client| async move { client.open_direct(&peer).await }, move |people, at, answer| {
+            self.ask_itself(at, |client| async move { client.open_direct(&peer).await }, move |people, at, answer| {
                 let answer = answer.map(|chat| people.chat_began(at, chat));
                 people.stepped(at, &user, &id, answer);
             });
@@ -277,6 +301,7 @@ impl People {
         let (org, reason) = (&mut self.orgs[at], failure.sentence());
         if let Some(message) = org.outbox.find(client_id) {
             message.failure = Some(reason.clone());
+            message.tried = false;
             org.unsaved.outbox = true;
         }
         if let Some(open) = org.talks.get_mut(user) {
@@ -298,11 +323,13 @@ impl People {
         if let Some(message) = org.outbox.find(&client_id) {
             message.failure = None;
             // By now the person wants it, whoever wrote it.
-            message.asked = true;
+            message.turn = Turn::Owner;
             org.unsaved.outbox = true;
         }
+        let unmade = org.out.unmade.remove(&client_id).unwrap_or_default();
         self.talk_changed(at, &user, false);
         self.tell(PeopleChange::Chats);
+        self.make_files(at, user, client_id, unmade);
         self.send_due(at);
     }
 
@@ -325,6 +352,7 @@ impl People {
     fn take_away(&mut self, at: usize, client_id: &str) {
         let org = &mut self.orgs[at];
         org.unsaved.outbox = true;
+        org.out.forget(client_id);
         if let Some(message) = org.outbox.remove(client_id) {
             self.remove_files(message.files.into_iter().map(|file| file.path));
         }

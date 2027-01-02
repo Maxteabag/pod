@@ -41,6 +41,11 @@ impl Attachments {
         self.files.iter().filter(move |(to, _)| to == user).map(|(_, file)| file)
     }
 
+    /// Everybody something waits for, once for each file.
+    pub fn people(&self) -> impl Iterator<Item = &UserId> {
+        self.files.iter().map(|(to, _)| to)
+    }
+
     pub fn all(&self) -> impl Iterator<Item = &Attachment> {
         self.files.iter().map(|(_, file)| file)
     }
@@ -57,6 +62,13 @@ impl Attachments {
     /// All of a chat's: they go with its message, or with the chat.
     pub fn take(&mut self, user: &UserId) -> Vec<Attachment> {
         self.files.extract_if(.., |(to, _)| to == user).map(|(_, file)| file).collect()
+    }
+
+    /// Leaves out all others. True when there were some.
+    pub fn retain(&mut self, keep: impl Fn(&Attachment) -> bool) -> bool {
+        let before = self.files.len();
+        self.files.retain(|(_, file)| keep(file));
+        self.files.len() < before
     }
 
     /// Puts what was attached since after what was saved before.

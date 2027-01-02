@@ -202,6 +202,39 @@ fn a_message_that_was_not_the_one_on_its_way_is_shown_when_that_is_clear() {
     assert_eq!(ids(&talk), ["msg_1", "msg_2", "u-c1"]);
 }
 
+/// What was refused is no message there, also where the app was closed since.
+#[test]
+fn a_refused_message_hides_nothing_that_ones_other_device_says() {
+    let mut talk = talk();
+    talk.take(DirectFrom::Newest, page([said(1, "bob", "Hi")], false));
+    talk.write(&Outgoing { tried: true, failure: Some("Too long.".into()), ..wrote("c1", "Hello") });
+    talk.take(DirectFrom::After(1), page([said(2, "alice", "From my phone")], false));
+    assert_eq!(ids(&talk), ["msg_1", "msg_2", "u-c1"]);
+    assert_eq!(talk.drop_failed("u-c1").as_deref(), Some("c1"));
+    talk.take(DirectFrom::After(2), page([said(3, "alice", "And again")], false));
+    assert_eq!(ids(&talk), ["msg_1", "msg_2", "msg_3"]);
+}
+
+/// The answer came while the chat was closed. Then nobody waits for it here,
+/// and what may have been that message is shown.
+#[test]
+fn what_was_unclear_is_shown_once_nothing_is_on_its_way() {
+    let mut before = talk();
+    before.write(&wrote("c1", "Hello"));
+    before.sending("c1");
+    before.take(DirectFrom::Newest, page([said(1, "alice", "Hello"), said(2, "bob", "Hi")], false));
+    assert_eq!(ids(&before), ["msg_2", "u-c1"]);
+
+    let mut waits = Talk::restore(user("alice"), &before.saved()).unwrap();
+    waits.write(&Outgoing { tried: true, ..wrote("c1", "Hello") });
+    waits.settle();
+    assert_eq!(ids(&waits), ["msg_2", "u-c1"], "it may still be this one");
+
+    let mut settled = Talk::restore(user("alice"), &before.saved()).unwrap();
+    settled.settle();
+    assert_eq!(rows(&settled), [row("msg_1", "Hello", false), row("msg_2", "Hi", false)]);
+}
+
 #[test]
 fn a_message_sent_before_the_chat_was_read_skips_nothing() {
     let mut talk = talk();

@@ -222,11 +222,16 @@ impl ChatKey {
 
     /// Where this computer keeps the chat's draft in its settings. An agent's
     /// is under its Host (`host`, the address or the paired Host's ID) as it
-    /// always was, and a teammate's under [`Self::local_name`].
-    pub fn draft_scope(&self, host: &str) -> String {
-        match self.local_name() {
-            Some(name) => format!("composerDrafts/{name}"),
-            None => crate::settings::draft_scope_key(host, &self.session()),
+    /// always was. A teammate's is under the organization and the member who
+    /// is signed in there, `me`: whoever signs in after them finds nothing.
+    pub fn draft_scope(&self, host: &str, me: Option<&UserId>) -> String {
+        match self {
+            Self::Agent(session) => crate::settings::draft_scope_key(host, session),
+            Self::Teammate { org, user } => {
+                let of_org = org.local_name();
+                let draft = name_of(&["draft", &of_org, me.map_or("", UserId::wire), user.wire()]);
+                format!("composerDrafts/{of_org}{}", &draft[of_org.len()..])
+            }
         }
     }
 

@@ -14,7 +14,7 @@ use clarp_core::org_client::{
     OrgRegisterMcpServer, OrgRoomMessage, OrgRoomStreamEvent, OrgRoomSummary,
     OrgRunnerCreated, OrgRunnerEnrolled, OrgScimToken, OrgScimUser,
     OrgSendRoomMessage, OrgSharedAgent, OrgSkill, OrgTransferAgent, OrgUserProfile, PolicyDraft,
-    StoredPolicy,
+    StoredPolicy, Turn,
 };
 use clarp_core::sse::SseParser;
 use reqwest::Method;
@@ -45,8 +45,8 @@ pub struct OrgHttpClient {
     editor_etag: Option<String>,
     pub(crate) renewal: Option<Renewal>,
     pub(crate) watch: Watch,
-    /// The agent of the person's that this is for, and whether they asked it.
-    pub(crate) by_agent: Option<(String, bool)>,
+    /// The agent of the person's that this is for, and whose words led to it.
+    pub(crate) by_agent: Option<(String, Turn)>,
 }
 
 /// Why a policy was not saved.
@@ -109,7 +109,11 @@ impl OrgHttpClient {
         self
     }
 
-    pub(crate) async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
+    pub(crate) async fn send_raw(&self, mut req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
+        if let Some((agent, turn)) = self.by_agent.as_ref().filter(|_| req.method != "GET") {
+            req.headers.push(("Pod-By-Agent".to_owned(), agent.clone()));
+            req.headers.push(("Pod-Turn".to_owned(), turn.word().to_owned()));
+        }
         self.with_access(req, |req| self.send_once(req), |(status, ..)| *status == 401).await
     }
 

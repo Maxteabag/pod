@@ -54,6 +54,15 @@ pub async fn load(backend: &Backend, connection: &mut OrgConnection) -> bool {
     connection.has_secrets()
 }
 
+/// Forgets a session that its organization has ended. Another copy of the app
+/// may have signed in again since, and that one stays.
+pub async fn remove_ended(backend: &Backend, ended: &OrgConnection) {
+    let mut kept = ended.clone();
+    if load(backend, &mut kept).await && kept.refresh_token == ended.refresh_token {
+        remove(backend, ended).await;
+    }
+}
+
 /// Forgets the session of a connection, also one from an older version.
 pub async fn remove(backend: &Backend, connection: &OrgConnection) {
     let key = connection.key();

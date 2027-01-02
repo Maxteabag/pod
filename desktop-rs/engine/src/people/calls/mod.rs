@@ -6,6 +6,7 @@
 
 mod follow;
 mod lines;
+mod ticks;
 mod written;
 
 use std::collections::{HashMap, HashSet};
@@ -19,6 +20,7 @@ use clarp_core::people::Transcribing;
 use super::{OnTheLine, Organization, People, PeopleChange, Remote};
 
 pub(super) use lines::Lines;
+use ticks::Ticks;
 pub(super) use written::Agreed;
 
 /// How long somebody who was cut off has to come back, by the organization's
@@ -155,6 +157,10 @@ pub struct LiveCall {
     text: Transcribing,
     /// The last way in did not open.
     failed: bool,
+    /// Since when it has the sound, unless that broke off.
+    entered: Option<Instant>,
+    /// It has gone in again without a rest before.
+    hurried: bool,
     /// How it was when somebody last looked, and since when.
     stood: (CallStage, Instant),
     /// Something about writing it down is said again in a while.
@@ -255,8 +261,7 @@ pub(super) struct Calls {
     deleting: HashSet<CallId>,
     /// Calls that are being read, and whether they are to be read again.
     reads: HashMap<CallId, bool>,
-    /// Somebody looks at the time again in a moment.
-    ticks: bool,
+    ticks: Ticks,
     back: Option<Duration>,
 }
 
@@ -499,7 +504,7 @@ impl People {
 
     // ---- how it is done
 
-    fn place_of(&self, run: u64) -> Option<usize> {
+    pub(in crate::people) fn place_of(&self, run: u64) -> Option<usize> {
         self.orgs.iter().position(|org| org.run == run)
     }
 
@@ -529,6 +534,8 @@ impl People {
             over: None,
             text: Transcribing::new(org.me.clone()),
             failed: false,
+            entered: None,
+            hurried: false,
             stood: (stage, Instant::now()),
             rests: false,
         });
@@ -582,7 +589,7 @@ impl People {
                 })
             }
             // Nothing was ever said to them.
-            None => self.ask(at, move |client| async move { client.open_direct(&user).await }, move |people, at, answer| match answer {
+            None => self.ask_itself(at, move |client| async move { client.open_direct(&user).await }, move |people, at, answer| match answer {
                 Ok(chat) => {
                     people.chat_began(at, chat);
                     people.ask_for_call(at, number, nonce, tries);
@@ -754,7 +761,7 @@ impl People {
         if let Some((live, call)) = live.and_then(|live| Some((live, live.call.as_ref()?))) {
             let mut note = call.id.saved();
             note["muted"] = live.muted.into();
-            self.disk.write(org.place.call(), note.to_string(), false);
+            self.disk.write(org.place.call(), note.to_string());
         }
     }
 

@@ -13,6 +13,9 @@ use super::{Link, People, PeopleChange};
 pub struct Account {
     pub saving: bool,
     pub problem: Option<String>,
+    /// That is, somebody else or another device of theirs was first. Whoever
+    /// saves the same again means it.
+    pub outrun: bool,
     /// Bytes of a new picture that are there, and of how many.
     pub upload: Option<(u64, u64)>,
     pub picture_problem: Option<String>,
@@ -53,6 +56,7 @@ impl People {
         let Some(at) = self.at(key) else { return };
         let org = &mut self.orgs[at];
         (org.account.problem, org.account.picture_problem, org.account.device_problem) = (None, None, None);
+        org.account.outrun = false;
         if org.link == Link::Connected && org.abilities.profiles {
             self.read_profile(at);
             self.read_my_devices(at);
@@ -121,6 +125,16 @@ impl People {
     /// Saves the name and what the person says about themselves, unless they
     /// were changed elsewhere since they were shown.
     pub fn save_profile(&mut self, key: &OrgKey, change: ProfileChange) {
+        self.save_against(key, change, None);
+    }
+
+    /// The same for what was written while `revision` was shown, and something
+    /// else was saved there since. It is refused, and the person is told.
+    pub fn save_profile_over(&mut self, key: &OrgKey, change: ProfileChange, revision: i64) {
+        self.save_against(key, change, Some(revision));
+    }
+
+    fn save_against(&mut self, key: &OrgKey, change: ProfileChange, seen: Option<i64>) {
         let Some(at) = self.at(key) else { return };
         let most = self.orgs[at].abilities.bio_limit();
         let checked = change.name.as_deref().map(check_name).transpose().and_then(|name| {
@@ -130,10 +144,10 @@ impl People {
         let ready = match (checked, &org.profile) {
             _ if org.account.saving => return,
             (Err(rule), _) => Err(rule),
-            (Ok(change), Some(profile)) if org.client.is_some() => Ok((change, profile.member.revision)),
+            (Ok(change), Some(profile)) if org.client.is_some() => Ok((change, seen.unwrap_or(profile.member.revision))),
             _ => Err(nothing_to_change(org.link)),
         };
-        org.account.problem = None;
+        (org.account.problem, org.account.outrun) = (None, false);
         match ready {
             Err(problem) => {
                 org.next_picture = None;
@@ -155,7 +169,8 @@ impl People {
                         }
                         Err(failure) => {
                             org.account.problem = Some(failure.sentence());
-                            if failure.is("stale_revision") {
+                            org.account.outrun = failure.is("stale_revision");
+                            if org.account.outrun {
                                 people.read_profile(at);
                             }
                         }
@@ -174,14 +189,18 @@ impl People {
     pub fn save_everywhere(&mut self, key: &OrgKey, change: ProfileChange) {
         let Some(at) = self.at(key) else { return };
         let mine = &self.orgs[at];
-        let shown = mine.profile.as_ref().is_some_and(|profile| profile.member.picture.is_some());
-        let picture = self.picture(key, &mine.me).map(|picture| picture.bytes);
+        // The one before is given to nobody while it is replaced, or while the
+        // new one is read.
+        let theirs = mine.profile.as_ref().and_then(|profile| profile.member.picture.clone());
+        let replaced = mine.account.upload.is_some();
+        let picture = self.picture(key, &mine.me).filter(|picture| !replaced && Some(&picture.version) == theirs.as_ref()).map(|picture| picture.bytes);
+        let missing = (theirs.is_some() || replaced) && picture.is_none();
         for other in 0..self.orgs.len() {
             let org = &mut self.orgs[other];
             org.account.picture_problem = None;
             if other != at {
                 org.next_picture.clone_from(&picture);
-                if shown && picture.is_none() {
+                if missing {
                     // i18n: Account page, "Use this in all my organizations" while the picture itself is still being read
                     org.account.picture_problem = Some(tr!("The picture isn’t here yet. Try again."));
                 }

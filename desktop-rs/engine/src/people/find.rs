@@ -15,6 +15,8 @@ const MOST: usize = 1000;
 #[derive(Default)]
 pub(super) struct Finding {
     chat: Option<ChatKey>,
+    /// The number of the organization that was asked.
+    run: u64,
     words: String,
     /// An answer to an earlier question has another number.
     number: u64,
@@ -30,8 +32,21 @@ impl People {
     /// Nothing: no more.
     pub fn find_in(&mut self, chat: &ChatKey, words: &str) {
         let number = self.finding.number + 1;
-        self.finding = Finding { chat: Some(chat.clone()), words: words.trim().to_owned(), number, ..Finding::default() };
+        let run = self.find(chat).map_or(0, |(at, _)| self.orgs[at].run);
+        self.finding = Finding { chat: Some(chat.clone()), run, words: words.trim().to_owned(), number, ..Finding::default() };
         self.find_further(None);
+        self.tell(PeopleChange::Hits);
+    }
+
+    /// Nobody waits for an answer, or reads one, of an organization that is
+    /// not among `runs`.
+    pub(super) fn forget_finding(&mut self, runs: &[u64]) {
+        let finding = &mut self.finding;
+        if runs.contains(&finding.run) || !finding.asking && finding.messages.is_none() {
+            return;
+        }
+        let Finding { chat, run, words, number, .. } = std::mem::take(finding);
+        *finding = Finding { chat, run, words, number: number + 1, ..Finding::default() };
         self.tell(PeopleChange::Hits);
     }
 

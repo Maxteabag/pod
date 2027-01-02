@@ -4,7 +4,7 @@
 use clarp_core::chat_key::{ChatKey, Session, UserId};
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    Act, CopiedTo, DirectChange, DirectChat, DirectPost, May, OrgApiBuilder, OrgApiRequest, OrgEvent, OrgFailure, OrgKey, OwnSetting, OwnSettings, RoomId, SeatHistory, check_bio, parse_acting_hosts,
+    Act, CopiedTo, DirectChange, DirectChat, DirectPost, May, OrgApiBuilder, OrgApiRequest, OrgEvent, OrgFailure, OrgKey, OwnSetting, OwnSettings, RoomId, SeatHistory, Turn, check_bio, parse_acting_hosts,
     parse_direct_chat, parse_direct_chats, parse_direct_message, parse_org_event, parse_own_settings, parse_peer_card, parse_profile,
 };
 use clarp_core::sse::SseMessage;
@@ -43,20 +43,19 @@ fn read(settings: Value) -> OwnSettings {
 }
 
 #[test]
-fn everybody_begins_with_what_is_closed() {
+fn what_is_left_to_agents_is_as_the_organization_says() {
     let mine = parse_profile(&example("me")).unwrap().settings.unwrap();
     assert_eq!((mine.new_devices, mine.agents_read, mine.shares_as_it_is), (Some(false), Some(false), Some(false)));
     assert_eq!(Act::ALL.map(|act| mine.may(act)), [May::Never, May::Asked, May::Asked, May::Asked, May::Never].map(Some));
-    assert!(mine.allows(Act::Share, true) && !mine.allows(Act::Share, false), "only where the member asked for it");
-    assert!(!mine.allows(Act::Write, true) && !mine.allows(Act::Decide, true));
-    assert!(!mine.reaches_app());
+    assert!(mine.allows(Act::Share, Turn::Owner) && !mine.allows(Act::Share, Turn::Other), "only where the member asked for it");
+    assert!(!mine.allows(Act::Write, Turn::Owner) && !mine.allows(Act::Decide, Turn::Owner));
 }
 
 #[test]
 fn what_an_organization_does_not_keep_is_not_offered() {
     let mine = read(json!({"new_devices": "ask", "agents_read_chats": "invited"}));
     assert_eq!(mine, OwnSettings::default().with(OwnSetting::NewDevices(false)).with(OwnSetting::AgentsRead(false)));
-    assert!(Act::ALL.iter().all(|act| mine.may(*act).is_none() && !mine.allows(*act, true)));
+    assert!(Act::ALL.iter().all(|act| mine.may(*act).is_none() && !mine.allows(*act, Turn::Owner)));
 }
 
 #[test]
@@ -85,20 +84,39 @@ fn asks(request: &OrgApiRequest, wanted: &Value) -> bool {
 fn a_word_that_nobody_knows_opens_nothing() {
     let mine = read(json!({"new_devices": "open", "agents_read_chats": "all", "before_sharing": "keep", "agents_may": {"seat": "always", "call": "always", "share": "always", "write": "always"}}));
     assert_eq!((mine.new_devices, mine.agents_read, mine.shares_as_it_is, mine.may(Act::Write)), (Some(true), Some(true), Some(true), Some(May::Always)));
-    assert!(mine.allows(Act::Write, false) && mine.reaches_app());
+    assert!(mine.allows(Act::Write, Turn::Other));
     for odd in [json!({}), json!({"new_devices": "sometimes", "agents_read_chats": "some", "before_sharing": "most", "agents_may": {"seat": "maybe", "write": true}}), json!({"new_devices": true, "agents_may": "always"})] {
         let mine = read(odd.clone());
         assert_eq!(mine, OwnSettings::default(), "{odd}");
-        assert!(Act::ALL.iter().all(|act| !mine.allows(*act, true)), "{odd}");
+        assert!(Act::ALL.iter().all(|act| !mine.allows(*act, Turn::Owner)), "{odd}");
     }
 }
 
-/// An agent that may press everything could change the settings first.
+/// Everybody begins with an app that agents may use, and with messages in
+/// their name only where they ask for one.
 #[test]
-fn who_may_use_the_app_may_do_each_of_the_rest() {
-    let mine = read(json!({"agents_may": {"write": "never", "decide": "asked"}}));
-    assert!(mine.allows(Act::Write, true) && mine.allows(Act::Share, true) && !mine.allows(Act::Write, false));
-    assert!(mine.reaches_app());
+fn each_act_goes_by_its_own_word() {
+    let mine = read(json!({"agents_may": {"write": "asked", "seat": "never", "decide": "always"}}));
+    assert!(mine.allows(Act::Decide, Turn::Other) && mine.allows(Act::Write, Turn::Owner));
+    assert!(!mine.allows(Act::Write, Turn::Other) && !mine.allows(Act::Seat, Turn::Owner) && !mine.allows(Act::Call, Turn::Owner));
+}
+
+/// A message, a page or a file can tell an agent to do something. Whoever does
+/// not say that it was not so is taken to have been told.
+#[test]
+fn what_somebody_elses_words_led_to_is_let_through_by_no_answer() {
+    for may in May::ALL {
+        for act in Act::ALL {
+            assert!(!OwnSettings::default().with(OwnSetting::AgentsMay(act, may)).allows(act, Turn::Person), "{act:?} {may:?}");
+        }
+    }
+    for (word, turn) in [("owner", Turn::Owner), ("other", Turn::Other), ("person", Turn::Person)] {
+        assert_eq!((Turn::named(word), turn.word()), (turn, word));
+    }
+    for unsure in ["", "Owner", "everybody"] {
+        assert_eq!(Turn::named(unsure), Turn::Person, "{unsure:?}");
+    }
+    assert_eq!(Turn::default(), Turn::Person);
 }
 
 /// A computer hears who somebody talks with only where its agents use the app
@@ -107,12 +125,12 @@ fn who_may_use_the_app_may_do_each_of_the_rest() {
 fn who_a_chat_is_with_is_told_to_nobody_else() {
     let chat = ChatKey::Teammate { org: OrgKey::new("org_alpha", "https://org.example.test/"), user: user("usr_bob") };
     let closed = read(json!({"agents_read_chats": "all", "agents_may": {"write": "always", "seat": "always", "share": "always", "call": "always", "decide": "asked"}}));
-    assert_eq!(closed.person(&chat, false), None);
+    assert_eq!(closed.person(&chat, Turn::Other), None);
     let told = json!({"org_id": "org_alpha", "origin": "https://org.example.test", "user_id": "usr_bob"});
-    assert_eq!(closed.person(&chat, true), Some(told.clone()));
+    assert_eq!(closed.person(&chat, Turn::Owner), Some(told.clone()));
     let open = closed.with(OwnSetting::AgentsMay(Act::Decide, May::Always));
-    assert_eq!(open.person(&chat, false), Some(told));
-    assert_eq!(open.person(&ChatKey::Agent(Session::new("rachel")), true), None, "an agent's chat has no person in it");
+    assert_eq!(open.person(&chat, Turn::Other), Some(told));
+    assert_eq!(open.person(&ChatKey::Agent(Session::new("rachel")), Turn::Owner), None, "an agent's chat has no person in it");
 }
 
 fn api() -> OrgApiBuilder {

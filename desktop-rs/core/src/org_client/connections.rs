@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use url::Url;
 
+use crate::chat_key::UserId;
 use crate::json::{Object, string};
 use crate::settings::{Settings, replace};
 
@@ -19,7 +20,7 @@ use super::http::encode_segment;
 use super::{
     ORG_ACCESS_TOKEN_KEY, ORG_BASE_URL_KEY, ORG_DEVICE_ID_KEY, ORG_ID_KEY,
     ORG_NAME_KEY, ORG_REFRESH_TOKEN_KEY, ORG_ROLE_KEY, ORG_SCIM_TOKEN_KEY, ORG_USER_ID_KEY,
-    OrgAuthSession, OrgRefreshResult, address_or_default, normalize_org_base_url,
+    OrgAuthSession, OrgRefreshResult, address_or_default, keeps_secrets, normalize_org_base_url,
 };
 
 #[cfg(test)]
@@ -123,8 +124,10 @@ impl OrgConnection {
         !self.access_token.is_empty() || !self.refresh_token.is_empty() || !self.scim_token.is_empty()
     }
 
+    /// Whether the member is signed in. An older version joined at any
+    /// address; where others can read what is sent, that counts no more.
     pub fn has_session(&self) -> bool {
-        !self.access_token.trim().is_empty()
+        !self.access_token.trim().is_empty() && keeps_secrets(&self.effective_base_url())
     }
 
     pub fn effective_base_url(&self) -> String {
@@ -228,6 +231,14 @@ impl OrgConnection {
             replace(values, key, (!value.is_empty()).then(|| Value::from(value)));
         }
     }
+}
+
+/// Whose account this computer has in an organization. They may have to sign
+/// in again.
+pub fn member_in(settings: &Settings, org: &OrgKey) -> Option<UserId> {
+    let listed = entries(settings.values()).into_iter().map(|entry| OrgConnection::from_entry(&entry));
+    let found = listed.chain([OrgConnection::on_screen(settings)]).find(|known| known.is_member() && known.key() == *org)?;
+    UserId::new(&found.user_id)
 }
 
 /// Every organization, in the order they were joined.

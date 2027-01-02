@@ -5,7 +5,7 @@ mod common;
 use std::path::Path;
 
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{ArtifactRole, Audience, OrgKey, SharingChange};
+use clarp_core::org_client::{ArtifactRole, Audience, OrgKey, SharingChange, Turn};
 use clarp_net::org::OrgHttpClient;
 use clarp_net::sharing::{ChatCopy, Ended, OrganizationSharing, OwnSharing, Shared, SharingProblem, SharingSource};
 use clarp_net::{ApiClient, OwnHost};
@@ -185,7 +185,7 @@ async fn others_get_a_copy_of_what_lies_in_a_chat() {
 #[tokio::test]
 async fn an_agent_that_makes_one_is_named() {
     let org = Org::start(|_, _| answered("people-v1", "artifact-copy-for-owner")).await;
-    let client = OrgHttpClient::new(org.base.clone(), "access-alice").signed("agent-alice", true);
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice").signed("agent-alice", Turn::Owner);
     ChatCopy::new(client, "art_notes", 1, "first").write(&for_everybody()).await.unwrap();
     assert_eq!((org.header("pod-by-agent"), org.header("pod-turn")), (vec![Some("agent-alice".to_owned())], vec![Some("owner".to_owned())]));
 }

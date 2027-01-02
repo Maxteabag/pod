@@ -170,7 +170,7 @@ impl Organization {
 
     /// Whether what is written to this person is taken, now or later.
     pub(super) fn takes_messages_to(&self, user: &UserId) -> bool {
-        !matches!(self.link, Link::Outdated | Link::Removed) && !self.waits && self.refused.is_none()
+        !self.over && self.link != Link::Outdated && !self.waits && self.refused.is_none()
             && self.chats.get(user).is_none_or(|known| known.chat.writable)
             && self.members.get(user).is_none_or(|member| member.active)
     }
@@ -311,7 +311,11 @@ impl People {
         let org = &mut self.orgs[at];
         org.chats.remove(user);
         let chat = org.chat_with(user);
-        let waiting = org.outbox.forget(user).into_iter().flat_map(|message| message.files).map(|file| file.path);
+        let waiting = org.outbox.forget(user).into_iter().flat_map(|message| {
+            org.out.forget(&message.client_id);
+            message.files
+        });
+        let waiting = waiting.map(|file| file.path);
         let files: Vec<_> = waiting.chain(org.attachments.take(user).into_iter().map(|file| file.path)).collect();
         org.unsaved.outbox = true;
         org.unsaved.attachments = true;
@@ -320,12 +324,13 @@ impl People {
         self.disk.remove(org.place.talk(user));
         self.remove_files(files);
         let org = &mut self.orgs[at];
+        let closed = PeopleChange::Closed(org.key.clone(), Some(user.clone()));
         if let Some(open) = org.talks.get_mut(user) {
-            *open = Open::new(org.me.clone());
-            open.restored = true;
+            *open = Open::empty(org.me.clone());
             self.tell(PeopleChange::Conversation(chat.clone()));
             self.tell(PeopleChange::Attached(chat.clone()));
         }
+        self.tell(closed);
         self.tell(PeopleChange::Person(chat));
         self.tell(PeopleChange::Chats);
     }
@@ -433,12 +438,14 @@ impl People {
         if let Some(talk) = saved.and_then(|saved| Talk::restore(org.me.clone(), saved)) {
             open.talk = talk;
             open.shelf = saved.and_then(Value::as_object).map(Shelf::restore).unwrap_or_default();
+            open.shelf.leave_out(&org.closed);
             open.calls.restore(saved.map_or(&Value::Null, |saved| &saved["calls"]));
         }
         open.restored = true;
         for message in org.outbox.to(user) {
             open.talk.write(message);
         }
+        open.talk.settle();
         org.names_in_talk(user);
         self.tell(PeopleChange::Conversation(self.orgs[at].chat_with(user)));
         self.read_on(at, user);
@@ -606,7 +613,7 @@ impl People {
         let org = &self.orgs[at];
         let Some(known) = org.chats.get(user).filter(|_| org.answers()) else { return };
         let (room, seq, user) = (known.chat.room.clone(), known.chat.last_read_seq, user.clone());
-        self.ask(at, |client| async move { client.mark_read(&room, seq).await }, move |people, at, answer| {
+        self.ask_itself(at, |client| async move { client.mark_read(&room, seq).await }, move |people, at, answer| {
             let org = &mut people.orgs[at];
             let Some(known) = org.chats.get_mut(&user) else { return };
             if let Ok((read, unread)) = answer && read >= known.chat.last_read_seq {
@@ -758,6 +765,13 @@ impl Open {
             talk, restored: false, read: false, asking: false, newer: false, older: false, back_to: None, shelf: Shelf::default(),
             calls: Lines::default(),
         }
+    }
+
+    /// Of a chat of which nothing is here, and nothing is on its way.
+    pub fn empty(me: UserId) -> Self {
+        let mut open = Self::new(me);
+        open.talk.conversation_mut().set_loading(false);
+        Self { restored: true, ..open }
     }
 
     /// As it is written down: what was said, and what came with it.

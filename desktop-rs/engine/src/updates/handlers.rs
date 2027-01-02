@@ -7,7 +7,7 @@ use clarp_net::SseSignal;
 use serde_json::{Value, json};
 
 use crate::{Change, Engine, Message};
-use super::{FIRST_UPDATES_DELAY, Feed, Owed, StatusTone};
+use super::{FIRST_UPDATES_DELAY, Feed, Owed, SavedAnswer, StatusTone};
 
 pub(crate) fn image_change(tag: &str) -> Change {
     if tag.starts_with("transcript-image:inline:") { Change::Media } else { Change::Updates }
@@ -141,10 +141,9 @@ impl Engine {
             self.updates
                 .put_artifact_status(artifact.to_owned(), status);
             self.changes.push(Change::Updates);
-        } else if let Some(rest) = tag.strip_prefix("save-artifact:") {
-            let message = rest.split_once('|').map_or("", |(_, message)| message);
-            if self.updates.saving_answers.remove(message) {
-                self.updates.saved_answers.push(message.to_owned());
+        } else if let Some(ticket) = tag.strip_prefix("save-artifact:") {
+            if let Some(message_id) = self.updates.saving_answers.remove(ticket) {
+                self.updates.saved_answers.push(SavedAnswer { ticket: ticket.to_owned(), message_id });
             }
             if let Some(artifact) = object.get("artifact").cloned()
                 && let Some(id) = artifact.get("artifact_id").and_then(Value::as_str).map(str::to_owned)
@@ -300,8 +299,8 @@ impl Engine {
             let artifact = rest.split('|').next().unwrap_or_default();
             self.updates.put_artifact_status(artifact.to_owned(), (not_sent(detail, status), StatusTone::Danger));
             self.changes.push(Change::Updates);
-        } else if let Some(rest) = tag.strip_prefix("save-artifact:") {
-            self.updates.saving_answers.remove(rest.split_once('|').map_or("", |(_, message)| message));
+        } else if let Some(ticket) = tag.strip_prefix("save-artifact:") {
+            self.updates.saving_answers.remove(ticket);
             // i18n: error banner when saving an assistant message as an artifact failed; {} is the reason
             self.report_error(&tr!("Could not save artifact: {}", detail));
             self.changes.push(Change::Updates);

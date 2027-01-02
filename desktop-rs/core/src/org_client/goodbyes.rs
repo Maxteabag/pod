@@ -9,7 +9,7 @@ use crate::json::{integer, string};
 use crate::settings::Settings;
 
 use super::http::encode_segment;
-use super::{OrgConnection, OrgKey, OrgRefreshResult, parse_refresh};
+use super::{OrgConnection, OrgKey, OrgRefreshResult, keeps_secrets, parse_refresh};
 
 /// In settings.json for as long as an organization has something to hear.
 const WAITING_KEY: &str = "org/goodbyes";
@@ -28,10 +28,11 @@ pub struct Goodbye {
 
 impl Goodbye {
     /// With its tokens, which nothing else uses any more. None where nobody
-    /// was signed in.
+    /// was signed in, and at an address where others could read them.
     pub fn to(left: &OrgConnection, now_ms: i64) -> Option<(Self, OrgRefreshResult)> {
         let tokens = OrgRefreshResult { access_token: left.access_token.clone(), refresh_token: left.refresh_token.clone() };
-        (tokens != OrgRefreshResult::default() && !left.device_id.is_empty()).then(|| {
+        let heard = tokens != OrgRefreshResult::default() && !left.device_id.is_empty();
+        (heard && keeps_secrets(&left.effective_base_url())).then(|| {
             let org = OrgKey::new(&left.org_id, &left.effective_base_url());
             (Self { org, device: left.device_id.clone(), ended_at_ms: now_ms }, tokens)
         })

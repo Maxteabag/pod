@@ -65,6 +65,6 @@ async fn say_once(goodbye: &Goodbye, tokens: &mut OrgRefreshResult, store: Optio
             client(&tokens.access_token).sign_out_device(&goodbye.device, false).await
         }
         Err(OrgAccess::Failed(_)) => Err(OrgFailure::Unreachable),
-        Err(OrgAccess::Expired | OrgAccess::Removed) => answer,
+        Err(OrgAccess::Expired | OrgAccess::Ended | OrgAccess::Removed) => answer,
     }
 }

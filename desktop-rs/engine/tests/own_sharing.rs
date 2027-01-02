@@ -193,6 +193,25 @@ fn the_person_chooses_the_organization_once() {
     assert_eq!((sheet.open().place.as_ref(), sheet.open().places.as_slice()), (Some(&other), [other.clone()].as_slice()));
 }
 
+/// Two copies of one server have one ID, and that is all a computer says of
+/// where it shares something. Nobody is told then that it is the other one.
+#[test]
+fn an_organization_is_not_taken_for_another_one_with_its_id() {
+    let org = org("own-sharing-twins", &[]);
+    let alpha = place(&org, "org-alpha");
+    let twin = Place { org: OrgKey::new(&alpha.org.org_id, "https://twin.example.test"), ..alpha.clone() };
+    let (_host, mut d) = computer("own-sharing-twin", &[(&org, "org-alpha")]);
+    let both = [[twin.clone(), alpha.clone()], [alpha.clone(), twin]];
+    let mut sheet = opened(&d, &both[0]);
+    assert_eq!(sheet.open().place.as_ref(), Some(&alpha), "where it works its computer says with the address");
+    assert!(matches!(sheet.writes(to(Audience::Named, &[("bob", ArtifactRole::View)], 0)), Outcome::Shared(_)));
+    d.until("the row says so", |engine| share(engine).is_some_and(|share| !share.artifact_id.is_empty()));
+    for mine in &both {
+        assert!(opened(&d, mine).open().place.is_none());
+    }
+    assert_eq!(opened(&d, std::slice::from_ref(&alpha)).open().place.as_ref(), Some(&alpha));
+}
+
 #[test]
 fn it_is_shared_only_where_its_computer_works_for_the_same_person() {
     let (alpha, beta) = (org("own-sharing-there", &[]), org("own-sharing-elsewhere", &["--org", "org-beta"]));

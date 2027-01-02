@@ -11,7 +11,7 @@ mod sheet;
 use std::time::Duration;
 
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{ArtifactRole, Audience, CopiedTo, OrgKey, Sharing, SharingChange};
+use clarp_core::org_client::{ArtifactRole, Audience, CopiedTo, OrgKey, Sharing, SharingChange, Turn};
 use clarp_core::versions::Author;
 use clarp_engine::people::{People, PeopleChange, Remote};
 use clarp_engine::sharing::{Outcome, SharingProblem};
@@ -284,7 +284,7 @@ fn the_organization_hears_which_agent_shared_something() {
     let (mut desk, key, id) = in_the_chat(&org);
     let place = desk.people.place(&key).unwrap();
     let mut sheet = sheet::Desk::of(place, desk.people.copy_source(&key, &id, 1, "first").unwrap());
-    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), asked: true }));
+    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), turn: Turn::Owner }));
     sheet.readers.through(desk.people.copy_source(&key, &id, 1, "first").unwrap());
     desk.people.acts_for(None);
     let Outcome::Shared(made) = sheet.writes(for_everybody()) else { panic!("it was not shared") };
@@ -293,7 +293,7 @@ fn the_organization_hears_which_agent_shared_something() {
     assert_eq!(copies(&org, &id).iter().map(by).collect::<Vec<_>>(), [(json!("agent-alice"), json!("owner"))]);
     // The same for what is shared itself, and not for what the person does.
     let changes = |org: &Host| answered(org, "PUT", &format!("/v1/artifacts/{made}/sharing")).iter().map(by).collect::<Vec<_>>();
-    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), asked: false }));
+    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), turn: Turn::Other }));
     sheet.readers.through(desk.people.sharing_source(&key, &made).unwrap());
     desk.people.acts_for(None);
     let private = |expected| SharingChange { audience: Audience::Named, expected, ..for_everybody() };

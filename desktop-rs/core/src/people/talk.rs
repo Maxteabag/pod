@@ -244,7 +244,8 @@ impl Talk {
         if let Some(agent) = &message.written_by {
             self.rows.say_who_wrote(&message.client_id, wrote_for(agent, "", true));
         }
-        if message.tried {
+        // What was refused is no message there.
+        if message.tried && message.failure.is_none() {
             self.asked.insert(message.client_id.clone());
         }
         if let Some(failure) = &message.failure {
@@ -290,6 +291,12 @@ impl Talk {
             let shown = std::mem::take(&mut self.unclear).into_values().collect();
             self.show(shown, LoadKind::Delta);
         }
+    }
+
+    /// Everything that is still to be sent was written. What may have been one
+    /// of those that were sent meanwhile is shown.
+    pub fn settle(&mut self) {
+        self.clear_up();
     }
 
     /// Puts a refused message back on its way. The name it is sent under.

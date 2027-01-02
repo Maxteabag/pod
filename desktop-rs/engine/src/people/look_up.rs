@@ -1,15 +1,18 @@
-//! Questions to every organization at once: who is there, and what was said.
+//! Questions to every organization at once, or to one alone: who is there, and
+//! what was said.
 
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{DirectMessage, OrgFailure, OrgMember};
+use clarp_core::org_client::{DirectMessage, OrgFailure, OrgKey, OrgMember};
 
-use super::{Link, People, PeopleChange};
+use super::{Link, Organization, People, PeopleChange};
 
 const PAGE: usize = 50;
 
 /// Members by name, in one organization after the other.
 #[derive(Default)]
 pub struct Found {
+    /// The only organization that was asked. None: every one.
+    pub only: Option<OrgKey>,
     pub people: Vec<FoundPerson>,
     pub loading: bool,
     pub more: bool,
@@ -45,6 +48,9 @@ pub struct Hit {
 /// A question, and what each organization has answered so far.
 pub(super) struct Asking<T, Shown> {
     question: String,
+    /// It is a question to this organization, and the others hear nothing of
+    /// it.
+    only: Option<OrgKey>,
     /// An answer to an earlier question has another number.
     number: u64,
     parts: Vec<Part<T>>,
@@ -69,17 +75,29 @@ impl<T> Part<T> {
 
 impl<T, Shown: Default> Default for Asking<T, Shown> {
     fn default() -> Self {
-        Self { question: String::new(), number: 0, parts: Vec::new(), shown: Shown::default() }
+        Self { question: String::new(), only: None, number: 0, parts: Vec::new(), shown: Shown::default() }
     }
 }
 
 impl<T, Shown> Asking<T, Shown> {
-    fn begin(&mut self, question: &str) {
+    fn begin(&mut self, question: &str, only: Option<OrgKey>) {
         self.question = question.trim().to_owned();
+        self.only = only;
         self.number += 1;
         for part in &mut self.parts {
             *part = Part { rows: std::mem::take(&mut part.rows), ..Part::new(part.run) };
         }
+    }
+
+    /// Only what these have answered stays. True when something went.
+    fn keep(&mut self, runs: &[u64]) -> bool {
+        let before = self.parts.len();
+        self.parts.retain(|part| runs.contains(&part.run));
+        self.parts.len() < before
+    }
+
+    fn is_for(&self, org: &OrgKey) -> bool {
+        self.only.as_ref().is_none_or(|only| only == org)
     }
 
     /// Whether this organization is to be asked for its first or next page.
@@ -131,18 +149,41 @@ impl<T, Shown> Asking<T, Shown> {
 }
 
 impl People {
-    /// Looks for members whose name has `query` in it. Nothing: everybody.
-    /// Who was found before stays until there is an answer.
+    /// Looks for members whose name has `query` in it, in every organization.
+    /// Nothing: everybody. Who was found before stays until there is an answer.
     pub fn look_up(&mut self, query: &str) {
-        self.found.parts.retain(|part| self.orgs.iter().any(|org| org.run == part.run));
-        self.found.begin(query);
+        self.look_for(query, None);
+    }
+
+    /// The same in this organization alone. Whom somebody looks for there is
+    /// nothing for the others to read.
+    pub fn look_up_in(&mut self, org: &OrgKey, query: &str) {
+        self.look_for(query, Some(org.clone()));
+    }
+
+    fn look_for(&mut self, query: &str, only: Option<OrgKey>) {
+        self.found.begin(query, only);
         self.look_further();
+    }
+
+    /// What was found goes with the right to read it: people with their
+    /// organization, and messages with its chats.
+    pub(super) fn forget_answers(&mut self) {
+        let runs = |reads: fn(&Organization) -> bool| self.orgs.iter().filter(|org| reads(org)).map(|org| org.run).collect::<Vec<_>>();
+        let (here, read) = (runs(|_| true), runs(|org| !org.waits));
+        if self.found.keep(&here) {
+            self.show_found();
+        }
+        if self.hits.keep(&read) {
+            self.show_hits();
+        }
+        self.forget_finding(&read);
     }
 
     pub fn look_further(&mut self) {
         for at in 0..self.orgs.len() {
             let org = &self.orgs[at];
-            if org.link != Link::Connected || !org.abilities.profiles {
+            if org.link != Link::Connected || !org.abilities.profiles || !self.found.is_for(&org.key) {
                 continue;
             }
             let Some(after) = self.found.page(org.run) else { continue };
@@ -162,7 +203,7 @@ impl People {
     }
 
     fn show_found(&mut self) {
-        let people = self.orgs.iter().flat_map(|org| {
+        let people = self.orgs.iter().filter(|org| self.found.is_for(&org.key)).flat_map(|org| {
             // A service has no chat, and one does not write to oneself.
             let others = self.found.rows(org.run).filter(|member| member.person && member.active && member.user != org.me);
             others.map(|member| FoundPerson {
@@ -172,6 +213,7 @@ impl People {
             })
         });
         self.found.shown = Found {
+            only: self.found.only.clone(),
             people: people.collect(),
             loading: self.found.loading(),
             more: self.found.more(),
@@ -183,7 +225,7 @@ impl People {
     /// Looks for messages that have `query` in them, in all chats.
     pub fn search(&mut self, query: &str) {
         self.hits.parts.clear();
-        self.hits.begin(query);
+        self.hits.begin(query, None);
         self.search_further();
     }
 
