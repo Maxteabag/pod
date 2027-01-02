@@ -335,26 +335,34 @@ async fn only_bound_host_may_report_and_only_assignee_or_admin_may_wake() {
         assert_eq!(wake.await.unwrap(), (StatusCode::OK, work(false)));
         assert_eq!(f.due(), None);
     }
-    // So does an agent of the administrator's, from a Host that works for them.
-    f.exec(&format!(
-        "INSERT INTO tokens(token_hash,kind,user_id,host_id,expires_at,created_at)
-             SELECT '{}','host',id,'theirs',{},1 FROM users WHERE role='org_admin';
-         INSERT INTO member_hosts(host_id,user_id,for_owner,said_at,from_ms)
-             SELECT 'theirs',id,1,1,0 FROM users WHERE role='org_admin'",
-        sha256_hex(b"host-of-admin"),
-        now_ms() + 3_600_000
-    ));
-    let app = f.app.clone();
-    let wake = tokio::spawn(async move {
-        let agent = Request::post(WAKE).header("Pod-By-Agent", "agent-admin");
-        let agent = agent.header("Pod-Turn", "other");
-        ask(app, agent, "host-of-admin", Value::Null).await
-    });
-    let answer = Json(work(false)).into_response();
-    f.incoming().await.send(answer).unwrap();
-    assert_eq!(wake.await.unwrap(), (StatusCode::OK, work(false)));
-    let alone = post(f.app.clone(), WAKE, "host-of-admin", Value::Null).await;
-    assert_eq!(alone.0, 403);
+    // So does an agent of either of them, from a Host that works for them.
+    for (host, whose) in [
+        ("host-of-admin", "role='org_admin'"),
+        (
+            "host-of-member",
+            "id=(SELECT user_id FROM managed_hosts LIMIT 1)",
+        ),
+    ] {
+        f.exec(&format!(
+            "INSERT INTO tokens(token_hash,kind,user_id,host_id,expires_at,created_at)
+                 SELECT '{}','host',id,'{host}',{},1 FROM users WHERE {whose};
+             INSERT INTO member_hosts(host_id,user_id,for_owner,said_at,from_ms)
+                 SELECT '{host}',id,1,1,0 FROM users WHERE {whose}",
+            sha256_hex(host.as_bytes()),
+            now_ms() + 3_600_000
+        ));
+        let app = f.app.clone();
+        let wake = tokio::spawn(async move {
+            let agent = Request::post(WAKE).header("Pod-By-Agent", "agent-alice");
+            let agent = agent.header("Pod-Turn", "other");
+            ask(app, agent, host, Value::Null).await
+        });
+        let answer = Json(work(false)).into_response();
+        f.incoming().await.send(answer).unwrap();
+        assert_eq!(wake.await.unwrap(), (StatusCode::OK, work(false)), "{host}");
+        let alone = post(f.app.clone(), WAKE, host, Value::Null).await;
+        assert_eq!(alone.0, 403, "{host}");
+    }
     f.exec("UPDATE users SET role='org_owner' WHERE id=(SELECT user_id FROM managed_hosts)");
     assert_eq!(post(f.app.clone(), WAKE, &admin, Value::Null).await.0, 403);
     f.exec(

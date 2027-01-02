@@ -191,7 +191,7 @@ fn authorize_wake(
     let who = session.principal(conn)?;
     let host = target(conn, state, id, None)?;
     let actor = match who.user_id == host.user {
-        true => Session::require_device(who)?,
+        true => session.in_person(conn)?,
         false => session.admin(conn)?,
     };
     if actor.is_external_guest() {
