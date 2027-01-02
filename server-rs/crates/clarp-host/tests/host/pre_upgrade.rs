@@ -60,6 +60,39 @@ fn numbers(data: &Path) -> String {
     .unwrap()
 }
 
+/// Whether the drive of this place shares the blocks of a file with a copy of it.
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "sparc", target_arch = "sparc64"))
+))]
+fn shares_blocks(place: &Place, file: &Path) -> bool {
+    let probe = std::fs::File::create(place.root.join("probe")).unwrap();
+    rustix::fs::ioctl_ficlone(probe, std::fs::File::open(file).unwrap()).is_ok()
+}
+
+#[cfg(target_os = "macos")]
+fn shares_blocks(place: &Place, file: &Path) -> bool {
+    use rustix::fs::{CWD, CloneFlags, fclonefileat};
+    let file = std::fs::File::open(file).unwrap();
+    let probe = place.root.join("probe");
+    fclonefileat(file, CWD, probe, CloneFlags::NOOWNERCOPY).is_ok()
+}
+
+/// How many free pages a copy has. VACUUM INTO leaves none, and a clone carries them along, so
+/// this says which of the two made it.
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        not(any(target_arch = "sparc", target_arch = "sparc64"))
+    )
+))]
+fn free_pages(copy: &Path) -> i64 {
+    let conn = Connection::open(copy.join("agents/example/log.db")).unwrap();
+    conn.query_row("PRAGMA freelist_count", [], |row| row.get(0))
+        .unwrap()
+}
+
 #[cfg(any(
     target_os = "macos",
     all(
@@ -84,16 +117,7 @@ fn an_unchanged_log_shares_storage_but_never_the_live_inode() {
     let ino = |p: &Path| std::fs::metadata(p).unwrap().ino();
     assert_ne!(ino(&db), ino(&a));
     assert_ne!(ino(&db), ino(&b));
-    let src = std::fs::File::open(&db).unwrap();
-    let probe = place.root.join("probe");
-    #[cfg(target_os = "linux")]
-    let clones = rustix::fs::ioctl_ficlone(std::fs::File::create(probe).unwrap(), src).is_ok();
-    #[cfg(target_os = "macos")]
-    let clones = {
-        use rustix::fs::{CWD, CloneFlags, fclonefileat};
-        fclonefileat(src, CWD, probe, CloneFlags::NOOWNERCOPY).is_ok()
-    };
-    if clones {
+    if shares_blocks(&place, &db) {
         // A clone keeps the page layout, including the deliberately freed pages.
         assert_eq!(
             std::fs::metadata(&a).unwrap().len(),
@@ -116,7 +140,9 @@ fn an_unchanged_log_shares_storage_but_never_the_live_inode() {
 #[test]
 fn the_copy_includes_committed_wal_pages_and_excludes_an_unfinished_write() {
     let place = Place::new("pre-upgrade-wal");
-    let data = place.root.join("live");
+    // A live log is cloned only where no part of its path is a link, and a Mac's folder for
+    // temporary files lies behind one.
+    let data = place.root.canonicalize().unwrap().join("live");
     let db = seed(&data);
     let writer = Connection::open(&db).unwrap();
     writer
@@ -135,6 +161,18 @@ fn the_copy_includes_committed_wal_pages_and_excludes_an_unfinished_write() {
     snapshot(&place, &data, &b);
     writer.execute_batch("COMMIT").unwrap();
     drop(writer);
+    #[cfg(any(
+        target_os = "macos",
+        all(
+            target_os = "linux",
+            not(any(target_arch = "sparc", target_arch = "sparc64"))
+        )
+    ))]
+    if shares_blocks(&place, &db) {
+        for copy in [&a, &b] {
+            assert!(free_pages(copy) > 0, "{} is no clone", copy.display());
+        }
+    }
     assert_eq!(numbers(&data), "1,2,3,4");
     restore(&place, &b, &data);
     assert_eq!(numbers(&data), "1,2,3");
