@@ -196,7 +196,7 @@ pub(in crate::org::rooms) async fn take_in(
             }
         }
         if came.lives_here && room_id.is_none() {
-            follows_more |= goes_on(app, &agent, along).await?;
+            follows_more |= goes_on(app, &agent, &org_id).await?;
         }
         if follows_more {
             // What changed on the way is looked at.
@@ -329,6 +329,10 @@ async fn sits(
             return Ok(());
         };
         let key = seat.key();
+        // Another look had it sit here meanwhile, and what was changed about that since stands.
+        if came.along.seats.iter().all(|it| it.key() != key) {
+            return Ok(());
+        }
         came.along.seats.retain(|it| it.key() != key);
         came.along.follows.retain(|of| !of.is_of(&seat));
         let (mut rows, mut gone) = (Vec::new(), vec![ended::gone(&key)]);
@@ -361,6 +365,11 @@ async fn waits(app: &App, mut wish: Wish) -> Result<(), Unavailable> {
         return Ok(());
     };
     let key = wish.key();
+    // Another look had it wait here meanwhile, as in `sits`.
+    let mut to_come = came.along.seats.iter().map(Seat::key);
+    if !to_come.any(|it| it == key) && came.along.asked.iter().all(|it| it.key() != key) {
+        return Ok(());
+    }
     came.along.asked.retain(|it| it.key() != key);
     if let Some(sat) = &wish.sat {
         came.along.seats.retain(|it| it.key() != key);
@@ -394,12 +403,19 @@ async fn waits(app: &App, mut wish: Wish) -> Result<(), Unavailable> {
 
 /// What an agent that lives here now follows outside of the rooms it is still to sit in, and what
 /// it shares, goes on here. Answers whether it follows more now.
-async fn goes_on(app: &App, agent: &Arc<Member>, along: Along) -> Result<bool, OrgRefusal> {
+///
+/// It goes by what is still to come: what another look had go on here is its owner's to change.
+async fn goes_on(app: &App, agent: &Arc<Member>, org_id: &str) -> Result<bool, OrgRefusal> {
+    let Some(came) = one::<Came>(app, CAME, &agent.record.agent_id).await? else {
+        return Ok(false);
+    };
+    let mut along = came.along;
+    along.only_in(|of| of == org_id);
     let Along {
         seats,
         mut follows,
         links,
-        paces,
+        mut paces,
         ..
     } = along;
     follows.retain(|of| !seats.iter().any(|seat| of.is_of(seat)));
@@ -412,6 +428,8 @@ async fn goes_on(app: &App, agent: &Arc<Member>, along: Along) -> Result<bool, O
     let Some(mut came) = came else {
         return Ok(false);
     };
+    follows.retain(|of| came.along.follows.iter().any(|it| it.id == of.id));
+    paces.retain(|pace| came.along.paces.contains(pace));
     let is_new = |of: &Subscription| follows.iter().all(|it| it.id != of.id);
     came.along.follows.retain(is_new);
     came.along.links.retain(|id, _| !links.contains_key(id));

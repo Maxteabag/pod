@@ -90,8 +90,10 @@ device does. What an agent would ask its user for it does not do before their ye
   and lifts no limit on how often agents answer (`…/limit`). A lower one it sets.
 - What is written or said on it is not the user's word where an agent needs that to do one of these.
 - It changes no connectors, says yes to no card that the Host itself puts, and neither lists nor removes the
-  files that were sent (`/uploads`). This holds for a device that an agent paired before contract 395 too. That
-  one does all the rest as it always did, and sends files as well.
+  files that were sent (`/uploads`). It has nothing go along with an agent that moves to another Host
+  (`GET /agents/places`, and `hosts` and `along` in `POST /agent-moved` and `POST /agents/import`). This holds
+  for a device that an agent paired before contract 395 too. That one does all the rest as it always did, and
+  sends files as well.
 
 Each of these is answered with `403 {"error": "device_unconfirmed", "message", "device_id"}`. An app shows the
 `message`: it says where to say yes. Nothing that was refused is done by itself later, so the user tries again.
@@ -2521,8 +2523,11 @@ Whoever moves the agent asks both Hosts for it, as `clarp-host import` does:
 The way back is the same two calls the other way round, and either one can be repeated. An
 organization's server hands a place over between Hosts of one and the same member only, which it
 checks itself, and only where it has `seat_moves` among its capabilities. In what stays where it was
-the agent is quiet, as said above. These fields and this route are the owner's own: an agent, in
-whatever turn, and a request with the agents' tools' token are answered `403`.
+the agent is quiet, as said above. These fields and this route are the owner's own, and so is `along` in
+`POST /agents/import`, which a copy of the agent is made with there: an agent, in whatever turn and by
+whatever app, and a request with the agents' tools' token are answered `403`. So is a
+[device that an agent paired](#a-device-that-an-agent-paired) before its user has said that it is theirs,
+with `device_unconfirmed`, and they are asked.
 
 **Where an organization runs the Host that it goes to**, its administrators can read there what the
 agent reads. So the organization's server asks the agent's owner for each chat between two people

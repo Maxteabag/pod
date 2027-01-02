@@ -200,10 +200,12 @@ fn where_the_old_computer_dies_in_the_middle_nothing_is_lost_and_nothing_answere
         ["when is it?", "and where?"].map(|question| had_to_answer(&read, question))
     };
     wait_for("both to be read", || times() == [1, 1]);
+    let has_answered = || two.alpha.said_by(CHAT, AGENT).len() == two.read().1;
+    wait_for("its answer", has_answered);
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(times(), [1, 1]);
-    let (old, new) = two.read();
-    assert_eq!((old, two.alpha.said_by(CHAT, AGENT).len()), (0, new));
+    assert!(has_answered());
+    assert_eq!(two.read().0, 0);
 }
 
 /// In how many of these a model had to answer this.

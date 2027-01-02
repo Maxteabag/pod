@@ -6,17 +6,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::http::Method;
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, header};
 use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::turn::Admission;
 use clarp_kernel::turn_identity::{KEY_BYTES, Standing, TURN_ENV, make};
 use clarp_ports::clock::Clock as _;
 use clarp_protocol::requests::CreateAgentRequest;
 use serde_json::{Value, json};
+use tower::ServiceExt as _;
 
 use crate::agent::TerminalLease;
 use crate::edge::{App, own_ask};
 use crate::fleet::{AgentRecord, Member};
+use crate::pairing::{Paired, Scope};
 use crate::tools::{On, ToolCall};
 use crate::unkept::at_the_port::{Place, place};
 
@@ -335,6 +338,42 @@ impl Host {
     ) -> (u16, Value) {
         let body = (!body.is_null()).then_some(body);
         own_ask(&self.app, &ToolCall::default(), false, method, path, body).await
+    }
+
+    /// A phone that this agent pairs, and that nobody has said yet is its user's.
+    pub(crate) async fn pairs_a_phone(&self, session: &str) -> Paired {
+        let (fleet, by) = (&self.app.fleet, Some(format!("agent:{session}")));
+        let code = fleet.issue_for("Phone".to_owned(), Scope::Full, 60, by);
+        let code = code.await.unwrap().unwrap().code;
+        let phone = fleet.exchange(code, String::new()).await;
+        phone.unwrap().unwrap()
+    }
+
+    /// An app on this phone asks it, as one does over the network. `is_used`: an agent has it do so.
+    pub(crate) async fn phone_asks(
+        &self,
+        phone: &Paired,
+        is_used: bool,
+        (method, path, body): (Method, &str, &Value),
+    ) -> (u16, Value) {
+        let mut app = self.app.clone();
+        // A Host without a token of its owner's takes everybody for them.
+        let mut config = (*app.config).clone();
+        config.auth_token = "sandbox-owner-token".to_owned();
+        app.config = Arc::new(config);
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {}", phone.token))
+            .header(header::CONTENT_TYPE, "application/json");
+        if is_used {
+            request = request.header("x-pod-agent-action", "1");
+        }
+        let request = request.body(Body::from(body.to_string())).unwrap();
+        let answer = crate::edge::router(app).oneshot(request).await.unwrap();
+        let status = answer.status().as_u16();
+        let said = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&said).unwrap_or_default())
     }
 
     async fn call_of(&self, session: &str, words: &[&str]) -> ToolCall {

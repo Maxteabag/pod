@@ -85,8 +85,13 @@ fn still_of(app: &App, agent: &Value) -> Result<Option<String>, ApiError> {
 /// session, which its next turn here continues.
 pub(in crate::edge) async fn import_agent(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(request): Json<ImportRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    if !request.along.is_null() {
+        crate::agent_moved::whoever_moves(&app, &principal, &headers).await?;
+    }
     crate::admin::movable(&request.agent)
         .map_err(|why| ApiError::new(StatusCode::CONFLICT, why))?;
     let field = |name: &str| request.agent[name].as_str().unwrap_or("").to_string();

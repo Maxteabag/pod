@@ -582,6 +582,70 @@ async fn no_agent_asks_for_what_goes_along_or_has_it_go() {
     assert!(seats_on(host).await.contains(&CHAT.to_owned()));
 }
 
+/// Nor does a phone that an agent paired, before its user has said that it is theirs: they are asked
+/// that. On one that is theirs no agent has an app do it.
+#[tokio::test]
+async fn what_goes_along_is_no_matter_of_a_phone_that_nobody_knows_or_an_agent_uses() {
+    let two = Two::new("along-phones").await;
+    two.is_let_in().await;
+    let host = two.old();
+    host.agent("agent-own", None).await;
+    let phone = host.pairs_a_phone("agent-own").await;
+    let path = format!("/agents/places?session={HERS}");
+    let hosts = json!({ "org-alpha": two.known_as[1] });
+    let to = json!({ "host": "the other one", "id": "other-id" });
+    // A Janitor is not taken in, which is looked at after who asks.
+    let copy = |along: Value| {
+        let agent = json!({ "session": "agent-copied", "is_janitor": true });
+        json!({ "agent": agent, "from": "elsewhere", "turns": [], "along": along })
+    };
+    let all = [
+        (Method::GET, path.as_str(), Value::Null),
+        (
+            Method::POST,
+            "/agent-moved",
+            json!({ "session": HERS, "moved_to": to, "hosts": hosts }),
+        ),
+        (
+            Method::POST,
+            "/agent-moved",
+            json!({ "session": HERS, "moved_to": null, "along": {} }),
+        ),
+        (Method::POST, "/agents/import", copy(json!({}))),
+    ];
+    let asks = async |is_used: bool, asked: &(Method, &str, Value)| {
+        let (method, path, body) = asked;
+        let asked = (method.clone(), *path, body);
+        let (status, said) = host.phone_asks(&phone, is_used, asked).await;
+        (
+            status,
+            said["error"].as_str().unwrap_or_default().to_owned(),
+        )
+    };
+    let unconfirmed = (403, "device_unconfirmed".to_owned());
+    for asked in &all {
+        assert_eq!(asks(false, asked).await, unconfirmed, "{}", asked.1);
+        assert_eq!(asks(true, asked).await.0, 403, "{}", asked.1);
+    }
+    // An agent that comes with nothing of the kind is not refused because of that.
+    let (status, why) = asks(false, &(Method::POST, "/agents/import", copy(Value::Null))).await;
+    assert_eq!(status, 409, "{why}");
+    assert!(seats_on(host).await.contains(&CHAT.to_owned()));
+    let mut cards = crate::library::decisions_of(&host.app, "agent-own");
+    cards.retain(|card| card["decision"]["status"] == "pending");
+    assert_eq!(cards.len(), 1, "{cards:?}");
+
+    let theirs = json!({ "device_id": phone.device_id });
+    let yes = host.asks(Method::POST, "/paired-devices/confirm", theirs);
+    done(yes.await);
+    for asked in &all {
+        let (status, why) = asks(true, asked).await;
+        assert_eq!(status, 403, "{}: {why}", asked.1);
+        assert!(why.contains("are told to no agent"), "{why}");
+    }
+    assert_eq!(asks(false, &all[0]).await, (200, String::new()));
+}
+
 /// The organization runs the computer that it goes to. Alice's agent sits in the chat there once she
 /// says yes to that, and goes on as if it had not been away.
 async fn goes_where_the_organization_reads(two: &Two) {

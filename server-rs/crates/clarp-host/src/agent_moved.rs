@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::edge::{ApiError, App, Principal};
 use crate::org::rooms::{self, moves};
+use crate::own_device;
 use crate::pairing::Scope;
 
 pub(crate) fn routes() -> Router<App> {
@@ -53,7 +54,7 @@ async fn set(
     let hosts: Option<BTreeMap<String, String>> = told_in(&fields, "hosts")?;
     let along: Option<moves::Along> = told_in(&fields, "along")?;
     if hosts.is_some() || along.is_some() {
-        whoever_moves(&principal, &headers)?;
+        whoever_moves(&app, &principal, &headers).await?;
     }
     let session = crate::edge::body_text(&fields, "session")?;
     let Some(target) = fields.get("moved_to").filter(|_| !session.is_empty()) else {
@@ -145,10 +146,20 @@ fn full_access(principal: &Principal) -> Result<(), ApiError> {
 }
 
 /// What an agent remembers of its rooms, and where it shares what it made, goes from one Host of
-/// the owner's to the other by the hand of whoever moves it. No agent is told it, in no turn.
-fn whoever_moves(principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
+/// the owner's to the other by the hand of whoever moves it. No agent is told it or says it, in no
+/// turn and by no app that it uses. Nor does a device that one paired, before its owner has said
+/// that it is theirs: no app asks for this by itself, so they are asked that where one does.
+pub(crate) async fn whoever_moves(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+) -> Result<(), ApiError> {
     full_access(principal)?;
-    match crate::edge::is_owner_reader(principal, headers) {
+    let by_them = crate::edge::is_owner_reader(principal, headers);
+    if let Some(device) = own_device::not_theirs_yet(app, principal).filter(|_| by_them) {
+        return Err(own_device::refused(app, &device).await.into());
+    }
+    match by_them && principal.connector_owner(app) {
         true => Ok(()),
         false => Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -185,7 +196,7 @@ async fn places(
     headers: HeaderMap,
     Query(whose): Query<WhoseQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    whoever_moves(&principal, &headers)?;
+    whoever_moves(&app, &principal, &headers).await?;
     let Some(session) = &whose.session else {
         return Ok(Json(json!({ "at": moves::known_at(&app, None).await })));
     };
