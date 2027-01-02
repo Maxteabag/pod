@@ -332,6 +332,15 @@ fn an_agent_can_pair_a_phone_again_only_after_its_previous_owner_pairing_is_gone
     assert_eq!(waiting["commands"][0]["command_id"], cmd);
     assert_eq!(receipt(&at.host, &b, &cmd), 200);
     assert_eq!(receipt(&at.host, &b, held), 403);
+    // Without credentials the user's own command reaches the phone as any other.
+    let plain = at.host.post(
+        COMMANDS,
+        json!({"target":APP,"action":"host.edit","params":{"host_id":"test"}}),
+    );
+    let plain = plain["commands"][0]["command_id"].as_str().unwrap();
+    let waiting = at.host.ask_as(&b, "GET", PENDING, None).1;
+    assert_eq!(waiting["commands"][0]["command_id"], plain);
+    assert_eq!(receipt(&at.host, &b, plain), 200);
     let (trusted, _) = pair(&at.host, "Phone again", "full");
     assert_eq!(report(&trusted), 200);
     let released = at.host.ask_as(&trusted, "GET", PENDING, None).1;
