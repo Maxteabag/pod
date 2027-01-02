@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `394` (Rust only) | 1 | Who an app command is from | `client_control_by_agent` adds `by_agent` and `turn` to every command that an app is told of. `by_agent` names the agent or the script, and is `null` only where the command is the user's own. `turn` says whether the user had asked for it. An app sets `X-Pod-Agent-Action` by `by_agent` and never by `actor`. A Host without the feature sends neither field, and its commands count as an agent's. Older apps go on as before. |
 | `390` (Rust only) | 1 | One artifact in several libraries | `artifact_library_memberships` adds `POST /artifacts/{id}/libraries` for add, remove, move and atomic set. Opt in with `memberships=1` on lists, detail and library counts. Older clients still read and move the primary. After a Host downgrade, any artifact an older Host rewrites loses its extra placements permanently and its membership revision restarts at `m0`. Extra placements stay on the original computer when an agent moves to another Host. |
 | `389` (Rust only) | 1 | Ordered transcription defaults | `transcription_fallbacks` adds `engines`, optional model `last_problem` and `stt.local_fallback`. Older clients keep the first engine. |
 | `388` (Rust only) | 1 | Portable agent folders | `agent_folders` adds local source inspection, export and import of an agent as one .podagent file. See [Agent folders](agent-folders.md). |

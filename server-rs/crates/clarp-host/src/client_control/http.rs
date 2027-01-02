@@ -227,7 +227,7 @@ async fn rollback(
             force: false,
         },
         true,
-        None,
+        crate::edge::turn_of(&headers),
     )
     .await
     .map(Json)

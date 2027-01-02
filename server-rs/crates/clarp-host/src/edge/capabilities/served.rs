@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `by_agent` and `turn` on every command to an app: who has it done, by name, and whether the
+    // user had asked for it. Both are null for the user's own.
+    ("client_control_by_agent", 394),
     ("artifact_library_memberships", 390),
     ("transcription_fallbacks", 389),
     ("agent_folders", 388),

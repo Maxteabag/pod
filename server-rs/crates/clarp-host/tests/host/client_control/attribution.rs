@@ -1,9 +1,9 @@
 use super::*;
 
-const APP: &str = "device_test_app";
-const PENDING: &str = "/client-control/devices/device_test_app/pending";
-const COMMANDS: &str = "/client-control/commands";
-fn phone(host: &Host) -> String {
+pub(super) const APP: &str = "device_test_app";
+pub(super) const PENDING: &str = "/client-control/devices/device_test_app/pending";
+pub(super) const COMMANDS: &str = "/client-control/commands";
+pub(super) fn phone(host: &Host) -> String {
     let (token, paired) = pair(host, "Test phone", "full");
     assert_ne!(paired, APP);
     let mut body = state(APP, "ios", "plain");
@@ -27,7 +27,7 @@ fn dispatch(host: &Host, token: &str, action: &str, chat: &str) -> String {
 fn fetch_pending(host: &Host, token: &str) {
     assert_eq!(host.ask_as(token, "GET", PENDING, None).0, 200);
 }
-fn receipt(host: &Host, token: &str, id: &str) -> u16 {
+pub(super) fn receipt(host: &Host, token: &str, id: &str) -> u16 {
     let body = json!({"device_id":APP,"status":"applied"});
     host.ask_as(
         token,
