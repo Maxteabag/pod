@@ -209,7 +209,7 @@ org invite		usage: pod-admin org invite [-h] {create} ...
 org invite create	--org --email --name --role --groups --rooms --ttl	usage: pod-admin org invite create [-h] [--org ORG] --email EMAIL [--name NAME] [--role ROLE] [--groups SLUG,SLUG] [--rooms ROOM,ROOM] [--ttl SECONDS]
 org bind	--session --org	usage: pod-admin org bind [-h] [--session SESSION] --org ORG
 org unbind	--session	usage: pod-admin org unbind [-h] [--session SESSION]
-org room		usage: pod-admin org room [-h] {list,create,join,leave,send,history,stop,resume} ...
+org room		usage: pod-admin org room [-h] {list,create,join,leave,send,history,stop,resume,limit} ...
 org room list	--org	usage: pod-admin org room list [-h] [--org ORG]
 org room create	--org --name --kind --group --members --guests --max-hops	usage: pod-admin org room create [-h] [--org ORG] --name NAME [--kind {group,dm}] [--group SLUG] [--members USER,USER] [--guests USER,USER] [--max-hops N]
 org room join	--org --room --session --wake --handles --brief	usage: pod-admin org room join [-h] [--org ORG] --room ROOM [--session SESSION] [--wake {mention,every}] [--handles NAME,NAME] [--brief TEXT]
@@ -218,6 +218,7 @@ org room send	--org --room --text --session --reply-to --mention --artifact	usag
 org room history	--org --room --before --after --limit	usage: pod-admin org room history [-h] [--org ORG] --room ROOM [--before SEQ | --after SEQ] [--limit N]   (without --before or --after it is the last of it)
 org room stop	--org --room	usage: pod-admin org room stop [-h] [--org ORG] --room ROOM [--here]
 org room resume	--org --room	usage: pod-admin org room resume [-h] [--org ORG] --room ROOM [--here]
+org room limit	--org --room --an-hour	usage: pod-admin org room limit [-h] [--org ORG] --room ROOM --an-hour {N,none}   (how many turns an hour this computer's agents have there at most, all of them together)
 org member		usage: pod-admin org member [-h] {list,show} ...
 org member list	--org --query --after --limit	usage: pod-admin org member list [-h] [--org ORG] [--query TEXT] [--after PLACE] [--limit N]   (--query looks in their names; --after is the next_after of the last answer)
 org member show	--org --user	usage: pod-admin org member show [-h] [--org ORG] --user USER

@@ -358,6 +358,17 @@ pub fn envelope(room: &str, message: &RoomMessage) -> String {
     )
 }
 
+/// The same with a mark that it was written to whoever reads this. Nobody can set that themselves: a
+/// name has no `|` in it ([`plain_name`]), and what somebody wrote stands as a quotation.
+pub fn envelope_to_you(room: &str, message: &RoomMessage) -> String {
+    format!(
+        "[Room: {} | {} | to you]\n{}",
+        plain_name(room),
+        who(message),
+        quoted(&message.body)
+    )
+}
+
 /// Who made a change in an organization, as its server tells it: like [`who`].
 pub fn made_by(name: &str, agent: Option<&str>, from: Outside) -> String {
     let name = plain_name(name);

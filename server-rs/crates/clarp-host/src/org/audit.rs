@@ -80,6 +80,22 @@ impl Entry {
         }
     }
 
+    /// The same of several that one person or agent wrote, told as one: by the last of them, with how
+    /// many came before. `None` where there are none.
+    pub(crate) fn of_all(kind: &str, room_id: &str, messages: &[&Verified]) -> Option<Self> {
+        let (last, before) = messages.split_last()?;
+        let mut entry = Self::of(kind, room_id, last);
+        for message in before {
+            entry.again += 1;
+            for signal in audit_signals(&message.body) {
+                if !entry.signals.iter().any(|known| known == signal) {
+                    entry.signals.push(signal.to_string());
+                }
+            }
+        }
+        Some(entry)
+    }
+
     /// A room was halted, or let go on, by something else than a message in it.
     pub(crate) fn by_hand(kind: &str, room_id: &str, how: &str) -> Self {
         Self {
@@ -152,7 +168,7 @@ pub(crate) async fn note(app: &App, org_id: &str, mut entry: Entry) {
                 Some(last) => {
                     last.at_ms = entry.at_ms;
                     last.made_at_ms = entry.made_at_ms;
-                    last.again += 1;
+                    last.again += 1 + entry.again;
                 }
                 None => log.push(entry),
             }

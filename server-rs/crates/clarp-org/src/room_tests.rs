@@ -3,7 +3,7 @@ use ring::signature::{Ed25519KeyPair, KeyPair as _};
 use serde_json::{Value, json};
 
 use crate::{
-    Heard, NotTaken, Quiet, RoomMemory, RoomMessage, Seat, StoppedBy, Verified, Wake,
+    Heard, NotTaken, Question, Quiet, RoomMemory, RoomMessage, Seat, StoppedBy, Verified, Wake,
     encode_base64, same_org_key, verify_message,
 };
 
@@ -293,6 +293,70 @@ fn the_owners_halt_is_the_owners_to_lift() -> Tested {
     Ok(())
 }
 
+fn questions(seqs: &[u64]) -> Vec<Question> {
+    let one = |seq: &u64| Question { seq: *seq, hop: 1 };
+    seqs.iter().map(one).collect()
+}
+
+#[test]
+fn what_an_agent_was_asked_is_remembered_until_it_has_read_it() -> Tested {
+    let org = Org::new()?;
+    let handles = handles();
+    let seat = seat(&handles);
+    let mut memory = RoomMemory::default();
+    let mut aside = message(2, "By the way.");
+    aside["mentions"] = json!([]);
+    for raw in [message(1, "hi"), aside, message(3, "and?"), by_agent(4, 0)] {
+        memory.hears(&org.says(raw)?, &seat);
+    }
+    let by_an_agent = Question { seq: 4, hop: 2 };
+    assert_eq!(
+        memory.asked,
+        [questions(&[1, 3]), vec![by_an_agent]].concat()
+    );
+    let kept: RoomMemory = serde_json::from_str(&serde_json::to_string(&memory)?)?;
+    assert_eq!(kept, memory);
+    memory.has_read(3);
+    assert_eq!(memory.asked, [by_an_agent]);
+    // Who is halted has nothing to answer any more, also where it was halted before.
+    memory.stop(StoppedBy::Owner, 1_005);
+    assert!(memory.asked.is_empty());
+    Ok(())
+}
+
+#[test]
+fn what_was_answered_before_a_computer_stopped_is_not_answered_again() -> Tested {
+    let org = Org::new()?;
+    let handles = handles();
+    let seat = seat(&handles);
+    let memory = RoomMemory {
+        asked: questions(&[1, 2, 4]),
+        ..RoomMemory::default()
+    };
+    let room = |answered_by: &str| {
+        let mut answer = message(3, "Here.");
+        answer["from_user_id"] = json!(answered_by);
+        answer["from_agent"] = json!("agent-alice");
+        answer["reply_to"] = json!("msg_2");
+        let said = [
+            message(1, "one"),
+            message(2, "two"),
+            answer,
+            message(4, "three"),
+        ];
+        said.into_iter()
+            .map(|raw| org.says(raw))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let said = room("user-alice")?;
+    assert_eq!(memory.still_asked(&said, &seat), questions(&[4]));
+    // What somebody else's agent of the same name answered is not this one's answer.
+    assert_eq!(memory.still_asked(&room("user-bob")?, &seat), memory.asked);
+    // What is not in the room cannot be answered.
+    assert_eq!(memory.still_asked(&said[..1], &seat), questions(&[1]));
+    Ok(())
+}
+
 #[test]
 fn an_agent_that_is_away_goes_on_with_the_room_and_answers_nothing_of_it() -> Tested {
     let org = Org::new()?;
@@ -309,6 +373,7 @@ fn an_agent_that_is_away_goes_on_with_the_room_and_answers_nothing_of_it() -> Te
         assert_eq!(memory.overhears(&org.says(by_agent(seq, 0))?, &seat), away);
     }
     assert_eq!((memory.after_seq, memory.to_agents), (7, 0));
+    assert!(memory.asked.is_empty(), "{:?}", memory.asked);
     let back = memory.hears(&org.says(by_agent(8, 0))?, &seat);
     assert_eq!(back, Heard::Answer { hop: 2 });
 

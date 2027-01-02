@@ -33,13 +33,14 @@ pub use model::{
 pub use people::{BIO_UNTOLD, chosen_bio, chosen_name};
 pub use policy::{EffectivePolicy, ToolDecision};
 pub use room::{
-    DEFAULT_MAX_HOPS, Heard, NotTaken, Quiet, RoomMemory, RoomMessage, Seat, Stopped, StoppedBy,
-    Verified, Wake, verify_message,
+    DEFAULT_MAX_HOPS, Heard, NotTaken, Question, Quiet, RoomMemory, RoomMessage, Seat, Stopped,
+    StoppedBy, Verified, Wake, verify_message,
 };
 pub use said::{Followed, Incoming, Said, TakenOut};
 pub use shield::{
     AChange, Capability, CapabilityProfile, Outside, TrustTier, audit_signals, envelope,
-    envelope_header, format_attributed_turn, frame_tool_output, made_by, plain_name, quoted, who,
+    envelope_header, envelope_to_you, format_attributed_turn, frame_tool_output, made_by,
+    plain_name, quoted, who,
 };
 
 #[cfg(test)]

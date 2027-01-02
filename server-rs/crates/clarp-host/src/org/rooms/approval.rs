@@ -10,11 +10,13 @@
 use clarp_kernel::artifacts::Artifact;
 use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 use clarp_kernel::artifacts::shared::Side;
-use clarp_org::{Outside, OwnerRequest, Verified, audit_signals, plain_name, quoted, who};
+use clarp_org::{
+    Outside, OwnerRequest, RoomMessage, Verified, audit_signals, plain_name, quoted, who,
+};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
-use super::Seat;
+use super::{Seat, ToAnswer};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::library::{self, Want};
@@ -55,22 +57,40 @@ pub(in crate::org) struct Cause<'a> {
 }
 
 impl<'a> Cause<'a> {
-    /// A message in a room.
-    pub(super) fn message(
+    /// What was asked in a room and is answered in one turn. Where several asked, whose words led to
+    /// what came up is not known: all of them are named, and the card stands for the `last` one.
+    pub(super) fn messages(
         seat: &'a Seat,
         agent: &'a Member,
-        message: &'a Verified,
+        (turn, last): (&'a ToAnswer, &'a Verified),
         from: Outside,
     ) -> Self {
         let (persona, room) = (&agent.record.persona, plain_name(&seat.room_name));
-        let writer = who(message);
-        let signals = audit_signals(&message.body);
+        let of: Vec<&RoomMessage> = turn.last_of_each().map(|one| &**one).collect();
+        let writers: Vec<String> = of.iter().map(|one| who(one)).collect();
+        let writers = writers.join(", ");
+        let mut signals: Vec<&str> = Vec::new();
+        for signal in turn.questions().flat_map(|one| audit_signals(&one.body)) {
+            if !signals.contains(&signal) {
+                signals.push(signal);
+            }
+        }
+        let (question, by) = match of.len() {
+            0 | 1 => (
+                format!("Have {persona} do this for {writers}?"),
+                String::new(),
+            ),
+            _ => (
+                format!("Have {persona} do this?"),
+                format!(", by one of these: {writers}"),
+            ),
+        };
         let mut context = format!(
-            "Asked for in the room \"{room}\" ({}). Nothing has been done, and nobody in the room \
-             sees this card. If you allow it, {persona} does exactly this once, in its own chat \
-             and with its own tools. What is to be said in the room afterwards goes out with: \
+            "Asked for in the room \"{room}\" ({}){by}. Nothing has been done, and nobody in the \
+             room sees this card. If you allow it, {persona} does exactly this once, in its own \
+             chat and with its own tools. What is to be said in the room afterwards goes out with: \
              pod-admin org room send --org {} --room {} --reply-to {} --text \"...\"",
-            seat.org_id, seat.org_id, seat.room_id, message.id,
+            seat.org_id, seat.org_id, seat.room_id, last.id,
         );
         if !signals.is_empty() {
             context.push_str(LOOK_TWICE);
@@ -79,29 +99,32 @@ impl<'a> Cause<'a> {
             "org_id": seat.org_id,
             "room_id": seat.room_id,
             "room": room,
-            "message_id": message.id,
-            "from": writer,
-            "from_user_id": message.from_user_id,
-            "from_agent": message.from_agent,
+            "message_id": last.id,
+            "from": writers,
+            "from_user_id": last.from_user_id,
+            "from_agent": last.from_agent,
             "signals": signals,
         });
+        let mut entry = Entry::of("asked_owner", &seat.room_id, last)
+            .agent(&seat.agent_id)
+            .tier(from.tier());
+        entry.from.clone_from(&writers);
+        entry.signals = signals.iter().map(|signal| signal.to_string()).collect();
         Self {
             org_id: &seat.org_id,
             agent,
             from: (ROOM, named),
             same: &["org_id", "room_id", "from_user_id", "from_agent"],
-            came: Came::Message {
-                message,
+            came: Came::Messages {
+                of,
                 room: &seat.room_name,
                 between_two: seat.dm,
             },
             suspect: !signals.is_empty(),
-            question: format!("Have {persona} do this for {writer}?"),
+            question,
             context,
-            reference_id: message.id.clone(),
-            entry: Entry::of("asked_owner", &seat.room_id, message)
-                .agent(&seat.agent_id)
-                .tier(from.tier()),
+            reference_id: last.id.clone(),
+            entry,
             in_a_room: true,
         }
     }

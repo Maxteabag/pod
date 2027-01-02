@@ -7,14 +7,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clarp_org::{
-    Heard, NotTaken, Quiet, Seat as Place, StoppedBy, Verified, Wake, sha256_hex, verify_message,
+    Heard, NotTaken, Question, Quiet, Seat as Place, StoppedBy, Verified, Wake, sha256_hex,
+    verify_message,
 };
 use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 
 use super::places::{self, Held, Places};
 use super::{
-    Seat, ToAnswer, belongs_there, change, held, history, is_away, seats_in, sent_away, two,
+    Seat, ToAnswer, belongs_there, change, held, held_seat, history, is_away, present, seats_in,
+    sent_away, two,
 };
 use crate::edge::App;
 use crate::org::audit::{self, Entry};
@@ -267,7 +269,61 @@ impl Hearing {
         if let Some(room) = room {
             hearing.settle(app, &seats, &room, places).await;
         }
+        hearing.takes_up(app).await?;
         Ok(Some(hearing))
+    }
+
+    /// Has the agents here answer what they were asked and had not read yet when this computer
+    /// stopped. What they have answered there by then is not answered again.
+    async fn takes_up(&self, app: &App) -> Result<(), OrgRefusal> {
+        let joined = self.member.joined();
+        for seat in seats_in(app, &joined.org_id, &self.room_id).await? {
+            let key = seat.key();
+            if app.org.rooms().turns.goes_on(&key) {
+                continue;
+            }
+            // Read after that: what a turn has read is taken out before the turn is over.
+            let Some(seat) = held_seat(app, &key).await? else {
+                continue;
+            };
+            let first = seat.memory.asked.first().map(|question| question.seq);
+            let (Some(first), Some(agent)) = (first, present(app, &seat)) else {
+                continue;
+            };
+            let (server, id) = (self.member.server(), self.room_id.clone());
+            let raw = beside(move || {
+                let mut raw = history::last(&server, &id, Some(first), SHOWN)?;
+                raw.extend(history::since(&server, &id, first, usize::MAX)?);
+                Ok(raw)
+            });
+            let (before, org_key) = (seat.reads_after(), &joined.org_public_key);
+            let mut said = Vec::new();
+            for message in &raw.await? {
+                said.extend(verify_message(message, &self.room_id, before, org_key));
+            }
+            let place = Place {
+                user_id: &joined.user_id,
+                agent: seat.name_of(&agent.record),
+                handles: &seat.handles,
+                wake: seat.wake,
+                max_hops: seat.max_hops,
+            };
+            let asked = seat.memory.still_asked(&said, &place);
+            change(app, &key, |seat| {
+                seat.memory
+                    .asked
+                    .retain(|question| asked.contains(question));
+            })
+            .await?;
+            if asked.is_empty() {
+                continue;
+            }
+            // What came since is told by the room's stream, and heard from there.
+            said.retain(|message| message.seq <= seat.memory.after_seq);
+            let turn = ToAnswer::new(said, &asked, &joined.user_id);
+            app.org.rooms().turns.add(app, &key, turn);
+        }
+        Ok(())
     }
 
     /// Takes in how the room stands now: what it is called, how often agents may answer each
@@ -439,23 +495,19 @@ impl Hearing {
             }
         };
         let turns = &app.org.rooms().turns;
+        if matches!(heard, Heard::Quiet(_)) {
+            turns.hears(&key, message);
+        }
         let kind = match heard {
             Heard::Answer { hop } => {
-                let mut before = self.recent.clone();
-                before.retain(|said| said.seq > seat.reads_after());
-                let turn = ToAnswer {
-                    asked: message.clone(),
-                    before,
+                let before = self.recent.iter();
+                let before = before.filter(|said| said.seq > seat.reads_after());
+                let question = Question {
+                    seq: message.seq,
                     hop,
                 };
-                let Some(left_out) = turns.add(app, &key, turn).left_out() else {
-                    return true;
-                };
-                // Without the message's own name: however many there are, they are one entry.
-                let mut entry = Entry::by_hand("too_many", &seat.room_id, left_out);
-                entry.from = clarp_org::who(message);
-                entry.made_at_ms = Some(message.ts_ms);
-                audit::note(app, &seat.org_id, entry.agent(&seat.agent_id)).await;
+                let said = before.chain([message]).cloned();
+                turns.add(app, &key, ToAnswer::new(said, &[question], user_id));
                 return true;
             }
             Heard::Stop => {

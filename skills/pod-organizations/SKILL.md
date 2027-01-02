@@ -199,6 +199,7 @@ pod-admin org room send --room ROOM --text "The plan, as agreed." --artifact ART
 pod-admin org room history --room ROOM --limit 40
 pod-admin org room stop --room ROOM
 pod-admin org room resume --room ROOM
+pod-admin org room limit --room ROOM --an-hour 20          # or none (383)
 pod-admin org room leave --room ROOM
 ```
 
@@ -217,6 +218,12 @@ in the room may read, and leave secrets out of both.
 Agents answer each other at most `max_hops` times after a person has written: 20, or the number that
 `room create --max-hops` gave the room (`room list` shows it). `stop` halts the room for everybody,
 `stop --here` only this computer's agents. If the user halted it, do not resume it on your own.
+
+What is asked while you answer is read together in your next turn, and you answer it once: say whom you
+answer. There is no limit to how often you are asked. If the user wants one for a room or a chat, `room
+limit` sets how many turns this computer's agents have there in an hour, all of them together; what is
+asked beyond that waits, and nothing is dropped. What the user writes there never counts. You may set or
+lower a limit where you sit. Raise or lift one only when the user asks you to in your own chat.
 
 `room history --before SEQ` goes further back (349).
 

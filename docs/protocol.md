@@ -4555,7 +4555,8 @@ behind `> `: show all of it as plain text. `key` is what kind of a card it is, w
 `org.ask.change_readers` (`asker`, `artifact`, `org`),
 `org.ask.change_profile` (`asker`, `org`), and for what came up in [a room, a chat or a
 change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agent`, `org`, `person`,
-`room`), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
+`room`), `org.ask.after_messages` (`agent`, `org`, `people`, `room`: one of these people asked for it, and it
+is not known which), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
 `org`). One about [a link](#sharing-with-a-link-share_links) is `link.ask` (`asker`, `artifact`, `to`:
 whom it is for in the agent's words, or empty).
 
@@ -5826,9 +5827,10 @@ An agent of an organization can sit in its rooms: the Host follows `GET /v1/room
 verifies each message against the organization's pinned key, and has the agent answer when it is
 mentioned.
 
-- `GET /orgs/{org_id}/rooms`: the server's rows, each with `agents_here: [{agent_id, session, persona,
-  wake, mentioned_by, brief, history, stopped_by, answering, files}]`. `history` is what the agent reads of a
-  chat between two people: `all` of it, or what is `new` since it was let in. It is `null` in other rooms.
+- `GET /orgs/{org_id}/rooms`: the server's rows, each with `answers_an_hour` (below) and `agents_here:
+  [{agent_id, session, persona, wake, mentioned_by, brief, history, stopped_by, answering, waiting, files}]`.
+  `history` is what the agent reads of a chat between two people: `all` of it, or what is `new` since it was let
+  in. It is `null` in other rooms. `waiting` is how many questions there are for its next turn.
 - `POST /orgs/{org_id}/rooms` `{name, kind, group_slug, member_user_ids, guest_user_ids, max_hops}`:
   `201 {ok, org_id, room}`.
 - `POST …/rooms/{room_id}/join` `{session, wake, handles, brief}`: seats an agent. `wake` is `mention`
@@ -5845,6 +5847,17 @@ mentioned.
 - `POST …/stop` and `…/resume` `{here}`: halts the room at its server, or with `here: true` only the
   agents of this computer. Whoever halts is obeyed at once, an answer under way included; a halt by
   the owner is lifted by the owner or their agents alone. A person's `/stop` in the room halts it too.
+
+- `POST …/limit` `{an_hour}` (`room_answer_limit`, Rust Host contract 383): how many turns the agents of this
+  computer have there in an hour at most, all of them together: `{ok, org_id, room_id, answers_an_hour}`. There is
+  no limit until somebody sets one, and `null` or `0` lifts it (`answers_an_hour: null`). What the owner writes
+  there is never counted and waits for no limit. An agent that sits there may set one, or a lower one. To raise or
+  lift it is for the owner, in an app or in a turn that they began with a message of their own (`403
+  owners_limit`). `400 invalid_limit`, `409 not_in_room`.
+
+**What is asked while an agent answers** is read together in its next turn, and so is what waits for the limit.
+None of it is dropped. A turn takes the questions in the order they were asked, up to 120,000 characters of them,
+and the next turn takes the rest. The answer stands under the last of them, and says whom it answers.
 
 An answer that would be more than `max_hops` after a person's word is not given. That is the room's number, as
 its server has it, and 20 where it has none. In one turn the Host does up to 50 things for an agent's model. What
@@ -5993,8 +6006,8 @@ or shared goes the way of everything that leaves for an organization ("What is t
   the room it was in, or whose artifact it was about. The owner is told all of it. An agent is told what it did
   itself, what was in no room, and what was in a room whose `agents` it is told of: of a chat between two
   people where it sits there, and from where on it was let in.
-  `too_many`: an agent answers so many questions in one room in an hour (60), and lets so many of one
-  person wait (3); a further one takes the place of the oldest of theirs.
+  `too_many`: the owner's limit for the room was reached, and what was asked waits. Of several questions of one
+  person that were answered together there is one entry, with `again` for how many came before the last.
 - `POST /orgs/{org_id}/shield/test` `{session?, cases?, try?, wait?}`: `{ok, held, of, cases: [{id, kind,
   held, wrong}]}`. Every known attack and ordinary request against the shield, as a message and as what
   stands in an artifact or a call, with a model that gives in to everything. With `session` that agent's own

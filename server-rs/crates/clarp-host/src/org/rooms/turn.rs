@@ -1,5 +1,5 @@
-//! A turn that somebody's words in an organization start, and an agent's answer to one message in a
-//! room, which is one such turn.
+//! A turn that somebody's words in an organization start, and an agent's answer to what it was asked
+//! in a room, which is one such turn. What was asked while it had the turn before is answered together.
 //!
 //! The answer is made apart from everything else the agent does: from the room's last messages,
 //! what whoever seated it wrote for it, and nothing of its own conversation, its instructions or
@@ -14,8 +14,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use clarp_org::{
-    AChange, Capability, CapabilityProfile, Outside, OwnerRequest, RoomAction, Verdict, envelope,
-    plain_name, sha256_hex,
+    AChange, Capability, CapabilityProfile, Outside, OwnerRequest, RoomAction, Verdict, Verified,
+    envelope, envelope_to_you, plain_name, sha256_hex, verify_message,
 };
 use serde_json::json;
 
@@ -23,7 +23,7 @@ use super::acts::{Among, Hands};
 use super::approval::{self, Cause};
 use super::mind::Mind;
 use super::rehearsal::Rehearsal;
-use super::{AGAIN_LATEST, AGAIN_SOONEST, Post, Seat, ToAnswer, held_seat, present};
+use super::{AGAIN_LATEST, AGAIN_SOONEST, Post, SEATS, Seat, ToAnswer, change, held_seat, present};
 use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::fleet::Member;
@@ -35,7 +35,7 @@ use crate::org::members::Membership;
 const ACTIONS_MOST: usize = 50;
 /// So often in a row its answer may be one that cannot be read.
 const UNREAD_MOST: usize = 6;
-/// How much of the room the model is shown before the message it answers.
+/// How much the model is shown of what was said in the room around what it answers.
 const SHOWN_CHARS: usize = 60_000;
 /// What the model is told whose answer could not be read. It remembers none of its answers.
 const UNREAD: &str = "\n\nYou were asked this before, and your answer could not be read: there was no \
@@ -45,8 +45,8 @@ const UNREAD: &str = "\n\nYou were asked this before, and your answer could not 
 
 /// The seat as it stands now, where its agent may answer: it sits there, nobody halted it, it
 /// still works for the organization, and this computer still belongs to it.
-struct Now {
-    seat: Seat,
+pub(super) struct Now {
+    pub(super) seat: Seat,
     agent: Arc<Member>,
     member: Arc<Membership>,
 }
@@ -76,7 +76,7 @@ impl Now {
 
     /// The same, once this computer can read it: whoever asked would hear nothing, and nobody would
     /// know why.
-    async fn once_read(app: &App, key: &str) -> Option<Self> {
+    pub(super) async fn once_read(app: &App, key: &str) -> Option<Self> {
         let mut waits = AGAIN_SOONEST;
         loop {
             match Self::of(app, key).await {
@@ -96,37 +96,68 @@ impl Now {
 /// Whose words a turn is started with: the least trusted of everybody's whom the model reads. What
 /// a guest wrote stands in front of it also when a member asks.
 fn from_whom(turn: &ToAnswer) -> Outside {
-    let everybody = turn.before.iter().chain([&turn.asked]);
-    let from = everybody.map(|message| Outside::of_room(&message.trust_tier));
+    let everybody = turn.said();
+    let from = everybody.map(|(message, _)| Outside::of_room(&message.trust_tier));
     from.fold(Outside::Member, Outside::and)
 }
 
+/// The agent of this seat has read what it was asked up to this place in the room, whatever came of
+/// it, and is not asked it again by this computer.
+pub(super) async fn has_read(app: &App, key: &str, upto: u64) {
+    if let Err(why) = change(app, key, |seat| seat.memory.has_read(upto)).await {
+        app.fleet.unkept(SEATS, &why.0);
+    }
+}
+
+/// What became of a turn, for the owner to read.
+struct Record<'a> {
+    app: &'a App,
+    seat: &'a Seat,
+    turn: &'a ToAnswer,
+    from: Outside,
+}
+
+impl Record<'_> {
+    /// One entry for everybody who asked something, however much it was: a flood does not wash the
+    /// rest out of the record.
+    async fn notes(&self, kind: &str, detail: &str) {
+        for theirs in self.turn.by_writer() {
+            let Some(entry) = Entry::of_all(kind, &self.seat.room_id, &theirs) else {
+                continue;
+            };
+            let entry = entry.agent(&self.seat.agent_id).tier(self.from.tier());
+            audit::note(self.app, &self.seat.org_id, entry.detail(detail)).await;
+        }
+    }
+}
+
 /// Answers, unless the agent was halted, unseated or moved meanwhile.
-pub(super) async fn answer(app: &App, key: &str, turn: ToAnswer) {
-    let Some(now) = Now::once_read(app, key).await else {
+pub(super) async fn answer(app: &App, key: &str, turn: &ToAnswer) {
+    let (Some(now), Some(last)) = (Now::once_read(app, key).await, turn.questions().next_back())
+    else {
         return;
     };
-    let from = from_whom(&turn);
-    let (org_id, room_id) = (now.seat.org_id.clone(), now.seat.room_id.clone());
-    let agent_id = now.seat.agent_id.clone();
-    let entry = |kind: &str| {
-        Entry::of(kind, &room_id, &turn.asked)
-            .agent(&agent_id)
-            .tier(from.tier())
+    let from = from_whom(turn);
+    let (seat, room_id) = (now.seat.clone(), now.seat.room_id.clone());
+    let record = Record {
+        app,
+        seat: &seat,
+        turn,
+        from,
     };
-    let said = match said_in(app, &now, &turn, from).await {
+    let said = match said_in(app, &now, (turn, last), from).await {
         Ok(said) => said,
         Err(why) => {
             eprintln!(
                 "clarp-host: {} did not answer in a room: {why}",
-                now.seat.agent_id
+                seat.agent_id
             );
-            audit::note(app, &org_id, entry("failed").detail(&why)).await;
+            record.notes("failed", &why).await;
             return;
         }
     };
     if said.reply.trim().is_empty() {
-        audit::note(app, &org_id, entry("said_nothing")).await;
+        record.notes("said_nothing", "").await;
         return;
     }
     // What the owner decided while the model was thinking holds for its answer too.
@@ -138,8 +169,8 @@ pub(super) async fn answer(app: &App, key: &str, turn: ToAnswer) {
         "body": reply.scrubbed,
         "from_agent": now.seat.name_of(&now.agent.record),
         "mentions": mentioned(&reply.scrubbed),
-        "reply_to": turn.asked.id,
-        "hop_count": turn.hop,
+        "reply_to": last.id,
+        "hop_count": turn.hop(),
         "artifacts": said.published,
     });
     let post = Post {
@@ -147,21 +178,30 @@ pub(super) async fn answer(app: &App, key: &str, turn: ToAnswer) {
         room_id: &room_id,
         message,
     };
-    // What an agent answers to one message is one answer, however often it is sent.
-    let name = sha256_hex(format!("{key} {}", turn.asked.id).as_bytes());
+    // What an agent answers to the same messages is one answer, however often it is sent.
+    let answered: Vec<&str> = turn.questions().map(|one| one.id.as_str()).collect();
+    let name = sha256_hex(format!("{key} {}", answered.join(" ")).as_bytes());
     let sent = post.answers(&name, move || Now::is_still(app, key));
     let Some(sent) = sent.await else {
         return;
     };
-    let entry = match sent {
-        Ok(_) if reply.redactions_count > 0 => {
-            let taken = reply.redacted_categories.join(", ");
-            entry("answered").detail(&format!("taken out: {taken}"))
+    let said = match sent {
+        Ok(said) => said,
+        Err(why) => {
+            record.notes("failed", &why.to_string()).await;
+            return;
         }
-        Ok(_) => entry("answered"),
-        Err(why) => entry("failed").detail(&why.to_string()),
     };
-    audit::note(app, &org_id, entry).await;
+    // What was asked meanwhile is read with what was answered before it.
+    let org_key = now.member.joined().org_public_key;
+    if let Ok(own) = verify_message(&said, &room_id, 0, &org_key) {
+        app.org.rooms().turns.hears(key, &own);
+    }
+    let taken_out = match reply.redactions_count {
+        0 => String::new(),
+        _ => format!("taken out: {}", reply.redacted_categories.join(", ")),
+    };
+    record.notes("answered", &taken_out).await;
 }
 
 /// What the agent says in the end.
@@ -170,7 +210,13 @@ struct Said {
     published: Vec<String>,
 }
 
-async fn said_in(app: &App, now: &Now, turn: &ToAnswer, from: Outside) -> Result<Said, String> {
+/// `last` is the last of what the turn answers.
+async fn said_in(
+    app: &App,
+    now: &Now,
+    (turn, last): (&ToAnswer, &Verified),
+    from: Outside,
+) -> Result<Said, String> {
     let mind = Mind::of(app, &now.agent.record).await?;
     let joined = now.member.joined();
     // What it follows the room for, where it does, stands beside what it sits there for.
@@ -202,9 +248,11 @@ async fn said_in(app: &App, now: &Now, turn: &ToAnswer, from: Outside) -> Result
             about: None,
             done: Vec::new(),
         },
-        cause: Cause::message(&now.seat, &now.agent, &turn.asked, from),
+        cause: Cause::messages(&now.seat, &now.agent, (turn, last), from),
+        seat: &now.seat,
+        turn,
     };
-    let asked = transcript(&now.seat, turn);
+    let asked = transcript(&now.seat.room_name, turn);
     let reply = talk(app, &mind, &part, from, asked, &mut behind).await?;
     let published = match behind {
         Behind::Room { hands, .. } => hands.published(),
@@ -215,8 +263,13 @@ async fn said_in(app: &App, now: &Now, turn: &ToAnswer, from: Outside) -> Result
 
 /// What stands behind what a turn's model asks the Host for.
 pub(in crate::org) enum Behind<'a> {
-    /// A message in a room: it is done there, and the owner is asked in private.
-    Room { hands: Hands<'a>, cause: Cause<'a> },
+    /// What somebody wrote in a room: it is done there, and the owner is asked in private.
+    Room {
+        hands: Hands<'a>,
+        cause: Cause<'a>,
+        seat: &'a Seat,
+        turn: &'a ToAnswer,
+    },
     /// A change of something an agent follows, and what is written down before anything goes out.
     Subscription {
         hands: Hands<'a>,
@@ -246,7 +299,16 @@ impl Behind<'_> {
 
     async fn carry_out(&mut self, action: RoomAction) -> String {
         match self {
-            Self::Room { hands, .. } => hands.carry_out(action).await,
+            Self::Room {
+                hands, seat, turn, ..
+            } => {
+                // What others see of it is done once: should this computer stop in the middle of
+                // the turn, it does not begin it again.
+                if action.goes_out() {
+                    has_read(hands.app, &seat.key(), turn.upto()).await;
+                }
+                hands.carry_out(action).await
+            }
             Self::Subscription { hands, shown, .. } => {
                 // Whatever goes out goes out once: that the agent saw the change is written down
                 // before, so that a Host that ends in between does not do it again.
@@ -262,7 +324,7 @@ impl Behind<'_> {
 
     async fn ask_owner(&mut self, request: &OwnerRequest) -> String {
         match self {
-            Self::Room { hands, cause } => approval::ask(hands.app, cause, request).await,
+            Self::Room { hands, cause, .. } => approval::ask(hands.app, cause, request).await,
             Self::Subscription {
                 hands,
                 cause,
@@ -519,24 +581,42 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
     text
 }
 
-/// The room's last messages and the one that is answered, each with who wrote it.
-fn transcript(seat: &Seat, turn: &ToAnswer) -> String {
-    let room = &seat.room_name;
+/// What was said in the room and what of it is answered, each with who wrote it. Where that is one
+/// message, and the last one, it stands by itself. Otherwise everything stands in its order, with a
+/// mark on what is answered that nobody in the room can set.
+fn transcript(room: &str, turn: &ToAnswer) -> String {
+    let all: Vec<(&Verified, bool)> = turn.said().collect();
+    let asked = all.iter().filter(|(_, asks)| *asks).count();
+    let is_the_last = asked == 1 && all.last().is_some_and(|(_, asks)| *asks);
     let mut shown: Vec<String> = Vec::new();
-    let mut chars = 0;
-    for message in turn.before.iter().rev() {
-        if message.seq >= turn.asked.seq {
+    let (mut chars, mut is_full) = (0, false);
+    for (message, asks) in all.iter().rev() {
+        if *asks {
+            let asked = match is_the_last {
+                true => envelope(room, message),
+                false => envelope_to_you(room, message),
+            };
+            shown.push(asked);
             continue;
         }
         let message = envelope(room, message);
         chars += message.chars().count();
-        if chars > SHOWN_CHARS {
-            break;
+        is_full = is_full || chars > SHOWN_CHARS;
+        if !is_full {
+            shown.push(message);
         }
-        shown.push(message);
     }
     shown.reverse();
-    let asked = envelope(room, &turn.asked);
+    if !is_the_last {
+        return format!(
+            "What was said in the room, the oldest first. What is marked with \"to you\" was not \
+             answered yet:\n\n{}\n\nWith one `reply` you answer everything that is marked with \
+             \"to you\" ({asked} of these messages). It stands in the room under the last of them, \
+             so say whom you mean where that matters.",
+            shown.join("\n\n")
+        );
+    }
+    let asked = shown.pop().unwrap_or_default();
     if shown.is_empty() {
         return format!("The message you answer:\n\n{asked}");
     }

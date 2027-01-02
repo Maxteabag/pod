@@ -1,5 +1,7 @@
 //! A room's messages: the organization's signature on each, and which of them an agent answers.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -194,6 +196,15 @@ pub struct Stopped {
     pub ts_ms: i64,
 }
 
+/// A message in a room that an agent is to answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    /// Its place in the room.
+    pub seq: u64,
+    /// The hop count that an answer to it carries.
+    pub hop: u64,
+}
+
 /// What an agent's place in a room remembers from one message to the next.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomMemory {
@@ -205,6 +216,10 @@ pub struct RoomMemory {
     /// Answers given to other agents since a person last wrote.
     #[serde(default)]
     pub to_agents: u64,
+    /// What it was asked and has not read in a turn yet, the oldest first. A computer that stops
+    /// before that turn is over finds it here when it is back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<Question>,
 }
 
 /// Why a message is not answered.
@@ -274,6 +289,10 @@ impl RoomMemory {
         if !by_a_person {
             self.to_agents += 1;
         }
+        self.asked.push(Question {
+            seq: message.seq,
+            hop,
+        });
         Heard::Answer { hop }
     }
 
@@ -282,9 +301,10 @@ impl RoomMemory {
     pub fn overhears(&mut self, message: &Verified, seat: &Seat<'_>) -> Heard {
         match self.hears(message, seat) {
             Heard::Answer { .. } => {
-                // No answer was given that counts.
+                // No answer was given that counts, and none is owed.
                 let to_an_agent = u64::from(message.from_agent.is_some());
                 self.to_agents = self.to_agents.saturating_sub(to_an_agent);
+                self.asked.retain(|question| question.seq != message.seq);
                 Heard::Quiet(Quiet::Away)
             }
             Heard::Quiet(Quiet::HopLimit) => Heard::Quiet(Quiet::Away),
@@ -319,8 +339,33 @@ impl RoomMemory {
         }
     }
 
-    /// Halts the agent in this room. A halt by command stays one.
+    /// It has read what it was asked up to this place in the room.
+    pub fn has_read(&mut self, upto: u64) {
+        self.asked.retain(|question| question.seq > upto);
+    }
+
+    /// What of this it still has to answer, by what was `said` in the room since the first of it. An
+    /// answer of its own there answers everything that was asked up to what it stands under.
+    pub fn still_asked(&self, said: &[Verified], seat: &Seat<'_>) -> Vec<Question> {
+        let places: BTreeMap<&str, u64> = said
+            .iter()
+            .map(|message| (message.id.as_str(), message.seq))
+            .collect();
+        let under = said
+            .iter()
+            .filter(|message| seat.is_own(message))
+            .filter_map(|own| places.get(own.reply_to.as_deref()?));
+        let answered = under.copied().max().unwrap_or(0);
+        let there: BTreeSet<u64> = places.into_values().collect();
+        let mut asked = self.asked.clone();
+        asked.retain(|question| question.seq > answered && there.contains(&question.seq));
+        asked
+    }
+
+    /// Halts the agent in this room, and what it was asked before is not answered any more. A halt
+    /// by command stays one.
     pub fn stop(&mut self, by: StoppedBy, ts_ms: i64) {
+        self.asked.clear();
         if self
             .stopped
             .is_some_and(|stopped| stopped.by == StoppedBy::Owner)

@@ -26,7 +26,7 @@ mod follow;
 mod people;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 49] = [
+pub(super) const COMMANDS: [&str; 50] = [
     "org list",
     "org join",
     "org leave",
@@ -47,6 +47,7 @@ pub(super) const COMMANDS: [&str; 49] = [
     "org room history",
     "org room stop",
     "org room resume",
+    "org room limit",
     "org member list",
     "org member show",
     "org profile show",
@@ -460,6 +461,7 @@ fn room(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String>
             &[],
         ),
         "history" => (&["--org", "--room", "--before", "--after", "--limit"], &[]),
+        "limit" => (&["--org", "--room", "--an-hour"], &[]),
         _ => (&["--org", "--room"], &["--here"]),
     };
     let parsed = parse(rest, valued, flags, &[])?;
@@ -507,6 +509,15 @@ fn room(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String>
         }
         "stop" | "resume" if parsed.flags.contains("--here") => {
             body.insert("here".to_owned(), json!(true));
+        }
+        "limit" => {
+            let an_hour = match needed(&parsed, "--an-hour")?.trim() {
+                "none" => Value::Null,
+                number => json!(number.parse::<u32>().map_err(|_| {
+                    "argument --an-hour: a whole number, or none where there is to be no limit"
+                })?),
+            };
+            body.insert("an_hour".to_owned(), an_hour);
         }
         _ => {}
     }

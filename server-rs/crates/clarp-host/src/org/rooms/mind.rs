@@ -14,7 +14,7 @@ use clarp_org::{EffectivePolicy, RoomAnswer};
 use crate::edge::App;
 use crate::fleet::AgentRecord;
 use crate::lane::gateway::{GatewayTurnRequest, run_gateway_turn};
-use crate::once::Reader;
+use crate::once::{Reader, Unanswered};
 use crate::org::server::OrgRefusal;
 
 /// The longest a model is given for one answer.
@@ -129,8 +129,8 @@ impl Mind {
         Ok(mind(Way::Tool(reader)))
     }
 
-    /// Asks it once. Dropped, whatever runs for it is ended. `None` where it did answer, and there
-    /// is no one answer in what it printed.
+    /// Asks it once. Dropped, whatever runs for it is ended. `None` where it did its part, and there
+    /// is no one answer in what it printed, or nothing at all.
     pub(super) async fn ask(
         &self,
         app: &App,
@@ -141,8 +141,12 @@ impl Mind {
         let printed = match &self.way {
             Way::Tool(reader) => {
                 let reading = self.reading(instructions, asked, schema);
-                let answer = reader.ask(app, &reading, WITHIN).await;
-                answer.map_err(|why| why.words())?
+                match reader.ask(app, &reading, WITHIN).await {
+                    Ok(printed) => printed,
+                    // It ended well and said nothing: like an answer that cannot be read.
+                    Err(Unanswered::NoAnswer(_)) => return Ok(None),
+                    Err(why) => return Err(why.words()),
+                }
             }
             Way::Gateway(request) => {
                 let mut request = request.as_ref().clone();

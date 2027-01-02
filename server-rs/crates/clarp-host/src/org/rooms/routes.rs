@@ -16,8 +16,8 @@ use super::places::{self, Held};
 use super::say::Saying;
 use super::sit::{self, Terms, may_sit, sit};
 use super::{
-    Goes, Seat, calls, change, chats, files, history, no_such_room, seat_in, seat_key, seats_in,
-    told_to, two,
+    Goes, Seat, calls, change, chats, files, history, limit, no_such_room, seat_in, seat_key,
+    seats_in, told_to, two,
 };
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
@@ -38,6 +38,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/orgs/{org_id}/rooms/{room_id}/resume", post(resume))
         .merge(chats::routes())
         .merge(calls::routes())
+        .merge(limit::routes())
 }
 
 /// How many messages are given at once where nobody says, and at most.
@@ -67,6 +68,8 @@ async fn list(
     let seats = told_to(&app, &org_id, agent_id)
         .await
         .map_err(OrgRefusal::from)?;
+    let limits = limit::limits_in(&app, &org_id).await;
+    let limits = limits.map_err(OrgRefusal::from)?;
     let mut rooms = match said["rooms"].take() {
         Value::Array(rooms) => rooms,
         _ => Vec::new(),
@@ -79,6 +82,8 @@ async fn list(
         let is_told = agent_id.is_none() || !two::is_chat(room) || !here.is_empty();
         let here: Vec<Value> = here.into_iter().map(|seat| shown(&app, seat)).collect();
         room["agents_here"] = json!(here);
+        let limit = room["room_id"].as_str().and_then(|id| limits.get(id));
+        room["answers_an_hour"] = json!(limit);
         is_told
     });
     Ok(Json(json!({ "org_id": org_id, "rooms": rooms })))
@@ -101,6 +106,7 @@ pub(super) fn shown(app: &App, seat: &Seat) -> Value {
         "history": seat.history(),
         "stopped_by": seat.memory.stopped.map(|stopped| stopped.by),
         "answering": app.org.rooms().turns.busy(&seat.key()),
+        "waiting": app.org.rooms().turns.waiting(&seat.key()),
         "files": folder,
     })
 }

@@ -49,6 +49,9 @@ use crate::edge::App;
 /// The kind they are kept under, one record for each.
 pub(super) const KIND: &str = "org-subscriptions";
 
+/// What an agent follows gives it so many turns in an hour at most. What is new beyond that waits.
+const TURNS_AN_HOUR: usize = 60;
+
 /// What is kept of them, declared once (`kept.rs`).
 pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
     KIND,
@@ -406,7 +409,7 @@ impl Follows {
         held(&self.looks)
             .paces
             .get_mut(agent_id)?
-            .waits(Instant::now())
+            .waits(Instant::now(), TURNS_AN_HOUR)
     }
 
     /// Takes one of the turns this agent has in an hour. `false`: there is none left.
@@ -416,7 +419,7 @@ impl Follows {
             .paces
             .entry(agent_id.to_owned())
             .or_default()
-            .takes(Instant::now())
+            .takes(Instant::now(), TURNS_AN_HOUR)
     }
 }
 

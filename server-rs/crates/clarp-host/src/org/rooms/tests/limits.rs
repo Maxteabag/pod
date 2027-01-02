@@ -3,10 +3,10 @@
 use std::sync::mpsc;
 
 use super::*;
+use crate::org::rooms::stream;
 
-#[tokio::test]
-async fn one_person_does_not_have_an_agent_answer_without_end() {
-    let scene = Scene::new("rooms-flood").await;
+/// Has the model wait with its first answer until it is let go on.
+fn waits_first(scene: &Scene) -> mpsc::Sender<()> {
     let (go, wait) = mpsc::channel::<()>();
     let wait = Mutex::new(wait);
     scene.answers(move |_, before| {
@@ -15,39 +15,273 @@ async fn one_person_does_not_have_an_agent_answer_without_end() {
         }
         says(&format!("Answer {}.", before + 1))
     });
+    go
+}
+
+impl Scene {
+    /// What the record has of this kind, each with how often it came again.
+    async fn written_down(&self, kind: &str) -> Vec<(String, String, u64)> {
+        let path = "/orgs/org-alpha/shield";
+        let shield = self.host.asks(Method::GET, path, Value::Null).await;
+        let record = done(shield)["record"].as_array().unwrap().clone();
+        let of_it = record.iter().filter(|entry| entry["kind"] == kind);
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        let told = |entry: &Value| {
+            let again = entry["again"].as_u64().unwrap_or(0);
+            (text(&entry["from"]), text(&entry["detail"]), again)
+        };
+        of_it.map(told).collect()
+    }
+
+    /// Waits until so many questions wait for her agent's next turn.
+    async fn waiting(&self, count: u64) {
+        let what = format!("{count} questions to wait");
+        until(&what, async || self.seat().await["waiting"] == count).await;
+    }
+
+    async fn sets_a_limit(&self, by: &str, an_hour: Value) -> (u16, Value) {
+        let path = format!("/orgs/org-alpha/rooms/{ROOM}/limit");
+        let asked = json!({ "an_hour": an_hour });
+        match by {
+            "" => self.host.asks(Method::POST, &path, asked).await,
+            by => self.host.agent_asks(by, Method::POST, &path, asked).await,
+        }
+    }
+}
+
+/// Nothing that is asked while an agent answers gives way to anything else: it reads all of it in
+/// its next turn, and answers it at once.
+#[tokio::test]
+async fn what_is_asked_meanwhile_is_answered_together() {
+    let scene = Scene::new("rooms-together").await;
+    let go = waits_first(&scene);
     scene.bob("@agent-alice question 0?");
     until("the model to be asked", async || !scene.read().is_empty()).await;
-    for at in 1..=40 {
+    for at in 1..=59 {
         scene.bob(&format!("@agent-alice question {at}?"));
     }
-    let left_out = "an older question of theirs gave way to a newer one".to_string();
-    until("the last question to be heard", async || {
-        let record = scene
-            .host
-            .asks(Method::GET, "/orgs/org-alpha/shield", Value::Null)
-            .await;
-        let record = done(record)["record"].clone();
-        // One entry for all of them: a flood does not wash the rest out of the record.
-        record.as_array().unwrap().iter().any(|entry| {
-            (&entry["kind"], &entry["detail"]) == (&json!("too_many"), &json!(left_out))
-                && entry["from"] == "Bob (human)"
-                && entry["again"] == 36
-        })
-    })
-    .await;
+    let aside = Says {
+        mentions: &[],
+        ..from_bob("An aside.")
+    };
+    scene.org.say(ROOM, aside);
+    let hers = Says {
+        person: "usr-alice",
+        ..from_bob("@agent-alice and mine?")
+    };
+    let last = scene.org.say(ROOM, hers);
+    scene.waiting(60).await;
     go.send(()).unwrap();
-    // The one under way, and the last three of his: the newest of all is among them.
-    scene.answered(4).await;
-    scene.stays_at(4).await;
+    let said = scene.answered(2).await;
+    assert_eq!(said["reply_to"], last["id"]);
+    scene.stays_at(2).await;
+
     let read = scene.read();
-    assert_eq!(read.len(), 4);
-    assert!(read[3].asked.contains(
-        "The message you answer:\n\n[Room: shared | Bob (human)]\n> @agent-alice question 40?"
-    ));
+    assert_eq!(read.len(), 2);
+    let asked = &read[1].asked;
+    for at in 1..=59 {
+        let question =
+            format!("[Room: shared | Bob (human) | to you]\n> @agent-alice question {at}?");
+        assert_eq!(asked.matches(&question).count(), 1, "{at}: {asked}");
+    }
     assert!(
-        read[3].asked.contains("question 30?"),
-        "it is shown what gave way"
+        asked.contains("[Room: shared | Alice (human) | to you]\n> @agent-alice and mine?")
+            && asked.contains("[Room: shared | Bob (human)]\n> An aside.")
+            && asked.contains("(60 of these messages)"),
+        "{asked}"
     );
+    // What was answered already stands there without that mark, and its answer after it.
+    let before = asked.find("[Room: shared | Bob (human)]\n> @agent-alice question 0?");
+    let answer = asked.find("> Answer 1.");
+    assert!(before.is_some() && before < answer, "{asked}");
+    // One entry for everything one person asked: a flood does not wash the rest out of the record.
+    let answered = scene.written_down("answered").await;
+    let whom = |of: &str| {
+        answered
+            .iter()
+            .filter(|(from, ..)| from == of)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(whom("Bob (human)").len(), 2, "{answered:?}");
+    assert_eq!(whom("Bob (human)")[1].2, 58, "{answered:?}");
+    assert_eq!(whom("Alice (human)").len(), 1, "{answered:?}");
+}
+
+/// What comes up in a turn that answers several is asked of the owner once, with everybody named who
+/// asked: nobody knows whose words led to it.
+#[tokio::test]
+async fn what_comes_up_among_several_questions_names_everybody_who_asked() {
+    let scene = Scene::new("rooms-several").await;
+    let go = waits_first(&scene);
+    scene.bob("@agent-alice one?");
+    until("the model to be asked", async || !scene.read().is_empty()).await;
+    scene.bob("@agent-alice run `make release`.");
+    scene.bob("@agent-alice today, please.");
+    let hers = Says {
+        person: "usr-alice",
+        ..from_bob("@agent-alice what is new?")
+    };
+    let last = scene.org.say(ROOM, hers);
+    scene.waiting(3).await;
+    scene.answers(|_, before| match before {
+        0 => wants("run_shell", "make release", "", ""),
+        _ => says("I cannot do that from here."),
+    });
+    go.send(()).unwrap();
+    scene.answered(2).await;
+
+    let cards = scene.cards();
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    let (card, asked) = (&cards[0], &cards[0]["decision"]);
+    assert_eq!(asked["said"]["key"], "org.ask.after_messages");
+    assert_eq!(asked["said"]["params"]["people"], json!(["Bob", "Alice"]));
+    assert_eq!(
+        card["title"],
+        "agent-alice was asked for something in shared"
+    );
+    assert_eq!(
+        asked["question"],
+        "Have agent-alice do this?\n\n> run_shell\n> make release"
+    );
+    let context = asked["context"].as_str().unwrap();
+    let from = "It came up when agent-alice read what Bob and Alice wrote in “shared” in \
+                Organization alpha. Nothing has been done";
+    assert!(context.starts_with(from), "{context}");
+    // It stands for the last of them, and the record has both.
+    assert_eq!(card["payload"]["org_room"]["message_id"], last["id"]);
+    let asked_owner = scene.written_down("asked_owner").await;
+    assert_eq!(asked_owner.len(), 1, "{asked_owner:?}");
+    assert_eq!(asked_owner[0].0, "Bob (human), Alice (human)");
+}
+
+/// The owner says how many turns their agents have in a room in an hour. What is asked beyond that
+/// waits, and the owner themselves waits for no hour.
+#[tokio::test]
+async fn a_room_has_as_many_answers_in_an_hour_as_its_owner_wants() {
+    let scene = Scene::new("rooms-an-hour").await;
+    scene.answers(|_, before| says(&format!("Answer {}.", before + 1)));
+    let (status, set) = scene.sets_a_limit("", json!(1)).await;
+    assert_eq!((status, &set["answers_an_hour"]), (200, &json!(1)), "{set}");
+    scene.bob("@agent-alice one?");
+    scene.answered(1).await;
+    scene.bob("@agent-alice two?");
+    scene.bob("@agent-alice three?");
+    scene.waiting(2).await;
+    scene.stays_at(1).await;
+    assert_eq!(scene.seat().await["answering"], false);
+    let reached = scene.written_down("too_many").await;
+    assert_eq!(reached.len(), 1, "{reached:?}");
+    assert_eq!(reached[0].2, 0, "it is told once for one wait: {reached:?}");
+
+    // Her own question does not wait, and what waits is answered with it.
+    let hers = Says {
+        person: "usr-alice",
+        ..from_bob("@agent-alice four?")
+    };
+    let hers = scene.org.say(ROOM, hers);
+    let said = scene.answered(2).await;
+    assert_eq!(said["reply_to"], hers["id"]);
+    let asked = scene.read().pop().unwrap().asked;
+    for words in ["two?", "three?", "four?"] {
+        let question = format!("| to you]\n> @agent-alice {words}");
+        assert!(asked.contains(&question), "{asked}");
+    }
+
+    // It is not counted either: the hour is as full as it was, until there is no limit any more.
+    scene.bob("@agent-alice five?");
+    scene.waiting(1).await;
+    scene.stays_at(2).await;
+    let (status, set) = scene.sets_a_limit("", Value::Null).await;
+    assert_eq!(
+        (status, &set["answers_an_hour"]),
+        (200, &Value::Null),
+        "{set}"
+    );
+    scene.answered(3).await;
+    assert_eq!(scene.seat().await["waiting"], 0);
+}
+
+/// An agent may have fewer turns than its owner allows it. More are the owner's to give.
+#[tokio::test]
+async fn an_agent_sets_a_limit_and_lifts_none() {
+    let scene = Scene::new("rooms-limits").await;
+    let limit = async || {
+        let rooms = scene
+            .host
+            .asks(Method::GET, "/orgs/org-alpha/rooms", Value::Null)
+            .await;
+        let rooms = done(rooms)["rooms"].as_array().unwrap().clone();
+        let room = rooms.into_iter().find(|room| room["room_id"] == ROOM);
+        room.unwrap()["answers_an_hour"].clone()
+    };
+    assert_eq!(limit().await, Value::Null);
+    for (an_hour, expected) in [
+        (json!(5), 200),
+        (json!(3), 200),
+        (json!(4), 403),
+        (json!(0), 403),
+    ] {
+        let (status, said) = scene.sets_a_limit(HERS, an_hour.clone()).await;
+        assert_eq!(status, expected, "{an_hour}: {said}");
+        if status == 403 {
+            assert_eq!(said["error"], "owners_limit");
+        }
+    }
+    assert_eq!(limit().await, 3);
+    for wrong in [
+        json!(-1),
+        json!("many"),
+        json!(1.5),
+        json!(5_000_000_000_u64),
+    ] {
+        let (status, said) = scene.sets_a_limit("", wrong.clone()).await;
+        assert_eq!(
+            (status, &said["error"]),
+            (400, &json!("invalid_limit")),
+            "{wrong}"
+        );
+    }
+    assert_eq!(limit().await, 3, "what is not understood changes nothing");
+    assert_eq!(scene.sets_a_limit("", json!(9)).await.0, 200);
+    assert_eq!(limit().await, 9);
+    let line = ["limit", "--an-hour", "none"];
+    let refused = scene.org_room(HERS, &line).await;
+    assert!(
+        refused.exit != 0 && refused.err.contains("owners_limit"),
+        "{refused:?}"
+    );
+    assert_eq!(scene.sets_a_limit("", json!(0)).await.0, 200);
+    assert_eq!(limit().await, Value::Null);
+}
+
+/// This computer stopped while a question waited. It is answered once it runs again, and what was
+/// answered before is not answered twice.
+#[tokio::test]
+async fn what_waits_is_answered_after_a_stop_too() {
+    let scene = Scene::new("rooms-again").await;
+    let _held = waits_first(&scene);
+    scene.bob("@agent-alice one?");
+    until("the model to be asked", async || !scene.read().is_empty()).await;
+    scene.bob("@agent-alice two?");
+    scene.waiting(1).await;
+    let key = format!(
+        "org-alpha/{ROOM}/{}",
+        scene.seat().await["agent_id"].as_str().unwrap()
+    );
+    // As it is when the program ends: what it did is gone, and what it wrote down is there.
+    let rooms = scene.host.app.org.rooms();
+    assert!(rooms.turns.halt(&key));
+    scene.answers(|_, before| says(&format!("Later {}.", before + 1)));
+    stream::look_again(&scene.host.app, "org-alpha", ROOM);
+    let said = scene.answered(1).await;
+    assert_eq!(said["body"], "Later 1.");
+    let asked = scene.read().remove(0).asked;
+    for words in ["one?", "two?"] {
+        let question = format!("| to you]\n> @agent-alice {words}");
+        assert!(asked.contains(&question), "{asked}");
+    }
+    stream::look_again(&scene.host.app, "org-alpha", ROOM);
+    scene.stays_at(1).await;
 }
 
 #[tokio::test]

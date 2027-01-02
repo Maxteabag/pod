@@ -284,6 +284,15 @@ fn a_room_is_read_written_to_and_halted() {
         }),
     );
     assert!(asks(&line("send", &[])).unwrap_err().contains("--text"));
+    for (said, an_hour) in [("10", json!(10)), ("none", Value::Null)] {
+        post(
+            &line("limit", &["--an-hour", said]),
+            &format!("{room}/limit"),
+            json!({ "an_hour": an_hour }),
+        );
+    }
+    assert!(asks(&line("limit", &[])).is_err());
+    assert!(asks(&line("limit", &["--an-hour", "often"])).is_err());
     for verb in ["stop", "resume"] {
         post(&line(verb, &[]), &format!("{room}/{verb}"), json!({}));
         let here = json!({ "here": true });

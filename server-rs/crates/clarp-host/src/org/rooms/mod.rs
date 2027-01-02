@@ -14,6 +14,7 @@ mod chats;
 mod ended;
 mod files;
 mod history;
+mod limit;
 pub(super) mod mind;
 mod places;
 mod post;
@@ -61,6 +62,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[
     sit::KEPT,
     ended::KEPT,
     places::KEPT,
+    limit::KEPT,
 ];
 
 /// An agent's place in a room, with what it remembers of it.
@@ -333,6 +335,7 @@ pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
     ended::forget(app, |ended| ended.org_id == org_id).await?;
     unseat(app, Goes::Away, |seat| seat.org_id == org_id).await?;
     places::forget(app, org_id).await?;
+    limit::forget(app, org_id).await?;
     follow::left(app, org_id).await?;
     audit::forget(app, org_id).await?;
     Ok(())

@@ -18,7 +18,7 @@ use super::routes::{about, shown};
 use super::say::Saying;
 use super::sit::{self, Terms, Wish, may_sit, sit};
 use super::two::{self, History, listed};
-use super::{Seat, no_such_room, seat_in, told_to, valid_room_id};
+use super::{Seat, limit, no_such_room, seat_in, told_to, valid_room_id};
 use crate::agent::Unavailable;
 use crate::edge::{ApiError, App};
 use crate::fleet::AgentRecord;
@@ -116,6 +116,9 @@ async fn list(
     let seats = told_to(&app, &org_id, agent_id)
         .await
         .map_err(OrgRefusal::from)?;
+    let limits = limit::limits_in(&app, &org_id).await;
+    let limits = limits.map_err(OrgRefusal::from)?;
+    let limit = |chat: &Value| limits.get(chat["room_id"].as_str()?).copied();
     let mut rows = Vec::new();
     for chat in &chats {
         let here = seats.iter().filter(|seat| chat["room_id"] == seat.room_id);
@@ -123,11 +126,12 @@ async fn list(
         let own = here
             .iter()
             .find(|seat| Some(seat.agent_id.as_str()) == agent_id);
-        match (agent_id, own) {
-            (None, _) => rows.push(row(&app, chat, &here, 0)),
-            (Some(_), Some(seat)) => rows.push(row(&app, chat, &here, seat.reads_after())),
-            (Some(_), None) => {}
-        }
+        let after = match (agent_id, own) {
+            (None, _) => 0,
+            (Some(_), Some(seat)) => seat.reads_after(),
+            (Some(_), None) => continue,
+        };
+        rows.push(row(&app, (chat, limit(chat)), &here, after));
     }
     let mut waiting = waiting(&app, &org_id, agent_id).await?;
     for one in waiting.iter_mut().filter(|_| !hears_of_a_no) {
@@ -141,8 +145,9 @@ async fn list(
     Ok(Json(by_others(&asker, said)))
 }
 
-/// A chat, as somebody is told of it who reads it after this message.
-fn row(app: &App, chat: &Value, here: &[&Seat], after: u64) -> Value {
+/// A chat, as somebody is told of it who reads it after this message. `limit`: how many answers of
+/// agents here there are in it in an hour at most.
+fn row(app: &App, (chat, limit): (&Value, Option<u32>), here: &[&Seat], after: u64) -> Value {
     let with = &chat["peer"];
     let last = chat["last_message"]["seq"]
         .as_u64()
@@ -164,6 +169,7 @@ fn row(app: &App, chat: &Value, here: &[&Seat], after: u64) -> Value {
         },
         "stopped": chat["stopped"] == true,
         "max_hops": chat["max_hops"],
+        "answers_an_hour": limit,
         "last_seq": last,
         "last_activity_ms": last.map(|_| &chat["last_activity_ms"]),
         "agents": agents.collect::<Vec<_>>(),

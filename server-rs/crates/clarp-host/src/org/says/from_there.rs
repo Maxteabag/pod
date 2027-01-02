@@ -14,9 +14,10 @@ use super::{an_artifact, an_org, both, name};
 
 /// What a turn read, in which something came up that only the owner can allow.
 pub(crate) enum Came<'a> {
-    /// A message. `room`: what the place is called; a chat between two by the other one of them.
-    Message {
-        message: &'a RoomMessage,
+    /// Messages, one of each person or agent that wrote to it. `room`: what the place is called; a
+    /// chat between two by the other one of them.
+    Messages {
+        of: Vec<&'a RoomMessage>,
         room: &'a str,
         between_two: bool,
     },
@@ -28,6 +29,9 @@ pub(crate) enum Came<'a> {
     /// What was said in a call.
     Call,
 }
+
+/// So many people are named on a card. Who is there beside them is counted.
+const NAMED_MOST: usize = 5;
 
 /// What such a card says of words that look like an attack.
 pub(crate) const LOOK_TWICE: &str =
@@ -61,6 +65,21 @@ pub(crate) fn somebody(person: &str, agent: Option<&str>, from: Outside) -> Said
     }
 }
 
+/// What a card says of what came up, before what is wanted and after it.
+struct About {
+    key: &'static str,
+    title: Said,
+    question: Said,
+    from: Said,
+}
+
+/// A place in an organization where something was written.
+struct Where<'a> {
+    room: &'a str,
+    between_two: bool,
+    org: &'a Said,
+}
+
 /// Something came up in a turn of `agent`'s, whose owner belongs to `org`. `wanted` is what, quoted
 /// ([`clarp_org::quoted`]); `suspect` is that the words behind it look like an attack.
 pub(crate) fn came_up(
@@ -72,90 +91,38 @@ pub(crate) fn came_up(
 ) -> CardSaid {
     let (agent, there) = (plain_name(agent), an_org(org));
     let mut params = json!({ "agent": agent, "org": name(org) });
-    let (key, title, question, from) = match came {
-        Came::Message {
-            message,
+    let about = match came {
+        Came::Messages {
+            of,
             room,
             between_two,
         } => {
-            let from = Outside::of_room(&message.trust_tier);
-            let agents = message.from_agent.as_deref();
-            let writer = somebody(&message.from_display_name, agents, from);
             let room = plain_name(room);
-            params["person"] = json!(plain_name(&message.from_display_name));
             params["room"] = json!(room);
-            let title = Said::new(
-                format!("{} asks {agent} for something", writer.en),
-                format!("{} ber {agent} om noe", writer.nb),
-            );
-            let (title, from) = match between_two {
-                true => (
-                    title,
-                    Said::new(
-                        format!("It was asked for in your chat with {room}."),
-                        format!("Det ble spurt om i chatten din med {room}."),
-                    ),
-                ),
-                false => (
-                    both(&title, |title, nb| match nb {
-                        true => format!("{title} i {room}"),
-                        false => format!("{title} in {room}"),
-                    }),
-                    Said::new(
-                        format!("It was asked for in “{room}” in {}.", there.en),
-                        format!("Det ble spurt om i «{room}» i {}.", there.nb),
-                    ),
-                ),
+            let place = Where {
+                room: &room,
+                between_two: *between_two,
+                org: &there,
             };
-            let question = Said::new(
-                format!("Have {agent} do this for {}?", writer.en),
-                format!("Skal {agent} gjøre dette for {}?", writer.nb),
-            );
-            ("org.ask.for_message", title, question, from)
+            let person = |one: &RoomMessage| plain_name(&one.from_display_name);
+            match of.as_slice() {
+                [message] => {
+                    params["person"] = json!(person(message));
+                    asked_by(&agent, &writer(message), &place)
+                }
+                several => {
+                    let people: Vec<String> = several.iter().map(|one| person(one)).collect();
+                    params["people"] = json!(people);
+                    let writers: Vec<Said> = several.iter().map(|one| writer(one)).collect();
+                    asked_by_several(&agent, &everybody(&writers), &place)
+                }
+            }
         }
         Came::Change { artifact, who } => {
-            let called = an_artifact(*artifact);
             params["artifact"] = json!(name(*artifact));
-            (
-                "org.ask.after_change",
-                Said::new(
-                    format!(
-                        "{agent} wants something done after a change of {}",
-                        called.en
-                    ),
-                    format!("{agent} vil gjøre noe etter en endring av {}", called.nb),
-                ),
-                this_by(&agent),
-                Said::new(
-                    format!(
-                        "It came up when {agent} read a change of {} in {}, by {}.",
-                        called.en, there.en, who.en
-                    ),
-                    format!(
-                        "Det kom opp da {agent} leste en endring av {} i {}, gjort av {}.",
-                        called.nb, there.nb, who.nb
-                    ),
-                ),
-            )
+            after_a_change(&agent, &an_artifact(*artifact), who, &there)
         }
-        Came::Call => (
-            "org.ask.after_call",
-            Said::new(
-                format!("{agent} wants something done after a call in {}", there.en),
-                format!("{agent} vil gjøre noe etter et anrop i {}", there.nb),
-            ),
-            this_by(&agent),
-            Said::new(
-                format!(
-                    "It came up when {agent} read what was said in a call in {}.",
-                    there.en
-                ),
-                format!(
-                    "Det kom opp da {agent} leste det som ble sagt i et anrop i {}.",
-                    there.nb
-                ),
-            ),
-        ),
+        Came::Call => after_a_call(&agent, &there),
     };
     let once = Said::new(
         format!(
@@ -173,13 +140,164 @@ pub(crate) fn came_up(
     };
     let (yes_label, no_label) = labels(("Allow once", "Tillat én gang"), ("No", "Nei"));
     CardSaid {
-        key: key.to_owned(),
+        key: about.key.to_owned(),
         params,
-        title,
-        question: both(&question, |question, _| format!("{question}\n\n{wanted}")),
-        context: joined(&[&from, &once, &twice], " "),
+        title: about.title,
+        question: both(&about.question, |question, _| {
+            format!("{question}\n\n{wanted}")
+        }),
+        context: joined(&[&about.from, &once, &twice], " "),
         yes_label,
         no_label,
+    }
+}
+
+/// Who wrote a message, as the owner reads of them.
+fn writer(message: &RoomMessage) -> Said {
+    let from = Outside::of_room(&message.trust_tier);
+    somebody(
+        &message.from_display_name,
+        message.from_agent.as_deref(),
+        from,
+    )
+}
+
+/// These, as a sentence has them one after the other. Of many it names the first and counts the rest.
+fn everybody(people: &[Said]) -> Said {
+    let mut all: Vec<Said> = people.iter().take(NAMED_MOST).cloned().collect();
+    match people.len().saturating_sub(NAMED_MOST) {
+        0 => {}
+        more => all.push(Said::new(format!("{more} more"), format!("{more} til"))),
+    }
+    let last = all.pop().unwrap_or_default();
+    let before = joined(&all.iter().collect::<Vec<_>>(), ", ");
+    match all.is_empty() {
+        true => last,
+        false => Said::new(
+            format!("{} and {}", before.en, last.en),
+            format!("{} og {}", before.nb, last.nb),
+        ),
+    }
+}
+
+/// Somebody wrote to it.
+fn asked_by(agent: &str, writer: &Said, place: &Where<'_>) -> About {
+    let (room, org) = (place.room, place.org);
+    let title = Said::new(
+        format!("{} asks {agent} for something", writer.en),
+        format!("{} ber {agent} om noe", writer.nb),
+    );
+    let (title, from) = match place.between_two {
+        true => (
+            title,
+            Said::new(
+                format!("It was asked for in your chat with {room}."),
+                format!("Det ble spurt om i chatten din med {room}."),
+            ),
+        ),
+        false => (
+            both(&title, |title, nb| match nb {
+                true => format!("{title} i {room}"),
+                false => format!("{title} in {room}"),
+            }),
+            Said::new(
+                format!("It was asked for in “{room}” in {}.", org.en),
+                format!("Det ble spurt om i «{room}» i {}.", org.nb),
+            ),
+        ),
+    };
+    About {
+        key: "org.ask.for_message",
+        title,
+        question: Said::new(
+            format!("Have {agent} do this for {}?", writer.en),
+            format!("Skal {agent} gjøre dette for {}?", writer.nb),
+        ),
+        from,
+    }
+}
+
+/// Several wrote to it, and it answers them together. Whose words led to this is not known.
+fn asked_by_several(agent: &str, writers: &Said, place: &Where<'_>) -> About {
+    let (room, org) = (place.room, place.org);
+    let (title, there) = match place.between_two {
+        true => {
+            let there = Said::new(
+                format!("in your chat with {room}"),
+                format!("i chatten din med {room}"),
+            );
+            (there.clone(), there)
+        }
+        false => (
+            Said::new(format!("in {room}"), format!("i {room}")),
+            Said::new(
+                format!("in “{room}” in {}", org.en),
+                format!("i «{room}» i {}", org.nb),
+            ),
+        ),
+    };
+    About {
+        key: "org.ask.after_messages",
+        title: Said::new(
+            format!("{agent} was asked for something {}", title.en),
+            format!("{agent} ble bedt om noe {}", title.nb),
+        ),
+        question: this_by(agent),
+        from: Said::new(
+            format!(
+                "It came up when {agent} read what {} wrote {}.",
+                writers.en, there.en
+            ),
+            format!(
+                "Det kom opp da {agent} leste det {} skrev {}.",
+                writers.nb, there.nb
+            ),
+        ),
+    }
+}
+
+fn after_a_change(agent: &str, artifact: &Said, who: &Said, org: &Said) -> About {
+    About {
+        key: "org.ask.after_change",
+        title: Said::new(
+            format!(
+                "{agent} wants something done after a change of {}",
+                artifact.en
+            ),
+            format!("{agent} vil gjøre noe etter en endring av {}", artifact.nb),
+        ),
+        question: this_by(agent),
+        from: Said::new(
+            format!(
+                "It came up when {agent} read a change of {} in {}, by {}.",
+                artifact.en, org.en, who.en
+            ),
+            format!(
+                "Det kom opp da {agent} leste en endring av {} i {}, gjort av {}.",
+                artifact.nb, org.nb, who.nb
+            ),
+        ),
+    }
+}
+
+fn after_a_call(agent: &str, org: &Said) -> About {
+    About {
+        key: "org.ask.after_call",
+        title: Said::new(
+            format!("{agent} wants something done after a call in {}", org.en),
+            format!("{agent} vil gjøre noe etter et anrop i {}", org.nb),
+        ),
+        question: this_by(agent),
+        from: Said::new(
+            format!(
+                "It came up when {agent} read what was said in a call in {}.",
+                org.en
+            ),
+            format!(
+                "Det kom opp da {agent} leste det som ble sagt i et anrop i {}.",
+                org.nb
+            ),
+        ),
     }
 }
 
@@ -209,8 +327,8 @@ mod tests {
     #[test]
     fn what_was_asked_for_in_a_chat_is_told_with_who_asked_and_where() {
         let message = message(None, "internal");
-        let of = |between_two: bool| Came::Message {
-            message: &message,
+        let of = |between_two: bool| Came::Messages {
+            of: vec![&message],
             room: if between_two { "Boris" } else { "Plans" },
             between_two,
         };
@@ -258,6 +376,45 @@ mod tests {
             "{}",
             card.context.nb
         );
+    }
+
+    #[test]
+    fn what_several_asked_for_is_told_with_all_who_may_have_led_to_it() {
+        let bob = message(None, "internal");
+        let scout = message(Some("Scout"), "internal");
+        let of = |of: Vec<&RoomMessage>, between_two: bool| {
+            let came = Came::Messages {
+                of,
+                room: if between_two { "Boris" } else { "Plans" },
+                between_two,
+            };
+            came_up("Otto", Some("Acme"), &came, "> run_shell", false)
+        };
+        let card = of(vec![&scout, &bob], false);
+        assert_eq!(card.key, "org.ask.after_messages");
+        assert_eq!(card.params["people"], json!(["Boris", "Boris"]));
+        assert_eq!(card.title.en, "Otto was asked for something in Plans");
+        assert_eq!(card.title.nb, "Otto ble bedt om noe i Plans");
+        assert_eq!(card.question.en, "Have Otto do this?\n\n> run_shell");
+        let from = "It came up when Otto read what Boris's agent “Scout” and Boris wrote in “Plans” in \
+                    Acme. Nothing has been done";
+        assert!(card.context.en.starts_with(from), "{}", card.context.en);
+        let from =
+            "Det kom opp da Otto leste det Boris' agent «Scout» og Boris skrev i «Plans» i Acme.";
+        assert!(card.context.nb.starts_with(from), "{}", card.context.nb);
+
+        let card = of(vec![&scout, &bob], true);
+        let title = "Otto was asked for something in your chat with Boris";
+        assert_eq!(card.title.en, title);
+        assert!(
+            card.context.nb.contains(" skrev i chatten din med Boris."),
+            "{}",
+            card.context.nb
+        );
+        // Of very many the first are named, and nobody is left out without a word.
+        let card = of(vec![&bob; 8], false);
+        let from = "read what Boris, Boris, Boris, Boris, Boris and 3 more wrote in";
+        assert!(card.context.en.contains(from), "{}", card.context.en);
     }
 
     #[test]
