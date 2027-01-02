@@ -334,6 +334,14 @@ fn exec_recovery_keeps_one_reply_per_native_final() {
     );
     assert_eq!(run(&one, stream), ["r-m1-item_1"]);
     let final_item = stream.lines().nth(3).unwrap();
+    let changed = final_item.replace("ready", "on its way");
+    assert_eq!(run(&one, &stream.replace(final_item, &changed)), both);
+    let tool = r#"{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"true","exit_code":0,"status":"completed"}}"#;
+    let after_tool = stream.replace(
+        final_item,
+        &format!("{tool}\n{}", final_item.replace("item_2", "item_3")),
+    );
+    assert_eq!(run(&one, &after_tool), ["r-m1-item_1", "r-m1-item_3"]);
     let three = stream.replace(
         final_item,
         &format!("{final_item}\n{}", final_item.replace("item_2", "item_3")),
@@ -433,4 +441,29 @@ fn exec_recovery_keeps_one_reply_per_native_final() {
         );
     }
     fs::remove_dir_all(sessions).unwrap();
+}
+
+#[test]
+fn unconfirmed_finals_log_once_per_reason_without_chat_data() {
+    // A fresh process gives each diagnostic its full lifetime. The replay
+    // encounters both missing completions and inconclusive matches repeatedly.
+    let replay = clarp_child::command(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "exec_recovery_keeps_one_reply_per_native_final",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    let log = String::from_utf8(replay.stderr).unwrap();
+    assert!(replay.status.success(), "{log}");
+    let mut lines: Vec<_> = log.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [
+            "codexFinalUnconfirmed keeping both replies without a matching rollout completion",
+            "codexFinalUnconfirmed rollout completion found, duplicate unconfirmed, keeping both replies",
+        ]
+    );
 }
