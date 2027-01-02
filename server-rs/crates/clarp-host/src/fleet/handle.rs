@@ -77,6 +77,11 @@ impl FleetHandle {
         self.directory.borrow().clone()
     }
 
+    /// The fleet as it is from now on, for whoever waits for a change of it.
+    pub(crate) fn followed(&self) -> watch::Receiver<Arc<Directory>> {
+        (*self.directory).clone()
+    }
+
     /// Monotonic epoch bumped whenever the published `Directory` changes.
     pub(crate) fn directory_epoch(&self) -> u64 {
         self.epochs.directory.load(Ordering::Acquire)

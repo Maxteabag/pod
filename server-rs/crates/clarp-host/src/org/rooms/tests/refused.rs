@@ -203,6 +203,40 @@ async fn a_request_that_was_taken_away_or_that_nobody_can_answer_ends_as_well() 
     }
 }
 
+/// One that is put away goes on with no answer, so nobody is asked for it any more.
+#[tokio::test]
+async fn one_that_is_put_away_waits_to_come_into_no_chat() {
+    let scene = between_two("refused-put-away").await;
+    let (org, host) = (&scene.org, &scene.host);
+    crate::library::put_away::start(&host.app);
+    scene.is_let_in(HERS).await;
+    let room = scene.asks_for_carol(json!({})).await;
+    let archives = async |archived: bool| {
+        let asked = json!({ "session": HERS, "archived": archived });
+        done(host.asks(Method::POST, "/agent-archive", asked).await);
+    };
+    archives(true).await;
+    until("its request to be taken back", async || {
+        org.waiting(&room).is_empty()
+    })
+    .await;
+    let line = "agent-alice no longer asks to come into the chat with Carol.";
+    until("its owner to read that", async || {
+        scene.notes(HERS).await.1 == [line]
+    })
+    .await;
+    // Taken back it sits where it sat, and was told nothing that would have had it work.
+    archives(false).await;
+    settled().await;
+    let chats = scene.chats("").await;
+    assert_eq!(
+        (&chats["waiting"], &chats["refused"]),
+        (&json!([]), &json!([]))
+    );
+    assert_eq!(scene.seated_in(CHAT).await, [HERS]);
+    assert_eq!(scene.notes(HERS).await, (0, vec![line.to_owned()]));
+}
+
 #[tokio::test]
 async fn a_no_is_found_however_this_computer_missed_it() {
     let scene = between_two("refused-unheard").await;

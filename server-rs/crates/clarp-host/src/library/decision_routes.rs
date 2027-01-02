@@ -46,7 +46,7 @@ pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
         }
     }
     Ask {
-        title: said(data, "title", "Decision"),
+        title: said(data, "title", decisions::UNTITLED),
         question: json!(said(data, "question", "")),
         context: json!(said(data, "context", "")),
         yes_label: json!(said(data, "yes_label", "Yes")),

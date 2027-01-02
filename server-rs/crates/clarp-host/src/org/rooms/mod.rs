@@ -355,6 +355,29 @@ pub(crate) async fn deleted(app: &App, agent_id: &str) -> Result<(), Unavailable
     leaves(app, agent_id, |_| true).await
 }
 
+/// These agents were put away, each at its time. What they had asked to come into by then they ask
+/// for no more, and their owner reads that in their chats. Where they sit they sit on, and hear
+/// that again once they are taken back.
+pub(crate) async fn put_away(app: &App, since: &HashMap<String, i64>) -> Result<(), Unavailable> {
+    let by_then = |wish: &sit::Wish| {
+        let since = since.get(&wish.agent_id);
+        since.is_some_and(|since| wish.asked_at_ms <= *since)
+    };
+    let asked = sit::stop_asking(app, by_then).await?;
+    let app = app.clone();
+    // Nobody waits for their servers to hear of it.
+    tokio::spawn(async move {
+        let orgs: BTreeSet<&String> = asked.iter().map(|wish| &wish.org_id).collect();
+        for org in orgs.into_iter().filter_map(|org_id| app.org.reach(org_id)) {
+            sit::let_in_meanwhile(&app, &org, None);
+        }
+        for wish in &asked {
+            ended::put_away(&app, wish).await;
+        }
+    });
+    Ok(())
+}
+
 /// Takes an agent out of the rooms of these organizations. Nobody waits for their servers to hear
 /// of it.
 async fn leaves(app: &App, agent_id: &str, of: impl Fn(&str) -> bool) -> Result<(), Unavailable> {

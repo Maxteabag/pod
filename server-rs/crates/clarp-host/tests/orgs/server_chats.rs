@@ -231,16 +231,23 @@ impl State {
     }
 
     /// Sends an agent away, or one that asked to come in, as either of the two may, and the Host
-    /// that it is of. A Host may do neither before one of its agents sits there.
+    /// that it is of. An older server lets a Host do neither before one of its agents sits there.
     pub(super) fn sent_away(
         &mut self,
         by: By<'_>,
         room_id: &str,
         seat_id: &str,
     ) -> Result<(), Refused> {
-        self.since(by, room_id)?;
         let host = self.host_ids.get(by.person);
         let is_it = |seat: &Seat| seat.id == seat_id && (!by.host || Some(&seat.host) == host);
+        let is_here = [&self.seats, &self.asked]
+            .into_iter()
+            .filter_map(|all| all.get(room_id))
+            .flatten()
+            .any(is_it);
+        if !by.host || self.before_answers || !is_here {
+            self.since(by, room_id)?;
+        }
         let places = [&mut self.seats, &mut self.asked];
         let places = places.into_iter().filter_map(|all| all.get_mut(room_id));
         let gone = places.flat_map(|all| all.extract_if(.., |it| is_it(it)).collect::<Vec<_>>());

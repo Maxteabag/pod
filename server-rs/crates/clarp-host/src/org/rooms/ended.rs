@@ -17,10 +17,10 @@ use super::two::History;
 use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::kept::{Key, Kind, fits};
-use crate::org::ask;
 use crate::org::members::Membership;
 use crate::org::routes::beside;
 use crate::org::server::OrgRefusal;
+use crate::org::{ask, says};
 
 /// The kind they are kept under: the last one of each agent for each chat.
 const ENDED: &str = "org-room-refused";
@@ -122,6 +122,24 @@ pub(super) async fn look(app: &App, org: &Arc<Membership>, wish: &Wish) -> Resul
         app.fleet.change_together(rows, vec![wish.gone()]).await?;
     }
     Ok(())
+}
+
+/// An agent was put away while it waited, and asks no more. Its owner reads that in its chat. The
+/// agent is told nothing, which would have it work again.
+pub(super) async fn put_away(app: &App, wish: &Wish) {
+    let person = match app.org.reach(&wish.org_id) {
+        Some(org) => called(&org, wish).await,
+        None => None,
+    };
+    let directory = app.fleet.directory();
+    let Some(agent) = directory.member_by_id(&wish.agent_id) else {
+        return;
+    };
+    let line = says::not_let_in(&wish.name, person.as_deref(), End::Gone);
+    let id = format!("put-away:{}", wish.seat_id);
+    if let Err(why) = agent.agent.note_line(id, line).await {
+        eprintln!("clarp-host: {}: {}", agent.record.session, why.0);
+    }
 }
 
 async fn is_it(app: &App, wish: &Wish) -> Result<bool, Unavailable> {

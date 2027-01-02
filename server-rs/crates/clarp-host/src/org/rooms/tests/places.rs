@@ -375,12 +375,26 @@ async fn a_place_that_was_left_while_the_server_was_away_is_given_back_later() {
     .await;
 }
 
-/// Before one of its agents sits in a chat, a computer can take back nothing that one asked for.
-/// The place that a yes to that makes is given back, and nobody has it meanwhile.
+/// What an agent asks for no more is taken back at once, although nobody from here sits in that
+/// chat.
+#[tokio::test]
+async fn nobody_is_asked_for_what_is_asked_for_no_more() {
+    let scene = between_two("places-taken-back").await;
+    let (status, said) = scene.opens(LATE, json!({ "room_id": CHAT })).await;
+    assert_eq!(status, 202, "{said}");
+    assert_eq!(scene.org.waiting(CHAT), [LATE]);
+    assert_eq!(scene.is_taken_out(LATE).await["stopped_asking"], true);
+    assert!(scene.org.waiting(CHAT).is_empty());
+}
+
+/// Before one of its agents sits in a chat, a computer can take back nothing that one asked for
+/// from an older server. The place that a yes to that makes is given back, and nobody has it
+/// meanwhile.
 #[tokio::test]
 async fn a_yes_to_what_is_asked_for_no_more_lets_nobody_in() {
     let scene = between_two("places-no-more").await;
     let org = &scene.org;
+    org.before_answers();
     org.say(CHAT, to(&[], "canary-before"));
     let asks = async |agent: &str| {
         let (status, said) = scene.opens(agent, json!({ "room_id": CHAT })).await;

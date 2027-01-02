@@ -1,4 +1,5 @@
-//! What the Host itself says to the owner about an organization, in both languages that it speaks.
+//! What the Host itself says to the owner, most of it about an organization, in both languages that
+//! it speaks.
 //!
 //! They read names in it, of people, agents, artifacts and organizations, and never an id or a
 //! command: those are for the agent, which is told apart. An app says it in its user's language: by
@@ -31,13 +32,16 @@ fn both(text: &Said, words: impl Fn(&str, bool) -> String) -> Said {
     Said::new(words(&text.en, false), words(&text.nb, true))
 }
 
+/// The same without the marks that the Host puts around what others wrote.
+fn unquoted(text: &str) -> String {
+    let is_mark = |ch: &char| matches!(ch, '“' | '”' | '„' | '«' | '»');
+    text.chars().filter(|ch| !is_mark(ch)).collect()
+}
+
 /// A name that others chose, where the Host's own words stand: marked as one, and not to be ended
 /// from inside.
 pub(crate) fn in_quotes(called: &str) -> Said {
-    let called: String = plain_name(called)
-        .chars()
-        .filter(|ch| !matches!(ch, '“' | '”' | '„' | '«' | '»'))
-        .collect();
+    let called = unquoted(&plain_name(called));
     Said::new(format!("“{called}”"), format!("«{called}»"))
 }
 
@@ -80,6 +84,32 @@ impl Line {
     /// As the apps are given it beside that.
     pub(crate) fn said(&self) -> Value {
         json!({ "key": self.key, "params": self.params, "text": self.text.json() })
+    }
+}
+
+/// What an agent still asked its owner when it was put away, by what each of its cards is called.
+pub(crate) fn asked_no_more(questions: &[Said]) -> Line {
+    let whole = |text: &str| {
+        let text = unquoted(text);
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let called = |question: &Said| Said::new(whole(&question.en), whole(&question.nb));
+    let questions: Vec<Said> = questions.iter().map(called).collect();
+    let marked =
+        |question: &Said| Said::new(format!("“{}”", question.en), format!("«{}»", question.nb));
+    let marked: Vec<Said> = questions.iter().map(marked).collect();
+    let all = asked::joined(&marked.iter().collect::<Vec<_>>(), ", ");
+    let asked: Vec<&str> = questions
+        .iter()
+        .map(|question| question.en.as_str())
+        .collect();
+    Line {
+        key: "agent.asked_no_more",
+        params: json!({ "questions": asked }),
+        text: Said::new(
+            format!("Withdrawn when this agent was archived: {}", all.en),
+            format!("Trukket tilbake da agenten ble arkivert: {}", all.nb),
+        ),
     }
 }
 

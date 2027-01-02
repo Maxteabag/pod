@@ -198,6 +198,9 @@ impl Default for Ask {
     }
 }
 
+/// What a request is titled that its agent gave no title.
+pub const UNTITLED: &str = "Decision";
+
 const QUESTION_MOST: usize = 4_000;
 const CONTEXT_MOST: usize = 16_000;
 const LABEL_MOST: usize = 80;

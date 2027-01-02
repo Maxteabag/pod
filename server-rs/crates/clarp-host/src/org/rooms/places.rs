@@ -252,8 +252,8 @@ pub(super) async fn give_back(
             // It has no such place any more.
             Err(why) if why.status == 404 => {}
             Err(why) if why.passing() => return Err(why),
-            // A computer enters a chat with an agent that sits there. Until one does it can take
-            // back nothing that was only asked for.
+            // An older server takes back nothing that was only asked for from a computer that has
+            // no agent in that chat.
             Err(why) if why.code == "room_forbidden" => continue,
             Err(why) => {
                 eprintln!("clarp-host: an agent left the chat {id}, which has it still: {why}");

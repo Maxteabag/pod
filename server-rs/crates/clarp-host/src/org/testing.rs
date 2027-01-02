@@ -150,6 +150,11 @@ impl Host {
         (app, unopened)
     }
 
+    /// Time goes by for this Host.
+    pub(crate) fn passes(&self, ms: i64) {
+        self.place.clock.advance_ms(ms);
+    }
+
     /// Sets this Host's clock to the time it is. It stands still in between.
     pub(crate) fn sets_its_clock(&self) {
         let clock = &self.place.clock;

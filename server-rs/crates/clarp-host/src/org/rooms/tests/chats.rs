@@ -1,7 +1,7 @@
 //! An agent that wants to write to somebody: it asks to come into the chat of its owner with them,
 //! its owner says so in an app of theirs, and it writes there as itself.
 
-use super::two::{CHAT, LATE, OUTSIDE, between_two, named, to};
+use super::two::{CHAT, LATE, OUTSIDE, between_two, between_two_where, named, to};
 use super::*;
 
 pub(super) const CHATS: &str = "/orgs/org-alpha/dms";
@@ -243,18 +243,30 @@ async fn a_request_ends_by_taking_it_back() {
         ),
         expected
     );
+    assert!(org.waiting(&room).is_empty());
     // Nobody said no to it.
     let chats = scene.chats("").await;
     assert_eq!(
         (&chats["waiting"], &chats["refused"]),
         (&json!([]), &json!([]))
     );
+}
 
-    // A yes to what is not asked for any more seats nobody, and neither does one for an agent that
-    // works for the organization no more.
+/// A yes to what is not asked for any more seats nobody, and neither does one for an agent that
+/// works for the organization no more. An older server has both requests still.
+#[tokio::test]
+async fn a_yes_that_comes_too_late_seats_nobody() {
+    let scene = between_two_where("chats-late", OrgServer::before_answers).await;
+    let org = &scene.org;
     let room = scene.asks_for_carol(json!({})).await;
+    let path = format!("/orgs/org-alpha/rooms/{room}/leave");
     done(scene.by(HERS, Method::POST, &path, json!({})).await);
+    assert_eq!(org.waiting(&room), [HERS]);
     org.answers(&room, HERS, true);
+    until("its place to be given back", async || {
+        org.sitting(&room).is_empty()
+    })
+    .await;
     let late = scene.opens(LATE, json!({ "user_id": "usr-carol" })).await;
     assert_eq!(late.0, 202, "{}", late.1);
     let moved = scene

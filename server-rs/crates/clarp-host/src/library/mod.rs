@@ -71,6 +71,7 @@ pub(crate) mod native_ui;
 mod pages;
 pub(crate) mod playback;
 mod port;
+pub mod put_away;
 pub(crate) mod sides;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

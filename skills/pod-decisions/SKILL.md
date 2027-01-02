@@ -247,6 +247,8 @@ Updates is only useful if every card in it still matters. You own your cards:
 - A chat message from the user does not close your open requests. If it
   plainly answers one, withdraw that card yourself; unrelated cards stay
   open until answered, dismissed, withdrawn or expired.
+- Archiving an agent withdraws its open cards (contract 383), and restoring it does not
+  bring them back. If you were away and still need an answer, ask again.
 - Short-lived prompts ("approve within 3 minutes", "pick 67 in the app") get
   an `--expires-at` matching the window, so they disappear on their own.
 - Do not file CI results as attention. If a failing workflow blocks your work,
