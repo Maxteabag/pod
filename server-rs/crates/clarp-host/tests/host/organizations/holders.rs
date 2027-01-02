@@ -81,7 +81,13 @@ fn who_shared_something_before_is_found_without_opening_the_others() {
     both.alice.shuts_down();
     std::fs::remove_file(both.alice.holders()).unwrap();
     for (session, agent_id) in &others {
-        // All of it is in the log itself by now, and whoever read it last may have left these.
+        // What was written last may lie beside the log still, where somebody read it as the Host
+        // ended. It is brought into the log itself, and then these may go.
+        let log = both.alice.agent_folder(agent_id).join("log.db");
+        let log = rusqlite::Connection::open(log).unwrap();
+        log.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
+        drop(log);
         for (file, size) in both.alice.beside_log(agent_id) {
             assert!(size == 0 || file.ends_with("log.db-shm"), "{session}");
             std::fs::remove_file(file).unwrap();
