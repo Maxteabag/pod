@@ -106,6 +106,38 @@ fn a_change_is_found_by_the_request_that_began_it_and_runs_once() {
     assert!(book.len() <= KEPT + 1);
 }
 
+#[tokio::test]
+async fn a_request_asked_again_is_answered_from_no_record_the_fleet_did_not_confirm() {
+    let place = crate::unkept::at_the_port::place("transit-unanswered");
+    let app = place.app().await;
+    let mut closed = app.clone();
+    closed.fleet = app.fleet.closed();
+    // Its model was changed for this request before the Host started again, and once more since.
+    let record = AgentRecord {
+        agent_id: "agent-oak".into(),
+        session: "oak-1a2b".into(),
+        persona: "Oak".into(),
+        backend: "claude".into(),
+        model: "chosen-since".into(),
+        tuned_by: Some(row_of("agent-oak", "request-1")),
+        cwd: std::env::temp_dir().to_str().unwrap().into(),
+        ..AgentRecord::default()
+    };
+    place.fleet.adopt(record).await.unwrap().unwrap();
+    let asked = json!({
+        "session": "oak-1a2b", "backend": "claude", "model": "asked-for", "request_id": "request-1",
+    });
+    let asked = asked.as_object().unwrap();
+
+    let refused = start(&closed, asked).await.unwrap_err().answered();
+    assert_eq!(refused.0, 503, "{}", refused.1);
+
+    // The same request can be asked again, and is then answered as done.
+    let again = start(&app, asked).await.map_err(|why| why.answered());
+    let state = state_of(&again.unwrap()).unwrap();
+    assert_eq!(state["phase"], "done");
+}
+
 #[test]
 fn failed_destination_validation_undoes_written_session_and_keeps_source_usable() {
     // Issue #938: if validation of the prepared Claude destination fails, the Host removes
