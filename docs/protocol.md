@@ -6831,7 +6831,9 @@ Controls without a target stay in effect until the app acknowledges that
 command or its normal one-day lifetime ends. A new pairing made by the user can register the same installation again.
 Its open commands move with it and still need their receipts. An app paired
 by an agent can report state, fetch commands and send receipts for its own
-installation. It cannot take over another installation or speak for the user.
+installation. Pairing through an agent alone does not mark ordinary messages
+and card answers as app commands. Operations requiring the user's own
+pairing keep that requirement.
 
 A matching composer draft in the same chat keeps its attribution. A pointer,
 shortcut or other control that finishes before an old client submits its
@@ -6841,9 +6843,10 @@ sharing. Those actions go to an owner confirmation card.
 
 The app that owns a call keeps sending its speech while it is under
 control. The command still disqualifies those words as proof of consent.
-A simulator can replace another simulator registration, including after
-revocation. A registration that belonged to the user stays protected after
-revocation. The Host delivers a live command only on the registered app’s
+An agent can pair the same installation again after the old pairing has
+been revoked. While the previous user pairing remains valid, an agent
+cannot replace it. User commands carrying connection or invitation details
+wait for a user pairing. The Host delivers a live command only on the registered app’s
 authenticated connection. Command inspection omits pairing codes and tokens.
 
 Combining or expanding an agent’s draft in the same chat keeps the resulting

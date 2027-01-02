@@ -96,14 +96,32 @@ pub(super) async fn move_app(app: &App, device: &str, key: String, state: Row) -
     index.commit(app, vec![state]).await
 }
 
+fn private_fields(action: &str) -> &'static [&'static str] {
+    match action {
+        "org.join" => &["link", "code"],
+        name if name.starts_with("host.") => &["token", "pairing_code"],
+        _ => &[],
+    }
+}
+
+// The receiving device gets the original until it sends a receipt. The
+// persisted terminal row, inspection and any waiter use the same view.
+// A device can run ordinary commands without receiving credentials
+// entrusted by the user to an earlier pairing.
+fn waits_for_owner(device: &Device, from_user: bool, action: &str) -> bool {
+    !private_fields(action).is_empty() && (!device.reported || from_user && device.paired_by_agent)
+}
+
 fn public(mut command: Value) -> Value {
-    if command["action"]
-        .as_str()
-        .is_some_and(|s| s.starts_with("host."))
-        && let Some(params) = command["params"].as_object_mut()
-    {
-        params.remove("token");
-        params.remove("pairing_code");
+    let keys = private_fields(command["action"].as_str().unwrap_or_default());
+    if !keys.is_empty() {
+        for field in ["params", "result"] {
+            if let Some(fields) = command.get_mut(field).and_then(Value::as_object_mut) {
+                for &key in keys {
+                    fields.remove(key);
+                }
+            }
+        }
     }
     command
 }
@@ -198,10 +216,18 @@ pub(super) async fn receipt(
         if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
             return Err(bad("invalid_device_state"));
         }
-        let bound = entry
-            .sign_in
-            .clone()
-            .or(device(&app, &entry.device).await?.sign_in);
+        let registration = device(&app, &entry.device).await?;
+        if waits_for_owner(
+            &registration,
+            entry.source.is_none(),
+            cmd["action"].as_str().unwrap_or_default(),
+        ) {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "This command is waiting for the user's pairing.",
+            ));
+        }
+        let bound = entry.sign_in.clone().or(registration.sign_in);
         if sign_in.is_none() || bound.is_some() && bound != sign_in {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
@@ -240,6 +266,7 @@ pub(super) async fn receipt(
             cmd[k] = body[k].clone();
         }
         cmd["applied_at_ms"] = json!(app.clock.now_ms());
+        let cmd = public(cmd);
         rows.push(row(COMMANDS, &id, &cmd)?);
         index.commit(&app, rows).await?;
         if let Some(tx) = waiters.remove(&id) {
@@ -315,8 +342,9 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             "params":params,"actor":request.actor,"created_at_ms":now,"status":"pending",
             "result":null,"error":null,"applied_at_ms":null});
         let registration = super::device(&app, device).await?;
+        let hold = waits_for_owner(&registration, request.source.is_none(), &request.action);
         let sign_in = registration.sign_in;
-        let connection = matches!(request.action.as_str(), "host.add" | "host.edit");
+        let connection = !private_fields(&request.action).is_empty();
         // Before an upgraded app reports its key, ordinary owner actions
         // keep the old live path. Credentials wait for authenticated fetch.
         let legacy = request.source.is_none() && sign_in.is_none() && !connection;
@@ -333,9 +361,9 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             _ if draft => active_chat(&app, &target["state"]),
             _ => None,
         };
-        let recipient = sign_in.clone().filter(|_| {
-            (request.source.is_none() || delivered) && (!connection || registration.reported)
-        });
+        let recipient = sign_in
+            .clone()
+            .filter(|_| (request.source.is_none() || delivered) && !hold);
         index.0.push(Entry {
             id: id.clone(),
             device: device.into(),
@@ -440,7 +468,11 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
         .filter(|e| e.pending && e.device == device_id)
     {
         let cmd = record(app, &e.id).await?;
-        if !device.reported && matches!(cmd["action"].as_str(), Some("host.add" | "host.edit")) {
+        if waits_for_owner(
+            &device,
+            e.source.is_none(),
+            cmd["action"].as_str().unwrap_or_default(),
+        ) {
             continue;
         }
         if e.source.is_some() {
@@ -491,15 +523,15 @@ pub(super) async fn controls(app: &App, key: &str, path: &str) -> Result<attribu
             continue;
         }
         let cmd = record(app, &entry.id).await?;
-        if entry.narrowed && entry.agent_id.is_none() {
-            if let Some(id) = cmd["params"]["id"].as_str()
-                && path
-                    .strip_prefix("/decisions/")
-                    .and_then(|p| p.split('/').next())
-                    != Some(id)
-            {
-                continue;
-            }
+        if entry.narrowed
+            && entry.agent_id.is_none()
+            && let Some(id) = cmd["params"]["id"].as_str()
+            && path
+                .strip_prefix("/decisions/")
+                .and_then(|p| p.split('/').next())
+                != Some(id)
+        {
+            continue;
         }
         let chat = entry.narrowed.then(|| entry.agent_id.clone()).flatten();
         result.all |= chat.is_none();

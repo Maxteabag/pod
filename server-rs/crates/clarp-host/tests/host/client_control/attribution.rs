@@ -275,7 +275,7 @@ fn only_the_bound_app_gets_the_event_and_only_its_fetch_includes_connection_deta
 }
 
 #[test]
-fn re_pairing_a_simulator_works_without_acquiring_a_revoked_owner_registration() {
+fn an_agent_can_pair_a_phone_again_only_after_its_previous_owner_pairing_is_gone() {
     use super::super::agent_capabilities::scene;
     let place = Place::new("simulator-registrations");
     let at = scene(&place);
@@ -320,8 +320,22 @@ fn re_pairing_a_simulator_works_without_acquiring_a_revoked_owner_registration()
     assert_eq!(report(&b), 200);
     let (key, id) = pair(&at.host, "Phone", "full");
     assert_eq!(report(&key), 200);
-    assert_eq!(at.tool(&place, &["pod-admin", "pair", "revoke", &id]).0, 0);
     assert_eq!(report(&b), 403);
+    assert_eq!(at.tool(&place, &["pod-admin", "pair", "revoke", &id]).0, 0);
+    assert_eq!(report(&b), 200);
+    let cmd = dispatch(&at.host, &at.tools, "nav.open", &at.open);
+    let change=at.host.post(COMMANDS,json!({"target":APP,"action":"host.edit","params":{"host_id":"test","token":"fixture-only"}}));
+    let held = change["commands"][0]["command_id"].as_str().unwrap();
+    let (status, waiting) = at.host.ask_as(&b, "GET", PENDING, None);
+    assert_eq!(status, 200);
+    assert_eq!(waiting["commands"].as_array().unwrap().len(), 1);
+    assert_eq!(waiting["commands"][0]["command_id"], cmd);
+    assert_eq!(receipt(&at.host, &b, &cmd), 200);
+    assert_eq!(receipt(&at.host, &b, held), 403);
+    let (trusted, _) = pair(&at.host, "Phone again", "full");
+    assert_eq!(report(&trusted), 200);
+    let released = at.host.ask_as(&trusted, "GET", PENDING, None).1;
+    assert_eq!(released["commands"][0]["params"]["token"], "fixture-only");
 }
 
 #[test]
@@ -432,4 +446,72 @@ fn a_composer_receipt_names_the_chat_opened_immediately_before_it() {
         assert_eq!(from["origin"], "agent", "{from}");
         assert_eq!(from["sender_session"], at.open);
     }
+}
+
+#[test]
+fn only_the_receiving_app_gets_the_invitation_and_the_terminal_row_no_longer_needs_it() {
+    let place = Place::new("invite-command");
+    let host = place.start_with_token(OWNER);
+    let (key, _) = pair(&host, "Phone", "full");
+    let mut state = state(APP, "ios", "plain");
+    state["supported_actions"] = json!(["org.join"]);
+    assert_eq!(
+        host.ask_as(&key, "POST", "/client-control/state", Some(&state))
+            .0,
+        200
+    );
+    let fields = json!({"link":"https://host.example/join/sample-invite","code":"sample-code"});
+    let sent = host.post(
+        COMMANDS,
+        json!({"target":APP,"action":"org.join","params":fields}),
+    );
+    let id = sent["commands"][0]["command_id"].as_str().unwrap();
+    let (status, delivery) = host.ask_as(&key, "GET", PENDING, None);
+    assert_eq!(status, 200);
+    assert_eq!(delivery["commands"][0]["params"], fields);
+    let tool = clarp_host::tool_token(OWNER);
+    let ack = json!({"device_id":APP,"status":"applied","result":fields});
+    let (status, done) = host.ask_as(
+        &key,
+        "POST",
+        &format!("{COMMANDS}/{id}/receipt"),
+        Some(&ack),
+    );
+    assert_eq!(status, 200);
+    let absent = |answer: &Value| {
+        let message = answer.to_string();
+        assert!(!message.contains("sample-invite") && !message.contains("sample-code"));
+    };
+    absent(&sent);
+    absent(&done);
+    absent(
+        &host
+            .ask_as(&tool, "GET", &format!("{COMMANDS}/{id}"), None)
+            .1,
+    );
+    absent(&host.get("/client-control/history"));
+    host.kill();
+    absent(&kept_records(&place, "client-control-commands")[id]);
+}
+
+#[test]
+fn an_unacknowledged_prompt_after_a_wake_only_affects_its_own_chat() {
+    use super::super::agent_capabilities::scene;
+    let place = Place::new("app-chat-proof");
+    let at = scene(&place);
+    let host = &at.host;
+    let key = phone(host);
+    let other = host.new_agent("Birch");
+    let here = card(host, &at.open);
+    let there = card(host, &other);
+    let _id = dispatch(host, &at.tools, "agent.prompt", &at.open);
+    fetch_pending(host, &key);
+    fetch_pending(host, &key);
+    send_as_phone(host, &key, &at.open, "held", "One answer");
+    send_as_phone(host, &key, &other, "free", "Another answer");
+    let check = |path: &str, words: &str| {
+        at.ask("POST",path,&json!({"on_behalf_session":at.open,"expected_revision":1,"choice":"accepted","reason":words})).0
+    };
+    assert_eq!(check(&here, "One answer"), 403);
+    assert_eq!(check(&there, "Another answer"), 200);
 }

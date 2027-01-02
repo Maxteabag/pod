@@ -149,7 +149,11 @@ async fn state_row(
     };
     if paired_by_agent
         && previous.as_ref().is_some_and(|old| {
-            !old.paired_by_agent && old.sign_in.is_some() && old.sign_in != sign_in
+            !old.paired_by_agent
+                && old
+                    .sign_in
+                    .as_deref()
+                    .is_some_and(|id| id.is_empty() || crate::edge::paired_by_the_user(app, id))
         })
     {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "app identity changed"));

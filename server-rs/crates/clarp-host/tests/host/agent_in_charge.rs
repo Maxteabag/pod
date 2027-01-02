@@ -206,6 +206,23 @@ fn a_device_an_agent_pairs_says_which_agent_and_is_revoked_by_one() {
     let decision = card["artifact"]["decision"]["decision_id"]
         .as_str()
         .unwrap();
+    let (status, reason) = at.host.ask_as(
+        device,
+        "POST",
+        &format!("/decisions/{decision}/resolve"),
+        Some(&json!({"choice":"accepted","expected_revision":1})),
+    );
+    assert_eq!(status, 200, "{reason}");
+    assert_eq!(reason["artifact"]["decision"]["resolved_by"], "user");
+    let (status, next) = at.host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({"session":at.open,"question":"Another?"})),
+    );
+    assert_eq!(status, 201, "{next}");
+    let decision = next["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
     let message = json!({"session":at.open,"text":"Try it","client_msg_id":"from-sim"});
     assert_eq!(
         at.host.ask_as(device, "POST", "/send", Some(&message)).0,
@@ -215,7 +232,7 @@ fn a_device_an_agent_pairs_says_which_agent_and_is_revoked_by_one() {
         at.host
             .turns(&at.open)
             .iter()
-            .any(|r| r["id"] == "u-from-sim")
+            .any(|r| r["id"] == "u-from-sim" && r["origin"] == "user")
     });
     let yes = json!({"choice":"accepted","expected_revision":1,"on_behalf_session":at.open,"reason":"Try it"});
     assert_eq!(
