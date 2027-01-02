@@ -483,10 +483,9 @@ impl Work {
         let is_missing = |revision: &u64| !known.contains(revision);
         let listed = or_without(without, || source.pages(usize::MAX))?;
         let (rows, whole) = listed.unwrap_or_default();
-        let is_untold = |revision: &u64| is_missing(revision) && !rows.contains_key(revision);
         let untold = match whole {
             true => 0,
-            false => (1..=latest).filter(is_untold).count(),
+            false => incoming::untold(latest, &known, &rows),
         };
         if untold > 0 && !without {
             return Err(OrgRefusal::unreadable(there.server.base()));

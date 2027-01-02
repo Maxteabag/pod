@@ -3,7 +3,7 @@
 //! Others wrote it, on computers with other rules or none. It is shown as what it says it is where
 //! it is that, and as its words where it is not.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use clarp_kernel::artifacts::history::{Author, InOrg};
 use clarp_kernel::artifacts::reports::Page;
@@ -67,6 +67,14 @@ pub(super) fn pages(
         }
     }
     Ok((all, false))
+}
+
+/// How many revisions up to `latest` are neither known here nor in the list. A server names that
+/// number, so nothing counts up to it.
+pub(super) fn untold(latest: u64, known: &HashSet<u64>, listed: &BTreeMap<u64, Value>) -> usize {
+    let told = known.iter().chain(listed.keys());
+    let told: HashSet<&u64> = told.filter(|one| (1..=latest).contains(*one)).collect();
+    usize::try_from(latest).unwrap_or(usize::MAX) - told.len()
 }
 
 /// Whose change one is told as here that this one made there: somebody else's is told by their

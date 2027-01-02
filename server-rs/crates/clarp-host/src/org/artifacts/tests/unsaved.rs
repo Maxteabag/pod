@@ -1,7 +1,10 @@
 //! What others made of an artifact that cannot be saved here when its being shared ends. Its owner
 //! hears what is in the way, can do without it, and has everything else.
 
+use std::collections::{BTreeMap, HashSet};
+
 use super::*;
+use crate::org::artifacts::incoming;
 use crate::org::testing::Broken;
 
 const LOST: &str = "did not come whole";
@@ -476,6 +479,15 @@ async fn a_version_that_its_server_does_not_tell_of_is_not_passed_over() {
     assert!(scene.org.artifact(&there).is_none());
     assert_eq!(scene.by_others(&id).await, ["Two, by bob.", "One."]);
     assert_eq!(scene.text_of(&id).await, "Three.");
+}
+
+#[test]
+fn how_many_versions_are_not_told_of_is_known_whatever_number_the_last_one_has() {
+    let known = HashSet::from([1, 2, 9]);
+    let listed = BTreeMap::from([(2, Value::Null), (4, Value::Null)]);
+    let untold = |latest| incoming::untold(latest, &known, &listed);
+    assert_eq!([0, 1, 4, 9].map(untold), [0, 0, 1, 5]);
+    assert_eq!(untold(u64::MAX), usize::MAX - 4);
 }
 
 /// This computer belongs to the organization no more: what lies there stays there, and its owner
