@@ -36,7 +36,7 @@ note=json.dumps([{"reference":ref,"summary":"Plan the lighting","urgency":"Today
                  {"reference":past.read_text(),"group":"moving","title":"Older item","detail":"Waiting"}])
 plan={"notebook":note,"schedule":[],"cancel":[]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
-print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+print(json.dumps({"type":"turn.completed"} if (root/"missing-count").exists() else {"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
     );
     let units = place.root.join(".config/systemd/user");
@@ -192,8 +192,8 @@ esac
     assert_eq!(section["title"], "Bitter Lesson Telemetry");
     assert_eq!(section["blocks"][0]["items"][0]["value"], "2 tokens");
     assert!(section["blocks"][1].to_string().contains("2 sessions"));
-    assert_eq!(section["blocks"][2]["title"], "Filtered Routine Noise");
-    assert_eq!(section["blocks"][2]["body"], "Meter checks passed");
+    assert_eq!(section["blocks"][3]["title"], "Filtered Routine Noise");
+    assert_eq!(section["blocks"][3]["body"], "Meter checks passed");
     assert!(!timer.exists());
     wait_for("another briefing with no new messages", || {
         std::fs::read_to_string(place.root.join("runs"))
@@ -220,6 +220,24 @@ esac
         host.ask("DELETE", &format!("/agents/{departed}"), None).0,
         200
     );
+    {
+        let db = rusqlite::Connection::open(place.root.join("data/modules.db")).unwrap();
+        db.execute_batch("CREATE TABLE IF NOT EXISTS janitor_runs(module TEXT,id TEXT,at_ms INTEGER,outcome TEXT,tokens INTEGER,latency_ms INTEGER,reason TEXT)").unwrap();
+        for (hours, tokens) in [
+            (1, Some(9500)),
+            (2, None),
+            (28, Some(300)),
+            (30, None),
+            (80, Some(6000)),
+            (81, None),
+        ] {
+            db.execute(
+                "INSERT INTO janitor_runs (module,id,at_ms,tokens) VALUES ('studio','mix',?1,?2)",
+                rusqlite::params![now_ms() - hours * 3_600_000_i64, tokens],
+            )
+            .unwrap();
+        }
+    }
     host.send(&session, "Lighting ready", "lighting");
     wait_for("message after deletion", || host.state(&session) == "done");
     host.post("/pulse-lab/pulse/refresh", json!({}));
@@ -233,6 +251,22 @@ esac
         p["spec"]["sections"].as_array().unwrap().last().unwrap()["blocks"][0]["items"][0]["value"]
             .clone()
     };
+    let totals = |p: &Value| {
+        p["spec"]["sections"].as_array().unwrap().last().unwrap()["blocks"][0]["items"].clone()
+    };
+    let day = totals(&page);
+    assert_eq!(day[1]["value"], "9,500 tokens", "{day}");
+    assert!(
+        day[1]["delta"]
+            .as_str()
+            .unwrap()
+            .contains("without a count")
+    );
+    assert!(
+        page["spec"]
+            .to_string()
+            .contains("Pulse has counted only since")
+    );
     let before_switch = total(&page);
     assert!(
         before_switch
@@ -260,6 +294,14 @@ esac
     );
     let page = host.get(path);
     assert_eq!(before_switch, total(&page));
+    let long = totals(&page);
+    assert_eq!(long[1]["value"], "9,800 tokens", "{long}");
+    assert!(
+        long[1]["delta"]
+            .as_str()
+            .unwrap()
+            .contains("without a count")
+    );
     assert!(
         page["spec"]["header"]["subtitle"]
             .as_str()
@@ -285,6 +327,7 @@ esac
     assert_eq!(hide["id"], "hide");
     let action = json!({"action":"hide","payload":hide["payload"]});
     let route = format!("{path}/action");
+    std::fs::write(place.root.join("missing-count"), "").unwrap();
     let hold = place.root.join("hold");
     std::fs::write(&hold, "").unwrap();
     for n in 0..10 {
@@ -303,6 +346,14 @@ esac
         host.get(path)["spec"].to_string().contains("shortened")
     });
     assert_eq!(runs().lines().count(), before.lines().count() + 1);
+    let gap = totals(&host.get(path));
+    assert_eq!(gap[0]["value"], before_switch);
+    assert!(
+        host.get(path)["spec"]
+            .to_string()
+            .contains("Pulse reviews have no token count")
+    );
+    assert!(!gap[1]["delta"].as_str().unwrap().contains('×'));
     assert!(
         !host.get(path)["spec"]
             .to_string()

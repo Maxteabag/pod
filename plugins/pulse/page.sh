@@ -76,24 +76,48 @@ top["eyebrow"] = " · ".join(f"{title} {len(blocks[key]) // 2}" for key, title i
 # out of the model prompt and never open a database for writing.
 start = data["now_ms"] - hours * 3600000
 runs = old = None
+missing = 0
 if os.environ.get("CLARP_DATA_DIR"):
     path = Path(os.environ["CLARP_DATA_DIR"]) / "modules.db"
     try:
         db = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.2)
         try:
-            runs, old = db.execute(
-                "SELECT count(*), CASE WHEN count(tokens)=count(*) THEN coalesce(sum(tokens),0) END FROM janitor_runs WHERE at_ms BETWEEN ? AND ?",
+            runs, missing, old = db.execute(
+                "SELECT count(*), count(*)-count(tokens), sum(tokens) FROM janitor_runs WHERE at_ms BETWEEN ? AND ?",
                 (start, data["now_ms"])).fetchone()
         finally:
             db.close()
     except sqlite3.Error:
         pass
 
+if runs == 0:
+    old = 0
 review = data.get("review", {})
 receipts = [n for at,n in data.get("published_usage", []) if start <= at <= data["now_ms"]]
-tokens = sum(receipts) if receipts and None not in receipts else None
+unknown = receipts.count(None)
+tokens = sum(n for n in receipts if n is not None) if len(receipts) > unknown else None
 passes = review.get("passes", 0)
-ratio = f"{old / tokens:.2f}×" if old and tokens else "—"
+reason = None
+if unknown:
+    reason = (f"{unknown} of {len(receipts)} Pulse reviews have no token count." if len(receipts) != 1
+              else "The Pulse review has no token count.")
+elif runs is None:
+    reason = "The old janitors’ numbers could not be read."
+elif not runs:
+    reason = "No old janitors ran in this window."
+elif old is None:
+    reason = "No old janitor run has a token count."
+elif not receipts:
+    reason = "Pulse has no published reviews in this window."
+elif not tokens:
+    reason = "Pulse reported zero tokens in this window."
+elif data.get("usage_since") and data["usage_start_ms"] > start:
+    reason = "Pulse has counted only since " + data["usage_since"] + "."
+else:
+    # Round a lower bound down, never up.
+    ratio = f"at least {(100 * old // tokens) / 100:.2f}×" if missing else f"{old / tokens:.2f}×"
+def gaps(n):
+    return f" · {n} without a count" if n else ""
 def amount(n):
     return f"{n:,} tokens" if n is not None else "Unavailable"
 
@@ -101,8 +125,9 @@ metrics = {"type":"metrics", "columns":2, "items":[
     {"label":f"Pulse · {hours}h", "value":amount(tokens),
      "delta":f"Latest review · {passes} pass" + ("" if passes == 1 else "es")},
     {"label":f"Old Janitors · {hours}h", "value":amount(old),
-     "delta":f"{runs:,} runs" if runs is not None else "—"}]}
-metrics["items"][1]["delta"] += f" · {ratio} Pulse"
+     "delta":f"{runs:,} run" + ("" if runs == 1 else "s") + gaps(missing) if runs is not None else "—"}]}
+if not reason:
+    metrics["items"][1]["delta"] += f" · {ratio} Pulse"
 sessions = sum(t >= start for t in data.get("session_times", []))
 size = review.get("input_chars", 0)
 compression = f"{review['characters']/size:.2f}×" if size and review["characters"] >= size else "—"
@@ -110,6 +135,8 @@ labels = [review.get("model") or "Provider default",
           f"{sessions} session" + ("" if sessions == 1 else "s"),
           "0 ticks silenced before review", f"{compression} compacted"]
 stats = [metrics, {"type":"pills","items":[{"label":label} for label in labels]}]
+if reason:
+    stats.append({"type":"card","title":"No comparison yet","body":reason})
 if routine:
     stats.append({"type":"card","title":"Filtered Routine Noise","body":" · ".join(routine[:3])})
 sections.append({"title":"Bitter Lesson Telemetry",

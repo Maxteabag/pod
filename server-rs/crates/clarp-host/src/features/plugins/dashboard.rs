@@ -36,6 +36,8 @@ pub(super) struct Published {
     hidden_at: BTreeMap<String, i64>,
     #[serde(default)]
     published_usage: Vec<(i64, Option<u64>)>,
+    #[serde(default)]
+    usage_since: Option<i64>,
     pub previous_timer: bool,
     pub switching: bool,
 }
@@ -118,7 +120,12 @@ pub(super) async fn render(
     if action.is_none() {
         published_usage.push((at, s.memory.review.tokens));
     }
+    let usage_since = previous
+        .and_then(|p| p.usage_since)
+        .or_else(|| published_usage.first().map(|v| v.0));
     let input = json!({
+        "usage_since":usage_since.filter(|t|*t>since).map(local),
+        "usage_start_ms":usage_since,
         "published_usage":published_usage,
         "notebook":s.memory.notebook,
         "review":s.memory.review,
@@ -166,6 +173,7 @@ pub(super) async fn render(
     Ok(Published {
         visible: true,
         published_usage,
+        usage_since,
         id: job.id.clone(),
         digest: b.digest.clone(),
         token,

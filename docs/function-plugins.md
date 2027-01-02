@@ -58,9 +58,12 @@ share one briefing with a summary, counts, urgency and Needs you, Moving,
 Shipped and Personal sections. An open page reloads the saved view every minute.
 The last section compares the reported input and output tokens of published
 Pulse reviews with the totals recorded by module janitors during the same
-selected window. Redrawing a page records no extra usage. A missing receipt
-makes the corresponding total unavailable. The historical
-code estimate is fixed. Missing usage appears as unavailable. The owner’s
+selected window. Redrawing a page records no extra usage. The page sums reported counts,
+labels missing counts on each side and shows when Pulse began recording.
+Missing janitor counts make the ratio a lower bound. Missing Pulse counts
+hide the ratio. A separate card explains missing comparisons, including
+the first partial window. No janitor runs means zero tokens. Runs without
+any known count show unavailable. The historical code estimate is fixed. The owner’s
 generator queries only the count and token sum from janitor_runs in read-only
 mode. It gives no database records to the model. Sessions count contributing
 conversations in the window. Compaction is the ratio of original message
