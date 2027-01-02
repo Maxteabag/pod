@@ -219,6 +219,18 @@ async fn the_media_server_is_asked_with_no_more_leave_than_it_takes() {
     assert_eq!(given.collect::<Vec<_>>(), expected);
 }
 
+/// After a long quiet time it may take it longer to answer than anybody waits.
+#[tokio::test]
+async fn a_media_server_that_has_to_wake_up_is_asked_once_more() {
+    let (livekit, place) = LiveKit::after(1).await;
+    client(&place, SECRET).open("call_one").await.unwrap();
+    assert!(livekit.rooms.lock().unwrap().contains_key("call_one"));
+    // Whoever does not answer then either is not there.
+    let (_, place) = LiveKit::after(2).await;
+    let why = client(&place, SECRET).open("call_one").await.unwrap_err().0;
+    assert!(why.contains("CreateRoom") && !why.contains(SECRET), "{why}");
+}
+
 /// What is gone needs no ending. But a server that does not answer has not said that anybody is
 /// gone, and a call does not end by its silence.
 #[tokio::test]

@@ -32,11 +32,21 @@ pub struct LiveKit {
 impl LiveKit {
     /// One on a port of its own, and where that is.
     pub async fn start() -> (Arc<Self>, String) {
+        Self::after(0).await
+    }
+
+    /// One that hangs up on the first who come, without an answer.
+    pub async fn after(missed: usize) -> (Arc<Self>, String) {
         let one = Arc::new(Self::default());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let place = listener.local_addr().unwrap().to_string();
         let app = Router::new().fallback(answer).with_state(one.clone());
-        tokio::spawn(async move { axum::serve(listener, app).await });
+        tokio::spawn(async move {
+            for _ in 0..missed {
+                drop(listener.accept().await);
+            }
+            axum::serve(listener, app).await
+        });
         (one, place)
     }
 

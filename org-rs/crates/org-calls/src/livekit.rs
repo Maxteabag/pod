@@ -107,9 +107,17 @@ impl LiveKit {
             .join(&format!("twirp/livekit.RoomService/{method}"))
             .map_err(|_| failed("no address".to_string()))?;
         let leave = token::admin(&self.key, about, now_ms()).map_err(|err| failed(err.message))?;
-        let sent = self.client.post(url).bearer_auth(leave).json(&body).send();
-        // The address may be in what went wrong, and with it nothing that is secret.
-        let answer = sent.await.map_err(|err| failed(err.to_string()))?;
+        let send = || {
+            let request = self.client.post(url.clone()).bearer_auth(&leave);
+            request.json(&body).send()
+        };
+        // After hours in which nobody asked it anything, on a machine that is short of memory, it
+        // may take longer to wake up than anybody waits here. So it is asked once more, and each of
+        // these may be asked twice. The address may be in what went wrong, and nothing secret.
+        let answer = match send().await {
+            Ok(answer) => answer,
+            Err(_) => send().await.map_err(|err| failed(err.to_string()))?,
+        };
         let status = answer.status();
         let said: Value = answer.json().await.unwrap_or_default();
         if status.is_success() {
