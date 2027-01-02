@@ -4722,6 +4722,11 @@ or a cookie of the app's, and without a way to the app, the Host, another artifa
 may use the internet as any website does. Forms take no answers here, and a file that did not come along
 leads nowhere.
 
+What came can be [shared with an
+organization](#an-artifact-that-an-organization-has-too-org_artifact_share-org_artifact_refs) like an
+artifact of an agent's here. From then on it is kept together with what others there make of it, and is found
+by either of its ids (contract 383).
+
 An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
 of the sender's in `framed`. So is what its commands find, and a file that came and can be read as text. The
 history of what was played gives it no titles of them. It makes and ends links only in a turn in which its

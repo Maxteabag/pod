@@ -135,12 +135,16 @@ async fn nobody_removes_what_is_somebody_elses() {
     assert!(scene.org.artifact(&his).is_some() && scene.org.artifact(&for_him).is_some());
 }
 
-/// By either of its names, and with all of its versions.
+/// By either of its names, and with all of its versions, whether an agent here made it or somebody
+/// sent it to its owner by a link.
 #[tokio::test]
 async fn one_that_is_on_this_computer_stays_there() {
     let scene = Scene::new("removal-here").await;
-    for by_its_name_here in [true, false] {
-        let id = scene.writes(OWN, "One.").await;
+    for (came, by_its_name_here) in [(false, true), (false, false), (true, true), (true, false)] {
+        let id = match came {
+            true => scene.receives("One.").await,
+            false => scene.writes(OWN, "One.").await,
+        };
         let there = scene.shares(&id).await;
         scene.org.revise("usr-bob", &there, "Two, by bob.");
         let name = if by_its_name_here { &id } else { &there };

@@ -203,11 +203,12 @@ pub fn start(app: &App) {
     });
 }
 
-/// Every artifact of this computer that is shared, with where.
+/// Every artifact of this computer that is shared, with where: also what came by a link, which is in
+/// no agent's chat.
 pub(super) fn links(app: &App) -> Vec<(String, OrgLink)> {
     let directory = app.fleet.directory();
     let of = |member: &Arc<Member>| links_in(&member.agent.view().books.artifacts);
-    directory.members.iter().flat_map(of).collect()
+    directory.makers().flat_map(of).collect()
 }
 
 /// Those of one agent. One that was thrown away is none.

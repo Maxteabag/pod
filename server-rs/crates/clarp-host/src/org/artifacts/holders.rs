@@ -86,7 +86,7 @@ pub(super) async fn open(app: &App) {
         holders.extend(known(&app.org, &org.org_id()).agents);
     }
     let directory = app.fleet.directory();
-    for member in &directory.members {
+    for member in directory.makers() {
         if holders.contains(&member.record.agent_id)
             && member.agent.books_if_loaded().is_none()
             && let Err(why) = member.agent.queue().await
@@ -129,7 +129,7 @@ async fn look(app: &App) -> BTreeSet<String> {
     let (began, mut kept) = (Instant::now(), Instant::now());
     let (mut closed, mut holders) = (0, BTreeSet::new());
     let directory = app.fleet.directory();
-    for member in &directory.members {
+    for member in directory.makers() {
         let agent_id = &member.record.agent_id;
         let is_new = |look: &Look| !look.before.contains(agent_id);
         if !looks.iter().any(is_new) {
