@@ -79,17 +79,23 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
   for them. `org.call.consent` goes by whether they may use this app, and a `yes`
   waits for the member's own word.
 
-The person at this computer writes to a teammate, calls one or takes their
-call, opens the microphone or the camera in a call, agrees to a call being turned
-into text, deletes what was written down of one (`ui.artifactpanel.delete_transcript`)
+Whatever changes something in an organization, or sends something there, is for
+the person at this computer. They write to a teammate, call one or take their
+call, open the microphone or the camera in a call, agree to a call being turned
+into text, delete what was written down of one (`ui.artifactpanel.delete_transcript`)
 or what was recorded of it while there is no text yet (`ui.block.delete_recording`
-asks, `ui.prefeditor.confirmed` answers), starts a dictation to a teammate, keeps a teammate's message as an artifact, invites an agent or lets it
-answer again, answers an agent that asks to join, allows a new device, leaves an
-organization and decides what their own computer does in one, and whether keys
-and paths are taken out of what they share there (`ui.computers.choose`). The
-callbacks behind those buttons are in the catalog
-like all others. A command that reaches one, also by a key or a click it sends,
-fails and says that only the person can do that.
+asks, `ui.prefeditor.confirmed` answers), start a dictation to a teammate, keep a
+teammate's message as an artifact, mute a chat, share something, invite an agent
+or let it answer again, answer an agent that asks to join, change their own
+profile and picture, allow a new device or sign one out, leave an organization,
+decide what their own computer does in one, and whether keys and paths are taken
+out of what they share there (`ui.computers.choose`). The same goes for every
+button of the Organization page that does more than read.
+
+The callbacks behind all of those are in the catalog like the others. A command
+that reaches one, also by a key or a click it sends, fails and says that only the
+person can do that. What the member reads there a command reads too. It can also
+open their pages, fill in a form and prepare a message.
 
 An organization can keep what the member lets their agents do for them: send
 messages, let agents into chats, share, make and take calls, and use this app.
@@ -99,8 +105,8 @@ something back goes by using this app, like every other change of an artifact.
 To take a call is whatever is done with it, also its microphone and camera, and
 deleting what was recorded or written down of it. Where one of them is allowed,
 the command does what it says, and the organization hears which agent did it. A
-command says itself who it is from: `by_agent` is the agent's name, and `turn`
-says whose words led to it.
+command says itself who it is from, on a Host with `client_control_by_agent`:
+`by_agent` is the agent's name, and `turn` says whose words led to it.
 
 - `owner`: the member asked for it in their own chat with that agent, or said yes
   on a card.
@@ -109,6 +115,11 @@ says whose words led to it.
 - `person`: somebody else's words, such as a teammate's message, a mail, a page or
   a file that the agent was given to read. A command that says nothing, or
   something else, counts as this.
+
+`by_agent` is `null` where the member has the app do something from another device
+of theirs. Where the computer that sent the command acts for them in an
+organization, it does there what they can do here. Only the text about calls,
+when somebody joins, takes a yes at this window.
 
 "When you ask" lets `owner` through, and "Always" lets `owner` and `other`
 through. Nothing lets `person` through: what is to be sent waits in the composer,
@@ -127,21 +138,32 @@ Some of it takes `owner` also with "Always":
   `ui.orggov.start_fresh`, `ui.orggov.provision_managed_host`).
 - letting in an agent that asks to join a chat, a yes to transcription, and a yes
   to what an agent asks for on the Organization page (`ui.org.resolve_approval`).
-- there as well: approving a computer with its code, a runner, how people sign in
-  with an identity provider, and the token for SCIM
-  (`ui.org.submit_device_approve`, `ui.org.submit_create_runner`,
+- there as well: approving a computer with its code, registering one that the
+  organization runs, a runner, how people sign in with an identity provider, and
+  the token for SCIM (`ui.org.submit_device_approve`,
+  `ui.orggov.create_managed_host`, `ui.org.submit_create_runner`,
   `ui.org.save_oidc`, `ui.org.generate_scim_token`).
+- giving somebody more rights than they have: a role above theirs, a group to
+  administer, an invitation with more than a member may do, and letting an
+  administrator in again who had left (`ui.orgconsole.change_role`,
+  `ui.org.add_group_member`, `ui.org.submit_create_invite`,
+  `ui.orgconsole.toggle_active`).
 
 To say no there, and to take a yes back, goes by the setting alone. An invitation
-waits for the member's own word only where it is for somebody who belongs to the
-organization already. The organization says so then.
+for somebody who belongs to the organization already waits for the member's own
+word as well. The organization says so then.
 
-None of that list is done for a command without a name, or where the organization
-does not say that it hears which agent does something (`acts_by_agent` among the
-capabilities of its card). It would take it for the member's own word. The same
-holds for an invitation, for letting an agent into a chat, and for a message,
-which then waits in the composer. Everything else fails without a name too, and
-the words of the failure say what was missing.
+Nothing is changed or sent for a command that names no agent, or where the
+organization does not say that it hears which agent does something
+(`acts_by_agent` among the capabilities of its card). It would take all of it for
+the member's own doing. A message waits in the composer then, and everything else
+fails. The words of the failure say what was missing. To read goes on as before.
+
+What a computer of the member's keeps is shared through that computer. It hears
+that an agent asks, and asks the member, in their chat with that agent. The sheet
+says that it waits. What that computer does in an organization is for the member
+alone (`ui.computers.choose` under its name), and so is all of this on a Host
+without `client_control_by_agent`.
 
 On a computer that the member's own organization runs all of it is off until the
 member turns it on for that computer. It stays off on one that another
@@ -168,7 +190,8 @@ asked for: a version is there once it was read.
 The history says who made each version. So only the person at this computer
 brings a version back or saves what was written in a text
 (`ui.artifactpanel.answer_version`, `ui.artifactpanel.save_edit` and the keys
-for them).
+for them). Where an organization keeps the artifact, an agent that the member
+lets use this app does it too, and the history names it.
 
 An agent's answer on the panel becomes an artifact with
 `ui.artifactpanel.save_as_artifact`. While the person has words of their own in
@@ -202,7 +225,7 @@ at 0.
 What is chosen waits in the sheet. The person at this computer shares it, changes
 who can read it and stops sharing it (`ui.share.apply`, `ui.share.stop_sharing`
 and its question `ui.share.answer`). An agent does so only where the member lets
-it share from their chats.
+it share for them, and to take something back where it may use this app.
 
 What lies in a chat with a teammate stays there. Its sheet is for a copy, which
 belongs to the member, has the newest version alone and says which chat it is

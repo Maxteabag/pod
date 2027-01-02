@@ -58,7 +58,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             delete(at);
         }),
         when("Delete asks there first", |_, window| on_updates(window).is_some_and(|(.., asks)| asks), move |_, window| {
-            check(stands(window, "Others keep it. Delete it only here?"), "and says that bob keeps it");
+            check(stands(window, "Others keep it. Delete it only here?"), "and says that others keep it");
             shot(&updates.0, &updates.1);
             window.global::<UpdatesBridge>().invoke_cancel_delete_artifact();
             ctrl("3");
@@ -93,7 +93,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             press(Key::Delete);
         }),
         when("the second press deletes it here", |_, window| asked() == 1 && card(window, TIDES).is_none(), |_, _| {
-            check(readers(TIDES) == ["private", "usr_bob view"], &format!("bob still reads it: {:?}", readers(TIDES)));
+            check(readers(TIDES) == ["private", "usr_bob view", "usr_carol view"], &format!("the others still read it: {:?}", readers(TIDES)));
         }),
     ]);
     steps

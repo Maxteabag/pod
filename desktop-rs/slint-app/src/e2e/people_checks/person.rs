@@ -156,6 +156,7 @@ fn quieter() -> Vec<Stage> {
         window.get_chats().iter().enumerate().find(|(_, row)| row.session == name.as_str())
     };
     let settings = || with_method("alpha", "PATCH", &at_alpha("settings"));
+    let heard = move || settings().iter().filter(|entry| entry["body"].get("muted_until").is_some_and(Value::is_null)).count();
     let mut steps = go("bob", "org-alpha", || person("org-alpha", "bob"));
     steps.extend([
         when("the menu offers to mute bob for a while", |_, _| report().composer_focused, |_, _| ctrl_shift("i")),
@@ -163,10 +164,17 @@ fn quieter() -> Vec<Stage> {
         when("8 hours are chosen", |_, _| drawn("chat-menu-mute:hours").is_some(), |_, _| {
             check(click("chat-menu-mute:hours"), "the choice takes the click");
         }),
-        when("the organization keeps it", move |_, window| settings().iter().any(|entry| entry["body"]["muted_until"].as_i64().is_some_and(|until| until > 0)) && row(window).is_some_and(|(_, row)| row.muted), |_, _| {
-            check(commanded("chat.unmute", json!({})).is_ok(), "an agent may take it back");
+        when("the organization keeps it", move |_, window| settings().iter().any(|entry| entry["body"]["muted_until"].as_i64().is_some_and(|until| until > 0)) && row(window).is_some_and(|(_, row)| row.muted), move |_, _| {
+            let done = commanded("chat.unmute", json!({}));
+            check(is_refused(&done) && heard() == 0, &format!("nobody takes it back without saying who they are: {done:?}"));
+            ctrl_shift("i");
         }),
-        when("bob is heard again", move |_, window| settings().last().is_some_and(|entry| entry["body"]["muted_until"].is_null()) && row(window).is_some_and(|(_, row)| !row.muted), |_, _| {
+        when("the menu offers to hear bob again", |_, _| drawn("chat-menu-mute").is_some(), |_, _| { click("chat-menu-mute"); }),
+        when("it is chosen", |_, _| drawn("chat-menu-mute:off").is_some(), |_, _| {
+            check(click("chat-menu-mute:off"), "the choice takes the click");
+        }),
+        when("bob is heard again", move |_, window| heard() > 0 && row(window).is_some_and(|(_, row)| !row.muted), move |_, _| {
+            check(heard() == 1, "the organization was asked for it once");
             check(commanded("chat.pin", json!({})).is_ok(), "the chat is pinned");
             org_does("beta", "say", json!({"from": "bob", "body": "newer than that"}));
         }),

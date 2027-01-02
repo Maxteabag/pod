@@ -74,10 +74,7 @@ fn written() -> Vec<Stage> {
             check(profile_changes("beta").is_empty(), "and nowhere else");
             check(window.global::<AccountBridge>().get_problem().is_empty(), "without a problem");
             let asked = commanded("org.profile.set", json!({"org_id": "org_alpha", "bio": "counts herons and swans"}));
-            check(asked.is_ok(), &format!("an agent may be asked to change it: {asked:?}"));
-        }),
-        when("a command changes only what it names", |_, window| profile_changes("alpha").len() == 2 && window.global::<AccountBridge>().get_bio() == "counts herons and swans", |_, _| {
-            check(profile_changes("alpha")[1]["body"] == json!({"bio": "counts herons and swans"}), "the name is left alone");
+            check(is_refused(&asked), &format!("nobody changes it without saying who they are: {asked:?}"));
         }),
     ]
 }

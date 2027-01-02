@@ -22,6 +22,7 @@
 
 mod account;
 mod again;
+mod asking;
 mod both;
 mod calls;
 mod calls_real;
@@ -476,7 +477,8 @@ fn go(name: &'static str, about: &'static str, chat: impl Fn() -> ChatKey + 'sta
     ]
 }
 
-/// An agent, or another device of the member, asks for a command.
+/// Somebody whom the computer doesn't name asks for a command. It can be an
+/// agent.
 fn commanded(command: &str, mut params: Value) -> Result<(), String> {
     if let Some(key) = command.strip_prefix("shortcut.") {
         params["action"] = json!(key);

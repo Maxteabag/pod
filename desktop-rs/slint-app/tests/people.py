@@ -422,8 +422,8 @@ def own_page(scene):
 
 
 def sharing(scene):
-    """The person says who can read what their agent made."""
-    scene.ask_host("artifact-sharing", dict(on=True))
+    """The person says who can read what their agent made. Where an agent does it for them, their computer asks them."""
+    scene.ask_host("artifact-sharing", dict(on=True, hears_agents=True))
     shared(scene, "sharing")
 
 

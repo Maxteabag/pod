@@ -33,7 +33,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     for part in [
         places::walk(out), shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), apart(out),
         left_out(out), recording(out), theirs(out), saving::walk(out), on_the_page(out), driven(), choices::walk(out),
-        deleting::walk(out),
+        asking::walk(out), deleting::walk(out),
     ] {
         steps.extend(part);
     }
@@ -95,7 +95,7 @@ pub(super) fn offered(window: &AppWindow) -> Vec<String> {
     sheet(window).get_offered().iter().map(|offer| offer.name.to_string()).collect()
 }
 
-fn note(window: &AppWindow) -> (String, bool) {
+pub(super) fn note(window: &AppWindow) -> (String, bool) {
     (sheet(window).get_note().into(), sheet(window).get_trouble())
 }
 
@@ -179,7 +179,7 @@ fn bodies(method: &str, path: &str) -> Vec<Value> {
 }
 
 /// What the organization calls it.
-fn there(app: &App, id: &str) -> String {
+pub(super) fn there(app: &App, id: &str) -> String {
     let row = app.engine.borrow().artifact_row(id).map(|row| row["org_sync"]["org_artifact_id"].clone());
     row.and_then(|name| name.as_str().map(str::to_owned)).unwrap_or_default()
 }
