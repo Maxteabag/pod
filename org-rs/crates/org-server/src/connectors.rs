@@ -9,7 +9,7 @@ use axum::{
     routing::get,
     Router,
 };
-use org_core::act_cards::{self, quoted, whole};
+use org_core::act_cards::{self, address, quoted, since};
 use org_core::acts::{self, Turn};
 use org_core::settings::DECIDE;
 use org_core::{record_audit, ApiError, AppState, GroupPolicy, OrgPolicy, PolicyRule, Principal};
@@ -87,7 +87,8 @@ impl Caller {
     }
 
     /// The agents of whoever signs in to a connector send there what they work on, and do what comes
-    /// back. So from a Host a new address for one waits for a yes in the app.
+    /// back, and its issuer says where people sign in. So from a Host another address for one, or
+    /// another issuer, waits for a yes in the app.
     fn require_a_yes(&self, db: &Connection, who: &Principal) -> std::result::Result<(), ApiError> {
         if who.by.as_ref().is_none_or(|by| by.host_id.is_none()) {
             return Ok(());
@@ -101,16 +102,26 @@ impl Caller {
             let (Some(id), Some(url)) = (one["id"].as_str(), one["url"].as_str()) else {
                 continue;
             };
-            let before: Option<String> = db
+            let before: Option<(String, Option<String>)> = db
                 .query_row(
-                    "SELECT json_extract(config, '$.url') FROM connector_catalog WHERE id = ?1",
+                    "SELECT json_extract(config, '$.url'), json_extract(config, '$.issuer')
+                     FROM connector_catalog WHERE id = ?1",
                     [id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
-            if before.as_deref() != Some(url) {
-                asks.push(format!("{} at {}", quoted(id), whole(url)));
-                about.push(json!({"id":id,"url":url,"previous_url":before}));
+            let now = (url.to_string(), one["issuer"].as_str().map(String::from));
+            if before.as_ref() != Some(&now) {
+                let in_words = |(url, issuer): &(String, Option<String>)| {
+                    let sign_in = issuer.as_ref().map(|issuer| address(issuer));
+                    let sign_in = sign_in.map(|at| format!(" with the sign-in of {at}"));
+                    format!("at {}{}", address(url), sign_in.unwrap_or_default())
+                };
+                let leads = since(in_words(&now), before.as_ref().map(in_words));
+                asks.push(format!("{} {leads}", quoted(id)));
+                let (was_at, was_of) = before.unzip();
+                about.push(json!({"id":id,"url":now.0,"issuer":now.1,
+                    "previous_url":was_at,"previous_issuer":was_of.flatten()}));
             }
         }
         if asks.is_empty() {

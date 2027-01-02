@@ -9,7 +9,7 @@ use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use org_core::act_cards::{self, quoted, whole};
+use org_core::act_cards::{self, address, quoted, since};
 use org_core::{
     bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn, merge_routing_policies,
     now_ms, record_audit, ApiError, AppState, GroupRoutingPolicy, ModelProfile, ModelProfilePublic,
@@ -128,8 +128,12 @@ fn require_a_yes(
     }
     let what = "what the agents of everybody";
     let question = match now {
-        "" => format!("Send {what} in {there} say no longer to {}, and let each computer take another address?", whole(before)),
-        _ => format!("Send {what} in {there} say to {}, and let them do what comes back?", whole(now)),
+        "" => format!("Send {what} in {there} say no longer to {}, and let each computer take another address?", address(before)),
+        _ => {
+            let was = Some(before).filter(|before| !before.is_empty()).map(address);
+            let to = since(address(now), was);
+            format!("Send {what} in {there} say to {to}, and let them do what comes back?")
+        }
     };
     let about = json!({"for":there,"gateway_url":now,"previous_gateway_url":before});
     act_cards::only_with_a_yes(conn, who, question, about)

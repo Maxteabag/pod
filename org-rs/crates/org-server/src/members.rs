@@ -13,7 +13,7 @@ use axum::extract::{FromRequest, Path, Request, State};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use directory::directory;
-use org_core::act_cards::{self, quoted};
+use org_core::act_cards::{self, quoted, whole};
 use org_core::{
     acts, bump_policy_revision_conn, record_audit, ApiError, AppState, Principal, Role,
 };
@@ -224,7 +224,7 @@ pub(crate) fn in_words(conn: &Connection, id: &str) -> Result<String, ApiError> 
         [id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    Ok(format!("{} ({})", quoted(&name), quoted(&email)))
+    Ok(format!("{} ({})", quoted(&name), whole(&email)))
 }
 
 pub(crate) fn update_memberships(

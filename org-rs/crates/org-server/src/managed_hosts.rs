@@ -8,7 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use org_core::act_cards::{self, quoted};
+use org_core::act_cards::{self, address, quoted};
 use org_core::auth::device_not_approved;
 use org_core::{
     devices, hosts, now_ms, random_token_hex, record_audit, sha256_hex, validate_outbound_url,
@@ -227,7 +227,7 @@ async fn create_managed_host(
             (_, Some(group)) => format!("everybody in the group {}", quoted(group)),
             _ => format!("everybody in {}", state.org_name),
         };
-        let (name, url) = (quoted(&host_name), quoted(&host_url));
+        let (name, url) = (quoted(&host_name), address(&host_url));
         let question = format!("Let the agents of {for_whom} work on {name} at {url}?");
         let about = json!({"host_id":id,"host_name":host_name,"host_url":host_url,"user_id":user_id,
             "group_slug":group_slug,"host_mode":host_mode});

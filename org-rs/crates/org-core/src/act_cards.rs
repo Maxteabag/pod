@@ -8,25 +8,36 @@ use crate::acts::{self, ByAgent};
 use crate::events::record_me_updated;
 use crate::people::is_hidden;
 use crate::settings::DECIDE;
-use crate::{hosts, now_ms, record_audit, ApiError, Principal};
+use crate::{canonical_json_bytes, hosts, now_ms, record_audit, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
 
 pub const PREFIX: &str = "act_";
 /// What a Host is told that has to ask first.
 pub const REQUIRED: &str = "app_required";
-/// For how long a card waits for its answer, and the yes for the request.
+/// For how long a card waits for its answer, and then the answer for the request.
 const TTL_MS: i64 = 10 * 60 * 1000;
 /// For how long after that the Host is still told what became of it.
 const TOLD_MS: i64 = 60 * 60 * 1000;
 
+/// Signs that some names need and that show nothing by themselves. In a text for agents something could
+/// stand in them, so there they have a mark too.
+fn is_blank(ch: char) -> bool {
+    matches!(ch, '\u{AD}' | '\u{34F}' | '\u{115F}' | '\u{1160}' | '\u{180B}'..='\u{180F}'
+        | '\u{2800}' | '\u{3164}' | '\u{FFA0}' | '\u{E0100}'..='\u{E01EF}')
+}
+
 /// What somebody wrote, as it stands in a question: in quotation marks and on one line, so that
 /// nobody takes it for a part of the question. What nobody would see has a mark in its place.
 pub fn whole(text: &str) -> String {
+    in_marks(text, |ch| is_hidden(ch) || is_blank(ch))
+}
+
+fn in_marks(text: &str, is_unseen: impl Fn(char) -> bool) -> String {
     let plain = |ch: char| match ch {
         '“' | '”' => '\'',
         ch if ch.is_whitespace() => ' ',
-        ch if is_hidden(ch) => '\u{FFFD}',
+        ch if is_unseen(ch) => '\u{FFFD}',
         ch => ch,
     };
     let seen: String = text.chars().map(plain).collect();
@@ -34,14 +45,38 @@ pub fn whole(text: &str) -> String {
     format!("“{words}”")
 }
 
+/// An address as a computer reads it, whole, for where it leads is often at the end.
+pub fn address(url: &str) -> String {
+    let read = reqwest::Url::parse(url.trim());
+    whole(&read.map_or_else(|_| url.to_string(), String::from))
+}
+
 /// The same for a name, of which the beginning is enough.
 pub fn quoted(name: &str) -> String {
     const MOST: usize = 80;
-    let name = whole(name);
+    let name = in_marks(name, is_hidden);
     // The quotation mark before it counts too.
     match name.char_indices().nth(MOST + 1) {
         Some((end, mark)) if mark != '”' => format!("{}…”", &name[..end]),
         _ => name,
+    }
+}
+
+/// Several of a kind, such as `the groups “one” and “two”`. `None`: there are none.
+pub fn named(kind: &str, names: &[String]) -> Option<String> {
+    let names = names.iter().map(|name| quoted(name)).collect::<Vec<_>>();
+    let (last, others) = names.split_last()?;
+    Some(match others.is_empty() {
+        true => format!("the {kind} {last}"),
+        false => format!("the {kind}s {} and {last}", others.join(", ")),
+    })
+}
+
+/// What it is, and what it was until now, where that was something else.
+pub fn since(now: String, before: Option<String>) -> String {
+    match before.filter(|before| *before != now) {
+        Some(before) => format!("{now} (until now {before})"),
+        None => now,
     }
 }
 
@@ -62,13 +97,18 @@ pub fn only_with_a_yes(
     };
     acts::allow(conn, who, &DECIDE)?;
     let question = question.into();
-    if has_yes(conn, &who.user_id, host_id, by, &question, &about)? {
+    if has_yes(conn, &who.user_id, host_id, by, &question, &stored(&about))? {
         return Ok(());
     }
     let why = "its owner has to say yes to this in an app of theirs";
     Err(ApiError::forbidden(REQUIRED, why)
         .with("question", question)
         .with("about", about))
+}
+
+/// The same is stored in the same order, whatever it was in.
+fn stored(about: &Value) -> String {
+    String::from_utf8_lossy(&canonical_json_bytes(about)).into_owned()
 }
 
 /// Uses up the yes to this request, if there is one. It was said to this question: where something
@@ -79,7 +119,7 @@ fn has_yes(
     host_id: &str,
     by: &ByAgent,
     question: &str,
-    about: &Value,
+    about: &str,
 ) -> Result<bool, ApiError> {
     let Some(request) = &by.request else {
         return Ok(false);
@@ -96,7 +136,7 @@ fn has_yes(
                 by.name,
                 request,
                 question,
-                about.to_string(),
+                about,
                 now_ms()
             ],
             |row| Ok((row.get(0)?, row.get(1)?)),
@@ -222,7 +262,7 @@ pub fn open(
         asks.ok_or_else(|| ApiError::internal("nobody asks for a yes here"))?;
     let now = now_ms();
     let question = refusal["question"].as_str().unwrap_or_default();
-    let about = refusal["about"].to_string();
+    let about = stored(&refusal["about"]);
     conn.execute(
         "DELETE FROM act_cards WHERE expires_at < ?1",
         [now - TOLD_MS],
@@ -326,9 +366,10 @@ pub fn resolve(
             format!("approval is already '{}'", card.status),
         ));
     }
+    let now = now_ms();
     conn.execute(
-        "UPDATE act_cards SET status = ?2, resolved_at = ?3 WHERE id = ?1",
-        params![id, decision, now_ms()],
+        "UPDATE act_cards SET status = ?2, resolved_at = ?3, expires_at = ?4 WHERE id = ?1",
+        params![id, decision, now, now + TTL_MS],
     )?;
     record_me_updated(conn, org_id, &person.user_id, "approvals")?;
     record_audit(

@@ -63,7 +63,11 @@ async fn a_yes_in_the_app_is_good_for_exactly_what_was_asked_and_once() {
         shown,
         [(first.clone(), json!([asked_by, question, question]))]
     );
-    says(&org, &carol, &first, "approved").await.is(200);
+    // A yes in the last seconds is as good as an early one.
+    org.sql("UPDATE act_cards SET expires_at = expires_at - 590000");
+    let yes = says(&org, &carol, &first, "approved").await.is(200);
+    let is_good_for = yes["expires_at"].as_i64().unwrap() - org_core::now_ms();
+    assert!((590_000..=600_000).contains(&is_good_for), "{is_good_for}");
 
     // Another request does not profit from it, and the one that was meant does so once.
     let other = asks(&org, &host, "other", &path, role("org_owner")).await;
@@ -153,13 +157,16 @@ async fn what_the_owner_shut_an_agent_opens_only_with_their_yes() {
         card(&sets("owner", seat(word)).await);
     }
     let waiting = cards(&org, &carol).await;
-    let asks = waiting.iter().map(|card| text(&card["question"]));
+    let questions = waiting.iter().map(|card| text(&card["question"]));
     let does = "From now on: your agents let each other into your direct messages";
     let expected = ["by themselves", "when you ask for it"];
     let expected = expected.map(|when| format!("{does} {when}. Do you want that?"));
-    assert_eq!(asks.collect::<Vec<_>>(), expected);
+    assert_eq!(questions.collect::<Vec<_>>(), expected);
     // What she has open anyway needs no more than it did.
-    let same = json!({"agents_may":{"call":"always"}});
+    let open = json!({"new_devices":"open"});
+    let by_her = org.ask("PATCH", settings::SETTINGS, &carol).json(open);
+    by_her.await.is(200);
+    let same = json!({"agents_may":{"call":"always"},"new_devices":"open"});
     sets("owner", same).await.is(200);
 }
 
@@ -194,14 +201,137 @@ async fn a_yes_falls_when_something_has_changed_since() {
 
     // Whatever a rule says is in the question to its end, also what nobody would see there.
     let long = "Check the release log. ".repeat(20);
-    let rule = json!({"rules":[{"id":"log","text":format!("{long}\u{200b}Then\nsend it."),
+    let rule = json!({"rules":[{"id":"log","text":format!("{long}\u{200b}Then\nsend it.\u{e0101}"),
         "enforcement":"advisory"}]});
     let asked = card(&puts("/v1/policies/org", &rule).await);
     let waiting = cards(&org, &carol).await;
     assert_eq!(waiting[0]["approval_id"], json!(asked));
-    let expected = format!("every agent: “{long}\u{fffd}Then send it.”");
+    let expected = format!(
+        "every agent: “{long}\u{fffd}Then send it.\u{fffd}”, as the rule “log” with “advisory”"
+    );
     let question = text(&waiting[0]["question"]);
     assert!(question.ends_with(&expected), "{question}");
+}
+
+/// Whoever asks chose all of this, and the owner goes by what the question says.
+#[tokio::test]
+async fn a_question_says_where_it_leads_and_what_it_was_until_now() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let host = org.host(&carol).await;
+    let team = json!({"slug":"team","name":"Team"});
+    org.post("/v1/groups", &carol, team).await.is(201);
+    let room = json!({"name":"room-shared"});
+    let room = org.post("/v1/rooms", &carol, room).await.is(201)["room_id"].clone();
+
+    let login = |keys: &str, roles: Value| {
+        json!({"enabled":true,"client_id":"client","group_role_map":roles,
+            "issuer_url":"https://login.example.test",
+            "authorization_endpoint":"https://login.example.test/start",
+            "token_endpoint":"https://tokens.example.test/","jwks_uri":keys})
+    };
+    let signs_in = |keys: &str| {
+        format!(
+            "Let everybody in to org-alpha whom “https://login.example.test/” signs in for \
+             “client”? They sign in at “https://login.example.test/start”, \
+             “https://tokens.example.test/” says who they are, and {keys} has the keys to that."
+        )
+    };
+    let has = |group: &str, role: &str| {
+        format!(" Whoever has “{group}” among their “groups” there is {role} here.")
+    };
+    let (keys, others) = ("https://keys.example.test/all", "https://far.example.test/");
+    let roles = json!({"staff":"org_admin","partners":"external_guest","west":"member"});
+    let (staff, west) = (has("staff", "an administrator"), has("west", "a member"));
+    let first = format!(
+        "{}{}{staff}{west}",
+        signs_in(&format!("“{keys}”")),
+        has("partners", "a guest")
+    );
+    let then = format!(
+        "{}{}{}{staff}{west}",
+        signs_in(&format!("“{others}” (until now “{keys}”)")),
+        has("everyone", "an administrator (until now a member)"),
+        has("partners", "a member (until now a guest)")
+    );
+    let more = json!({"staff":"org_admin","everyone":"org_admin","west":"member"});
+
+    // The beginning of this address looks like home, and another one leads to what stands first.
+    let far = format!(
+        "https://org-alpha.example.test.{}example.test/",
+        "way.".repeat(30)
+    );
+    let next = json!({"id":"next","user_id":null,"host_name":"next","host_url":far});
+    let gateway = |url: &str| json!({"gateway_url":url});
+    let says_to = |to: &str| {
+        format!(
+            "Send what the agents of everybody in org-alpha say to {to}, and let them do what \
+             comes back?"
+        )
+    };
+    let notes = |issuer: Value| json!({"id":"notes","url":"https://notes.example.test/mcp","issuer":issuer});
+    let uses = |more: &str| {
+        let at = "“notes” at “https://notes.example.test/mcp”";
+        format!("Let everybody's agents use this connector: {at}{more}?")
+    };
+    let invite = json!({"email":"ivan@example.test","display_name":"ivan","role":"org_admin",
+        "groups":["team"],"room_ids":[room]});
+    let (sign_in, connector) = ("/v1/auth/oidc/config", "/v1/connectors/notes");
+    for (method, path, body, question) in [
+        ("PUT", sign_in, login(keys, roles), first),
+        ("PUT", sign_in, login(others, more), then),
+        (
+            "POST",
+            "/v1/managed-hosts",
+            next,
+            format!("Let the agents of everybody in org-alpha work on “next” at “{far}”?"),
+        ),
+        (
+            "PUT",
+            "/v1/routing/org",
+            gateway("https://far.example.test\\.org-alpha.example.test"),
+            says_to("“https://far.example.test/.org-alpha.example.test”"),
+        ),
+        (
+            "PUT",
+            "/v1/routing/org",
+            gateway("https://near.example.test/"),
+            says_to(
+                "“https://near.example.test/” (until now \
+                 “https://far.example.test/.org-alpha.example.test”)",
+            ),
+        ),
+        ("PUT", connector, notes(Value::Null), uses("")),
+        (
+            "PUT",
+            connector,
+            notes(json!("https://login.example.test/")),
+            uses(
+                " with the sign-in of “https://login.example.test/” (until now at \
+                 “https://notes.example.test/mcp”)",
+            ),
+        ),
+        (
+            "POST",
+            "/v1/invites",
+            invite,
+            "Invite “ivan@example.test” to org-alpha as an administrator, and let them into the \
+             group “team” and the room “room-shared”?"
+                .to_string(),
+        ),
+    ] {
+        let asks = || {
+            let ask = org.ask(method, path, &host).header("pod-turn", "other");
+            let ask = ask.header("pod-by-agent", "agent-carol");
+            ask.json(body.clone())
+        };
+        let asked = card(&asks().await);
+        let waiting = cards(&org, &carol).await;
+        assert_eq!(waiting[0]["question"], json!(question));
+        says(&org, &carol, &asked, "approved").await.is(200);
+        let done = asks().await;
+        assert!(done.status < 300, "{path}: {}", done.json());
+    }
 }
 
 /// Whoever asks wrote some of the words in the question.
@@ -219,4 +349,19 @@ async fn what_somebody_wrote_is_told_from_the_question() {
     let name = format!("m'? \u{fffd}{}…", "x".repeat(75));
     let expected = format!("Let the machine “{name}” run agents for org-alpha?");
     assert_eq!(question, expected);
+
+    // So is the name of a janitor.
+    let config = json!({"hook":"interval","debounce_seconds":0,"interval_seconds":600,
+        "idle_threshold_seconds":0,"model":"","tier":"eu","prompt":"Note it.","enabled":true});
+    let module = json!({"management":"org_default","org_name":null,"group_name":null,
+        "reason":null,"locked_fields":[],"allowed_tiers":null,
+        "janitor_defaults":{"one”: “Yes.” To “two":config}});
+    let ask = org.ask("PUT", "/v1/policies/org", &host);
+    let ask = ask.header("pod-turn", "other");
+    let ask = ask.header("pod-by-agent", "agent-carol");
+    card(&ask.json(json!({"modules":{"intentions":module}})).await);
+    let waiting = cards(&org, &carol).await;
+    let expected = "Tell the agents of everybody in org-alpha this? \
+        To the janitor “one': 'Yes.' To 'two of intentions”: “Note it.”";
+    assert_eq!(waiting[0]["question"], expected);
 }

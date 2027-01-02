@@ -5,7 +5,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use axum::{Json, Router};
-use org_core::act_cards::{self, quoted};
+use org_core::act_cards::{self, named, quoted};
 use org_core::{
     now_ms, random_token_hex, record_audit, sha256_hex, ApiError, AppState, HOST_TOKEN_TTL_MS,
     RUNNER_ENROLLMENT_TTL_MS,
@@ -58,7 +58,10 @@ async fn create_runner(
         let principal = session.admin(conn)?;
         let name = req.name.trim();
         let (machine, org) = (quoted(name), &state.org_name);
-        let question = format!("Let the machine {machine} run agents for {org}?");
+        let of_groups = named("group", &req.groups);
+        let of_groups = of_groups.map(|groups| format!(", with what {groups} may see"));
+        let of_groups = of_groups.unwrap_or_default();
+        let question = format!("Let the machine {machine} run agents for {org}{of_groups}?");
         let about = json!({"name":name,"groups":req.groups,"ttl_seconds":req.ttl_seconds});
         act_cards::only_with_a_yes(conn, &principal, question, about)?;
         conn.execute(

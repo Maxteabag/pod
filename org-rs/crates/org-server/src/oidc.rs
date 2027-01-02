@@ -7,7 +7,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use jwt::{verify_jwt_with_jwks, JwksDocument};
-use org_core::act_cards::{self, quoted};
+use org_core::act_cards::{self, address, since, whole};
 use org_core::{
     bump_policy_revision_conn, constant_time_eq, get_meta_conn, load_user_groups, now_ms, people,
     random_token_hex, record_audit, resolve_and_pin_outbound_url, set_meta_conn, settings,
@@ -17,7 +17,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -50,13 +50,12 @@ fn default_group_claim() -> String {
 }
 
 fn load_oidc_config(state: &AppState) -> Result<Option<OidcConfig>, ApiError> {
-    state.db.with_conn(|conn| {
-        let Some(raw) = get_meta_conn(conn, "oidc_config")? else {
-            return Ok(None);
-        };
-        let cfg: OidcConfig = serde_json::from_str(&raw)?;
-        Ok(Some(cfg))
-    })
+    state.db.with_conn(load_oidc_config_conn)
+}
+
+fn load_oidc_config_conn(conn: &rusqlite::Connection) -> Result<Option<OidcConfig>, ApiError> {
+    let raw = get_meta_conn(conn, "oidc_config")?;
+    Ok(raw.map(|raw| serde_json::from_str(&raw)).transpose()?)
 }
 
 fn check_owner(session: &Session, conn: &rusqlite::Connection) -> Result<Principal, ApiError> {
@@ -68,6 +67,38 @@ fn check_owner(session: &Session, conn: &rusqlite::Connection) -> Result<Princip
         ));
     }
     Ok(principal)
+}
+
+/// What its owner is asked about it: whom it lets in, and as what. Whoever has the keys at one of these
+/// addresses signs in as anybody, and the app there or the groups say who is an administrator. So all
+/// of it is in there, with what it was until now.
+fn question(cfg: &OidcConfig, before: Option<&OidcConfig>, org: &str) -> String {
+    if !cfg.enabled {
+        return format!("Let nobody sign in to {org} with an identity provider from now on?");
+    }
+    let before = before.filter(|before| before.enabled);
+    let said = |of: &dyn Fn(&OidcConfig) -> String| since(of(cfg), before.map(of));
+    let mut question = format!(
+        "Let everybody in to {org} whom {} signs in for {}? They sign in at {}, {} says who they \
+         are, and {} has the keys to that.",
+        said(&|cfg| address(&cfg.issuer_url)),
+        said(&|cfg| whole(&cfg.client_id)),
+        said(&|cfg| address(&cfg.authorization_endpoint)),
+        said(&|cfg| address(&cfg.token_endpoint)),
+        said(&|cfg| address(&cfg.jwks_uri)),
+    );
+    let claim = said(&|cfg| whole(&cfg.group_claim));
+    let maps = before.into_iter().chain([cfg]);
+    let groups: BTreeSet<&String> = maps.flat_map(|cfg| cfg.group_role_map.keys()).collect();
+    for group in groups {
+        let role = said(&|cfg| {
+            let role = mapped_role(std::slice::from_ref(group), &cfg.group_role_map);
+            role.in_words().to_string()
+        });
+        let group = whole(group);
+        question += &format!(" Whoever has {group} among their {claim} there is {role} here.");
+    }
+    question
 }
 
 async fn put_oidc_config(
@@ -105,14 +136,15 @@ async fn put_oidc_config(
     let raw = serde_json::to_string(&cfg)?;
     state.db.write(|conn| {
         let principal = check_owner(&session, conn)?;
-        let question = match cfg.enabled {
-            true => format!("Let everybody in to {} whom {} signs in?", state.org_name, quoted(&cfg.issuer_url)),
-            false => format!("Change how people sign in to {} with an identity provider?", state.org_name),
+        // What nobody can read any more is replaced like nothing.
+        let before = load_oidc_config_conn(conn).unwrap_or_default();
+        let question = question(&cfg, before.as_ref(), &state.org_name);
+        let without_secret = |cfg: &OidcConfig| {
+            let client_secret = None;
+            serde_json::to_value(OidcConfig { client_secret, ..cfg.clone() })
         };
-        let mut about = serde_json::to_value(&cfg)?;
-        if let Some(fields) = about.as_object_mut() {
-            fields.remove("client_secret");
-        }
+        let mut about = without_secret(&cfg)?;
+        about["previous"] = json!(before.as_ref().map(without_secret).transpose()?);
         act_cards::only_with_a_yes(conn, &principal, question, about)?;
         // Invalidate challenges started under the previous issuer or client.
         conn.execute("DELETE FROM oidc_states", [])?;

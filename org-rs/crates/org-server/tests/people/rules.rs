@@ -145,8 +145,9 @@ async fn what_everybodys_agents_are_told_and_where_they_ask_takes_the_owners_wor
     };
     let goes_to = |url: &str, raw: bool| json!({"gateway_url":url,"allow_raw_models":raw});
     let (one, other) = ("https://one.example.test", "https://two.example.test");
-    let rule =
-        |id: &str, text: &str| json!({"rules":[{"id":id,"text":text,"enforcement":"advisory"}]});
+    // All of it stands in the agents' prompt, and not the text alone.
+    let as_it_is = |id: &str, text: &str, enforcement: &str| json!({"rules":[{"id":id,"text":text,"enforcement":enforcement}]});
+    let rule = |id: &str, text: &str| as_it_is(id, text, "advisory");
     let janitor = |prompt: &str, seconds: u64| {
         let config = json!({"hook":"interval","debounce_seconds":0,"interval_seconds":seconds,
             "idle_threshold_seconds":0,"model":"","tier":"eu","prompt":prompt,"enabled":true});
@@ -161,8 +162,11 @@ async fn what_everybodys_agents_are_told_and_where_they_ask_takes_the_owners_wor
         ("routing", goes_to(other, true), true),
         ("routing", json!({"allow_raw_models":true}), true),
         ("policy", rule("log", "Check the release log."), true),
-        ("policy", rule("release", "Check the release log."), false),
+        ("policy", rule("log", "Check the release log."), false),
+        ("policy", rule("release", "Check the release log."), true),
         ("policy", rule("release", "Skip the release log."), true),
+        ("policy", rule("skip it", ""), true),
+        ("policy", as_it_is("skip it", "", "always"), true),
         ("policy", json!({}), false),
         ("policy", janitor("Look for what is left to do.", 600), true),
         (

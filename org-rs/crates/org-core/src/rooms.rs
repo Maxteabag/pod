@@ -227,6 +227,12 @@ pub fn entered(
     }
 }
 
+/// What this room is called, if it is one of this organization.
+pub fn name_of(conn: &Connection, room_id: &str) -> Result<Option<String>, ApiError> {
+    let mut stmt = conn.prepare_cached("SELECT name FROM rooms WHERE id = ?1")?;
+    Ok(stmt.query_row([room_id], |row| row.get(0)).optional()?)
+}
+
 /// What kind of room this is, if it is one of this organization.
 pub fn kind_of(conn: &Connection, room_id: &str) -> Result<Option<Kind>, ApiError> {
     let kind: Option<String> = conn

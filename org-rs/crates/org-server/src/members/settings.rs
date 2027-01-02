@@ -68,6 +68,10 @@ fn opened(
     setting: &Setting,
     word: &str,
 ) -> Result<Option<String>, ApiError> {
+    let before = setting.word(conn, user_id)?;
+    if before == word {
+        return Ok(None);
+    }
     let what = match (setting.name(), word) {
         ("new_devices", "open") => {
             "every new device that signs in as you reads your messages at once".to_string()
@@ -77,7 +81,7 @@ fn opened(
         (act, _) => {
             let words = ["never", "asked", "always"];
             let how_far = |word: &str| words.iter().position(|one| *one == word);
-            if how_far(word) <= how_far(&setting.word(conn, user_id)?) {
+            if how_far(word) < how_far(&before) {
                 return Ok(None);
             }
             let does = match act {
