@@ -29,7 +29,13 @@ fn matching_artifacts<'a>(
                 .map(move |artifact| artifact.for_side(side))
                 .filter(move |artifact| {
                     artifact_is_listed(artifact)
-                        && (if artifact.in_custom_library() {
+                        && (if listing.memberships {
+                            crate::bound_privacy::may_read(reader, &member.record)
+                                && (member.record.archived_at_ms.is_none()
+                                    || artifact.in_custom_library()
+                                    || (!artifact.memberships.extras().is_empty()
+                                        && !libraries::top_level(&listing.library_id)))
+                        } else if artifact.in_custom_library() {
                             crate::bound_privacy::may_read(reader, &member.record)
                         } else {
                             member.record.archived_at_ms.is_none()
@@ -102,7 +108,10 @@ pub(super) fn select_artifacts(
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|(member, view, artifact)| PreparedArtifact::of(member, view, artifact))
+        .map(|(member, view, artifact)| PreparedArtifact {
+            memberships: listing.memberships,
+            ..PreparedArtifact::of(member, view, artifact)
+        })
         .collect()
 }
 
@@ -153,6 +162,7 @@ pub(crate) struct ArtifactsCacheKey {
     pub(super) agent_id: String,
     pub(super) library_id: String,
     pub(super) include_sublibraries: bool,
+    pub(super) memberships: bool,
     pub(super) kind: String,
     pub(super) search: String,
     pub(super) created_from: Option<i64>,
@@ -175,6 +185,8 @@ impl BookWatch {
             Self::Scoped(kept) => kept.iter().all(|(idx, is_janitor, weak)| {
                 let member = if *is_janitor {
                     directory.janitors.get(*idx)
+                } else if *idx == directory.members.len() {
+                    directory.received()
                 } else {
                     directory.members.get(*idx)
                 };
@@ -428,6 +440,7 @@ pub(crate) fn parse_artifacts_cache_key(
         agent_id: text("agent_id"),
         library_id: text("library_id"),
         // One that is not understood is refused where the list is made.
+        memberships: libraries::memberships(&query).ok()?,
         include_sublibraries: libraries::include_sublibraries(&query).ok()?,
         kind: text("type"),
         search: text("search"),

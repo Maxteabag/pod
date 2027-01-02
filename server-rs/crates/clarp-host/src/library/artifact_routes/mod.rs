@@ -28,6 +28,7 @@ pub(super) async fn list_artifacts(
     };
     let below = libraries::include_sublibraries(&query)?;
     let mut listing = Listing {
+        memberships: libraries::memberships(&query)?,
         sublibraries: Default::default(),
         session: text("session"),
         agent_id: text("agent_id"),
@@ -67,6 +68,7 @@ pub(super) async fn list_artifacts(
             agent_id: listing.agent_id.clone(),
             library_id: listing.library_id.clone(),
             include_sublibraries: below,
+            memberships: listing.memberships,
             kind: listing.kind.clone(),
             search: listing.search.clone(),
             created_from: listing.created_from,
@@ -413,16 +415,25 @@ pub(super) async fn get_artifact(
     }
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
     let side = read_by(&principal, &headers);
+    let memberships = libraries::memberships(&query)?;
+    let project = |source: detail::Source| {
+        let mut row = source.row(app.clock.now_ms());
+        if memberships {
+            source.artifact.show_memberships(&mut row);
+        }
+        row
+    };
     let mut row = match detail::Source::find(&app, rest, side) {
         Some(source) if source.large_static_body() && owner_reader => {
-            let format = if flat {
-                detail::Format::Flat
-            } else {
-                detail::Format::Full
+            let format = match (flat, memberships) {
+                (true, false) => detail::Format::Flat,
+                (false, false) => detail::Format::Full,
+                (true, true) => detail::Format::FlatMemberships,
+                (false, true) => detail::Format::FullMemberships,
             };
             return source.open(&app, format, true).await;
         }
-        Some(source) => source.row(app.clock.now_ms()),
+        Some(source) => project(source),
         None => {
             let mut found = find_janitor(&app, rest);
             if found.is_none() && !rest.contains('/') {
@@ -450,7 +461,7 @@ pub(super) async fn get_artifact(
                             .is_some_and(|m| crate::bound_privacy::may_read(&reader, &m.record))
                         {
                             found = detail::Source::find(&app, rest, side)
-                                .map(|source| source.row(app.clock.now_ms()))
+                                .map(project)
                                 .or_else(|| find_janitor(&app, rest))
                                 .filter(|row| row["agent_id"].as_str() == Some(owner.as_str()));
                         }

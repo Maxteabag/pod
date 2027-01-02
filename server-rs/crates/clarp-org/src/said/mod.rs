@@ -37,7 +37,7 @@ const PAGE: &str = "html_form";
 const TEXTS: [&str; 3] = ["document", "research", PAGE];
 /// Fields that say where something was made: in which conversation, by which session, in which
 /// folder, and what a file or an artifact is called on the computer it was made on.
-const OF_THE_MAKER: [&str; 13] = [
+const OF_THE_MAKER: [&str; 16] = [
     "agent_id",
     "artifact_ids",
     "asset_id",
@@ -45,6 +45,9 @@ const OF_THE_MAKER: [&str; 13] = [
     "conversation_id",
     "cwd",
     "library_id",
+    "library_ids",
+    "library_name",
+    "library_revision",
     "session",
     "session_id",
     "source_message_id",

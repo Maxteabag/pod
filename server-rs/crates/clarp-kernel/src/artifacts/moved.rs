@@ -326,6 +326,7 @@ impl ArtifactBook {
             audio_chapters_validated: super::chapters::hold(&kind, &payload, &|_| true),
             artifact_id,
             agent_id: maker.agent_id.to_string(),
+            memberships: Default::default(),
             library_id: format!("agent:{}", maker.agent_id),
             session: maker.session.to_string(),
             kind,

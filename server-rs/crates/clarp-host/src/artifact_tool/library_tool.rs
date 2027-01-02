@@ -6,9 +6,10 @@ use axum::http::Method;
 use super::*;
 use crate::edge::{own_ask, path_segment};
 
-const USAGE: &str = "library {list | create NAME [--parent ID] [--id ID] [--description D] [--icon I] [--color C] | \
+const USAGE: &str = "library {list [ARTIFACT_ID] | create NAME [--parent ID] [--id ID] [--description D] [--icon I] [--color C] | \
 rename ID NAME | edit ID [--description D] [--icon I] [--color C] | \
-move ID (--parent ID | --top) | delete ID | add LIBRARY_ID ARTIFACT_ID}";
+move ID (--parent ID | --top) | delete ID | add LIBRARY_ID ARTIFACT_ID (move primary) | \
+include LIBRARY_ID ARTIFACT_ID (keep primary) | remove LIBRARY_ID ARTIFACT_ID --if-revision REVISION (remove extra)}";
 
 type Ask = (Method, String, Option<Value>);
 
@@ -31,9 +32,38 @@ fn asked(args: &[String]) -> Result<Ask, String> {
     };
     let at = |id: &str| format!("/artifact-libraries/{}", path_segment(id));
     Ok(match verb.as_str() {
+        "list" if rest.is_empty() => (Method::GET, "/artifact-libraries".to_owned(), None),
         "list" => {
-            parse(rest, &[], &[], &[])?;
-            (Method::GET, "/artifact-libraries".to_owned(), None)
+            let parsed = parse(rest, &[], &[], &["artifact_id"])?;
+            let id = path_segment(&parsed.positional[0]);
+            (Method::GET, format!("/artifacts/{id}?memberships=1"), None)
+        }
+        "include" | "remove" => {
+            let remove = verb == "remove";
+            let valued: &[&str] = if remove { &["--if-revision"] } else { &[] };
+            let parsed = parse(rest, valued, &[], &["library_id", "artifact_id"])?;
+            let library = &parsed.positional[0];
+            if library.trim().is_empty() {
+                return Err("an extra placement needs a library ID".to_owned());
+            }
+            let id = path_segment(&parsed.positional[1]);
+            let mut body =
+                json!({"library_id":library,"action": if remove {"remove"} else {"add"}});
+            if remove {
+                let revision = parsed
+                    .option("--if-revision")
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| {
+                        "use --if-revision with the revision from library list ARTIFACT_ID"
+                            .to_owned()
+                    })?;
+                body["if_revision"] = json!(revision);
+            }
+            (
+                Method::POST,
+                format!("/artifacts/{id}/libraries"),
+                Some(body),
+            )
         }
         "create" => {
             let valued = ["--parent", "--id", "--description", "--icon", "--color"];
@@ -100,6 +130,19 @@ pub(super) async fn run(
     let (method, path, body) = asked(args)?;
     let (status, answer) = own_ask(app, call, owner, method, &path, body).await;
     if (200..300).contains(&status) {
+        if path.ends_with("?memberships=1") {
+            let row = &answer["artifact"];
+            if !row["library_ids"].is_array() || !row["library_revision"].is_string() {
+                return Err(
+                    "The Host does not support multiple libraries for this artifact.".into(),
+                );
+            }
+            return Ok(json!({
+                "artifact_id":row["artifact_id"], "library_id":row["library_id"],
+                "library_name":row["library_name"], "library_ids":row["library_ids"],
+                "library_revision":row["library_revision"]
+            }));
+        }
         return Ok(answer);
     }
     let why = ["message", "error"]

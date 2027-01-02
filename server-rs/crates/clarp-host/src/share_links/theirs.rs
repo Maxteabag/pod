@@ -24,12 +24,14 @@ use crate::edge::{App, Principal, is_owner_reader};
 use crate::library;
 
 /// What the Host itself says of an artifact, and nobody else.
-const OURS: [&str; 7] = [
+const OURS: [&str; 9] = [
     "artifact_id",
     "type",
     "status",
     "library_id",
     "library_name",
+    "library_ids",
+    "library_revision",
     "created_at",
     "updated_at",
 ];

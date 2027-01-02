@@ -376,9 +376,8 @@ pub(crate) fn published(
         }
         let mut revised = revised(book, current, &data, true, ctx)?;
         if let Some(id) = &new.library_id
-            && revised.artifact.effective_library_id() != *id
+            && revised.artifact.set_primary(id)
         {
-            revised.artifact.library_id = id.clone();
             revised.artifact.updated_at = ctx.now_ms.max(current.updated_at + 1);
             revised.changed = true;
         }

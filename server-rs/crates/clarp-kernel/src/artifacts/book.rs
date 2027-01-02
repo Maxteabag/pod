@@ -373,6 +373,7 @@ impl ArtifactBook {
         Ok(Artifact {
             artifact_id,
             agent_id: maker.agent_id.to_string(),
+            memberships: Default::default(),
             library_id: new
                 .library_id
                 .clone()

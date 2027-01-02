@@ -94,6 +94,7 @@ fn concurrent_adds_union_the_latest_memberships_without_revising_content() {
     assert!(before["history_revision"].is_number());
     assert_eq!(after["library_ids"], json!(["lib-a", "lib-b", "lib-c"]));
     assert_eq!(after["history_revision"], before["history_revision"]);
+    assert_eq!(after["updated_at"], before["updated_at"]);
     assert_eq!(after["payload"]["content"], "a document");
     assert_eq!(revision(&add(&host, "lib-a")), revision(&after));
     assert_eq!(revision(&add(&host, "lib-c")), revision(&after));
@@ -161,10 +162,14 @@ fn stale_or_unconditional_destructive_changes_cannot_drop_a_concurrent_add() {
         assert_eq!(host.ask("POST", EDIT, Some(&body)).0, 400);
         body["if_revision"] = json!(17);
         assert_eq!(host.ask("POST", EDIT, Some(&body)).0, 400);
+        body["if_revision"] = json!("malformed");
+        assert_eq!(host.ask("POST", EDIT, Some(&body)).0, 400);
         body["if_revision"] = json!(revision(&initial));
         let (status, why) = host.ask("POST", EDIT, Some(&body));
         assert_eq!(status, 409, "{why}");
         assert_eq!(why["code"], "library_membership_changed");
+        assert_eq!(why["current"]["library_ids"], latest["library_ids"]);
+        assert_eq!(revision(&why["current"]), revision(&latest));
         assert_eq!(detail(&host)["library_ids"], latest["library_ids"]);
         assert_eq!(revision(&detail(&host)), revision(&latest));
     }

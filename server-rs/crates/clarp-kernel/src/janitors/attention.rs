@@ -284,6 +284,7 @@ impl Book {
                     audio_chapters_validated: false,
                     artifact_id: artifact_id.clone(),
                     agent_id: agent_id.to_string(),
+                    memberships: Default::default(),
                     library_id: format!("agent:{agent_id}"),
                     session,
                     kind: "document".to_string(),

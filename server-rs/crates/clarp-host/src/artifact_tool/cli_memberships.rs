@@ -28,11 +28,11 @@ fn include_adds_an_extra_membership_but_add_still_moves_home() {
     );
     assert!(ask(&["remove", "lib-trip", "art/1"]).is_err());
     let (method, path, body) =
-        ask(&["remove", "lib-trip", "art/1", "--if-revision", "r1"]).unwrap();
+        ask(&["remove", "lib-trip", "art/1", "--if-revision", "m1"]).unwrap();
     assert_eq!(method, Method::POST);
     assert_eq!(path, "/artifacts/art%2F1/libraries");
     assert_eq!(
         body,
-        Some(json!({"action":"remove","library_id":"lib-trip","if_revision":"r1"}))
+        Some(json!({"action":"remove","library_id":"lib-trip","if_revision":"m1"}))
     );
 }
