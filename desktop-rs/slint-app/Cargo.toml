@@ -17,7 +17,9 @@ embedded-webview = ["dep:wry", "dep:raw-window-handle", "dep:gtk"]
 # it needs to build.
 calls = ["clarp-calls/media"]
 # Headless software-rendered E2E driver and 43 check modules (only for tests/checks).
-e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e", "clarp-ui/e2e", "clarp-calls/fake"]
+# Tokio's test clock is what the tests of `clarp-net` add: with it here as well, the
+# app and the tests share one build of Slint and of the interface on top of Tokio.
+e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e", "clarp-ui/e2e", "clarp-calls/fake", "tokio/test-util"]
 
 [dependencies]
 rayon = "1.12"

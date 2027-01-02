@@ -4,6 +4,14 @@ version = "0.1.0"
 edition = "2024"
 description = "Generated Slint bindings and label metrics for the Pod desktop"
 
+# No test or benchmark program of its own: for one, the whole generated interface
+# is compiled a second time beside the first, and two of them need more memory than
+# most machines have. The label metrics are tested in the component lab.
+[lib]
+test = false
+bench = false
+doctest = false
+
 [features]
 e2e = []
 
