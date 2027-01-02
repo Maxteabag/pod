@@ -19,6 +19,8 @@ pub(crate) const TOO_LONG: &str = "org_answer_too_long";
 pub(crate) const READ_ONLY: &str = "artifact_read_only";
 /// The code of an answer that has none.
 const WORDLESS: &str = "org_refused";
+/// The code of what this computer could not write down or read back.
+pub(crate) const NOT_KEPT: &str = "not_kept";
 
 /// Why something about an organization was not done: a stable code, and words for who asked.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,6 +137,13 @@ impl OrgRefusal {
     /// asked for.
     pub(crate) fn is_silence(&self) -> bool {
         self.code == UNREACHABLE || (self.by_server && matches!(self.status, 429 | 503))
+    }
+
+    /// Whether this says nothing of what was asked for: its server did not answer or has no time
+    /// now, or this computer itself could not keep it, for lack of room most often. Nothing is given
+    /// up for that.
+    pub(crate) fn says_nothing_of_it(&self) -> bool {
+        self.is_silence() || (!self.by_server && self.code == NOT_KEPT)
     }
 
     /// Whether this may be no answer of the server's at all. What stands in front of it says so

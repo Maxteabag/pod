@@ -6070,7 +6070,9 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
   too. `org-sync` with nothing, or with `stop`, has it tried again now, by an agent too. With `over` its owner
   does without what cannot be had: everything else is saved, the record is removed, and the `note` and a card
   say how many files and versions are missing. From an agent that is a card for its owner (`asked`). A server
-  that does not answer is waited for all the same. Where this computer belongs to the organization no more,
+  that does not answer is waited for all the same, and so is room on this computer: nothing is given up
+  because it cannot be kept here now, and neither the `note` nor the card offers that then. Where this
+  computer belongs to the organization no more,
   `over` leaves the record there, for its owner alone. To `theirs`, `auto_push` and `push: false` the answer
   is `409 not_shared`. A file that was sent into a room where the artifact's agent does not sit, or into a
   chat before what it was let in for, stays there, is told as missing like any other, and its address here

@@ -25,7 +25,7 @@ use crate::edge::App;
 use crate::library::{self, sides};
 use crate::media::store_of_others;
 use crate::media_manage::Denied;
-use crate::org::server::OrgRefusal;
+use crate::org::server::{NOT_KEPT, OrgRefusal};
 use crate::org::who::Asker;
 
 /// So often who can read it may be changed by somebody else in the middle.
@@ -154,10 +154,9 @@ fn how_far(
             said["note"] = json!(format!("Still shared. {}", waits("Will stop")));
             return Ok(said);
         }
-        // Where its server cannot be reached nothing is known to be in the way.
-        let way_out = match settled.waits.as_ref().is_some_and(OrgRefusal::is_silence) {
-            true => String::new(),
-            false => format!(" {}", do_without(id)),
+        let way_out = match &settled.waits {
+            Some(why) => do_without(id, why),
+            None => String::new(),
         };
         said["note"] = json!(format!(
             "Nobody else can read it any more. What is left of it there is still to be saved here and \
@@ -181,10 +180,14 @@ fn how_far(
     Ok(said)
 }
 
-/// How its owner ends it where not all of it can be had.
-pub(super) fn do_without(id: &str) -> String {
+/// How its owner ends it where not all of it can be had, to stand after another sentence. Nothing
+/// where `why` is no sign of that.
+pub(super) fn do_without(id: &str, why: &OrgRefusal) -> String {
+    if why.says_nothing_of_it() {
+        return String::new();
+    }
     format!(
-        "To have it removed there without what cannot be saved: pod-admin org artifact sync {id} \
+        " To have it removed there without what cannot be saved: pod-admin org artifact sync {id} \
          --over."
     )
 }
@@ -603,11 +606,14 @@ impl Work {
             Err(why) if why.about_the_file() => return Ok(()),
             fetched => fetched?,
         };
-        let not_kept = |why: String| {
+        let refused = |code: &str, why: &str| {
             let why = format!("A file others put into it could not be kept: {why}");
-            OrgRefusal::new(503, "not_kept", why)
+            OrgRefusal::new(503, code, why)
         };
-        let bytes = std::fs::read(path).map_err(|why| not_kept(why.to_string()))?;
+        let not_kept = |why: &str| refused(NOT_KEPT, why);
+        // One that is never taken here is not waited for.
+        let not_taken = |why: &str| refused("file_not_taken", why);
+        let bytes = std::fs::read(path).map_err(|why| not_kept(&why.to_string()))?;
         // An empty file is nothing to keep.
         if bytes.is_empty() {
             return Ok(());
@@ -624,8 +630,9 @@ impl Work {
             &link.org_id,
         );
         let kept = self.runtime.block_on(kept).map_err(|why| match why {
-            Denied::Error(why) => not_kept(why.message().to_owned()),
-            Denied::Gone { id, .. } => not_kept(format!("{id} was removed")),
+            Denied::Error(why) if why.status().is_client_error() => not_taken(why.message()),
+            Denied::Error(why) => not_kept(why.message()),
+            Denied::Gone { id, .. } => not_taken(&format!("{id} was removed")),
         })?;
         let upload = Upload {
             media_id: media_id.to_owned(),
@@ -637,13 +644,13 @@ impl Work {
 }
 
 /// Has something be here. `None`: it cannot be had, and its owner does without it. It is gone for
-/// good after that, so it is asked for twice. That its server does not answer now says nothing of
-/// what it has.
+/// good after that, so it is asked for twice, and a failure that says nothing of whether it can be
+/// had stays a failure.
 fn or_without<T>(
     without: bool,
     mut has: impl FnMut() -> Result<T, OrgRefusal>,
 ) -> Result<Option<T>, OrgRefusal> {
-    let does_without = |why: &OrgRefusal| without && !why.is_silence();
+    let does_without = |why: &OrgRefusal| without && !why.says_nothing_of_it();
     let had = match has() {
         Err(why) if does_without(&why) => has(),
         had => had,

@@ -288,6 +288,8 @@ not that it is done. What somebody has read or saved before cannot be taken back
 Something that others put into it may not come whole, so that it cannot be saved here. Nobody else
 reads the artifact by then, and the user has a card about what is left. `sync` tries it again.
 `sync --over` has it removed there without that, for good: from you that is a card for the user.
+Where something "could not be kept" this computer had no room for it: nothing is given up for that.
+Make room, or ask the user to, and it goes on by itself or with the next `sync`.
 `still_shared` means that you wanted to throw an artifact away that an organization has too. Only the
 user does that. `unshare` it first.
 

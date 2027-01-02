@@ -25,7 +25,7 @@ use crate::library::Want;
 use crate::org::card::Card;
 use crate::org::routes::{beside, org_of};
 use crate::org::says::{in_quotes, named};
-use crate::org::server::{OrgRefusal, SIGN_IN_REFUSED};
+use crate::org::server::{NOT_KEPT, OrgRefusal, SIGN_IN_REFUSED};
 
 /// What such a card is known by begins with this.
 const REFUSED: &str = "org-refused";
@@ -142,10 +142,14 @@ fn for_whom(org: &str, sharing: &Value) -> String {
 }
 
 /// `org`: what the organization is called. `knows`: this computer belongs to it.
-fn told(now: &Now, org: &str, knows: bool) -> Option<Told> {
+fn told(now: &Now, org: &str, knows: bool, why: &OrgRefusal) -> Option<Told> {
     let called = in_quotes(&now.shown.title).en;
     if now.link.is_closed() {
         let then = match knows {
+            // What this computer has no room for now is not to be given up.
+            true if why.says_nothing_of_it() => {
+                "It lies there for you alone, and that is tried again by itself.".to_owned()
+            }
             true => "It lies there for you alone, and that is tried again by itself. Tell the \
                      agent in this chat if it is to be removed there without what cannot be saved."
                 .to_owned(),
@@ -284,13 +288,15 @@ impl Work {
             return Ok(());
         };
         let closed = now.link.is_closed();
-        // Of what is left of one that is closed its owner hears once, whatever is in the way.
-        let heard = match closed {
-            true => now.link.told_of.is_some(),
-            false => now.link.told_of.as_ref() == Some(&why.code),
+        // Of what is left of one that is closed its owner hears once, whatever is in the way. Where
+        // that was this computer itself, they hear once more of what they can do without.
+        let ours = why.says_nothing_of_it();
+        let heard = match (closed, &now.link.told_of) {
+            (true, Some(before)) => ours || before != NOT_KEPT,
+            (_, before) => before.as_ref() == Some(&why.code),
         };
         let (org, knows) = (org_called(&self.app, &now.link.org_id), self.knows(&now));
-        let Some(told) = told(&now, &org, knows).filter(|_| !heard) else {
+        let Some(told) = told(&now, &org, knows, why).filter(|_| !heard) else {
             return Ok(());
         };
         let since = match &now.link.state {
@@ -311,7 +317,8 @@ impl Work {
                          more. What is left of it there could not be saved here yet ({word}), and \
                          is removed once it is. {}",
                         match knows {
-                            true => format!("That is tried again by itself. {}", do_without(id)),
+                            true =>
+                                format!("That is tried again by itself.{}", do_without(id, why)),
                             false => format!(
                                 "That goes on once this computer belongs to {org_id} again. To \
                                  leave it there for good: pod-admin org artifact sync {id} --over."
@@ -333,7 +340,8 @@ impl Work {
                 // The same one may be closed, opened again and closed once more.
                 true => {
                     let (there, which) = (&now.link.org_artifact_id, now.link.sharing_revision);
-                    format!("{REFUSED}:{id}:{there}:{which}:closed")
+                    let end = if ours { "no-room" } else { "closed" };
+                    format!("{REFUSED}:{id}:{there}:{which}:{end}")
                 }
                 false => format!("{REFUSED}:{id}:{since}:{word}"),
             };

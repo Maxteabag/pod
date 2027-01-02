@@ -19,7 +19,7 @@ mod listed;
 mod refusal;
 
 use refusal::refused;
-pub(crate) use refusal::{OrgRefusal, READ_ONLY, SIGN_IN_REFUSED, TOO_LONG};
+pub(crate) use refusal::{NOT_KEPT, OrgRefusal, READ_ONLY, SIGN_IN_REFUSED, TOO_LONG};
 
 /// The largest answer read: a room's history, or an artifact with its content.
 const MOST: u64 = 16 * 1024 * 1024;

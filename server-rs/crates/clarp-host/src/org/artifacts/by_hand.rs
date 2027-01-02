@@ -289,9 +289,9 @@ impl Work {
             self.settle(Asking::Leaving).map_err(|why| {
                 let message = format!(
                     "That this artifact was shared before is not wholly ended yet. {} Share it \
-                     again once it is. {}",
+                     again once it is.{}",
                     why.message,
-                    unshare::do_without(&self.artifact_id)
+                    unshare::do_without(&self.artifact_id, &why)
                 );
                 OrgRefusal { message, ..why }
             })?;

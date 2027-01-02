@@ -5,6 +5,7 @@ use super::*;
 use crate::org::testing::Broken;
 
 const LOST: &str = "did not come whole";
+const NO_ROOM: &str = "could not be kept";
 
 impl Scene {
     /// One of this agent's that bob put two pictures into, of which the first does not come.
@@ -18,6 +19,14 @@ impl Scene {
         self.org.revise("usr-bob", &there, &text);
         self.org.breaks(&lost, Some(Broken::Other));
         (id, there, lost)
+    }
+
+    /// No file of the organization's can be written here until what is answered is removed.
+    fn has_no_room(&self) -> std::path::PathBuf {
+        let files = self.host.app.org.folder("org-alpha").unwrap().join("media");
+        let _ = std::fs::remove_dir_all(&files);
+        std::fs::write(&files, b"in the way").unwrap();
+        files
     }
 
     /// Whether it is there still, and for its owner alone.
@@ -136,6 +145,76 @@ async fn what_fails_once_is_not_done_without() {
     );
     assert!(scene.org.artifact(&there).is_none());
     assert_eq!(scene.opened_from(&id).await, [200, 200]);
+}
+
+/// This computer has no room for them now. That says nothing of whether they can be had: nothing is
+/// given up for it, whatever its owner says, nobody offers that, and all of it is here once there is
+/// room.
+#[tokio::test]
+async fn what_there_is_no_room_for_is_not_done_without() {
+    let scene = Scene::new("unsaved-room").await;
+    let id = scene.writes(OWN, "One.").await;
+    let there = scene.shares(&id).await;
+    let brings = |tag: &str| {
+        scene
+            .org
+            .brings("usr-bob", "image/png", &png(tag.as_bytes()))
+    };
+    let all = ["one", "two", "three"].map(|tag| format!("![a](/v1/media/{})", brings(tag)));
+    scene.org.revise("usr-bob", &there, &all.join(" "));
+    let in_the_way = scene.has_no_room();
+    for words in [&["unshare"][..], &["sync"], &["sync", "--over"]] {
+        let (said, note) = scene.told("", words, &id).await;
+        assert!(
+            said.exit == 0 && note.contains(NO_ROOM) && !note.contains("--over"),
+            "{words:?}: {said:?}"
+        );
+        assert!(scene.is_read_by_nobody(&there), "{words:?}");
+    }
+    let (told, words) = scene.is_told(OWN).await;
+    assert!(
+        words.contains(NO_ROOM) && !words.contains("without what"),
+        "{words}"
+    );
+    let read = scene.read_by(OWN, &told).await.to_string();
+    assert!(!read.contains("--over"), "{read}");
+    // Nor is it shared anew over what still lies there.
+    let anew = scene
+        .artifact("", &["share", &id, "--org", "org-alpha"])
+        .await;
+    assert!(
+        anew.exit == 1 && anew.err.contains(NO_ROOM) && !anew.err.contains("--over"),
+        "{anew:?}"
+    );
+
+    std::fs::remove_file(&in_the_way).unwrap();
+    scene.heard(&id);
+    scene.is_over(&id).await;
+    assert!(scene.org.artifact(&there).is_none());
+    assert_eq!(scene.opened_from(&id).await, [200, 200, 200]);
+}
+
+/// They heard that there was no room, and then there is. What they can do without is another thing.
+#[tokio::test]
+async fn what_is_lost_is_told_also_after_a_lack_of_room() {
+    let scene = Scene::new("unsaved-both").await;
+    let (id, there, _) = scene.with_a_lost_picture(OWN).await;
+    let in_the_way = scene.has_no_room();
+    scene.told("", &["unshare"], &id).await;
+    let (_, words) = scene.is_told(OWN).await;
+    assert!(words.contains(NO_ROOM), "{words}");
+    std::fs::remove_file(&in_the_way).unwrap();
+    scene.heard(&id);
+    let both = async || scene.told_of(OWN).await.len() == 2;
+    until("the other word", both).await;
+    settled().await;
+    let all = scene.told_of(OWN).await;
+    let words = all.iter().map(|card| card["payload"]["content"].as_str());
+    let lost = words.filter(|words| {
+        words.is_some_and(|words| words.contains(LOST) && words.contains("without what cannot"))
+    });
+    assert_eq!((all.len(), lost.count()), (2, 1), "{all:?}");
+    assert!(scene.is_read_by_nobody(&there));
 }
 
 /// An agent may have it tried again. To do without something is its owner's to say.
