@@ -39,14 +39,30 @@ fn test_profile(tag: &str) -> Profile {
 }
 
 fn test_actor(tag: &str) -> Actor {
-    let log = clarp_store_mem::MemEngine::new()
-        .open(
-            Path::new("/agents/room-reply"),
-            clarp_codec::standard_set("zstd").unwrap(),
-        )
+    let engine = clarp_store_mem::MemEngine::new();
+    open_at(
+        &engine,
+        Path::new("/agents/room-reply"),
+        &test_profile(tag),
+        "e1",
+        1_000,
+    )
+    .0
+}
+
+fn open_at(
+    engine: &clarp_store_mem::MemEngine,
+    path: &Path,
+    profile: &Profile,
+    epoch: &str,
+    at: i64,
+) -> (Actor, Outputs) {
+    let mut p = profile.clone();
+    p.epoch = epoch.to_string();
+    let log = engine
+        .open(path, clarp_codec::standard_set("zstd").unwrap())
         .unwrap();
-    let (actor, _) = Actor::open(test_profile(tag), Arc::new(Claude::new()), log, 1_000).unwrap();
-    actor
+    Actor::open(p, Arc::new(Claude::new()), log, at).unwrap()
 }
 
 fn turn_end(turn: u64, status: &str, closes: &str, ended_at_ms: i64) -> Entry {
@@ -138,6 +154,65 @@ fn launches(out: &Outputs) -> Vec<TurnId> {
             _ => None,
         })
         .collect()
+}
+
+fn launch_prompts(out: &Outputs) -> Vec<(TurnId, String)> {
+    out.actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::Launch(order) => {
+                let prompt = std::fs::read_to_string(&order.stdin_file).unwrap_or_default();
+                Some((order.turn, prompt))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn steer_owner_into_and_park(
+    actor: &mut Actor,
+    bob_turn: TurnId,
+    owner_id: &str,
+    owner_text: &str,
+    at: i64,
+) {
+    let (owner_sent, _) = actor
+        .send(&owner_msg(owner_id, owner_text), Admission::Queue, at)
+        .unwrap();
+    let owner_turn = owner_sent.turn.unwrap();
+    let mut batch = actor.recorder.batch();
+    batch
+        .command(Command::TurnStarted { turn: bob_turn }, at + 5)
+        .unwrap();
+    batch
+        .command(
+            Command::Join {
+                turn: owner_turn,
+                join: Join {
+                    into: bob_turn,
+                    uuid: format!("steer-{owner_id}"),
+                    recovery: None,
+                    together: false,
+                },
+            },
+            at + 10,
+        )
+        .unwrap();
+    batch
+        .command(Command::JoinRead { turn: owner_turn }, at + 15)
+        .unwrap();
+    batch
+        .command(
+            Command::TurnParked {
+                turn: bob_turn,
+                wait: Wait::account(at + 60_000),
+                kind: "usage_limit".to_string(),
+                reason: "usage limit".to_string(),
+            },
+            at + 20,
+        )
+        .unwrap();
+    batch.commit().unwrap();
 }
 
 #[test]
@@ -262,11 +337,9 @@ fn interrupted_and_waiting_turns_report_status_and_turn_id() {
 #[test]
 fn reopening_actor_withdraws_queued_org_room_turn_and_notes_owner() {
     let engine = clarp_store_mem::MemEngine::new();
-    let codec = clarp_codec::standard_set("zstd").unwrap();
     let path = Path::new("/agents/room-restart");
     let profile = test_profile("restart");
-    let log = engine.open(path, codec.clone()).unwrap();
-    let (mut actor, _) = Actor::open(profile.clone(), Arc::new(Claude::new()), log, 1_000).unwrap();
+    let (mut actor, _) = open_at(&engine, path, &profile, "e1", 1_000);
 
     // Owner turn is running; teammate full-access room message waits behind it.
     actor
@@ -287,14 +360,7 @@ fn reopening_actor_withdraws_queued_org_room_turn_and_notes_owner() {
     drop(actor);
 
     // Same-epoch reopen (dormant wake): Host waiter is still alive, so turn stays queued.
-    let same_epoch_log = engine.open(path, codec.clone()).unwrap();
-    let (same_epoch, _) = Actor::open(
-        profile.clone(),
-        Arc::new(Claude::new()),
-        same_epoch_log,
-        1_500,
-    )
-    .unwrap();
+    let (same_epoch, _) = open_at(&engine, path, &profile, "e1", 1_500);
     assert!(
         same_epoch
             .waiting_turn_for("u-org-room-abc")
@@ -304,16 +370,7 @@ fn reopening_actor_withdraws_queued_org_room_turn_and_notes_owner() {
     drop(same_epoch);
 
     // Simulated Host restart: reopen actor on the same log under a new Host epoch.
-    let mut restarted_profile = profile;
-    restarted_profile.epoch = "e2".to_string();
-    let reopened_log = engine.open(path, codec).unwrap();
-    let (reopened, _) = Actor::open(
-        restarted_profile,
-        Arc::new(Claude::new()),
-        reopened_log,
-        2_000,
-    )
-    .unwrap();
+    let (reopened, _) = open_at(&engine, path, &profile, "e2", 2_000);
     assert_eq!(reopened.waiting_turn_for("u-org-room-abc").unwrap(), None);
     assert_eq!(
         reopened.room_reply("u-org-room-abc").unwrap(),
@@ -374,11 +431,9 @@ fn parked_org_room_turn_cancelled_on_withdraw_and_account_back_never_relaunches(
 #[test]
 fn reopening_parked_org_room_turn_cancels_and_account_back_never_relaunches() {
     let engine = clarp_store_mem::MemEngine::new();
-    let codec = clarp_codec::standard_set("zstd").unwrap();
     let path = Path::new("/agents/room-parked-restart");
     let profile = test_profile("parked-restart");
-    let log = engine.open(path, codec.clone()).unwrap();
-    let (mut actor, _) = Actor::open(profile.clone(), Arc::new(Claude::new()), log, 1_000).unwrap();
+    let (mut actor, _) = open_at(&engine, path, &profile, "e1", 1_000);
 
     let (sent, _) = actor
         .send(
@@ -390,11 +445,7 @@ fn reopening_parked_org_room_turn_cancels_and_account_back_never_relaunches() {
     park_for_account(&mut actor, sent.turn.unwrap(), 1_020);
     drop(actor);
 
-    let mut restarted = profile;
-    restarted.epoch = "e2".to_string();
-    let reopened_log = engine.open(path, codec).unwrap();
-    let (mut reopened, open_out) =
-        Actor::open(restarted, Arc::new(Claude::new()), reopened_log, 2_000).unwrap();
+    let (mut reopened, open_out) = open_at(&engine, path, &profile, "e2", 2_000);
     assert!(launches(&open_out).is_empty());
     assert!(reopened.status().live.is_none());
     assert!(!reopened.status().paused);
@@ -421,11 +472,9 @@ fn reopening_parked_org_room_turn_cancels_and_account_back_never_relaunches() {
 #[test]
 fn reopening_unlaunched_starting_org_room_turn_cancels_with_no_launch() {
     let engine = clarp_store_mem::MemEngine::new();
-    let codec = clarp_codec::standard_set("zstd").unwrap();
     let path = Path::new("/agents/room-starting-restart");
     let profile = test_profile("starting-restart");
-    let log = engine.open(path, codec.clone()).unwrap();
-    let (mut actor, _) = Actor::open(profile.clone(), Arc::new(Claude::new()), log, 1_000).unwrap();
+    let (mut actor, _) = open_at(&engine, path, &profile, "e1", 1_000);
 
     // Enters Turn::Starting; no spool file is written on disk.
     actor
@@ -438,11 +487,7 @@ fn reopening_unlaunched_starting_org_room_turn_cancels_with_no_launch() {
     assert!(actor.status().live.is_some());
     drop(actor);
 
-    let mut restarted = profile;
-    restarted.epoch = "e2".to_string();
-    let reopened_log = engine.open(path, codec).unwrap();
-    let (reopened, open_out) =
-        Actor::open(restarted, Arc::new(Claude::new()), reopened_log, 2_000).unwrap();
+    let (reopened, open_out) = open_at(&engine, path, &profile, "e2", 2_000);
     assert!(
         launches(&open_out).is_empty(),
         "unlaunched Starting org-room turn must not launch on reopen"
@@ -462,11 +507,9 @@ fn reopening_unlaunched_starting_org_room_turn_cancels_with_no_launch() {
 #[test]
 fn reopening_multiple_waiting_org_room_turns_before_owner_emits_single_owner_launch() {
     let engine = clarp_store_mem::MemEngine::new();
-    let codec = clarp_codec::standard_set("zstd").unwrap();
     let path = Path::new("/agents/room-multi-waiting");
     let profile = test_profile("multi-waiting");
-    let log = engine.open(path, codec.clone()).unwrap();
-    let (mut actor, _) = Actor::open(profile.clone(), Arc::new(Claude::new()), log, 1_000).unwrap();
+    let (mut actor, _) = open_at(&engine, path, &profile, "e1", 1_000);
 
     // Hold transit so no turn starts live and [bob1, bob2, owner] all wait in the mailbox.
     actor.hold_for_transit(true, 1_005).unwrap();
@@ -492,11 +535,7 @@ fn reopening_multiple_waiting_org_room_turns_before_owner_emits_single_owner_lau
     drop(actor);
 
     // Reopen under a new Host epoch: both of Bob's are withdrawn without launching anything yet.
-    let mut restarted = profile;
-    restarted.epoch = "e2".to_string();
-    let reopened_log = engine.open(path, codec).unwrap();
-    let (mut reopened, open_out) =
-        Actor::open(restarted, Arc::new(Claude::new()), reopened_log, 2_000).unwrap();
+    let (mut reopened, open_out) = open_at(&engine, path, &profile, "e2", 2_000);
     assert!(launches(&open_out).is_empty());
     assert_eq!(reopened.waiting_turn_for("u-org-room-b1").unwrap(), None);
     assert_eq!(reopened.waiting_turn_for("u-org-room-b2").unwrap(), None);
@@ -550,4 +589,143 @@ fn withdraw_message_cancels_held_starting_turn_without_pausing() {
         .send(&owner_msg("u-owner-go", "Run"), Admission::Queue, 1_060)
         .unwrap();
     assert_eq!(launches(&owner_out), vec![owner_sent.turn.unwrap()]);
+}
+
+#[test]
+fn parked_org_room_turn_with_steered_owner_message_requeues_only_owner_on_withdraw() {
+    let mut actor = test_actor("parked-steered-same-host");
+    let (bob_sent, _) = actor
+        .send(
+            &room_msg_epoch("u-org-room-steer-park", "e1"),
+            Admission::Background,
+            1_010,
+        )
+        .unwrap();
+    let bob_turn = bob_sent.turn.unwrap();
+    steer_owner_into_and_park(
+        &mut actor,
+        bob_turn,
+        "u-owner-steered-1",
+        "Private doctor follow-up",
+        1_020,
+    );
+
+    let (was, cancel_out) = actor
+        .withdraw_message("u-org-room-steer-park", None, "org-room", 1_050)
+        .unwrap();
+    assert!(was);
+    assert!(!actor.status().paused);
+
+    let started = launch_prompts(&cancel_out);
+    assert_eq!(
+        started.len(),
+        1,
+        "owner's steered message must get its own turn"
+    );
+    assert_ne!(started[0].0, bob_turn);
+    assert!(
+        started[0].1.contains("Private doctor follow-up"),
+        "re-queued prompt must carry owner's words: {}",
+        started[0].1
+    );
+    assert!(
+        !started[0].1.contains("Bob asks something"),
+        "re-queued prompt must not carry Bob's words: {}",
+        started[0].1
+    );
+
+    // Account returns: Bob's cancelled turn never relaunches.
+    let retry_out = actor.login_changed(1_060).unwrap();
+    assert!(launches(&retry_out).is_empty());
+}
+
+#[test]
+fn reopening_parked_org_room_turn_with_steered_owner_message_requeues_only_owner() {
+    let engine = clarp_store_mem::MemEngine::new();
+    let path = Path::new("/agents/room-steer-park-restart");
+    let profile = test_profile("parked-steered-restart");
+    let (mut actor, _) = open_at(&engine, path, &profile, "e1", 1_000);
+
+    let (bob_sent, _) = actor
+        .send(
+            &room_msg_epoch("u-org-room-steer-restart", "e1"),
+            Admission::Background,
+            1_010,
+        )
+        .unwrap();
+    let bob_turn = bob_sent.turn.unwrap();
+    steer_owner_into_and_park(
+        &mut actor,
+        bob_turn,
+        "u-owner-steered-2",
+        "Private tax question",
+        1_020,
+    );
+    drop(actor);
+
+    let (mut reopened, open_out) = open_at(&engine, path, &profile, "e2", 2_000);
+    assert!(launches(&open_out).is_empty());
+    assert!(reopened.status().live.is_none());
+    assert!(!reopened.status().paused);
+
+    let note = reopened
+        .recorder
+        .log()
+        .find("said:org-room-steer-restart")
+        .unwrap()
+        .expect("restart note written");
+    let Some(Entry::Notice(notice)) = Entry::from_item(&note).unwrap() else {
+        panic!("expected notice");
+    };
+    assert!(
+        notice.text.contains("did not go on"),
+        "parked turn after attempt 1 should say did not go on: {}",
+        notice.text
+    );
+
+    // Releasing transit launches ONLY the owner's steered message, without Bob's words.
+    let run_out = reopened.hold_for_transit(false, 2_010).unwrap();
+    let started = launch_prompts(&run_out);
+    assert_eq!(started.len(), 1);
+    assert_ne!(started[0].0, bob_turn);
+    assert!(started[0].1.contains("Private tax question"));
+    assert!(!started[0].1.contains("Bob asks something"));
+
+    let retry_out = reopened.login_changed(2_020).unwrap();
+    assert!(launches(&retry_out).is_empty());
+}
+
+#[test]
+fn held_second_attempt_starting_turn_with_steered_owner_message_requeues_only_owner() {
+    let mut actor = test_actor("held-second-attempt");
+    let (bob_sent, _) = actor
+        .send(
+            &room_msg_epoch("u-org-room-attempt2", "e1"),
+            Admission::Background,
+            1_010,
+        )
+        .unwrap();
+    let bob_turn = bob_sent.turn.unwrap();
+    steer_owner_into_and_park(
+        &mut actor,
+        bob_turn,
+        "u-owner-steered-3",
+        "Private legal question",
+        1_020,
+    );
+
+    // Retry puts Bob's turn into attempt 2 Turn::Starting while held for an account.
+    let _ = actor.login_changed(1_050).unwrap();
+    actor.held_for_an_account(true, 1_055);
+
+    let (was, cancel_out) = actor
+        .withdraw_message("u-org-room-attempt2", Some(bob_turn), "org-room", 1_060)
+        .unwrap();
+    assert!(was);
+    assert!(!actor.status().paused);
+    let started = launch_prompts(&cancel_out);
+    assert_eq!(started.len(), 1);
+    assert_ne!(started[0].0, bob_turn);
+    assert!(started[0].1.contains("Private legal question"));
+    assert!(!started[0].1.contains("Bob asks something"));
 }

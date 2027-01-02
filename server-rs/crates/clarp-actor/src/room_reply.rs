@@ -14,6 +14,7 @@ const FOLLOW_LEGACY_PREFIX: &str = "u-org-follow-";
 #[derive(Clone, Copy)]
 enum RestartedState {
     NotRunning,
+    StoppedMidway,
     Running,
 }
 
@@ -90,6 +91,9 @@ impl Actor {
     }
 
     /// Settles one live `Parked` or unlaunched `Starting` turn without pausing the mailbox.
+    /// Any owner messages that had already been steered into an earlier attempt (`carried_joins`
+    /// or read `joins`) are re-queued atomically as their own clean turn without the cancelled
+    /// turn's prompt so they are never silently dropped.
     fn cancel_unstarted(
         &mut self,
         turn: TurnId,
@@ -98,6 +102,37 @@ impl Actor {
         now_ms: i64,
     ) -> Result<(bool, Outputs), ActorError> {
         let message = self.message_at(message_seq)?;
+        let owner_seqs = {
+            let agent = self.recorder.agent();
+            let mut seqs = Vec::new();
+            let mut push = |seq: u64| {
+                if seq != message_seq && !seqs.contains(&seq) {
+                    seqs.push(seq);
+                }
+            };
+            for &seq in agent.carried_joins() {
+                push(seq);
+            }
+            for follow in agent.joins().values() {
+                if follow.join.into == turn
+                    && matches!(
+                        follow.stage,
+                        clarp_kernel::steering::Stage::Read { .. }
+                            | clarp_kernel::steering::Stage::Settled
+                    )
+                {
+                    push(follow.message_seq);
+                }
+            }
+            seqs
+        };
+        let mut owner_carry: Vec<(Seq, Origin)> = Vec::new();
+        for seq in owner_seqs {
+            let joined = self.message_at(seq)?;
+            if joined.origin.is_user_send() {
+                owner_carry.push((seq, joined.origin));
+            }
+        }
         let mut facts = self
             .live
             .as_ref()
@@ -113,32 +148,25 @@ impl Actor {
             .as_ref()
             .filter(|live| live.turn == turn)
             .map_or_else(|| message.id.clone(), |live| live.last_row.clone());
-        let mut batch = self.recorder.batch();
-        if batch
-            .command(
-                Command::CancelUnstarted {
-                    turn,
-                    by: by.to_string(),
-                },
-                now_ms,
-            )
-            .is_err()
-        {
+
+        let was_held = self.recorder.transit_held();
+        let should_requeue = !owner_carry.is_empty() && self.recorder.agent().moved().is_none();
+        if should_requeue && !was_held {
+            self.recorder.hold_for_transit(true);
+        }
+        let committed = self.commit_cancel_unstarted(
+            turn,
+            (&closes, facts),
+            by,
+            if should_requeue { &owner_carry } else { &[] },
+            now_ms,
+        );
+        if should_requeue && !was_held {
+            self.recorder.hold_for_transit(was_held);
+        }
+        let Some(effects) = committed? else {
             return Ok((false, Outputs::default()));
-        }
-        if let Some(end) = closing(&mut batch, turn, &closes, facts) {
-            if let Some(live) = self.live.as_mut().filter(|live| live.turn == turn) {
-                cut_off(
-                    &mut batch,
-                    &mut live.calls,
-                    &mut live.first_written,
-                    &end,
-                    now_ms,
-                )?;
-            }
-            batch.item(written(&end, now_ms)?);
-        }
-        let effects = batch.commit()?.effects;
+        };
         self.network = None;
         self.unstored_changes = 0;
         self.held_for_an_account = false;
@@ -157,7 +185,58 @@ impl Actor {
         };
         self.say_owed_compaction()?;
         self.carry_out(effects, &mut out, now_ms)?;
+        if should_requeue && !was_held {
+            out.absorb(self.run_waiting(now_ms)?);
+        }
         Ok((true, out))
+    }
+
+    fn commit_cancel_unstarted(
+        &mut self,
+        turn: TurnId,
+        (closes, facts): (&str, Facts),
+        by: &str,
+        requeue: &[(Seq, Origin)],
+        now_ms: i64,
+    ) -> Result<Option<Vec<Effect>>, ActorError> {
+        let mut batch = self.recorder.batch();
+        if batch
+            .command(
+                Command::CancelUnstarted {
+                    turn,
+                    by: by.to_string(),
+                },
+                now_ms,
+            )
+            .is_err()
+        {
+            return Ok(None);
+        }
+        if let Some(end) = closing(&mut batch, turn, closes, facts) {
+            if let Some(live) = self.live.as_mut().filter(|live| live.turn == turn) {
+                cut_off(
+                    &mut batch,
+                    &mut live.calls,
+                    &live.first_written,
+                    &end,
+                    now_ms,
+                )?;
+            }
+            batch.item(written(&end, now_ms)?);
+        }
+        for (seq, origin) in requeue {
+            let _ = batch.command(
+                Command::Accept {
+                    message_seq: *seq,
+                    origin: origin.clone(),
+                    admission: Admission::Queue,
+                    coordination: None,
+                    user_word: true,
+                },
+                now_ms,
+            );
+        }
+        Ok(Some(batch.commit()?.effects))
     }
 
     /// Withdraws queued full-access organization room/subscription turns and cancels parked or
@@ -189,38 +268,60 @@ impl Actor {
             }
         }
         enum LiveCheck {
-            Parked(TurnId, Seq),
-            Starting(TurnId, Seq, u32),
+            Parked {
+                turn: TurnId,
+                seq: Seq,
+                had_run: bool,
+            },
+            Starting {
+                turn: TurnId,
+                seq: Seq,
+                attempt: u32,
+                had_run: bool,
+            },
             Running(TurnId, Seq, u32),
         }
         let live = match self.recorder.agent().live() {
-            Some(Turn::Parked(turn)) => Some(LiveCheck::Parked(turn.id, turn.message_seq)),
-            Some(Turn::Starting(turn)) => {
-                Some(LiveCheck::Starting(turn.id, turn.message_seq, turn.attempt))
-            }
+            Some(Turn::Parked(turn)) => Some(LiveCheck::Parked {
+                turn: turn.id,
+                seq: turn.message_seq,
+                had_run: turn.ran || turn.attempts > 0,
+            }),
+            Some(Turn::Starting(turn)) => Some(LiveCheck::Starting {
+                turn: turn.id,
+                seq: turn.message_seq,
+                attempt: turn.attempt,
+                had_run: turn.ran_before || turn.attempt > 1,
+            }),
             Some(Turn::Running(turn)) => {
                 Some(LiveCheck::Running(turn.id, turn.message_seq, turn.attempt))
             }
             _ => None,
         };
         match live {
-            Some(LiveCheck::Parked(turn, seq)) => {
+            Some(LiveCheck::Parked { turn, seq, had_run }) => {
                 let message = self.message_at(seq)?;
                 if is_orphaned_org_room_message(&message, &self.profile.epoch) {
                     let (was, ended) =
                         self.cancel_unstarted(turn, seq, "org-room-restart", now_ms)?;
                     out.absorb(ended);
                     if was {
-                        let (_, noted) = self.note_restarted_org_turn(
-                            &message,
-                            RestartedState::NotRunning,
-                            now_ms,
-                        )?;
+                        let state = if had_run {
+                            RestartedState::StoppedMidway
+                        } else {
+                            RestartedState::NotRunning
+                        };
+                        let (_, noted) = self.note_restarted_org_turn(&message, state, now_ms)?;
                         out.absorb(noted);
                     }
                 }
             }
-            Some(LiveCheck::Starting(turn, seq, attempt)) => {
+            Some(LiveCheck::Starting {
+                turn,
+                seq,
+                attempt,
+                had_run,
+            }) => {
                 let message = self.message_at(seq)?;
                 if is_orphaned_org_room_message(&message, &self.profile.epoch) {
                     let has_spool =
@@ -230,11 +331,13 @@ impl Actor {
                             self.cancel_unstarted(turn, seq, "org-room-restart", now_ms)?;
                         out.absorb(ended);
                         if was {
-                            let (_, noted) = self.note_restarted_org_turn(
-                                &message,
-                                RestartedState::NotRunning,
-                                now_ms,
-                            )?;
+                            let state = if had_run {
+                                RestartedState::StoppedMidway
+                            } else {
+                                RestartedState::NotRunning
+                            };
+                            let (_, noted) =
+                                self.note_restarted_org_turn(&message, state, now_ms)?;
                             out.absorb(noted);
                         }
                     } else {
@@ -255,7 +358,7 @@ impl Actor {
                     let state = if has_spool {
                         RestartedState::Running
                     } else {
-                        RestartedState::NotRunning
+                        RestartedState::StoppedMidway
                     };
                     let (_, noted) = self.note_restarted_org_turn(&message, state, now_ms)?;
                     out.absorb(noted);
@@ -281,6 +384,10 @@ impl Actor {
                     "Pod startet på nytt mens en abonnementstur ventet på å kjøre, så den kjørte \
                      ikke.",
                 ),
+                RestartedState::StoppedMidway => (
+                    "Pod restarted before a subscription turn could finish, so it did not go on.",
+                    "Pod startet på nytt før en abonnementstur ble ferdig, så den fortsatte ikke.",
+                ),
                 RestartedState::Running => (
                     "Pod restarted while a subscription turn was running; it goes on here in your \
                      chat.",
@@ -303,6 +410,12 @@ impl Actor {
                      it did not run and nothing was posted there.",
                     "Pod startet på nytt mens turen for et organisasjonsrom ventet på å kjøre, så \
                      den kjørte ikke og ingenting ble sendt dit.",
+                ),
+                RestartedState::StoppedMidway => (
+                    "Pod restarted before the turn for an organization room could finish, so it \
+                     did not go on and nothing was posted there.",
+                    "Pod startet på nytt før turen for et organisasjonsrom ble ferdig, så den \
+                     fortsatte ikke og ingenting ble sendt dit.",
                 ),
                 RestartedState::Running => (
                     "Pod restarted while the turn for an organization room was running; it goes on \

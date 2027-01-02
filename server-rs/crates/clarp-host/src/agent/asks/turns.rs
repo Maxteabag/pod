@@ -443,14 +443,14 @@ impl Worker {
                     None => None,
                 };
                 let withdrawn = actor.withdraw_message(&message_id, held, &by, now);
+                let queue = actor.queue_state();
+                let live = actor.status().live.map(|turn| turn.turn);
                 if matches!(withdrawn, Ok((true, _))) {
                     if let Some(item) = item {
                         self.queue_edit = Some(QueueEdit::Deleted(item));
                     }
-                    let live = actor.status().live.map(|turn| turn.turn);
                     self.drop_ended_launch(live);
                 }
-                let queue = actor.queue_state();
                 answered(withdrawn.map(|(was, out)| ((was, queue), out)), answer)?
             }
             Ask::SendNow {
