@@ -118,6 +118,7 @@ fn both_hear_that_an_agent_brings_another_one_in() {
     desk.until("the organization hears of agents", |people| people.hears_agents(&key));
     by_an_agent(&mut desk, |people| people.invite_agent(&bob, &agent, "Rachel", SeatHistory::New));
     desk.until("the agent sits in the chat", |people| here(people, &bob) == ["Rachel"]);
+    desk.until("its computer was asked", |_| host.requests("POST", JOIN).len() == 1);
     let invited = &answered(&org, "POST", SEATS)[0];
     assert_eq!((&invited["by_agent"], &invited["turn"]), (&json!("agent-alice"), &json!("owner")));
     assert_eq!(host.requests("POST", JOIN)[0]["agent_action"], "1");
@@ -146,6 +147,7 @@ fn a_computer_that_cannot_be_told_brings_nobody_in_for_an_agent() {
     // The person brings it in as before.
     desk.people.invite_agent(&bob, &agent, "Rachel", SeatHistory::New);
     desk.until("the agent sits in the chat", |people| here(people, &bob) == ["Rachel"]);
+    desk.until("its computer was asked", |_| host.requests("POST", JOIN).len() == 1);
     assert_eq!(host.requests("POST", JOIN)[0]["agent_action"], Value::Null);
 }
 
