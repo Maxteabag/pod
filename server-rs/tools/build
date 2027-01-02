@@ -332,7 +332,7 @@ printf -v src_q '%q' "$src"
 # layout crate and the schemas and fixtures used in tests; and the programs that tests run against the Rust
 # Host (an agent's helper launcher, its file publisher and the goal launcher of a background task). --relative
 # keeps their places, and --delete reaches only into the directories named here.
-uploads=(server-rs/ org-rs/Cargo.toml org-rs/Cargo.lock org-rs/crates/
+uploads=(server-rs/ plugins/follow-up/ org-rs/Cargo.toml org-rs/Cargo.lock org-rs/crates/
     tests/oauth_loopback.py tests/oauth_provider.py tests/oauth_backend_probe.py contract/
     skills/manifest.json skills/pod-sub-agents/ scripts/clarp-media-publish.py scripts/pod-ctl
     skills/pod-background-jobs/scripts/run_detached_job.sh)
