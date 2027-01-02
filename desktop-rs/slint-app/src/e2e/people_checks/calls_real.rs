@@ -85,6 +85,11 @@ fn has_lines(shown: &str, said: &Value) {
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {
     let said = Rc::new(RefCell::new(json!({})));
+    // The organization has another text about calls than this app can show,
+    // and alice has not read it anywhere.
+    if std::env::var_os("CLARP_TEST_UNREAD").is_some() {
+        return [comes_in(), only_talks(out), sees(out), leaves_nothing(), is_called(out), declines()].into_iter().flatten().collect();
+    }
     [comes_in(), calls(out, &said), sees(out), is_cut_off(&said), reads(out, &said), is_called(out), declines()].into_iter().flatten().collect()
 }
 
@@ -153,6 +158,48 @@ fn calls(out: &str, said: &Rc<RefCell<Value>>) -> Vec<Stage> {
                 true
             })
         }, |_, _| {}),
+    ]
+}
+
+/// Nobody asks alice about a text that this app cannot show. So bob's yes
+/// stays alone, and nothing of the call is written down.
+fn only_talks(out: &str) -> Vec<Stage> {
+    let (out, later) = (out.to_owned(), Later::default());
+    let lines = later.clone();
+    vec![
+        when("it rings at bob", |_, window| bridge(window).get_status() == "Ringing…", |_, _| {
+            has_bob("rings", json!({}));
+            has_bob("answer", json!({}));
+        }),
+        when("they talk, and the call says that nothing is written down", |_, window| talks(window) && bridge(window).get_note() == "Not transcribed", move |_, _| {
+            has_bob("consent", json!({"answer": "yes"}));
+            has_bob_begin(&later, "says", json!({"lines": ["bob-01", "alice-01"]}));
+        }),
+        when("bob is heard", |_, window| bridge(window).get_level() > 0.0, |_, _| {}),
+        when("both have said a line", move |_, _| is_done(&lines).is_some(), move |_, window| {
+            check(!bridge(window).get_asks() && drawn("call-question-yes:call").is_none(), "nobody is asked");
+            check(!bridge(window).get_sign() && drawn("call-sign:stage").is_none(), "there is no sign");
+            check(bridge(window).get_note() == "Not transcribed", "and the call still says so");
+            is_not_kept();
+            shot(&out, "real-call-unread");
+        }),
+    ]
+}
+
+/// The organization has nothing of what was said in it.
+fn is_not_kept() {
+    let call = has_bob("call", json!({}));
+    check(call["transcript_state"] == "off" && call["recorded"] != true, &format!("nothing was recorded: {call}"));
+}
+
+fn leaves_nothing() -> Vec<Stage> {
+    vec![
+        when("they still talk", |_, window| talks(window), |_, _| ctrl_alt("k")),
+        when("the call is a line in the chat", |_, window| is_over(window) && line(window, "Audio call, "), |app, window| {
+            is_not_kept();
+            check(card(window, TRANSCRIPT).is_none(), "and nothing stands below it");
+            app.focus_composer();
+        }),
     ]
 }
 

@@ -13,6 +13,8 @@ what alice says is played into a sound server for that alone, and the camera dra
   --images  what the names of the images begin with that org-rs/scribe/sim/calls_pair.py --build made
   --tools   an image with what the app and its media process need, PulseAudio, D-Bus and Python
   --mount   a folder that the app reads at the same place, as often as needed
+  --unread  for a server with a newer text about calls than the app can show: alice has not read it anywhere, so
+            nobody asks about the call, and nothing of it may be kept
 
 The app is told where its organization is by an address on its own computer: behind it is a small proxy that also
 takes what the walk asks the teammate to do (`/__control/…`), and hands it to this script by files.
@@ -164,7 +166,7 @@ def inside(front, invite, size):
             CLARP_HEADLESS_SIZE=size, CLARP_LANGUAGE="en", CLARP_OUTAGE_GRACE_MS="300", RUST_BACKTRACE="1",
             CLARP_CHECK_PASS="calls_real", CLARP_CHECK_CALL_MEDIA="/call-media", CLARP_CALL_DRAWS="1",
             PULSE_SOURCE="microphone", PULSE_SINK="room")
-        for name in ("SLINT_LIVE_PREVIEW", "CARGO_MANIFEST_DIR"):
+        for name in ("SLINT_LIVE_PREVIEW", "CARGO_MANIFEST_DIR", "CLARP_TEST_UNREAD"):
             if name in os.environ:
                 env[name] = os.environ[name]
         with open(shared / "app.log", "wb") as log:
@@ -177,8 +179,9 @@ def inside(front, invite, size):
 # ---- outside: the organization, and what the teammate does
 
 
-def parted(name, number, images, work, certs):
-    """A sandbox whose containers have this name, made of images that have another one."""
+def parted(name, number, images, work, certs, unread):
+    """A sandbox whose containers have this name, made of images that have another one. `unread`: alice has said
+    nothing about calls."""
     sys.path.insert(0, str(SIM))
     import sandbox
 
@@ -191,6 +194,8 @@ def parted(name, number, images, work, certs):
 
         def expect(self, status, device, method, path, body=None):
             if (method, path) == ("PUT", "/v1/me/transcription-consent"):
+                if unread and device.person == "alice":
+                    return {}
                 # Whichever text that organization has.
                 body = dict(body, text_version=device.ask("GET", path)[1]["current_text_version"])
             return super().expect(status, device, method, path, body)
@@ -302,7 +307,8 @@ def outside(args):
     sys.path.insert(0, str(SIM))
     from calls_pair import make_certs
     make_certs(work / "certs")
-    sandbox, box = parted(args.name, args.number, args.images, work, work / "certs")
+    sandbox, box = parted(args.name, args.number, args.images, work, work / "certs", args.unread)
+    given = args.env + ["CLARP_TEST_UNREAD=1"] * args.unread
     shared = work / "shared"
     for name in ("", "asks", "answers", "pictures"):
         (shared / name).mkdir()
@@ -317,7 +323,7 @@ def outside(args):
                   *(f"{place}:{place}:ro" for place in args.mount)]
         app = subprocess.Popen(
             ["docker", "run", "--rm", "--name", alice, "--network", f"{box.name}_alice", "--user", f"{os.getuid()}:{os.getgid()}", "--env", "HOME=/tmp",
-             *(part for mount in mounts for part in ("--volume", mount)), *(part for given in args.env for part in ("--env", given)),
+             *(part for mount in mounts for part in ("--volume", mount)), *(part for one in given for part in ("--env", one)),
              args.tools, "sh", "-c", 'while ! [ -e /shared/go ]; do sleep 0.05; done; exec python3 /real_calls.py inside "$@"', "-",
              f"{box.net}.{sandbox.NETWORKS['alice'] + sandbox.FRONT}", invite, args.size],
             stdout=subprocess.DEVNULL)
@@ -375,6 +381,7 @@ def main():
     parser.add_argument("--size", default="1280x800")
     parser.add_argument("--seconds", type=int, default=420, help="how long all of it may take")
     parser.add_argument("--work", type=Path, default=Path("/var/tmp"))
+    parser.add_argument("--unread", action="store_true", help="alice has not read the organization's text about calls")
     parser.add_argument("--keep", action="store_true", help="leaves the servers running, to look at them")
     return outside(parser.parse_args())
 
