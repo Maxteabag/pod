@@ -447,7 +447,7 @@ fn signed_schedule_and_goal_turns_can_operate_an_installed_reviewer() {
     let start = || {
         place.start_in(
             OWNER,
-            &[],
+            &["--schedules-checked-every-ms", "100"],
             &[
                 ("CLARP_TEST_CLOCK_OFFSET_FILE", clock.to_str().unwrap()),
                 ("CLARP_CODEX_PROGRAM", program_path.to_str().unwrap()),
@@ -457,7 +457,9 @@ fn signed_schedule_and_goal_turns_can_operate_an_installed_reviewer() {
     std::fs::write(&clock, "0").unwrap();
     let host = start();
     let timer = host.new_agent("Alarm");
-    host.post("/agent-schedules",json!({"session":timer,"name":"Clock","cron_expression":"* * * * *","prompt":"Look again."}));
+    let schedule = json!({"session":timer,"name":"Clock","cron_expression":"* * * * *","prompt":"Look again."});
+    let (status, created) = host.ask("POST", "/agent-schedules", Some(&schedule));
+    assert_eq!(status, 201, "{created}");
     let preview = host.post("/plugins/preview", folder("1.0.0", "Leave notes."));
     let installed = approve(&host, "/plugins/install", &preview);
     let path = format!(
