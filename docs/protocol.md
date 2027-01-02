@@ -7001,6 +7001,9 @@ Those words are for the caller that waits for the receipt (`wait_ms`), and for n
   may not read every chat is told numbers, switches, settings, and the names of things (`id`, `session`, `route` and the
   like). In place of other text it gets `private chat, not shown`, and then no `result` and the one `error`
   `private_chat`. That goes for the history, one command, what waits and the answer to a receipt. The app is told all.
+  The text of `org.dm.send` goes to a person: it is told only to who sent it and to the user.
+- A caller that may not read every chat gets `private chat, not shown` for `ui.search_query` and for the `title` of what
+  plays, in `ui.audio_playback` and in the answer to `audio.status`: no app says which chat that is of.
 - A state is kept, and every agent can read it. An app puts no words of a page there: of `ui.surfaces` the Host keeps
   neither `about` nor `page` nor `question`, and `rows` is for names of the app's own.
 

@@ -79,8 +79,14 @@ pub(super) fn without_words(mut command: Value) -> Value {
 /// Only what is told loses it. The row keeps it, by which a draft is known that the user sends.
 pub(super) fn command_for(readers: &LeftOut, is_own: bool, command: Value) -> Value {
     let mut command = without_words(command);
+    played_for(readers, &mut command);
     let action = command["action"].as_str().unwrap_or_default();
-    if is_own || !readers.anything() || is_press(action) {
+    // What goes to a person is between them and the user, whichever chats an agent may read.
+    let reads_all = match action {
+        "org.dm.send" => readers.is_the_owner(),
+        _ => !readers.anything(),
+    };
+    if is_own || reads_all || is_press(action) {
         return command;
     }
     let chat = command["params"]["session"].as_str().map(str::trim);
@@ -148,6 +154,22 @@ pub(super) fn chat_in_front(state: &Value) -> Option<String> {
     .find(|chat| !chat.is_empty())
 }
 
+/// The name of what plays can be of a chat, and no app says of which.
+fn title_for(readers: &LeftOut, audio: Option<&mut Value>) {
+    let title = audio.and_then(|audio| audio.get_mut("title"));
+    if let Some(title) = title.filter(|title| readers.anything() && !title.is_null()) {
+        *title = json!(PRIVATE);
+    }
+}
+
+/// The answer to a command for what plays has what the state says of that.
+fn played_for(readers: &LeftOut, command: &mut Value) {
+    let action = command["action"].as_str().unwrap_or_default();
+    if action.starts_with("audio.") {
+        title_for(readers, command.get_mut("result"));
+    }
+}
+
 /// What an app says of itself, as this reader is told of it. It has no words of a page; whose page
 /// it is may not be said.
 pub(super) fn state_for(readers: &LeftOut, state: &mut Value) {
@@ -165,6 +187,7 @@ pub(super) fn answer_for(readers: &LeftOut, command: &mut Value) {
     if !readers.anything() {
         return;
     }
+    played_for(readers, command);
     let presses = command["action"].as_str().is_some_and(is_press);
     let aimed_at = command["params"]["surface"].as_str().map(str::to_owned);
     let result = command.get_mut("result").and_then(Value::as_object_mut);
@@ -225,6 +248,10 @@ fn ui_for(readers: &LeftOut, ui: &mut Value, in_front: bool, unsaid: bool) {
     if !in_front && ui["composer_text"].as_str().is_some_and(|s| !s.is_empty()) {
         ui["composer_text"] = json!(PRIVATE);
     }
+    if ui["search_query"].as_str().is_some_and(|s| !s.is_empty()) {
+        ui["search_query"] = json!(PRIVATE);
+    }
+    title_for(readers, ui.get_mut("audio_playback"));
     let surfaces = ui.get_mut("surfaces").and_then(Value::as_array_mut);
     for surface in surfaces.into_iter().flatten() {
         // A sheet over the chat can show what was said in it.

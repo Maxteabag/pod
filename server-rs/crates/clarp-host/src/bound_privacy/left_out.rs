@@ -48,6 +48,11 @@ impl LeftOut {
         }
     }
 
+    /// Whether the user asks, and no agent and no script.
+    pub(crate) fn is_the_owner(&self) -> bool {
+        self.reader == Reader::Owner
+    }
+
     /// Whether there is an agent this reader may not read.
     pub(crate) fn anything(&self) -> bool {
         self.withheld.is_some()

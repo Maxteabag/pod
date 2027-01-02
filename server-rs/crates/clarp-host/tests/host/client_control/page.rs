@@ -49,12 +49,20 @@ fn answers(host: &Host, key: &str, events: &mut BufReader<TcpStream>, answer: Va
 
 /// A chat that only its own agent may read, and a plain one, with a turn of each.
 fn private_and_plain(name: &str) -> (Place, Host, [String; 2], [String; 2]) {
+    two_chats(name, true)
+}
+
+fn two_chats(name: &str, is_private: bool) -> (Place, Host, [String; 2], [String; 2]) {
     let place = Place::new(name);
     let codex = place.root.join("codex");
     program(&codex, CODEX);
     let codex = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
     let host = place.start_in(OWNER, &[], &codex);
-    let ada = bound_agent(&host, "Ada", &own_home(&place, "home-a"));
+    let ada = if is_private {
+        bound_agent(&host, "Ada", &own_home(&place, "home-a"))
+    } else {
+        host.new_agent("Ada")
+    };
     let chats = [ada, host.new_agent("Ben")];
     for (session, id) in chats.iter().zip(["u-1", "u-2"]) {
         host.send(session, "hello", id);
@@ -490,4 +498,89 @@ fn what_was_written_for_a_chat_is_told_only_to_who_may_read_it() {
         (&one["result"], &one["error"]),
         (&json!({}), &json!("private_chat"))
     );
+}
+
+#[test]
+fn what_is_written_to_a_person_is_told_to_who_sent_it_and_to_the_user() {
+    let (_place, host, _, [ada_turn, ben_turn]) = two_chats("app-page-person", false);
+    let (key, _) = pair(&host, "Test phone", "full");
+    let mut app = state(APP, "ios", "plain");
+    app["supported_actions"] = json!(["org.dm.send", "composer.set"]);
+    let (status, said) = host.ask_as(&key, "POST", "/client-control/state", Some(&app));
+    assert_eq!(status, 200, "{said}");
+    let sends = json!({"target": APP, "action": "org.dm.send",
+        "params": {"user_id": "usr_bob", "text": TYPED}});
+    let sent = has_it_do(&host, &ada_turn, &sends);
+    assert_eq!(sent["params"], sends["params"]);
+    // No chat is private here, and so what is for a chat is told to every agent as before.
+    let drafts = json!({"target": APP, "action": "composer.set", "params": {"text": ON_PAGE}});
+    has_it_do(&host, &ada_turn, &drafts);
+    let id = sent["command_id"].as_str().unwrap();
+    let one = format!("{COMMANDS}/{id}");
+    let looks = |path: &str| {
+        for (turn, reads) in [
+            (Some(&ada_turn), true),
+            (Some(&ben_turn), false),
+            (None, true),
+        ] {
+            let as_it = turn.map(|turn| ("X-Clarp-Turn", turn.as_str()));
+            let (status, said) = read_as(&host, as_it.as_slice(), path);
+            assert_eq!(status, 200, "{said}");
+            let said = said.to_string();
+            assert_eq!(said.contains(TYPED), reads, "{path}: {said}");
+            assert_eq!(said.contains(ON_PAGE), path != one, "{path}: {said}");
+        }
+    };
+    for path in [PENDING, "/client-control/history", &one] {
+        looks(path);
+    }
+    assert_eq!(super::attribution::receipt(&host, &key, id), 200);
+    for path in ["/client-control/history", &one] {
+        looks(path);
+    }
+}
+
+#[test]
+fn what_plays_and_what_is_searched_for_have_no_words_for_who_may_not_read_every_chat() {
+    let (_place, host, [ada, _], [ada_turn, ben_turn]) = private_and_plain("app-page-plays");
+    let key = phone(&host, &ada);
+    let plays =
+        json!({"state": "playing", "title": ON_PAGE, "artifact_id": "aud-1", "position_sec": 12.5});
+    let mut app = state(APP, "android", "plain");
+    app["supported_actions"] = json!(["audio.status"]);
+    app["ui"] = json!({"route": "chats", "visible_tabs": ["chats"],
+        "search_query": TYPED, "audio_playback": plays});
+    let (status, said) = host.ask_as(&key, "POST", "/client-control/state", Some(&app));
+    assert_eq!(status, 200, "{said}");
+    let mut hidden = plays.clone();
+    hidden["title"] = json!(PRIVATE);
+    let mut events = stream(&host, &key);
+    let asks = json!({"target": APP, "action": "audio.status", "wait_ms": 15000});
+    for (turn, reads) in [(&ada_turn, true), (&ben_turn, false)] {
+        let told = if reads { &plays } else { &hidden };
+        let as_it = [("X-Clarp-Turn", turn.as_str())];
+        let (_, said) = read_as(&host, &as_it, &format!("/client-control/devices/{APP}/ui"));
+        assert_eq!(&said["ui"]["audio_playback"], told);
+        let query = if reads { TYPED } else { PRIVATE };
+        assert_eq!(said["ui"]["search_query"], query);
+        for path in ["devices", &format!("devices/{APP}/state"), "schema"] {
+            let (_, said) = read_as(&host, &as_it, &format!("/client-control/{path}"));
+            let said = said.to_string();
+            assert_eq!(said.contains(ON_PAGE), reads, "{path}: {said}");
+            assert_eq!(said.contains(TYPED), reads, "{path}: {said}");
+        }
+        let answer = std::thread::scope(|scope| {
+            let sent = scope.spawn(|| has_it_do(&host, turn, &asks));
+            answers(&host, &key, &mut events, json!({"result": plays}));
+            sent.join().unwrap()
+        });
+        assert_eq!(&answer["result"], told);
+        // Later too, also of what it had asked itself.
+        let (_, said) = read_as(&host, &as_it, "/client-control/history");
+        for command in said["commands"].as_array().unwrap() {
+            assert_eq!(&command["result"], told);
+        }
+    }
+    let history = host.get("/client-control/history");
+    assert_eq!(history["commands"][0]["result"], plays);
 }
