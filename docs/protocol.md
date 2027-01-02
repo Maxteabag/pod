@@ -6052,9 +6052,10 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
   or where the server does not have what was sent last. Where such a Host was here only for a time, what
   others had made of an artifact is put back first, out of what this computer keeps of it, with what was
   changed meanwhile on top: that Host leaves it out of every artifact that it changes.
-- `POST /artifacts/{id}/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends it now, changes
-  `auto_push`, or decides a `conflict`: with `over` the own text stands, with `theirs` the others'.
-  `stop` ends the sharing.
+- `POST /artifacts/{id}/org-sync` `{auto_push, push, over, theirs, stop, without_missing, org_id}`: sends it
+  now, changes `auto_push`, or decides a `conflict`: with `over` the own text stands, with `theirs` the
+  others'. `stop` ends the sharing, and `without_missing` beside it does without what cannot be saved here
+  (from contract 383 on).
 - **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
   and then removes it. The artifact goes on as its owner's own. What cannot be kept here yet holds up
   nothing of that but the last: the record is closed, lies there for its owner alone until all of it is
@@ -6067,16 +6068,17 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
 - **What of it cannot be saved here**: a file that does not come whole, or a version that lies in one.
   `org_sync` is `null` by then, since nobody else reads the artifact. Its owner is told of it on one more card
   of the kind above, at once where they had said yes to an agent's card, and else once the next try has failed
-  too. `org-sync` with nothing, or with `stop`, has it tried again now, by an agent too. With `over` its owner
-  does without what cannot be had: everything else is saved, the record is removed, and the `note` and a card
-  say how many files and versions are missing. From an agent that is a card for its owner (`asked`). A server
-  that does not answer is waited for all the same, and so is room on this computer: nothing is given up
-  because it cannot be kept here now, and neither the `note` nor the card offers that then. Where this
-  computer belongs to the organization no more,
-  `over` leaves the record there, for its owner alone. To `theirs`, `auto_push` and `push: false` the answer
-  is `409 not_shared`. A file that was sent into a room where the artifact's agent does not sit, or into a
-  chat before what it was let in for, stays there, is told as missing like any other, and its address here
-  leads nowhere from then on.
+  too. `org-sync` with nothing, or with `stop`, has it tried again now, by an agent too. With `stop` and
+  `without_missing` its owner does without what cannot be had: everything else is saved, the record is
+  removed, and the `note` and a card say how many files and versions are missing. From an agent that is a card
+  for its owner (`asked`), and while others can still read the artifact it is the card of the end alone. A
+  server that does not answer is waited for all the same, and so is room on this computer: nothing is given
+  up because it cannot be kept here now, and neither the `note` nor the card offers that then. Where this
+  computer belongs to the organization no more, `without_missing` leaves the record there, for its owner
+  alone. To `over`, `theirs`, `auto_push` and `push: false` the answer is `409 not_shared`: there is nothing
+  to send or to choose any more. A Host below contract 383 took `over` for `without_missing` there. A file
+  that was sent into a room where the artifact's agent does not sit, or into a chat before what it was let in
+  for, stays there, is told as missing like any other, and its address here leads nowhere from then on.
 - **Thrown away here** (`POST /artifacts/{id}/discard`) while others read it, it stays there as it was last:
   an app says that before. Where its end was under way, the record is removed there by itself, also later and
   with what was not saved here, unless its owner has opened it to others again since. An agent throws none

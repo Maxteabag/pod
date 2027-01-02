@@ -41,12 +41,16 @@ pub(super) fn read(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<A
         "sharing" => sharing(rest, caller),
         "share" => share(rest, caller),
         "unshare" => {
-            let parsed = parse(rest, &["--org"], &[], &["artifact_id"])?;
-            // One that is not on this computer is known by its organization alone.
-            if parsed.option("--org").is_some() {
+            let parsed = parse(rest, &["--org"], &["--without-missing"], &["artifact_id"])?;
+            let mut stop = Map::from_iter([("stop".to_owned(), json!(true))]);
+            if parsed.flags.contains("--without-missing") {
+                // Only of one that is on this computer something can be missing here.
+                stop.insert("without_missing".to_owned(), json!(true));
+                stop.extend(given(&parsed, &[("--org", "org_id")]));
+            } else if parsed.option("--org").is_some() {
+                // One that is not on this computer is known by its organization alone.
                 return one(&parsed, caller).map(Ask::delete);
             }
-            let stop = Map::from_iter([("stop".to_owned(), json!(true))]);
             Ok(synced(&parsed, stop))
         }
         _ => sync(rest),

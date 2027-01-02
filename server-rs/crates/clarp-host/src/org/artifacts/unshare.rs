@@ -70,7 +70,8 @@ impl Missing {
 /// `--stop`, or `org artifact unshare`. The owner in person ends it at once. What an agent asks
 /// for is asked of them: it takes work away from others. Of one that nobody else can read any more
 /// what is left is done, whoever asks for that. `without`: what of it cannot be had is done
-/// without, which is the owner's to say too.
+/// without, which is the owner's to say too. They are asked that only once something is known to be
+/// missing, and while others can read it an agent asks for the end alone.
 pub(super) async fn asked(
     app: &App,
     asker: &Asker,
@@ -87,11 +88,12 @@ pub(super) async fn asked(
         return ended(app, shared, link, asking, one).await;
     }
     shared.may(asker, &link.org_id)?;
-    if link.is_closed() && !without {
+    let closed = link.is_closed();
+    if closed && !without {
         return ended(app, shared, link, asking, one).await;
     }
     drop(one);
-    match without {
+    match closed {
         true => cards::ask_without(app, asker, shared, link).await,
         false => cards::ask_end(app, asker, shared, link).await,
     }
@@ -187,9 +189,14 @@ pub(super) fn do_without(id: &str, why: &OrgRefusal) -> String {
         return String::new();
     }
     format!(
-        " To have it removed there without what cannot be saved: pod-admin org artifact sync {id} \
-         --over."
+        " To have it removed there without what cannot be saved: {}.",
+        without_missing(id)
     )
+}
+
+/// The command of [`do_without`].
+pub(super) fn without_missing(id: &str) -> String {
+    format!("pod-admin org artifact unshare {id} --without-missing")
 }
 
 /// Whether nobody but its owner can read an artifact, as its server tells who can.

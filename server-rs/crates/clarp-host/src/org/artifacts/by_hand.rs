@@ -63,11 +63,13 @@ pub(crate) async fn share(
     answered(app, artifact_id, done.await?)
 }
 
-/// `POST /artifacts/<id>/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends a
-/// shared artifact now, changes whether it is sent on its own, says whose version stands where
-/// two do not go together, or ends that it is shared. One that is shared with another than
-/// `org_id` is left as it is. Of one that nobody else can read any more the rest is done, and with
-/// `over` its owner does without what of it cannot be had.
+/// `POST /artifacts/<id>/org-sync` `{auto_push, push, over, theirs, stop, without_missing,
+/// org_id}`: sends a shared artifact now, changes whether it is sent on its own, says whose version
+/// stands where two do not go together, or ends that it is shared. One that is shared with another
+/// than `org_id` is left as it is. Of one that nobody else can read any more the rest is done.
+///
+/// With `without_missing` its owner does without what of it cannot be had, which is for good. It is
+/// a word of its own, so that no late choice between two versions is taken for it.
 pub(crate) async fn change(
     app: &App,
     asker: &Asker,
@@ -77,21 +79,25 @@ pub(crate) async fn change(
     let (auto_push, push) = (truth(asked, "auto_push")?, truth(asked, "push")?);
     let is = |key: &str| truth(asked, key).map(|given| given == Some(true));
     let (over, theirs, stop) = (is("over")?, is("theirs")?, is("stop")?);
+    let without = is("without_missing")?;
+    let invalid = |why| Err(OrgRefusal::new(400, "invalid_request", why));
     if usize::from(over) + usize::from(theirs) + usize::from(stop) > 1 {
-        let why = "Say one of over, theirs and stop.";
-        return Err(OrgRefusal::new(400, "invalid_request", why));
+        return invalid("Say one of over, theirs and stop.");
+    }
+    if without && !stop {
+        return invalid("without_missing is said together with stop.");
     }
     if let Some(decided) = theirs::decide(app, asker, artifact_id, (over, theirs, stop)).await {
         return decided;
     }
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
+    let link = shared.link().ok_or_else(not_shared)?;
     // Once nobody else can read it there is nothing to be sent or chosen.
-    let sends = theirs || auto_push.is_some() || push == Some(false);
-    let link = shared.link().filter(|link| !(link.is_closed() && sends));
-    let Some(link) = link else {
-        return Err(not_shared());
-    };
+    let chooses = over || theirs || auto_push.is_some() || push == Some(false);
+    if link.is_closed() && chooses {
+        return Err(nobody_reads(artifact_id));
+    }
     asker.may(app, Wants::Into(&link.org_id))?;
     let meant = text(asked, "org_id");
     if !meant.is_empty() && meant != link.org_id {
@@ -102,8 +108,7 @@ pub(crate) async fn change(
         return Err(OrgRefusal::new(409, "not_shared", why));
     }
     let in_person = asker.0 == Reader::Owner;
-    let without = over && (link.is_closed() || (link.is_ending() && in_person));
-    if stop || without || link.is_closed() {
+    if stop || link.is_closed() {
         return unshare::asked(app, asker, &shared, &link, without, one).await;
     }
     shared.may(asker, &link.org_id)?;
@@ -155,6 +160,15 @@ pub(crate) async fn restore(
 
 pub(super) fn not_shared() -> OrgRefusal {
     let why = "This artifact is shared with no organization: pod-admin org artifact share.";
+    OrgRefusal::new(409, "not_shared", why)
+}
+
+/// To a choice about one that is shared no more, but for what is left of it there.
+fn nobody_reads(artifact_id: &str) -> OrgRefusal {
+    let why = format!(
+        "Nobody else can read this artifact any more, so there is nothing to send or to choose. To \
+         have the rest of its end done: pod-admin org artifact unshare {artifact_id}."
+    );
     OrgRefusal::new(409, "not_shared", why)
 }
 

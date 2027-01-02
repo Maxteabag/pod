@@ -6,6 +6,8 @@ use crate::org::testing::Broken;
 
 const LOST: &str = "did not come whole";
 const NO_ROOM: &str = "could not be kept";
+/// To do without what is missing.
+const WITHOUT: [&str; 2] = ["unshare", "--without-missing"];
 
 impl Scene {
     /// One of this agent's that bob put two pictures into, of which the first does not come.
@@ -78,7 +80,7 @@ impl Scene {
 async fn its_owner_does_without_what_never_comes() {
     let scene = Scene::new("unsaved-without").await;
     let (id, there, _) = scene.with_a_lost_picture(OWN).await;
-    let way_out = format!("pod-admin org artifact sync {id} --over");
+    let way_out = format!("pod-admin org artifact unshare {id} --without-missing");
     for words in [&["unshare"][..], &["sync"], &["sync", "--stop"]] {
         let (said, note) = scene.told("", words, &id).await;
         assert!(
@@ -104,16 +106,23 @@ async fn its_owner_does_without_what_never_comes() {
     );
     let read = scene.read_by(OWN, &told).await.to_string();
     assert!(read.contains(&way_out) && !read.contains(LOST), "{read}");
-    // There is nothing to be sent or chosen any more.
-    for words in [["sync", "--theirs"].as_slice(), &["sync", "--auto", "on"]] {
+    // There is nothing to be sent or chosen any more, and a late choice gives nothing up.
+    for words in [
+        &["sync", "--theirs"][..],
+        &["sync", "--over"],
+        &["sync", "--auto", "on"],
+    ] {
         let (said, _) = scene.told("", words, &id).await;
         assert!(
-            said.exit == 1 && said.err.contains("not_shared"),
+            said.exit == 1
+                && said.err.contains("not_shared")
+                && said.err.contains("Nobody else can read"),
             "{said:?}"
         );
+        assert!(scene.is_read_by_nobody(&there), "{words:?}");
     }
 
-    let (said, note) = scene.told("", &["sync", "--over"], &id).await;
+    let (said, note) = scene.told("", &WITHOUT, &id).await;
     assert!(
         said.exit == 0
             && said.out["org_sync"].is_null()
@@ -138,7 +147,7 @@ async fn what_fails_once_is_not_done_without() {
     scene.told("", &["unshare"], &id).await;
     scene.org.breaks(&lost, None);
     scene.org.loses(&format!("GET /v1/media/{lost}"));
-    let (said, note) = scene.told("", &["sync", "--over"], &id).await;
+    let (said, note) = scene.told("", &WITHOUT, &id).await;
     assert!(
         said.exit == 0 && !note.contains("could not be saved"),
         "{said:?}"
@@ -163,10 +172,10 @@ async fn what_there_is_no_room_for_is_not_done_without() {
     let all = ["one", "two", "three"].map(|tag| format!("![a](/v1/media/{})", brings(tag)));
     scene.org.revise("usr-bob", &there, &all.join(" "));
     let in_the_way = scene.has_no_room();
-    for words in [&["unshare"][..], &["sync"], &["sync", "--over"]] {
+    for words in [&["unshare"][..], &["sync"], &WITHOUT] {
         let (said, note) = scene.told("", words, &id).await;
         assert!(
-            said.exit == 0 && note.contains(NO_ROOM) && !note.contains("--over"),
+            said.exit == 0 && note.contains(NO_ROOM) && !note.contains(WITHOUT[1]),
             "{words:?}: {said:?}"
         );
         assert!(scene.is_read_by_nobody(&there), "{words:?}");
@@ -177,13 +186,13 @@ async fn what_there_is_no_room_for_is_not_done_without() {
         "{words}"
     );
     let read = scene.read_by(OWN, &told).await.to_string();
-    assert!(!read.contains("--over"), "{read}");
+    assert!(!read.contains(WITHOUT[1]), "{read}");
     // Nor is it shared anew over what still lies there.
     let anew = scene
         .artifact("", &["share", &id, "--org", "org-alpha"])
         .await;
     assert!(
-        anew.exit == 1 && anew.err.contains(NO_ROOM) && !anew.err.contains("--over"),
+        anew.exit == 1 && anew.err.contains(NO_ROOM) && !anew.err.contains(WITHOUT[1]),
         "{anew:?}"
     );
 
@@ -227,7 +236,7 @@ async fn an_agent_asks_its_owner_to_do_without_it() {
     assert!(tried.exit == 0 && note.contains(LOST), "{tried:?}");
     assert!(scene.cards(HERS).is_empty());
     let asks = async || {
-        let (asked, _) = scene.told(HERS, &["sync", "--over"], &id).await;
+        let (asked, _) = scene.told(HERS, &WITHOUT, &id).await;
         assert!(
             asked.exit == 0 && asked.out["asked"].is_object(),
             "{asked:?}"
@@ -273,6 +282,43 @@ async fn an_agent_asks_its_owner_to_do_without_it() {
         read.contains("could not be saved") && !read.contains("one file"),
         "{read}"
     );
+}
+
+/// Said of one that others still read. From its owner it is all of the end at once. From an agent it
+/// is a card about the end alone: nothing is known to be missing yet.
+#[tokio::test]
+async fn its_owner_may_do_without_from_the_start() {
+    let scene = Scene::new("unsaved-at-once").await;
+    let (id, there, _) = scene.with_a_lost_picture(HERS).await;
+    let (asked, _) = scene.told(HERS, &WITHOUT, &id).await;
+    assert!(
+        asked.exit == 0 && asked.out["asked"].is_object(),
+        "{asked:?}"
+    );
+    let card = scene.cards(HERS).pop().unwrap();
+    assert_eq!(card["decision"]["said"]["key"], "org.ask.end_sharing");
+    assert_eq!(scene.org.shared(&there)["scope"], "org");
+
+    // It goes with an end, and is none by itself.
+    let path = format!("/artifacts/{id}/org-sync");
+    let alone = json!({ "without_missing": true });
+    let (status, said) = scene.host.asks(Method::POST, &path, alone).await;
+    assert_eq!(
+        (status, &said["error"]),
+        (400, &json!("invalid_request")),
+        "{said}"
+    );
+    assert_eq!(scene.org.shared(&there)["scope"], "org");
+
+    let (said, note) = scene.told("", &WITHOUT, &id).await;
+    assert!(
+        said.exit == 0
+            && said.out["org_sync"].is_null()
+            && note.contains("one file could not be saved here"),
+        "{said:?}"
+    );
+    assert!(scene.org.artifact(&there).is_none());
+    assert_eq!(scene.opened_from(&id).await, [404, 200]);
 }
 
 /// The owner said yes on a card, and reads no answer to that. So they are told what is left, once,
@@ -366,7 +412,7 @@ async fn a_version_that_does_not_come_holds_back_no_other() {
     let (ended, note) = scene.told("", &["unshare"], &id).await;
     assert!(ended.exit == 0 && note.contains(LOST), "{ended:?}");
     assert!(scene.is_read_by_nobody(&there));
-    let (ended, note) = scene.told("", &["sync", "--over"], &id).await;
+    let (ended, note) = scene.told("", &WITHOUT, &id).await;
     assert!(
         note.contains("one version could not be saved here") && !note.contains("a chat"),
         "{ended:?}"
@@ -395,13 +441,13 @@ async fn what_is_left_stays_there_where_the_organization_is_left() {
         .host
         .asks(Method::DELETE, "/orgs/org-alpha", Value::Null);
     done(left.await);
-    let way_out = format!("pod-admin org artifact sync {id} --over");
+    let way_out = format!("pod-admin org artifact unshare {id} --without-missing");
     let (said, note) = scene.told("", &["sync"], &id).await;
     assert!(
         said.out["org_sync"].is_null() && note.contains(&way_out),
         "{said:?}"
     );
-    let (said, note) = scene.told("", &["sync", "--over"], &id).await;
+    let (said, note) = scene.told("", &WITHOUT, &id).await;
     assert!(
         said.exit == 0
             && note.contains("one file could not be saved here")

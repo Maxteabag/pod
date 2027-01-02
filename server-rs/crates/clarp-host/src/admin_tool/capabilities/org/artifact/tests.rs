@@ -315,4 +315,18 @@ fn an_artifact_of_ones_own_is_shared_and_kept_up_to_date() {
         asks(&there).unwrap(),
         Ask::delete("/orgs/org-alpha/artifacts/artifact-1")
     );
+    // What is missing is missing here, so that is said of one of this computer's.
+    let without = [&unshare[..], &["--without-missing"]].concat();
+    for (line, body) in [
+        (
+            without.clone(),
+            json!({ "stop": true, "without_missing": true }),
+        ),
+        (
+            [&without[..], &["--org", "org-alpha"]].concat(),
+            json!({ "stop": true, "without_missing": true, "org_id": "org-alpha" }),
+        ),
+    ] {
+        post(&line, "/artifacts/artifact-1/org-sync", body);
+    }
 }

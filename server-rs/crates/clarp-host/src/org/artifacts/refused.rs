@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use super::settle::{Now, Work};
 use super::theirs::{Edit, Theirs, local_id};
-use super::unshare::{Missing, do_without};
+use super::unshare::{Missing, do_without, without_missing};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::library::Want;
@@ -321,7 +321,8 @@ impl Work {
                                 format!("That is tried again by itself.{}", do_without(id, why)),
                             false => format!(
                                 "That goes on once this computer belongs to {org_id} again. To \
-                                 leave it there for good: pod-admin org artifact sync {id} --over."
+                                 leave it there for good: {}.",
+                                without_missing(id)
                             ),
                         }
                     ),
