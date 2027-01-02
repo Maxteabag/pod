@@ -46,6 +46,75 @@ fn pragma(conn: &Connection, name: &str) -> i64 {
         .unwrap()
 }
 
+/// Check the file as an outside reader sees it, independently of the migration SQL.
+#[test]
+fn agent_log_layout_for_external_readers() {
+    use clarp_ports::codec::CodecTag;
+
+    const CHANGE: &str = "Programs outside the Host that read log.db must learn the new layout. \
+                          See docs/design.md section 4.5 before updating this test.";
+    let scratch = Scratch::new("layout");
+    let codecs = standard_set("zstd").expect(CHANGE);
+    let mut log = SqliteEngine::new()
+        .open(&scratch.0, codecs.clone())
+        .expect(CHANGE);
+    log.append(&[
+        NewItem::new(100, 1, b"hello".to_vec()),
+        NewItem::new(101, 2, vec![b'x'; 4096]),
+    ])
+    .expect(CHANGE);
+    drop(log);
+
+    let conn =
+        Connection::open_with_flags(scratch.0.join("log.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .expect(CHANGE);
+    assert_eq!(pragma(&conn, "user_version"), 2, "{CHANGE}");
+    let schema = || {
+        conn.prepare("SELECT coalesce(sql, name) FROM sqlite_schema ORDER BY name")
+            .expect(CHANGE)
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect(CHANGE)
+            .map(|sql| {
+                sql.expect(CHANGE)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut expected = vec![
+        "CREATE TABLE item( seq INTEGER PRIMARY KEY, turn INTEGER, kind INTEGER NOT NULL, \
+         ts INTEGER NOT NULL, key TEXT, codec INTEGER NOT NULL, body BLOB NOT NULL ) STRICT",
+        "CREATE INDEX item_conv_seq ON item(seq) WHERE kind BETWEEN 100 AND 199",
+        "CREATE INDEX item_key ON item(key, seq) WHERE key IS NOT NULL",
+        "CREATE INDEX item_kind_seq ON item(kind, seq)",
+        "CREATE INDEX item_rows_seq ON item(seq) WHERE kind BETWEEN 100 AND 105",
+    ];
+    assert_eq!(schema(), expected, "{CHANGE}");
+
+    // Maintenance can leave SQLite's planner statistics alongside the log.
+    conn.execute_batch("ANALYZE").expect(CHANGE);
+    expected.extend([
+        "CREATE TABLE sqlite_stat1(tbl,idx,stat)",
+        "CREATE TABLE sqlite_stat4(tbl,idx,neq,nlt,ndlt,sample)",
+    ]);
+    assert_eq!(schema(), expected, "{CHANGE}");
+
+    // Check both the ids actually written and any new ids that readers may encounter.
+    let stored = conn
+        .prepare("SELECT codec FROM item ORDER BY seq")
+        .expect(CHANGE)
+        .query_map([], |row| row.get::<_, u16>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .expect(CHANGE);
+    assert_eq!(stored, [0, 1], "{CHANGE}");
+    let registered = (0..=u16::MAX)
+        .filter(|&id| codecs.writing_with(CodecTag(id)).is_ok())
+        .collect::<Vec<_>>();
+    assert_eq!(registered, [0, 1], "{CHANGE}");
+}
+
 #[test]
 fn compact_log_prunes_superseded_keys_consolidates_deltas_and_migrates_legacy_db() {
     for initial_user_version in [1_i64, SCHEMA_VERSION] {
