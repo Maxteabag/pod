@@ -206,6 +206,20 @@ impl AgentHandle {
         self.ask(|answer| Ask::Withdraw { turn, by, answer }).await
     }
 
+    /// Takes a waiting message back by its filed message id. Answers whether it waited.
+    pub async fn withdraw_message(
+        &self,
+        message_id: String,
+        by: String,
+    ) -> Result<(bool, QueueState), Unavailable> {
+        self.ask(|answer| Ask::WithdrawMessage {
+            message_id,
+            by,
+            answer,
+        })
+        .await
+    }
+
     /// Sends one waiting message now, past whatever holds the mailbox.
     /// `speak`, where it is given, replaces whether the message is answered aloud.
     pub async fn send_now(

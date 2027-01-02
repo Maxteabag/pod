@@ -226,7 +226,10 @@ impl Orgs {
     /// Whether teammate turns in rooms and chats of `org_id` run with full access on this Host.
     pub(crate) fn room_full_access(&self, app: &App, org_id: &str) -> bool {
         let managed = crate::features::package_control::managed(app);
-        !managed && self.reach(org_id).is_some_and(|org| org.room_full_access(false))
+        !managed
+            && self
+                .reach(org_id)
+                .is_some_and(|org| org.room_full_access(false))
     }
 
     /// Whether agents of `org_id` may reach the owner's own things on this Host.
@@ -413,10 +416,7 @@ async fn change(
         })?;
         let persona = asks(&app, &asker);
         let called = app.org.called(&org_id);
-        let summary: Vec<String> = changes
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect();
+        let summary: Vec<String> = changes.iter().map(|(k, v)| format!("{k}={v}")).collect();
         let told_agent = ForAgent {
             question: format!(
                 "{persona} asks to change settings for {org_id}: {}.",
@@ -483,7 +483,7 @@ async fn change(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests;
+mod behavior_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod behavior_tests;
+mod tests;

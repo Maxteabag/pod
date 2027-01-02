@@ -411,8 +411,6 @@ pub(in crate::edge) async fn send_as_with(
     let (looked_up, call_thinking) =
         crate::voice::thinker::taken(app, made, &request, by_user, (&member.record, &id, &text));
     let message = Message {
-        managed_model: None,
-        sent_at_ms: None,
         id,
         marked,
         unminted: own,
@@ -425,7 +423,6 @@ pub(in crate::edge) async fn send_as_with(
         text_chat,
         in_person: made.in_person && by_user && coordination.is_none(),
         by_a_tool: by_a_person && made.has_a_tool_in_it(&member.record.agent_id),
-        queue_edit: None,
         unheard,
         fluid,
         looked_up,
@@ -433,10 +430,8 @@ pub(in crate::edge) async fn send_as_with(
         // call and what was said since it last spoke.
         call: Some(call_header).filter(|header| !header.is_empty()),
         voice_call,
-        intention: None,
         lockdown_gate,
-        afresh_above: None,
-        card: None,
+        ..Message::default()
     };
     let plain = binding.is_none()
         && !in_a_call

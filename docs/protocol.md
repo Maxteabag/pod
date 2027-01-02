@@ -5994,7 +5994,9 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
     entered may be posted to the room; otherwise nothing is posted and a quiet line (`org.room_not_posted`)
     tells the owner. Turning `room_full_access` off, halting a room, or unseating an agent immediately
     withdraws any queued full-access turn so it does not run later; a turn that is already running finishes
-    as it does elsewhere without posting to the room.
+    as it does elsewhere without posting to the room. Across a Host restart, any queued full-access turn is
+    withdrawn at startup before it can run and a quiet line tells the owner (as for one that was already
+    running).
   - `org_agents_reach_owner` (default `false`; omitted on a managed Host) lets agents of this organization
     reach the owner's own things on this computer — location (`/location*`), calendar (`/calendar*`),
     recordings (`/recordings*`, `pod-recordings`), personal connected accounts (`/connectors*`), the owner's
@@ -6445,7 +6447,7 @@ deleted or works for the organization no more, it becomes its owner's: an artifa
 with `org-kept:`, in a chat they see, which no agent reads.
 
 **What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths unless
-the owner turned `scrub_secrets` off (`GET /orgs/{org_id}/settings`, contract 395); e-mail addresses and
+the owner turned `scrub_secrets` off (`GET /orgs/{org_id}/settings`, contract 399); e-mail addresses and
 phone numbers unless the organization leaves that to its members and the owner keeps them. That holds for
 everything that goes there, whether the owner or an agent wrote it. Passwords are not known, and nothing
 in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds, by_kind?}` tells it, and the own
@@ -7008,9 +7010,9 @@ also on requests to remove an organization's artifact or change its
 sharing. Those actions go to an owner confirmation card.
 
 What an agent asks the user for, it asks for where it has an app do it, too. `POST /agent-org`,
-`POST /agent-provider`, `PATCH /orgs/{org_id}/profile` and, for what came by a link,
-`POST /artifacts/{id}/share-to-org` answer with `asked` then. What no agent does is refused with the same
-`403`: `PATCH /orgs/{org_id}/settings`, a reader that is taken back, a limit on how often agents answer that
+`POST /agent-provider`, `PATCH /orgs/{org_id}/profile`, `PATCH /orgs/{org_id}/settings` (contract 399)
+and, for what came by a link, `POST /artifacts/{id}/share-to-org` answer with `asked` then. What no agent
+does is refused with the same `403`: a reader that is taken back, a limit on how often agents answer that
 is raised or lifted, and a link that is made or ended (`POST /artifacts/{id}/links`,
 `DELETE /artifacts/{id}/links/{link_id}`), for which an agent has its own command. Use the header on these
 requests as well.

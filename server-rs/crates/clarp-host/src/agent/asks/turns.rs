@@ -428,6 +428,25 @@ impl Worker {
                 let queue = actor.queue_state();
                 answered(withdrawn.map(|(was, out)| ((was, queue), out)), answer)?
             }
+            Ask::WithdrawMessage {
+                message_id,
+                by,
+                answer,
+            } => {
+                let withdrawn = match actor.waiting_turn_for(&message_id)? {
+                    Some(turn) => {
+                        let item = actor.queue_item(turn)?;
+                        let res = actor.withdraw(turn, &by, now);
+                        if matches!(res, Ok((true, _))) {
+                            self.queue_edit = item.map(QueueEdit::Deleted);
+                        }
+                        res
+                    }
+                    None => Ok((false, Outputs::default())),
+                };
+                let queue = actor.queue_state();
+                answered(withdrawn.map(|(was, out)| ((was, queue), out)), answer)?
+            }
             Ask::SendNow {
                 turn,
                 by,

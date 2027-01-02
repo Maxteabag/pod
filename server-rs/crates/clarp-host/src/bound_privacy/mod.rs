@@ -284,5 +284,5 @@ pub use policy::{
     binding_of, change_readers, let_go, must_ask,
 };
 pub(crate) use policy::{KEPT, ask_for_itself, ask_for_org, asked_no_more, links_agreed_to};
-pub(crate) use tools::{caller_of, withheld_message_in};
 pub use tools::{TOOL_REFUSED, tool_blanked, tool_refused, withheld_message};
+pub(crate) use tools::{caller_of, withheld_message_in};

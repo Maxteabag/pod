@@ -511,7 +511,10 @@ fn room_full_access_runs_teammate_turns_in_the_agents_own_conversation_and_close
         alpha.said_by(id, "agent-alice").len() == 3
     });
     assert!(alice.given("reads").len() > reads_closed);
-    assert!(!marker_closed.exists(), "sandbox restored after turning off");
+    assert!(
+        !marker_closed.exists(),
+        "sandbox restored after turning off"
+    );
     let closed_cards = alice.cards("agent-alice");
     assert_eq!(closed_cards.len(), 1);
     alice.answers(&closed_cards[0], "rejected");

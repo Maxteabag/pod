@@ -72,6 +72,38 @@ pub(crate) fn room_not_posted(room: Option<&str>, why: NotPosted) -> Line {
     )
 }
 
+/// Quiet line for a non-room subscription turn that stopped or ended without finishing.
+pub(crate) fn subscription_not_finished(why: NotPosted) -> Line {
+    let (reason, text) = match why {
+        NotPosted::Joined => (
+            "joined",
+            Said::new(
+                "Another message entered the subscription turn.",
+                "En annen melding kom inn i abonnementsturen.",
+            ),
+        ),
+        NotPosted::Interrupted => (
+            "interrupted",
+            Said::new(
+                "The subscription turn stopped before finishing.",
+                "Abonnementsturen stoppet før den ble ferdig.",
+            ),
+        ),
+        NotPosted::Gone => (
+            "gone",
+            Said::new(
+                "The subscription turn ended before finishing.",
+                "Abonnementsturen ble avsluttet før den ble ferdig.",
+            ),
+        ),
+    };
+    Line::new(
+        "org.subscription_not_finished",
+        json!({ "reason": reason }),
+        text,
+    )
+}
+
 /// What the owner is asked when an agent outside their own turn asks to change organization
 /// settings on this Host.
 pub(crate) fn changes_settings(
@@ -160,13 +192,7 @@ fn line_for(setting: &str, on: bool) -> Said {
             "- Hold denne organisasjonens agenter unna posisjon, kalender, opptak, tilkoblede \
              kontoer og dine personlige agenter.",
         ),
-        (other, true) => Said::new(
-            format!("- Turn on {other}."),
-            format!("- Slå på {other}."),
-        ),
-        (other, false) => Said::new(
-            format!("- Turn off {other}."),
-            format!("- Slå av {other}."),
-        ),
+        (other, true) => Said::new(format!("- Turn on {other}."), format!("- Slå på {other}.")),
+        (other, false) => Said::new(format!("- Turn off {other}."), format!("- Slå av {other}.")),
     }
 }

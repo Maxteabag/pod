@@ -34,7 +34,7 @@ pod-admin org join 'https://org.example.test/join#org_id=...&code=...'     # 349
 printf %s "$SIGN_IN" | pod-admin org join --url https://org.example.test --token -
 pod-admin org invite create --org ORG --email person@example.test --name "Their name" --rooms ROOM
 pod-admin org settings --org ORG                                          # 349
-pod-admin org settings --org ORG --secrets keep --room-full-access on --org-agents-reach-owner on  # 395
+pod-admin org settings --org ORG --secrets keep --room-full-access on --org-agents-reach-owner on  # 399
 pod-admin org leave --org ORG
 ```
 
@@ -42,7 +42,7 @@ Quote a link: the shell reads `&` and `#` otherwise. One without `url=` needs `-
 sign-in on standard input (`-`), never as an argument. `invite create` works where `org list` says
 `can_invite` and answers `join_url`, and `join_page_url` for a browser where there is one: hand that
 to the user, and send it to nobody yourself unless they said whom. `settings` shows and changes the
-user's per-organization settings on this Host (`org_owner_settings`, 395): `--contact-details
+user's per-organization settings on this Host (`org_owner_settings`, 399): `--contact-details
 {scrub,keep}`, `--secrets {scrub,keep}`, `--personal-agents-read {on,off}`, `--room-full-access
 {on,off}` (omitted on managed Hosts), and `--org-agents-reach-owner {on,off}` (omitted on managed
 Hosts), and who decides each. In a turn that the user began themselves with a message of their own,

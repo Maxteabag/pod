@@ -215,6 +215,11 @@ pub(super) enum Ask {
         by: String,
         answer: Answer<(bool, QueueState)>,
     },
+    WithdrawMessage {
+        message_id: String,
+        by: String,
+        answer: Answer<(bool, QueueState)>,
+    },
     /// Send one waiting message now, past whatever holds the mailbox.
     SendNow {
         turn: TurnId,
@@ -609,6 +614,7 @@ impl Ask {
             Self::Import { .. } => "Import",
             Self::TakeUp { .. } => "TakeUp",
             Self::Withdraw { .. } => "Withdraw",
+            Self::WithdrawMessage { .. } => "WithdrawMessage",
             Self::SendNow { .. } => "SendNow",
             Self::TakeOver { .. } => "TakeOver",
             Self::Steer { .. } => "Steer",

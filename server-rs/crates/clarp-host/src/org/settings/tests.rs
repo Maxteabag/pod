@@ -87,7 +87,10 @@ fn what_the_organization_decides_the_owner_does_not_loosen() {
             "{wrong}"
         );
     }
-    assert_eq!(asked(json!({}), mine, false), Err("empty_update".to_owned()));
+    assert_eq!(
+        asked(json!({}), mine, false),
+        Err("empty_update".to_owned())
+    );
 }
 
 #[test]
@@ -388,7 +391,10 @@ async fn agents_change_settings_in_the_owners_own_turn_and_put_a_card_otherwise(
     // The card is in the Host's words in both languages and cannot be accepted by any agent.
     let cards = crate::library::decisions_of(&host.app, "agent-alice");
     assert_eq!(cards.len(), 1, "{cards:?}");
-    assert_eq!(cards[0]["decision"]["said"]["key"], "org.ask.change_settings");
+    assert_eq!(
+        cards[0]["decision"]["said"]["key"],
+        "org.ask.change_settings"
+    );
     let resolve = format!("/decisions/{decision_id}/resolve");
     let yes = json!({
         "choice": "accepted",
@@ -398,10 +404,11 @@ async fn agents_change_settings_in_the_owners_own_turn_and_put_a_card_otherwise(
         let mut on_behalf = yes.clone();
         on_behalf["on_behalf_session"] = json!(session);
         for body in [yes.clone(), on_behalf] {
-            let (status, _) = host
-                .agent_asks(session, Method::POST, &resolve, body)
-                .await;
-            assert_eq!(status, 403, "{session} must not approve owner settings card");
+            let (status, _) = host.agent_asks(session, Method::POST, &resolve, body).await;
+            assert_eq!(
+                status, 403,
+                "{session} must not approve owner settings card"
+            );
         }
     }
     let still = done(host.asks(Method::GET, ALPHA, Value::Null).await);
@@ -452,7 +459,8 @@ async fn agents_change_settings_in_the_owners_own_turn_and_put_a_card_otherwise(
 }
 
 #[tokio::test]
-async fn before_sharing_from_org_server_is_followed_until_changed_and_never_overwritten_by_events() {
+async fn before_sharing_from_org_server_is_followed_until_changed_and_never_overwritten_by_events()
+{
     let (host, _alpha, _beta) = scene("settings-before-sharing").await;
     let member = host.app.org.reach("org-alpha").unwrap();
 

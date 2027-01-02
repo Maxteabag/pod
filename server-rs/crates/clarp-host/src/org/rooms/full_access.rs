@@ -7,20 +7,23 @@
 //! conversation, files, tools, and accounts.
 //!
 //! Anything written after another message (such as the owner's own message) joins the turn is
-//! never posted to the room. Queued teammate turns are withdrawn at once if the seat is halted,
-//! unseated, or `room_full_access` is turned off.
+//! never posted to a room. Queued teammate turns are registered by filed message id before
+//! `send()` and withdrawn immediately if the seat is halted, unseated, or `room_full_access` is
+//! turned off (and at Host startup on reopen after a restart).
 
 use std::fmt::Write as _;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clarp_actor::RoomReply;
 use clarp_kernel::conversation::Message;
-use clarp_kernel::turn::{Admission, Origin, TurnId};
-use clarp_org::{plain_name, sha256_hex};
+use clarp_kernel::turn::{Admission, Origin};
+use clarp_org::{Outside, plain_name, sha256_hex};
 use tokio::sync::watch;
 
-use super::turn::{At, Behind, Now, Part, Said, has_read, transcript};
+use super::mind::Mind;
+use super::turn::{At, Behind, Now, Part, Said, has_read, talk, transcript};
 use super::turns::ToAnswer;
 use crate::edge::App;
 use crate::fleet::Member;
@@ -30,11 +33,12 @@ struct Pending {
     org_id: String,
     scope_key: String,
     agent: Arc<Member>,
-    turn: TurnId,
+    message_id: String,
+    cancelled: Arc<AtomicBool>,
 }
 
-/// Tracks queued full-access turns on this Host so turning `room_full_access` off, halting a
-/// room, or unseating an agent withdraws waiting turns immediately before they can run.
+/// Tracks full-access turns on this Host from before `send()` so turning `room_full_access` off,
+/// halting a room, or unseating an agent withdraws waiting turns immediately before they can run.
 pub(super) struct Waiting {
     turns: Mutex<Vec<Pending>>,
     wake: watch::Sender<u64>,
@@ -64,33 +68,37 @@ impl Waiting {
         org_id: &str,
         scope_key: &str,
         agent: Arc<Member>,
-        turn: TurnId,
+        message_id: String,
     ) -> Guard<'_> {
+        let cancelled = Arc::new(AtomicBool::new(false));
         let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
         turns.push(Pending {
             org_id: org_id.to_owned(),
             scope_key: scope_key.to_owned(),
             agent: agent.clone(),
-            turn,
+            message_id: message_id.clone(),
+            cancelled: cancelled.clone(),
         });
         Guard {
             waiting: self,
             agent,
-            turn,
+            message_id,
+            cancelled,
             finished: false,
         }
     }
 
-    fn take_matching(&self, org_id: &str, scope_key: Option<&str>) -> Vec<(Arc<Member>, TurnId)> {
+    fn take_matching(&self, org_id: &str, scope_key: Option<&str>) -> Vec<(Arc<Member>, String)> {
         let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
         let mut matched = Vec::new();
         let mut i = 0;
         while i < turns.len() {
-            let matches = turns[i].org_id == org_id
-                && scope_key.is_none_or(|key| turns[i].scope_key == key);
+            let matches =
+                turns[i].org_id == org_id && scope_key.is_none_or(|key| turns[i].scope_key == key);
             if matches {
                 let item = turns.swap_remove(i);
-                matched.push((item.agent, item.turn));
+                item.cancelled.store(true, Ordering::Release);
+                matched.push((item.agent, item.message_id));
             } else {
                 i += 1;
             }
@@ -102,8 +110,15 @@ impl Waiting {
 struct Guard<'a> {
     waiting: &'a Waiting,
     agent: Arc<Member>,
-    turn: TurnId,
+    message_id: String,
+    cancelled: Arc<AtomicBool>,
     finished: bool,
+}
+
+impl Guard<'_> {
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
 }
 
 impl Drop for Guard<'_> {
@@ -114,16 +129,21 @@ impl Drop for Guard<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let was_waiting = turns.iter().any(|item| {
-            item.agent.record.agent_id == self.agent.record.agent_id && item.turn == self.turn
+            item.agent.record.agent_id == self.agent.record.agent_id
+                && item.message_id == self.message_id
         });
         turns.retain(|item| {
-            !(item.agent.record.agent_id == self.agent.record.agent_id && item.turn == self.turn)
+            !(item.agent.record.agent_id == self.agent.record.agent_id
+                && item.message_id == self.message_id)
         });
         drop(turns);
-        if was_waiting && !self.finished {
-            let (agent, turn) = (self.agent.clone(), self.turn);
+        if (was_waiting || self.is_cancelled()) && !self.finished {
+            let (agent, message_id) = (self.agent.clone(), self.message_id.clone());
             tokio::spawn(async move {
-                let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
+                let _ = agent
+                    .agent
+                    .withdraw_message(message_id, "org-room".to_string())
+                    .await;
             });
         }
     }
@@ -135,8 +155,11 @@ pub(in crate::org) async fn withdraw_waiting(app: &App, org_id: &str, scope_key:
     let waiting = &app.org.rooms().full_access;
     let matched = waiting.take_matching(org_id, scope_key);
     waiting.bump();
-    for (agent, turn) in matched {
-        let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
+    for (agent, message_id) in matched {
+        let _ = agent
+            .agent
+            .withdraw_message(message_id, "org-room".to_string())
+            .await;
     }
 }
 
@@ -188,10 +211,10 @@ pub(super) async fn said_in(app: &App, now: &Now, turn: &ToAnswer) -> Result<Sai
         app,
         &now.agent,
         (&org_id, &key),
-        Some(&now.seat.room_name),
+        Destination::Room(&now.seat.room_name),
         format!("org-room-{tag}"),
         prompt,
-        || async { app.org.room_full_access(app, &org_id) && Now::is_still(app, &key).await },
+        || Now::is_still(app, &key),
     )
     .await?;
     Ok(Said {
@@ -200,13 +223,22 @@ pub(super) async fn said_in(app: &App, now: &Now, turn: &ToAnswer) -> Result<Sai
     })
 }
 
+#[derive(Clone, Copy)]
+enum Destination<'a> {
+    Room(&'a str),
+    OwnerOnly,
+}
+
 async fn note_not_posted(
     agent: &Member,
     note_id: &str,
-    room: Option<&str>,
+    dest: Destination<'_>,
     why: says::NotPosted,
 ) {
-    let line = says::room_not_posted(room, why);
+    let line = match dest {
+        Destination::Room(room) => says::room_not_posted(Some(room), why),
+        Destination::OwnerOnly => says::subscription_not_finished(why),
+    };
     if let Err(err) = agent.agent.note_line(format!("said:{note_id}"), line).await {
         eprintln!(
             "clarp-host: owner was not told that a room turn did not post: {}",
@@ -218,11 +250,11 @@ async fn note_not_posted(
 /// Sends `prompt` as an automated (non-owner) turn in `agent`'s own conversation and waits
 /// event-driven on its view watch and Host wake channel until the turn reaches a terminal fate or
 /// `still` turns false.
-pub(in crate::org) async fn in_conversation<F, Fut>(
+async fn in_conversation<F, Fut>(
     app: &App,
     agent: &Arc<Member>,
     (org_id, scope_key): (&str, &str),
-    room_label: Option<&str>,
+    dest: Destination<'_>,
     client_id: String,
     prompt: String,
     mut still: F,
@@ -235,6 +267,17 @@ where
     let waiting = &app.org.rooms().full_access;
     let mut wake = waiting.subscribe();
     let (id, marked) = Message::filed(&client_id);
+    // Register BEFORE send() so any concurrent halt or disable withdraws by message id.
+    let mut guard = waiting.register(org_id, scope_key, agent.clone(), id.clone());
+    let allowed = |guard: &Guard<'_>, still: &mut F| {
+        let on = !guard.is_cancelled() && app.org.room_full_access(app, org_id);
+        let fut = still();
+        async move { on && fut.await }
+    };
+    if !allowed(&guard, &mut still).await {
+        guard.finished = true;
+        return Ok(String::new());
+    }
     let message = Message {
         id: id.clone(),
         marked,
@@ -243,23 +286,20 @@ where
             name: "automation".to_string(),
         },
         unminted: true,
+        host_epoch: Some(app.hub.epoch().to_owned()),
         ..Message::default()
     };
-    let sent = agent
+    agent
         .agent
         .send(message, Admission::Background)
         .await
         .map_err(|why| why.0)?;
-    let mut guard = sent
-        .turn
-        .map(|turn| waiting.register(org_id, scope_key, agent.clone(), turn));
-    if !still().await {
-        if let Some(ref mut g) = guard {
-            g.finished = true;
-        }
-        if let Some(turn) = sent.turn {
-            let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
-        }
+    if !allowed(&guard, &mut still).await {
+        guard.finished = true;
+        let _ = agent
+            .agent
+            .withdraw_message(id, "org-room".to_string())
+            .await;
         return Ok(String::new());
     }
     loop {
@@ -272,31 +312,30 @@ where
             .map_err(|why| why.0)?
         {
             RoomReply::Clean(text) => {
-                if let Some(ref mut g) = guard {
-                    g.finished = true;
-                }
-                return Ok(if still().await { text } else { String::new() });
+                guard.finished = true;
+                return Ok(if allowed(&guard, &mut still).await {
+                    text
+                } else {
+                    String::new()
+                });
             }
             RoomReply::Joined { before_other } => {
-                if let Some(ref mut g) = guard {
-                    g.finished = true;
-                }
-                if !still().await {
+                guard.finished = true;
+                if !allowed(&guard, &mut still).await {
                     return Ok(String::new());
                 }
                 if let Some(text) = before_other {
                     return Ok(text);
                 }
-                note_not_posted(agent, &client_id, room_label, says::NotPosted::Joined).await;
+                if matches!(dest, Destination::Room(_)) {
+                    note_not_posted(agent, &client_id, dest, says::NotPosted::Joined).await;
+                }
                 return Ok(String::new());
             }
             RoomReply::Interrupted { status, detail } => {
-                if let Some(ref mut g) = guard {
-                    g.finished = true;
-                }
-                if still().await {
-                    note_not_posted(agent, &client_id, room_label, says::NotPosted::Interrupted)
-                        .await;
+                guard.finished = true;
+                if allowed(&guard, &mut still).await {
+                    note_not_posted(agent, &client_id, dest, says::NotPosted::Interrupted).await;
                 }
                 let reason = if detail.trim().is_empty() {
                     status
@@ -306,28 +345,22 @@ where
                 return Err(reason);
             }
             RoomReply::Gone => {
-                if let Some(ref mut g) = guard {
-                    g.finished = true;
-                }
-                if still().await {
-                    note_not_posted(agent, &client_id, room_label, says::NotPosted::Gone).await;
+                guard.finished = true;
+                if allowed(&guard, &mut still).await {
+                    note_not_posted(agent, &client_id, dest, says::NotPosted::Gone).await;
                 }
                 return Ok(String::new());
             }
             RoomReply::Waits(turn) => {
-                if !still().await {
-                    if let Some(ref mut g) = guard {
-                        g.finished = true;
-                    }
+                if !allowed(&guard, &mut still).await {
+                    guard.finished = true;
                     let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
                     return Ok(String::new());
                 }
             }
             RoomReply::Runs => {
-                if !still().await {
-                    if let Some(ref mut g) = guard {
-                        g.finished = true;
-                    }
+                if !allowed(&guard, &mut still).await {
+                    guard.finished = true;
                     return Ok(String::new());
                 }
             }
@@ -335,6 +368,7 @@ where
         tokio::select! {
             changed = views.changed() => {
                 if changed.is_err() {
+                    guard.finished = true;
                     return Err("the agent closed while answering in an organization".to_string());
                 }
             }
@@ -343,17 +377,13 @@ where
     }
 }
 
-/// Runs a followed-change turn in the agent's own conversation when `room_full_access` is on and
-/// the change came from a teammate (`Outside::Member`).
-#[allow(clippy::too_many_arguments)]
+/// Answers a followed change in the agent's own conversation when `room_full_access` is on and
+/// the change came from a teammate (`Outside::Member`), otherwise on the sandboxed room path.
 pub(in crate::org) async fn at_a_change<F, Fut>(
     app: &App,
     agent: &Arc<Member>,
-    org_id: &str,
-    scope_key: &str,
-    sub_id: &str,
-    part: &Part<'_>,
-    asked: String,
+    (org_id, scope_key, sub_id): (&str, &str, &str),
+    (part, from, asked): (&Part<'_>, Outside, String),
     behind: &mut Behind<'_>,
     still: F,
 ) -> Result<String, String>
@@ -361,6 +391,12 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
 {
+    if !(app.org.room_full_access(app, org_id) && from == Outside::Member) {
+        return match Mind::of(app, &agent.record).await {
+            Ok(mind) => talk(app, &mind, part, from, asked, behind).await,
+            Err(why) => Err(why),
+        };
+    }
     let governing = app.governing(agent.record.org_id.as_deref());
     if let Some(why) = governing.forbids(&agent.record.backend) {
         return Err(why);
@@ -384,24 +420,32 @@ where
     if !part.brief.trim().is_empty() {
         let _ = write!(prompt, "\n\nWhat you follow it for: {}", part.brief.trim());
     }
-    let dest = match room {
-        Some(room) => format!(
-            "Your final reply text will be posted in room \"{}\" (leave it empty if nothing needs \
-             to be said).",
-            plain_name(room)
+    let (dest, prefix, dest_line) = match room {
+        Some(room) => (
+            Destination::Room(room),
+            "org-follow-room",
+            format!(
+                "Your final reply text will be posted in room \"{}\" (leave it empty if nothing \
+                 needs to be said).",
+                plain_name(room)
+            ),
         ),
-        None => "Your final reply text will be shown to your owner (leave it empty if nothing \
-                 needs to be told)."
-            .to_string(),
+        None => (
+            Destination::OwnerOnly,
+            "org-follow-own",
+            "Your final reply text will be shown to your owner (leave it empty if nothing needs \
+             to be told)."
+                .to_string(),
+        ),
     };
-    let _ = write!(prompt, "\n\n{dest}\n\n{asked}");
+    let _ = write!(prompt, "\n\n{dest_line}\n\n{asked}");
     let tag = sha256_hex(format!("{sub_id} {asked}").as_bytes());
     in_conversation(
         app,
         agent,
         (org_id, scope_key),
-        *room,
-        format!("org-follow-{tag}"),
+        dest,
+        format!("{prefix}-{tag}"),
         prompt,
         still,
     )

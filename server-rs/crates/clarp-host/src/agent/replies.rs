@@ -185,6 +185,7 @@ pub(super) fn refuse_for(
             Ok(Ask::ChangeTool { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::TransitHold { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Withdraw { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::WithdrawMessage { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::SendNow { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::TakeOver { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Steer { answer, .. }) => drop(answer.send(Err(refusal()))),

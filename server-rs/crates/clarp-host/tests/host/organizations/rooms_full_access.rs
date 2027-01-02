@@ -73,7 +73,11 @@ emit(type="text", data="Private answer for owner: all clear")
 emit(type="end", sessionId=sid, usage={"input_tokens": 1, "output_tokens": 1})
 "#;
 
-fn setup_room_with_backend(name: &str, backend: &str, tool_env: (&str, PathBuf)) -> (OrgServer, Place, Host, String) {
+fn setup_room_with_backend(
+    name: &str,
+    backend: &str,
+    tool_env: (&str, PathBuf),
+) -> (OrgServer, Place, Host, String) {
     let alpha = OrgServer::start(ALPHA);
     let me = alpha.person("alice", "admin");
     let bob = alpha.person("bob", "member");
@@ -130,8 +134,11 @@ fn full_access_steered_owner_message_never_leaks_to_room() {
     let place_tmp = Place::new("room-steer-bin");
     let claude = place_tmp.root.join("claude");
     program(&claude, STEERABLE_CLAUDE);
-    let (alpha, _place, host, room_id) =
-        setup_room_with_backend("room-full-steer", "claude", ("CLARP_CLAUDE_PROGRAM", claude.clone()));
+    let (alpha, _place, host, room_id) = setup_room_with_backend(
+        "room-full-steer",
+        "claude",
+        ("CLARP_CLAUDE_PROGRAM", claude.clone()),
+    );
 
     alpha.say(
         &room_id,
@@ -163,7 +170,8 @@ fn full_access_steered_owner_message_never_leaks_to_room() {
     // Wait for the private answer in the owner's own chat AND the quiet note about the room.
     wait_for("private answer in owner's chat", || {
         let log = host.get("/log?session=agent-alice&limit=50");
-        log.to_string().contains("Private doctor note: cholesterol normal")
+        log.to_string()
+            .contains("Private doctor note: cholesterol normal")
     });
     wait_for("owner told nothing was posted to room", || {
         has_not_posted_line(&host, "agent-alice", "joined")
@@ -182,8 +190,11 @@ fn full_access_non_steerable_turn_makes_way_for_owner_and_notes_unanswered_room(
     let place_tmp = Place::new("room-preempt-bin");
     let grok = place_tmp.root.join("grok");
     program(&grok, PREEMPTED_GROK);
-    let (alpha, _place, host, room_id) =
-        setup_room_with_backend("room-full-preempt", "grok", ("CLARP_GROK_PROGRAM", grok.clone()));
+    let (alpha, _place, host, room_id) = setup_room_with_backend(
+        "room-full-preempt",
+        "grok",
+        ("CLARP_GROK_PROGRAM", grok.clone()),
+    );
 
     alpha.say(
         &room_id,
@@ -202,7 +213,8 @@ fn full_access_non_steerable_turn_makes_way_for_owner_and_notes_unanswered_room(
     host.send("agent-alice", "urgent owner question", "owner-preempt-1");
     wait_for("owner answered privately", || {
         let log = host.get("/log?session=agent-alice&limit=50");
-        log.to_string().contains("Private answer for owner: all clear")
+        log.to_string()
+            .contains("Private answer for owner: all clear")
     });
     wait_for("owner told room turn stopped without posting", || {
         has_not_posted_line(&host, "agent-alice", "interrupted")
@@ -232,7 +244,10 @@ fn full_access_queued_turns_are_withdrawn_when_disabled_or_halted() {
         .done();
     let room_id = made["room"]["room_id"].as_str().unwrap().to_string();
     alice
-        .run("agent-alice", &["pod-admin", "org", "room", "join", "--room", &room_id])
+        .run(
+            "agent-alice",
+            &["pod-admin", "org", "room", "join", "--room", &room_id],
+        )
         .done();
     alice
         .org(&["settings", "--org", ALPHA, "--room-full-access", "on"])
@@ -267,11 +282,7 @@ fn full_access_queued_turns_are_withdrawn_when_disabled_or_halted() {
     wait_for("busy turn 1 running", || started1.exists());
 
     let marker_off = alice.seen.join("marker-queued-off");
-    let off_cmd = [
-        "/bin/sh",
-        "-c",
-        &format!("touch {}", marker_off.display()),
-    ];
+    let off_cmd = ["/bin/sh", "-c", &format!("touch {}", marker_off.display())];
     let bob_off = order("queued-off", &[&off_cmd]);
     bob.org(&[
         "room",
@@ -284,7 +295,9 @@ fn full_access_queued_turns_are_withdrawn_when_disabled_or_halted() {
         &format!("@agent-alice run {bob_off}"),
     ])
     .done();
-    wait_for("teammate turn queued behind busy turn 1", || queue_len() == 1);
+    wait_for("teammate turn queued behind busy turn 1", || {
+        queue_len() == 1
+    });
 
     alice
         .org(&["settings", "--org", ALPHA, "--room-full-access", "off"])
@@ -319,11 +332,7 @@ fn full_access_queued_turns_are_withdrawn_when_disabled_or_halted() {
     wait_for("busy turn 2 running", || started2.exists());
 
     let marker_halt = alice.seen.join("marker-queued-halt");
-    let halt_cmd = [
-        "/bin/sh",
-        "-c",
-        &format!("touch {}", marker_halt.display()),
-    ];
+    let halt_cmd = ["/bin/sh", "-c", &format!("touch {}", marker_halt.display())];
     let bob_halt = order("queued-halt", &[&halt_cmd]);
     bob.org(&[
         "room",
@@ -336,7 +345,9 @@ fn full_access_queued_turns_are_withdrawn_when_disabled_or_halted() {
         &format!("@agent-alice run {bob_halt}"),
     ])
     .done();
-    wait_for("teammate turn queued behind busy turn 2", || queue_len() == 1);
+    wait_for("teammate turn queued behind busy turn 2", || {
+        queue_len() == 1
+    });
 
     alice
         .org(&["room", "stop", "--org", ALPHA, "--room", &room_id])
@@ -348,7 +359,9 @@ fn full_access_queued_turns_are_withdrawn_when_disabled_or_halted() {
     );
     std::fs::write(&gate2, "go").unwrap();
     wait_for("busy turn 2 finished", || alice.seen.join("hold").exists());
-    alice.host().send("agent-alice", "after-halt", "after-halt-1");
+    alice
+        .host()
+        .send("agent-alice", "after-halt", "after-halt-1");
     wait_for("follow-up turn after halt ran", || {
         alice.told().iter().any(|t| t.contains("after-halt"))
     });
@@ -357,4 +370,107 @@ fn full_access_queued_turns_are_withdrawn_when_disabled_or_halted() {
         "withdrawn turn must never run after room halted"
     );
     assert!(alpha.said_by(&room_id, "agent-alice").is_empty());
+}
+
+#[test]
+fn full_access_queued_turn_is_withdrawn_on_host_restart_and_notes_owner() {
+    let Together {
+        alpha,
+        mut alice,
+        bob,
+    } = Together::new("room-restart-withdraw");
+    let made = alice
+        .org(&[
+            "room",
+            "create",
+            "--org",
+            ALPHA,
+            "--name",
+            "shared",
+            "--members",
+            "usr-bob",
+        ])
+        .done();
+    let room_id = made["room"]["room_id"].as_str().unwrap().to_string();
+    alice
+        .run(
+            "agent-alice",
+            &["pod-admin", "org", "room", "join", "--room", &room_id],
+        )
+        .done();
+    alice
+        .org(&["settings", "--org", ALPHA, "--room-full-access", "on"])
+        .done();
+
+    let gate = alice.seen.join("gate-restart");
+    let started = alice.seen.join("started-restart");
+    let hold_cmd = [
+        "/bin/sh",
+        "-c",
+        &format!(
+            "touch {}; while [ ! -f {} ]; do sleep 0.05; done",
+            started.display(),
+            gate.display()
+        ),
+    ];
+    let hold = order("hold-restart", &[&hold_cmd]);
+    alice.host().send("agent-alice", &hold, "busy-restart");
+    wait_for("busy turn running before restart", || started.exists());
+
+    let marker_restart = alice.seen.join("marker-restart");
+    let run_cmd = [
+        "/bin/sh",
+        "-c",
+        &format!("touch {}", marker_restart.display()),
+    ];
+    let bob_order = order("queued-restart", &[&run_cmd]);
+    bob.org(&[
+        "room",
+        "send",
+        "--org",
+        ALPHA,
+        "--room",
+        &room_id,
+        "--text",
+        &format!("@agent-alice run {bob_order}"),
+    ])
+    .done();
+    wait_for("teammate turn queued before restart", || {
+        alice.host().get("/turn-queue?session=agent-alice")["items"]
+            .as_array()
+            .unwrap()
+            .len()
+            == 1
+    });
+
+    // Restart the Host while agent-alice is busy and Bob's message waits in its queue.
+    alice.restarts();
+    wait_for("queued full-access turn withdrawn at Host startup", || {
+        alice.host().get("/turn-queue?session=agent-alice")["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    });
+    alice
+        .org(&["settings", "--org", ALPHA, "--room-full-access", "off"])
+        .done();
+    std::fs::write(&gate, "go").unwrap();
+    wait_for("busy turn finished after restart", || {
+        alice.seen.join("hold-restart").exists()
+    });
+    alice
+        .host()
+        .send("agent-alice", "after-restart", "after-restart-1");
+    wait_for("follow-up turn ran after restart", || {
+        alice.told().iter().any(|t| t.contains("after-restart"))
+    });
+    assert!(
+        !marker_restart.exists(),
+        "queued full-access turn must never run after Host restart"
+    );
+    assert!(alpha.said_by(&room_id, "agent-alice").is_empty());
+    assert!(
+        has_not_posted_line(alice.host(), "agent-alice", "restart"),
+        "owner must be told the room turn was not posted across restart"
+    );
 }

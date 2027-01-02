@@ -37,8 +37,14 @@ async fn scrub_secrets_works_in_both_directions_independently_of_contact_details
         )
         .await;
     let body = done(sent)["message"]["body"].as_str().unwrap().to_owned();
-    assert!(body.contains("[REDACTED:EMAIL]") && body.contains(REDACTED_KEY), "{body}");
-    assert!(!body.contains("bob@example.test") && !body.contains(KEY), "{body}");
+    assert!(
+        body.contains("[REDACTED:EMAIL]") && body.contains(REDACTED_KEY),
+        "{body}"
+    );
+    assert!(
+        !body.contains("bob@example.test") && !body.contains(KEY),
+        "{body}"
+    );
 
     // 2. Turn scrub_secrets OFF while org policy still enforces contact_details=scrub:
     //    key passes through in room send, POST artifact, and PUT artifact, while email is STILL scrubbed!
@@ -56,7 +62,10 @@ async fn scrub_secrets_works_in_both_directions_independently_of_contact_details
         .await,
     );
     let body = sent["message"]["body"].as_str().unwrap();
-    assert!(body.contains(KEY) && body.contains("[REDACTED:EMAIL]"), "{body}");
+    assert!(
+        body.contains(KEY) && body.contains("[REDACTED:EMAIL]"),
+        "{body}"
+    );
     assert!(!body.contains("bob@example.test"), "{body}");
 
     let created = done(
@@ -68,12 +77,18 @@ async fn scrub_secrets_works_in_both_directions_independently_of_contact_details
         )
         .await,
     );
-    let art_id = created["artifact"]["artifact_id"].as_str().unwrap().to_owned();
+    let art_id = created["artifact"]["artifact_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let stored = org.artifact(&art_id).unwrap()["content"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(stored.contains(KEY) && stored.contains("[REDACTED:EMAIL]"), "{stored}");
+    assert!(
+        stored.contains(KEY) && stored.contains("[REDACTED:EMAIL]"),
+        "{stored}"
+    );
 
     // PUT /orgs/{org_id}/artifacts/{id} also respects scrub_secrets=false!
     let updated_words = format!("Updated bob@example.test with {KEY}");
@@ -90,7 +105,10 @@ async fn scrub_secrets_works_in_both_directions_independently_of_contact_details
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(stored.contains(KEY) && stored.contains("[REDACTED:EMAIL]"), "{stored}");
+    assert!(
+        stored.contains(KEY) && stored.contains("[REDACTED:EMAIL]"),
+        "{stored}"
+    );
 
     // 3. When org also sets contact_details=owner_decides and scrub_contact_info=false, both stay.
     host.goes_by(&org, |policy| {
@@ -123,7 +141,10 @@ async fn scrub_secrets_works_in_both_directions_independently_of_contact_details
         .await,
     );
     let body = sent["message"]["body"].as_str().unwrap();
-    assert!(body.contains("bob@example.test") && body.contains(REDACTED_KEY), "{body}");
+    assert!(
+        body.contains("bob@example.test") && body.contains(REDACTED_KEY),
+        "{body}"
+    );
     assert!(!body.contains(KEY), "{body}");
 }
 
@@ -175,7 +196,11 @@ async fn room_full_access_opens_seating_and_shield_for_teammates_while_guests_st
 
     let shield = done(host.asks(Method::GET, shield_path, Value::Null).await);
     assert_eq!(shield["tiers"][0]["tier"], "room_peer");
-    assert_eq!(shield["tiers"][0]["asks_the_owner_for"], json!([]), "{shield}");
+    assert_eq!(
+        shield["tiers"][0]["asks_the_owner_for"],
+        json!([]),
+        "{shield}"
+    );
     assert!(
         shield["tiers"][0]["may"]
             .as_array()
@@ -375,8 +400,13 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
 
     // 1. Personal agent read & prompt (with unwithheld words!).
     let own_log = done(
-        host.agent_asks("agent-alice", Method::GET, "/log?session=agent-own", Value::Null)
-            .await,
+        host.agent_asks(
+            "agent-alice",
+            Method::GET,
+            "/log?session=agent-own",
+            Value::Null,
+        )
+        .await,
     );
     assert!(
         own_log.to_string().contains("canary-own-secret"),
@@ -537,11 +567,7 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
         (Method::GET, "/log?session=agent-own", Value::Null),
         (Method::GET, "/location?session=agent-own", Value::Null),
         (Method::POST, "/calendar/request", cal_body),
-        (
-            Method::GET,
-            &format!("/recordings/{rec_id}"),
-            Value::Null,
-        ),
+        (Method::GET, &format!("/recordings/{rec_id}"), Value::Null),
     ] {
         let (status, said) = host.agent_asks("agent-alice", method, path, body).await;
         assert_eq!(

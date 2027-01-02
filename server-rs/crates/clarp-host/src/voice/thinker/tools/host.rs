@@ -42,9 +42,13 @@ async fn places(
         before,
         positions: None,
     };
-    let found = crate::search::find(app, &crate::bound_privacy::reader_of_agent(app, own), asking)
-        .await
-        .map_err(|why| why.message().to_owned())?;
+    let found = crate::search::find(
+        app,
+        &crate::bound_privacy::reader_of_agent(app, own),
+        asking,
+    )
+    .await
+    .map_err(|why| why.message().to_owned())?;
     let hits = found["hits"].as_array().into_iter().flatten();
     // A session may be named like another agent's id.
     let hits: Vec<Value> = hits

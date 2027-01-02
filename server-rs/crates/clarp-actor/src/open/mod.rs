@@ -228,12 +228,16 @@ impl Actor {
             batch.commit()?;
         }
         actor.read_held()?;
+        // Any full-access organization room/subscription turn that waited across a restart has no
+        // waiting Host task left to post or cancel it: withdraw it before any turn can start, and
+        // leave a quiet note for the owner (also if one was running at the restart).
+        let mut out = Outputs::default();
+        actor.retire_orphaned_org_room_turns(&mut out, now_ms)?;
         // A line an engine was speaking when the Host went: begun a moment ago, it waits
         // again; begun long ago, it is over. And one that waited for a Host that was away
         // too long is not spoken any more.
         let cut_off = actor.speech.after_a_restart(now_ms);
         actor.write_lines(&cut_off, now_ms)?;
-        let mut out = Outputs::default();
         out.changed.speech = actor.speech.next().is_some();
         actor.read_turn_notes()?;
         // The process of the turn that ended last may still run: no turn is launched before
@@ -242,7 +246,7 @@ impl Actor {
         actor.read_afterthoughts()?;
         let unanswered = actor.take_up_an_old_fork()?;
         if let Some(mut recovered) = actor.recover_takeover(now_ms)? {
-            recovered.changed.speech |= out.changed.speech;
+            recovered.changed.absorb(out.changed);
             recovered.actions.splice(0..0, out.actions);
             actor.resume_deferred(&mut recovered, now_ms)?;
             actor.take_up_undecided(&mut recovered, now_ms)?;
