@@ -59,10 +59,11 @@ fn what_an_agent_has_written_down_is_heard_as_its_own_and_kept_nowhere() {
         made["session"].as_str().unwrap().to_owned()
     };
     let (open, writer) = (host.new_agent("Open"), agent("Writer", true));
+    // Whoever is kept off the cloud is heard only where this computer's engine is chosen too.
     host.post(
         "/transcription-providers",
         json!({
-            "engine": "elevenlabs:scribe_v3",
+            "engines": "elevenlabs:scribe_v3,local",
             "language": "en",
             "retain_audio": true,
             "agent_languages": { (open.as_str()): "de", (writer.as_str()): "no" },
