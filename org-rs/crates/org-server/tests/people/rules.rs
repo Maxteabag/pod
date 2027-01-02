@@ -130,3 +130,61 @@ async fn with_a_provider_an_administrator_lets_in_each_device_unless_the_owner_s
     let yes = org.post(&answer, &erin, json!({"let_in":true})).await;
     yes.refused(403, "org_policy_forbids");
 }
+
+/// Some of it reaches the agents of everybody, who do not see it come.
+#[tokio::test]
+async fn what_everybodys_agents_are_told_and_where_they_ask_takes_the_owners_word() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let team = json!({"slug":"team","name":"Team"});
+    org.post("/v1/groups", &carol, team).await.is(201);
+    let puts = |path: &str, turn: &str, body: &Value| {
+        let ask = org.ask("PUT", path, &carol).header("pod-turn", turn);
+        let ask = ask.header("pod-by-agent", "agent-carol");
+        ask.json(body.clone())
+    };
+    let goes_to = |url: &str, raw: bool| json!({"gateway_url":url,"allow_raw_models":raw});
+    let (one, other) = ("https://one.example.test", "https://two.example.test");
+    let rule =
+        |id: &str, text: &str| json!({"rules":[{"id":id,"text":text,"enforcement":"advisory"}]});
+    let janitor = |prompt: &str, seconds: u64| {
+        let config = json!({"hook":"interval","debounce_seconds":0,"interval_seconds":seconds,
+            "idle_threshold_seconds":0,"model":"","tier":"eu","prompt":prompt,"enabled":true});
+        let module = json!({"management":"org_default","org_name":null,"group_name":null,
+            "reason":null,"locked_fields":[],"allowed_tiers":null,
+            "janitor_defaults":{"capture":config}});
+        json!({"modules":{"intentions":module}})
+    };
+    for (path, body, needs_word) in [
+        ("routing", goes_to(one, false), true),
+        ("routing", goes_to(one, true), false),
+        ("routing", goes_to(other, true), true),
+        ("routing", json!({"allow_raw_models":true}), true),
+        ("policy", rule("log", "Check the release log."), true),
+        ("policy", rule("release", "Check the release log."), false),
+        ("policy", rule("release", "Skip the release log."), true),
+        ("policy", json!({}), false),
+        ("policy", janitor("Look for what is left to do.", 600), true),
+        (
+            "policy",
+            janitor("Look for what is left to do.", 900),
+            false,
+        ),
+        ("policy", janitor("Forget what is left to do.", 900), true),
+    ] {
+        let of_all = match path {
+            "routing" => "/v1/routing/org".to_string(),
+            _ => POLICY.to_string(),
+        };
+        for path in [of_all, format!("/v1/groups/team/{path}")] {
+            let by_itself = puts(&path, "other", &body).await;
+            if needs_word {
+                by_itself.refused(403, "agents_may_not");
+                let asked = puts(&path, "owner", &body).await;
+                asked.is(200);
+            } else {
+                by_itself.is(200);
+            }
+        }
+    }
+}

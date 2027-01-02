@@ -3,6 +3,7 @@ use org_core::Role;
 mod effective;
 mod skill_catalog;
 mod skills;
+mod told;
 use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, ETAG};
 use axum::http::{HeaderMap, StatusCode};
@@ -20,6 +21,7 @@ use org_core::{
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use told::told;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -369,6 +371,7 @@ async fn put_org_policy(
             ]
         };
         let left_before = left(&previous);
+        let told_before = told(&previous.rules, previous.modules.as_ref());
         // A console that does not know of something leaves it out, and does not mean to change it.
         policy.modules = policy.modules.take().or(previous.modules);
         let kept = policy.call_transcription.take();
@@ -394,6 +397,9 @@ async fn put_org_policy(
             if each.any(|(now, before)| now != before && *now == OrgPolicy::OWNER_DECIDES) {
                 acts::only_if_asked(conn, &principal, &DECIDE)?;
             }
+        }
+        if !told(&policy.rules, policy.modules.as_ref()).is_subset(&told_before) {
+            acts::only_if_asked(conn, &principal, &DECIDE)?;
         }
         store_org_policy(conn, Some(&principal), &policy)
     })?;
@@ -448,9 +454,13 @@ async fn put_group_policy(
             next_group_class = requested_class.clone();
         }
 
+        let previous: GroupPolicy = serde_json::from_str(&previous)?;
+        let told_before = told(&previous.rules, previous.modules.as_ref());
         if policy.modules.is_none() {
-            let previous: GroupPolicy = serde_json::from_str(&previous)?;
             policy.modules = previous.modules;
+        }
+        if !told(&policy.rules, policy.modules.as_ref()).is_subset(&told_before) {
+            acts::only_if_asked(conn, &principal, &DECIDE)?;
         }
         let policy_json = serde_json::to_string(&policy)?;
         conn.execute(

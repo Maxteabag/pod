@@ -9,10 +9,11 @@ use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use org_core::settings::DECIDE;
 use org_core::{
-    bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn, merge_routing_policies,
-    now_ms, record_audit, ApiError, AppState, GroupRoutingPolicy, ModelProfile, ModelProfilePublic,
-    Principal, RoutingPolicy,
+    acts, bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn,
+    merge_routing_policies, now_ms, record_audit, ApiError, AppState, GroupRoutingPolicy,
+    ModelProfile, ModelProfilePublic, Principal, RoutingPolicy,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -110,6 +111,20 @@ fn validate_gateway_url_syntax(raw: &str) -> Result<(), ApiError> {
         ));
     }
     Ok(())
+}
+
+/// The computers of everybody send there what their agents say, and do what comes back. Without an
+/// address they take that of a group, or their own.
+fn require_word_for_address(
+    conn: &Connection,
+    who: &Principal,
+    before: &str,
+    now: &str,
+) -> Result<(), ApiError> {
+    match before.trim() == now.trim() {
+        true => Ok(()),
+        false => acts::only_if_asked(conn, who, &DECIDE),
+    }
 }
 
 fn validate_profiles(
@@ -229,6 +244,12 @@ async fn put_org_routing(
     let rev = state.db.write(|conn| {
         let principal = session.admin(conn)?;
         org_core::control::check(conn, &headers)?;
+        require_word_for_address(
+            conn,
+            &principal,
+            &load_org_routing_conn(conn)?.gateway_url,
+            &policy.gateway_url,
+        )?;
         conn.execute(
             "INSERT INTO routing_policies (scope, policy_json, updated_by, updated_at_ms)
              VALUES ('org', ?1, ?2, ?3)
@@ -339,6 +360,13 @@ async fn put_group_routing(
             return Err(ApiError::not_found("group_not_found", "group not found"));
         };
 
+        let before = load_group_routing_conn(conn, &slug)?.gateway_url;
+        require_word_for_address(
+            conn,
+            &principal,
+            before.as_deref().unwrap_or_default(),
+            policy.gateway_url.as_deref().unwrap_or_default(),
+        )?;
         let org_routing = load_org_routing_conn(conn)?;
         if org_routing.managed_mode && policy.managed_mode == Some(false) {
             return Err(ApiError::bad_request(
