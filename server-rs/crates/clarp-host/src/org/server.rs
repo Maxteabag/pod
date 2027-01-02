@@ -60,6 +60,8 @@ pub(crate) struct Card {
     pub call_recordings: bool,
     /// It tells what an agent does for its owner from what they do themselves.
     pub acts_by_agent: bool,
+    /// It makes one artifact of a name that a computer gives it, however often it is sent.
+    pub client_artifact_id: bool,
     /// The largest file it takes.
     pub media_bytes: u64,
     /// The most characters it takes of what somebody says of themselves.
@@ -82,6 +84,7 @@ impl Card {
             calls: can("calls"),
             call_recordings: can("call_recordings"),
             acts_by_agent: can("acts_by_agent"),
+            client_artifact_id: can("client_artifact_id"),
             media_bytes: most("media_bytes").unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
             bio_chars: bio.unwrap_or(BIO_UNTOLD),
         }

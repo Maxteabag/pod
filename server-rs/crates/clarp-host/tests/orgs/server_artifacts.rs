@@ -411,6 +411,32 @@ impl State {
         }
     }
 
+    /// The name that a computer gives this, where the server takes one. What a Host sends has names
+    /// of its own, apart from its owner's.
+    fn name_of(&self, by: By<'_>, asked: &Value) -> Option<(String, bool, String)> {
+        let name = asked["client_artifact_id"].as_str();
+        let name = name.filter(|_| !self.before_names)?;
+        Some((by.person.to_owned(), by.host, name.to_owned()))
+    }
+
+    /// What was made of this name before, as it is now.
+    pub(super) fn named(&self, by: By<'_>, asked: &Value) -> Result<Option<Value>, Refused> {
+        let name = self.name_of(by, asked);
+        let Some(id) = name.and_then(|name| self.artifact_names.get(&name)) else {
+            return Ok(None);
+        };
+        let gone = || refused(404, "artifact_not_found");
+        let now = self.artifacts.get(id).ok_or_else(gone)?.now().clone();
+        Ok(Some(self.described(by.person, now)))
+    }
+
+    pub(super) fn names(&mut self, by: By<'_>, asked: &Value, made: &Value) {
+        if let Some(name) = self.name_of(by, asked) {
+            let id = made["id"].as_str().unwrap().to_owned();
+            self.artifact_names.insert(name, id);
+        }
+    }
+
     pub(super) fn publish(&mut self, by: By<'_>, asked: &Value) -> Result<Value, Refused> {
         let scope = asked["scope"].as_str().unwrap_or("private").to_owned();
         let mut fields = self.taken(by, asked, &scope)?;
@@ -896,8 +922,14 @@ impl OrgServer {
         self.state().before_pages = is;
     }
 
+    /// Has it be a server from before a computer gave what it sends a name.
+    pub fn before_names(&self) {
+        self.state().before_names = true;
+    }
+
     /// Has it be a server from before artifacts were shared by reference.
     pub fn before_refs(&self) {
+        self.before_names();
         self.state().before_refs = true;
     }
 }

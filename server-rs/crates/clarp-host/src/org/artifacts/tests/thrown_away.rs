@@ -83,25 +83,31 @@ async fn one_whose_sharing_was_being_ended_is_removed_there_too() {
 /// Another one that says the same is theirs as well, and stays.
 #[tokio::test]
 async fn one_that_nobody_knew_to_be_there_is_removed_there_too() {
-    let scene = Scene::new("thrown-unknown").await;
-    let twin = scene.writes(OWN, "One.").await;
-    let stays = scene.shares(&twin).await;
-    let id = scene.writes(OWN, "One.").await;
-    scene.is_there_unknown(&id).await;
-    scene.is_thrown_away("", &id).await;
-    assert_eq!(scene.texts_there(), ["One.", "One."]);
-    assert_eq!(waiting(&scene.host.app.org, "org-alpha").len(), 1);
-    scene.org.away(false);
-    until("its end there", async || scene.texts_there() == ["One."]).await;
-    scene.has_nothing_left().await;
-    assert_eq!(scene.org.shared(&stays)["scope"], "org");
+    for takes_names in [true, false] {
+        let scene = Scene::new(&format!("thrown-unknown-{takes_names}")).await;
+        if !takes_names {
+            scene.org.before_names();
+        }
+        let twin = scene.writes(OWN, "One.").await;
+        let stays = scene.shares(&twin).await;
+        let id = scene.writes(OWN, "One.").await;
+        scene.is_there_unknown(&id).await;
+        scene.is_thrown_away("", &id).await;
+        assert_eq!(scene.texts_there(), ["One.", "One."]);
+        assert_eq!(waiting(&scene.host.app.org, "org-alpha").len(), 1);
+        scene.org.away(false);
+        until("its end there", async || scene.texts_there() == ["One."]).await;
+        scene.has_nothing_left().await;
+        assert_eq!(scene.org.shared(&stays)["scope"], "org");
+    }
 }
 
-/// While another one that says the same is on its way, nobody can tell which of the two it is that
-/// is there.
+/// While another one that says the same is on its way to a server that takes no names, nobody can
+/// tell which of the two it is that is there.
 #[tokio::test]
 async fn none_is_removed_that_may_be_another_one() {
     let scene = Scene::new("thrown-twin").await;
+    scene.org.before_names();
     let id = scene.writes(OWN, "One.").await;
     scene.is_there_unknown(&id).await;
     let link = |id: &str| Shared::find(&scene.host.app, id).unwrap().link();

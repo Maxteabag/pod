@@ -158,6 +158,10 @@ struct State {
     before_pages: bool,
     /// It is from before artifacts were shared by reference.
     before_refs: bool,
+    /// It is from before a computer gave what it sends a name.
+    before_names: bool,
+    /// What was made of each name, by whose it is.
+    artifact_names: BTreeMap<(String, bool, String), String>,
     /// It is from before two people had a chat of their own.
     before_chats: bool,
     /// It is from before anybody could look for the people there.
@@ -307,6 +311,8 @@ impl OrgServer {
             versions_from: 0,
             before_pages: false,
             before_refs: false,
+            before_names: false,
+            artifact_names: BTreeMap::new(),
             before_chats: false,
             before_people: false,
             before_signs: false,

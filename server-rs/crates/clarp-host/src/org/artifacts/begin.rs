@@ -1,8 +1,10 @@
 //! The first time an artifact is shared.
 //!
 //! An answer can be lost on its way, and the Host can be stopped before one comes. So what is
-//! sent, and what this member had there before, is written down first. Whatever says the same
-//! there afterwards and was not there before is this one: it is found again, and not made twice.
+//! sent is written down first, with the name that it has for the organization's server: it makes one
+//! of that name and no second. One that takes no names is asked what this member has there. Whatever
+//! says the same afterwards and was not there before is this one: it is found again, and not made
+//! twice.
 
 use std::collections::HashSet;
 
@@ -16,8 +18,13 @@ use super::routes::for_whom;
 use super::settle::{Now, Step, There, Work};
 use super::signed::{by_agent, name_there};
 use crate::edge::App;
+use crate::ids;
 use crate::org::members::Membership;
 use crate::org::server::{OrgRefusal, Server};
+
+const ARTIFACTS: &str = "/v1/artifacts";
+/// The field of the name that a computer gives what it sends.
+const NAME: &str = "client_artifact_id";
 
 impl Work {
     /// Has the organization make it, or finds what it made of an earlier try.
@@ -102,6 +109,7 @@ impl Work {
         way.fits(&fields)?;
         way.as_file(&mut fields)?;
         let sent = First {
+            name: there.card.client_artifact_id.then(|| ids::hex(16)),
             number: now.number,
             title: text(&fields, "title").to_owned(),
             sha256: sha256_hex(text(&fields, "content").as_bytes()),
@@ -126,7 +134,10 @@ impl Work {
             return Ok(Step::Again);
         }
         fields.extend(self.asked(now, &there, &begun));
-        let made = there.server.post("/v1/artifacts", &Value::Object(fields))?;
+        if let Some(name) = begun.sent.and_then(|sent| sent.name) {
+            fields.insert(NAME.to_owned(), json!(name));
+        }
+        let made = there.server.post(ARTIFACTS, &Value::Object(fields))?;
         self.made(now, &there, &link, &made, now.number)
     }
 
@@ -201,15 +212,43 @@ fn mine(
     Ok(mine.into_iter().map(|(_, id)| id).collect())
 }
 
-/// The one that was made of what was sent, where it got there: the first that says the same, was
-/// not there before, and belongs to no other artifact of this computer. `asked`: who was to read
-/// it.
+/// The one of this name, where there is one. Asked for with nothing in it, none is made.
+fn named(
+    server: &Server,
+    asked: &Map<String, Value>,
+    title: &str,
+    name: &str,
+) -> Result<Option<Value>, OrgRefusal> {
+    let by_name = json!({ "title": title, "scope": asked["scope"], NAME: name });
+    match server.post(ARTIFACTS, &by_name) {
+        // It never got there, or somebody has removed it since.
+        Err(why) if matches!(why.code.as_str(), "missing_content" | "artifact_not_found") => {
+            Ok(None)
+        }
+        there => there.map(Some),
+    }
+}
+
+/// The one that was made of what was sent, where it got there. Without a name it is the first that
+/// says the same, was not there before, and belongs to no other artifact of this computer. `asked`:
+/// who was to read it.
 pub(super) fn found(
     app: &App,
     org: &Membership,
     server: &Server,
     (asked, sent): (&Map<String, Value>, &First),
 ) -> Result<Option<Value>, OrgRefusal> {
+    if let Some(name) = &sent.name {
+        let Some(now) = named(server, asked, &sent.title, name)? else {
+            return Ok(None);
+        };
+        // Whatever somebody has made of it since, it was sent as its first revision.
+        let id = now["id"].as_str().unwrap_or_default();
+        return match server.get(&first_of(id)) {
+            Err(why) if why.no_access() || why.status == 404 => Ok(Some(now)),
+            first => first.map(Some),
+        };
+    }
     let linked: HashSet<String> = links(app)
         .into_iter()
         .map(|(_, link)| link.org_artifact_id)
@@ -219,7 +258,7 @@ pub(super) fn found(
             continue;
         }
         // Whatever somebody has made of it since, this is what it was at first.
-        let first = match server.get(&format!("/v1/artifacts/{id}/revisions/1")) {
+        let first = match server.get(&first_of(&id)) {
             // It was removed after the list was read, or is older than what is kept of it.
             Err(why) if why.no_access() || why.status == 404 => continue,
             first => first?,
@@ -234,6 +273,11 @@ pub(super) fn found(
         }
     }
     Ok(None)
+}
+
+/// Where the first revision of an artifact is.
+fn first_of(id: &str) -> String {
+    format!("{ARTIFACTS}/{id}/revisions/1")
 }
 
 /// Whether this asks for something only a server knows that keeps who may read an artifact.

@@ -67,10 +67,15 @@ pub struct Begun {
     pub refused: bool,
 }
 
-/// A first version as it was sent. An answer that never came is known by it: an artifact of this
-/// member's that says this and was not there before is the one.
+/// A first version as it was sent. Where no answer came, what was made of it is known by its name
+/// there. A server that takes none is asked for an artifact of this member's that says this and was
+/// not there before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct First {
+    /// What this computer calls it to the organization's server, which makes one of that name and no
+    /// second. `None`: that server takes no names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The revision here that it says.
     pub number: u64,
     pub title: String,
@@ -223,13 +228,21 @@ impl OrgLink {
 
     /// The same, where its artifact comes to another computer that has nothing else to go by. What it
     /// says there is compared with what the organization has before anything is sent: it may have
-    /// been changed on the way.
+    /// been changed on the way. What the other computer called it to the server says nothing here:
+    /// each has names of its own.
     pub fn comes_along(&self) -> Self {
         let state = match &self.state {
             State::Live | State::Sending(_) => State::Uncompared { conflict: None },
             State::Conflict(_, theirs) => State::Uncompared {
                 conflict: Some(theirs.org_revision),
             },
+            State::Beginning(begun) => {
+                let mut begun = begun.clone();
+                if let Some(sent) = &mut begun.sent {
+                    sent.name = None;
+                }
+                State::Beginning(begun)
+            }
             other => other.clone(),
         };
         Self {

@@ -262,8 +262,8 @@ impl Ends {
             return Ok(Some(id));
         };
         let org_id = org.org_id();
-        // One that says the same is on its way from here. Which of the two is there is known once
-        // that one has its id.
+        // One that says the same is on its way from here. Without a name, which of the two is there
+        // is known once that one has its id.
         let same = |(_, link): &(String, OrgLink)| match &link.state {
             State::Beginning(begun) if link.org_id == org_id => begun
                 .sent
@@ -271,7 +271,7 @@ impl Ends {
                 .is_some_and(|sent| (&sent.title, &sent.sha256) == (&first.title, &first.sha256)),
             _ => false,
         };
-        if links(app).iter().any(same) {
+        if first.name.is_none() && links(app).iter().any(same) {
             let why = "Another artifact that says the same is being shared from here.";
             return Err(OrgRefusal::new(503, "sharing_busy", why));
         }
