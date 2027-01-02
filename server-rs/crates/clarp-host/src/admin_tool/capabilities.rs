@@ -171,6 +171,14 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
     }
     Some(match command {
         "accounts status" => shown(&host::sign_ins(&answer)),
+        "accounts summary" => {
+            let (status, usage) =
+                own_ask(app, call, owner_token, Method::GET, "/backend-usage", None).await;
+            if !(200..300).contains(&status) {
+                return Some(refused_by_host(status, &usage));
+            }
+            shown(&json!({"sign_ins":host::sign_ins(&answer)["backends"],"usage":usage}))
+        }
         "persona list" => shown(&answer["personas"]),
         "coordination show" => shown(&coordination_of(&answer)),
         _ if org::fell_short(command, &answer) => ToolAnswer {

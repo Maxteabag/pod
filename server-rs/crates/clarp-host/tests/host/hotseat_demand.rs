@@ -698,4 +698,22 @@ fn personal_turn_can_enable_bundled_switching_without_owner_credentials() {
         true
     );
     assert_eq!(at.host.get("/hotseat/desk")["switching"]["enabled"], true);
+    assert_eq!(
+        at.said(&place, &["pod-admin", "accounts", "disable-switching"])["enabled"],
+        false
+    );
+    drop(at);
+    let again = place.start_in(
+        "owner",
+        &[
+            "--accounts",
+            "none",
+            "--bundled-seats-tool",
+            seat.to_str().unwrap(),
+        ],
+        &[("CODEX_HOME", config.to_str().unwrap())],
+    );
+    let desk = again.get("/hotseat/desk");
+    assert_eq!(desk["switching"]["enabled"], false);
+    assert_eq!(desk["switching"]["saved"]["codex"], 2);
 }

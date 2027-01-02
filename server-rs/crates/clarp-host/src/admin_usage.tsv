@@ -252,9 +252,11 @@ org artifact sync	--org --auto	usage: pod-admin org artifact sync [-h] [--org OR
 org shield		usage: pod-admin org shield [-h] {status,test} ...
 org shield status	--org	usage: pod-admin org shield status [-h] [--org ORG]
 org shield test	--org --session --cases	usage: pod-admin org shield test [-h] [--org ORG] [--live | --session SESSION] [--cases CASE,CASE]
-accounts		usage: pod-admin accounts [-h] {status,usage,desk,enable-switching,switch} ...
+accounts		usage: pod-admin accounts [-h] {summary,status,usage,desk,enable-switching,disable-switching,switch} ...
 accounts status		usage: pod-admin accounts status [-h]
 accounts usage		usage: pod-admin accounts usage [-h]
 accounts desk		usage: pod-admin accounts desk [-h]
 accounts enable-switching		usage: pod-admin accounts enable-switching [-h]
 accounts switch		usage: pod-admin accounts switch [-h] PROVIDER ALIAS
+accounts summary		usage: pod-admin accounts summary [-h]
+accounts disable-switching		usage: pod-admin accounts disable-switching [-h]

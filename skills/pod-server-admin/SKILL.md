@@ -75,7 +75,9 @@ machine's tools, refuses.
 
 With `personal_agent_commands` (contract 387) use `pod-admin accounts status`
 for sign-ins, `accounts usage` for limits and reset times, and `accounts desk`
-for saved account availability. Use the user's choice of service and alias
+for saved account availability. `pod-admin accounts summary` reads sign-ins and
+usage together. `pod-admin accounts disable-switching` turns switching off without
+removing saved profiles. Use the user's choice of service and alias
 for `pod-admin accounts switch PROVIDER ALIAS`. To turn on automatic switching
 when the user asks, run `pod-admin accounts enable-switching` then inspect
 the desk again. A read-only Host cannot move a seat. Never print credentials.

@@ -60,12 +60,13 @@ pub(super) fn multiple() -> BTreeMap<&'static str, usize> {
 
 impl Desk {
     pub fn configured(config: &crate::config::Config, fleet: &crate::fleet::FleetHandle) -> Self {
+        let choice = fleet.directory().setting(SELECT).map(str::to_owned);
         let selected = !cfg!(target_os = "macos")
+            && choice.as_deref() != Some("off")
             && !config.seats_read_only
             && config.accounts != Accounts::Follow
             && ((!config.bundled_seats && config.accounts == Accounts::Select)
-                || (!config.seats_tool.is_empty()
-                    && fleet.directory().setting(SELECT) == Some("select")));
+                || (!config.seats_tool.is_empty() && choice.as_deref() == Some("select")));
         let mut desk = Self::new(&config.seats_tool, selected);
         desk.bundled = config.bundled_seats;
         desk.discover();
@@ -203,29 +204,39 @@ pub(crate) async fn enable(
             reader.agent_id().unwrap_or_default()
         );
     }
-    if turned_off(&app) {
-        return Err(ApiError::plain(StatusCode::NOT_FOUND, "not found"));
-    }
-    if body["enabled"] != true {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Confirm switching in Accounts.",
-        ));
-    }
+    let enabled = body["enabled"]
+        .as_bool()
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "enabled must be true or false"))?;
+    // The save and the live switch complete together even if the client disconnects.
+    tokio::spawn(change_switching(app, enabled))
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Could not save account switching",
+            )
+        })?
+}
+
+async fn change_switching(app: App, enabled: bool) -> Result<Json<Value>, ApiError> {
     let now = details(&app).await;
-    if now["enabled"] == true {
-        return Ok(Json(now));
+    let guard = app.seats.credential_command.lock().await;
+    if app.seats.selected() == enabled {
+        drop(guard);
+        return Ok(Json(details(&app).await));
     }
-    if now["can_enable"] != true {
+    if enabled && now["can_enable"] != true {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             reason(&app).unwrap_or("Switching is unavailable."),
         ));
     }
+    let mode = if enabled { "select" } else { "off" };
     app.fleet
-        .set(vec![(SELECT.to_owned(), "select".to_owned())])
+        .set(vec![(SELECT.to_owned(), mode.to_owned())])
         .await?;
-    app.seats.renews.store(true, Ordering::Release);
+    app.seats.renews.store(enabled, Ordering::Release);
+    drop(guard);
     app.seats.wake();
     crate::janitors::changed(&app);
     Ok(Json(details(&app).await))
