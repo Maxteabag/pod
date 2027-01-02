@@ -133,6 +133,12 @@ fn origin(app: &App) -> Result<&str, ApiError> {
         })
 }
 
+/// Whether this Host was given a server for links. Without one it makes and opens none. What came
+/// before stays in the library, and a link that is still open can be ended.
+pub(crate) fn offered(app: &App) -> bool {
+    origin(app).is_ok()
+}
+
 /// Opens the folder, and goes on with what was under way.
 pub fn start(app: &App, data_dir: &Path) {
     let place = match Place::open(&data_dir.join(FOLDER)) {
@@ -572,6 +578,8 @@ enum Opening {
 /// Opens a link. One that was opened here before is gone on with, or shown again.
 async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
     let place = app.share_links.place()?;
+    // Without a server of its own every link would seem to come from a wrong place.
+    let newest = self::origin(app)?;
     let origins: Vec<&str> = app.config.share_links.iter().map(String::as_str).collect();
     let link = Link::read(text, &origins).map_err(|why| {
         let (name, words) = match why {
@@ -588,7 +596,7 @@ async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
         .iter()
         .find(|origin| text.trim().starts_with(*origin))
         .copied()
-        .map_or_else(|| self::origin(app), Ok)?;
+        .unwrap_or(newest);
     let _one = app.share_links.opening.lock().await;
     if let Some(own) = place.sent(link.id()) {
         return Ok(Opening::Own(own.artifact_id));

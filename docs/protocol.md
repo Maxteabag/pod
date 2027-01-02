@@ -4612,6 +4612,13 @@ shown it now, with its files, and brings it to the server named by `--share-link
 neither the key nor a readable word: the key stands behind the `#` of the link. The receiver's Host
 takes it, opens it and files it. No app holds the content or seals anything.
 
+A Host reports the feature only while it was started with `--share-links`. Hosts of contract 380 to 382
+may report it also without. Without it, making or opening a link is answered `503 share_links_off`, and
+`GET /artifacts/{id}/links` says `can_link: false` with the same in `why_not`. An app takes that as "not set
+up on this computer", not as a fault. A Host that reports the feature without `--share-links` answers an
+`https://` link with `400 elsewhere` instead. What came by a link before stays in the library and can be read as
+before, its page too, and a link that is still open can be ended, whether the feature is reported or not.
+
 All of these are for the administrator and devices of full scope. A refusal is `{error, message}`.
 
 - **`POST /artifacts/{id}/links`** `{expires_at?, one_person?, from_name?, share_unchecked?}` answers
