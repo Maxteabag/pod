@@ -375,17 +375,23 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
     if let Some(heads) = &s.memory.heads {
         readers.retain(|(m, _)| heads.contains_key(&m.record.conversation_id));
     } else {
-        s.memory.heads = Some(
-            readers
-                .iter()
-                .map(|(m, _)| {
-                    (
-                        m.record.conversation_id.clone(),
-                        m.agent.view().status.head_revision,
-                    )
-                })
-                .collect(),
-        );
+        // A due refresh can start before the roster finishes opening.
+        // A cold archive also has a placeholder row until first read.
+        let mut heads = BTreeMap::new();
+        for (m, _) in &readers {
+            m.agent.row_is_its_own().await;
+            let mut head = m.agent.view().status.head_revision;
+            if head == 0 && m.record.archived_at_ms.is_some() {
+                head = m
+                    .agent
+                    .tail(1, which)
+                    .await
+                    .map_err(store::disk)?
+                    .head_revision;
+            }
+            heads.insert(m.record.conversation_id.clone(), head);
+        }
+        s.memory.heads = Some(heads);
         s.memory.reached = Some(now);
     }
     // Keep the exact starting point if this batch needs a second attempt.

@@ -519,14 +519,17 @@ print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
     );
-    let host = place.start_in(
-        OWNER,
-        &[],
-        &[
-            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
-            ("HOME", place.root.to_str().unwrap()),
-        ],
-    );
+    let start = || {
+        place.start_in(
+            OWNER,
+            &[],
+            &[
+                ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+                ("HOME", place.root.to_str().unwrap()),
+            ],
+        )
+    };
+    let host = start();
     let parent = host.post("/agents", json!({"name":"Manager","backend":"scripted"}));
     let session = parent["session"].as_str().unwrap();
     let helper = host.post(
@@ -649,6 +652,23 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     );
     assert!(page().contains("All caught up"));
     refresh();
+    assert!(input().contains("published-work"));
+    assert!(!input().contains("private-work"));
+
+    // After a cold restart an archived agent may have no in-memory row.
+    drop(host);
+    std::fs::remove_file(place.root.join("input")).unwrap();
+    let host = start();
+    let rev = host.get("/functions/pod.pulse")["revision"]
+        .as_u64()
+        .unwrap();
+    host.post(&route, json!({"revision":rev}));
+    wait_for("cold archive read", || {
+        host.get("/functions/pod.pulse")["revision"]
+            .as_u64()
+            .unwrap()
+            > rev + 1
+    });
     assert!(input().contains("published-work"));
     assert!(!input().contains("private-work"));
 }
