@@ -105,6 +105,9 @@ struct Device {
     /// Keep the pairing's origin even when that pairing has since gone.
     #[serde(default)]
     paired_by_agent: bool,
+    /// Set by the app's authenticated state report, not by reading a queue.
+    #[serde(default)]
+    reported: bool,
     revision: u64,
     last_seen_ms: i64,
     state: Value,
@@ -161,6 +164,7 @@ async fn state_row(
         .cloned();
     let revision = previous.as_ref().map_or(1, |d| d.revision + 1);
     let device = Device {
+        reported: sign_in.is_some() || previous.as_ref().is_some_and(|d| d.reported),
         paired_by_agent,
         sign_in: sign_in.or_else(|| previous.and_then(|d| d.sign_in)),
         state,
