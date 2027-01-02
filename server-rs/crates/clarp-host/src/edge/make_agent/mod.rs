@@ -695,7 +695,7 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
                 let id = &person.record.agent_id;
                 if let Err(why) = app
                     .schedules
-                    .ask(&app, |book| {
+                    .ask(&app, |book, _| {
                         let own = book
                             .rows()
                             .iter()
