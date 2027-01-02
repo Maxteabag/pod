@@ -2,6 +2,7 @@
 //! enter one is decided in `org_core::rooms`, for every route in here.
 mod dms;
 mod events;
+mod files;
 mod messages;
 mod rooms;
 mod search;

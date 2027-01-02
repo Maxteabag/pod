@@ -29,7 +29,17 @@
         "art_podcast"
       ],
       "ts_ms": 1767225600000,
-      "org_signature": "c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24="
+      "org_signature": "c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24=",
+      "files": [
+        {
+          "artifact_id": "art_podcast",
+          "title": "Weekly update",
+          "content_type": "audio/mpeg",
+          "media_id": "med_episode_three",
+          "artifact_kind": "audio",
+          "revision": 4
+        }
+      ]
     }
   }
 }

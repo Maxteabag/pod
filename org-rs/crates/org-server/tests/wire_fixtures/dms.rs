@@ -72,6 +72,7 @@ pub async fn two_people_talk(wire: &mut Wire) {
         ],
     )
     .await;
+    wire.heard("event-message").await;
 
     let alice = wire.person("alice").clone();
     let host = wire.org.host(&alice).await;

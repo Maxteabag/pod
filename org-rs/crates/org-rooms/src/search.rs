@@ -1,6 +1,7 @@
 //! Finds what was said in the direct messages of the caller. What they look for is not written down
 //! anywhere.
 use crate::dms;
+use crate::files;
 use crate::messages::{among, last_number, RoomMessage};
 use axum::extract::{Query, State};
 use axum::routing::get;
@@ -112,6 +113,9 @@ async fn search(
         let step = move || search.step(before, page);
         (page, before) = SEARCHES.run(step).await??;
     }
+    search.session.read(&search.state.db, |conn, who| {
+        files::tell(conn, &who, &mut page.rows)
+    })?;
     let last = page.rows.last().filter(|_| page.has_more);
     let next_before = last.map(|message| message.seq);
     Ok(Json(

@@ -1,4 +1,5 @@
 //! What happens in a room, while it happens.
+use crate::files::Files;
 use crate::messages::{page, Between};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap};
@@ -251,43 +252,52 @@ async fn stream_events(
         page: Vec::new().into_iter(),
         live,
     };
-    // Whether this subscriber may have the event, or nothing where the stream is over for them.
-    let allowed = move |event: Option<&RoomSseEvent>| {
-        let field = |of: &str, name: &str| {
-            let event = event.filter(|event| event.event_type == of)?;
-            event.data.get(name)
-        };
-        let artifact = field(ARTIFACT_UPDATED, "artifact_id").and_then(Value::as_str);
-        let message = field("message", "seq").and_then(Value::as_i64);
-        let said_at = field("message", "ts_ms").and_then(Value::as_i64);
+    // The event as this subscriber is told it, if they may have it, or nothing where the stream is
+    // over for them.
+    let told = move |event: Option<RoomSseEvent>| {
         let checked = session.read(&state.db, |conn, current| {
             let access = room_access(conn, &current, &room_id)?;
             if current.user_id != subscriber {
                 return Ok(None);
             }
-            match (artifact, said_at) {
-                (Some(id), _) => artifacts::is_readable(conn, &current, id).map(Some),
-                // Where the view begins may have changed since the page was read.
-                (None, Some(at)) => Ok(Some(access.since.admits(message, at))),
-                (None, None) => Ok(Some(true)),
-            }
+            let Some(mut event) = event else {
+                return Ok(Some(None));
+            };
+            let data = &mut event.data;
+            let is_readable = match event.event_type.as_str() {
+                ARTIFACT_UPDATED => {
+                    let id = data["artifact_id"].as_str().unwrap_or_default();
+                    artifacts::is_readable(conn, &current, id)?
+                }
+                "message" => {
+                    let named: Vec<String> = serde_json::from_value(data["artifacts"].clone())?;
+                    let files = Files::of(conn, &current).named(&named)?;
+                    if !files.is_empty() {
+                        data["files"] = serde_json::to_value(files)?;
+                    }
+                    // Where the view begins may have changed since the page was read.
+                    let said_at = data["ts_ms"].as_i64().unwrap_or_default();
+                    access.since.admits(data["seq"].as_i64(), said_at)
+                }
+                _ => true,
+            };
+            Ok(Some(is_readable.then_some(event)))
         });
         checked.ok().flatten()
     };
 
     // Check at the response boundary, including each buffered replay or live
     // event. A quiet room has no broadcasts to wake a revoked subscription.
-    let start = (events, known, allowed);
-    let checked = stream::unfold(start, |(mut events, known, allowed)| async move {
+    let start = (events, known, told);
+    let checked = stream::unfold(start, |(mut events, known, told)| async move {
         loop {
             let event = match timeout(IDLE_RECHECK, events.next()).await {
                 Ok(next) => Some(next?),
                 Err(_) => None,
             };
             let event = event.filter(|event| known.has(event));
-            let readable = allowed(event.as_ref())?;
-            if let Some(event) = event.filter(|_| readable) {
-                return Some((Ok(to_sse_event(event)), (events, known, allowed)));
+            if let Some(event) = told(event)? {
+                return Some((Ok(to_sse_event(event)), (events, known, told)));
             }
         }
     });

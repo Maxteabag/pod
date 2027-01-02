@@ -216,6 +216,103 @@ async fn a_message_carries_only_what_its_sender_may_read() {
     assert_eq!(sent["artifacts"], message["artifacts"]);
 }
 
+/// What a message says of an artifact that it names.
+fn file(artifact: &Value) -> Value {
+    json!({"artifact_id":artifact["id"],"title":artifact["title"],
+        "content_type":artifact["content_type"],"media_id":artifact["media_id"],
+        "artifact_kind":artifact["artifact_kind"],"revision":artifact["revision"]})
+}
+
+/// So an app shows it as what it is at once, and does not ask for each of them first.
+#[tokio::test]
+async fn a_message_says_to_people_what_its_files_are() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        alice,
+        bob,
+        carol,
+        ..
+    } = &two;
+    let picture = two.send(alice, &two.here(), b"a boat").await.is(201);
+    let boat = json!({"title":"boat.png","content_type":PICTURE,"media_id":picture["media_id"]});
+    let boat = two.publish(alice, boat).await.is(201);
+    let notes = json!({"title":"Notes","content":"one","artifact_kind":"minutes"});
+    let notes = two.publish(alice, notes).await.is(201);
+    // Carol lets alice read this one, who cannot let bob.
+    let plan = json!({"title":"Plan","content":"one","scope":"private"});
+    let plan = org.post("/v1/artifacts", carol, plan).await.is(201);
+    let sharing = format!("/v1/artifacts/{}/sharing", text(&plan["id"]));
+    let now = org.get(&sharing, carol).await;
+    let alone = json!({"scope":"private","scope_role":now["scope_role"],
+        "members":[{"user_id":alice.id,"role":"view"}],
+        "expected_sharing_revision":now["sharing_revision"]});
+    org.ask("PUT", &sharing, carol).json(alone).await.is(200);
+
+    let mut told = org.listen(&two.path("/events"), bob, "").await;
+    let named = json!([boat["id"], notes["id"], boat["id"], plan["id"]]);
+    let message = json!({"body":"boat.png, Notes","artifacts":named,"client_message_id":"m-1"});
+    for status in [201, 200] {
+        let sent = two.post(alice, message.clone()).await.is(status);
+        assert_eq!(
+            sent["files"],
+            json!([file(&boat), file(&notes), file(&plan)])
+        );
+    }
+    let of_bob = json!([file(&boat), file(&notes)]);
+    assert_eq!(told.next("message").await.data["files"], of_bob);
+    for path in [two.path("/history"), format!("{DMS}/search?q=boat")] {
+        let read = org.get(&path, bob).await;
+        assert_eq!(read["messages"][0]["files"], of_bob, "{path}");
+    }
+
+    // They are told as they are now, and a message that names none reads as it always did.
+    let path = |artifact: &Value| format!("/v1/artifacts/{}", text(&artifact["id"]));
+    let change = json!({"title":"Minutes","expected_revision":1});
+    let change = org.ask("PUT", &path(&notes), bob).json(change).await;
+    let notes = change.is(200);
+    let gone = org.ask("DELETE", &path(&boat), alice).send("").await;
+    gone.is(200);
+    assert!(two.say(alice, "hello").await.get("files").is_none());
+    let read = org.get(&two.path("/history"), bob).await;
+    assert_eq!(read["messages"][0]["files"], json!([file(&notes)]));
+    assert!(read["messages"][1].get("files").is_none());
+
+    // A Host goes by the signature, which is over what it gets.
+    let host = org.host(bob).await;
+    two.seat(bob, &host, "agent-bob", "all").await;
+    let mut told = org.listen(&two.path("/events"), &host, "0").await;
+    assert!(told.next("message").await.data.get("files").is_none());
+    let read = org.get(&two.path("/history"), &host).await;
+    assert!(read["messages"][0].get("files").is_none());
+}
+
+/// However many a message names and whatever they are called, it stays as short as others can read.
+/// An app asks for the rest by itself.
+#[tokio::test]
+async fn a_message_says_so_much_of_its_files_and_no_more() {
+    let two = Two::new().await;
+    let called = async |title: String| {
+        let made = two.publish(&two.alice, json!({"title":title,"content":"one"}));
+        made.await.is(201)
+    };
+    let (longer, long) = (
+        called("x".repeat(1025)).await,
+        called("x".repeat(1000)).await,
+    );
+    let last = called("last".to_string()).await;
+    for (between, files) in [
+        (998, json!([file(&long), file(&last)])),
+        (999, json!([file(&long)])),
+    ] {
+        let mut named = vec![longer["id"].clone()];
+        named.extend(vec![long["id"].clone(); between]);
+        named.push(last["id"].clone());
+        let sent = two.post(&two.alice, json!({"body":"all","artifacts":named}));
+        assert_eq!(sent.await.is(201)["files"], files);
+    }
+}
+
 #[tokio::test]
 async fn an_artifact_of_a_room_is_changed_there_and_moved_nowhere() {
     let two = Two::new().await;
