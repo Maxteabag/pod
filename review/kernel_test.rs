@@ -1,32 +1,50 @@
 
-/// Claude: when is a banked reset asked for, and when is the wanted model back by itself?
+/// A banked reset refills the account that is active already: when do its waiting chats go on?
 #[test]
-fn review_claude_banked_reset_cases() {
-    use crate::{banked_reset, seat_switch};
-    let now = 1_800_000_000_000_i64;
-    let far = now / 1000 + 5 * 86_400;
-    let soon = now / 1000 + 3_600;
-    let ask = |five: f64, week: f64, fable: f64, overage: bool, wanted: &[&str]| {
-        let row = |alias: &str, active: bool| {
-            json!({"alias":alias,"is_active":active,"usage":{"used_5h":five,"reset_5h":soon,
-                "used_7d":week,"reset_7d":far,"extra_usage_enabled":overage,
-                "overage_status":if overage { json!("allowed") } else { Value::Null },
-                "scoped":[{"model":"Fable","used":fable,"reset":far}]}})
-        };
-        let body = json!({"accounts":[row("a", true), row("b", false)]});
-        let seats = seat_switch::parse("claude", &body);
-        let wanted: Vec<String> = wanted.iter().map(|m| m.to_string()).collect();
-        let decision = seat_switch::decide(&seats, seat_switch::Demand {
-            floor: 25, required: &wanted, running: &[], last: &Value::Null, now, cooldown: 900_000,
-        });
-        decision["action"] == "exhausted" && banked_reset::due("claude", &body, now)
+fn review_reset_on_the_active_account() {
+    const H: i64 = 3_600_000;
+    let end = 120 * H;
+    let body = |used: f64| {
+        json!({"accounts":[{"alias":"current","is_active":true,"usage":{"worst_used":used,
+            "windows":[{"label":"codex primary weekly","used":used,"reset":end / 1000}]}}]})
     };
-    let opus = ["claude-opus-5-6"];
-    println!("REVIEW A opus wanted, 5h full for 1 h, week has room, Fable week full: asks {}", ask(1.0, 0.3, 1.0, false, &opus));
-    println!("REVIEW B opus wanted, all has room, Fable week full: asks {}", ask(0.3, 0.3, 1.0, false, &opus));
-    println!("REVIEW C fable wanted, Fable week full: asks {}", ask(0.3, 0.3, 1.0, false, &["claude-fable-5-2"]));
-    println!("REVIEW D nobody waits, week full: asks {}", ask(0.3, 1.0, 0.3, false, &[]));
-    println!("REVIEW E opus wanted, extra usage allowed, 5h full for 1 h, week full: asks {}", ask(1.0, 1.0, 0.3, true, &opus));
-    println!("REVIEW F opus wanted, week full: asks {}", ask(0.3, 1.0, 0.3, false, &opus));
-    println!("REVIEW G opus wanted, only 5h full for 1 h: asks {}", ask(1.0, 0.3, 0.3, false, &opus));
+    let hours = |told: Option<i64>, seats: bool, repaired: bool| {
+        let mut pool = Pool::for_codex();
+        pool.carry_turn(starting("a", "1"), 0, false, told, 1);
+        pool.fired(Timer::Recovery, 2);
+        if seats {
+            pool.hotseat_answer(Some(&body(1.0)), 3);
+        } else {
+            pool.answered(Verdict::Failed, 3);
+        }
+        // Ten minutes later the account is refilled. The Host reads it every ten minutes.
+        let mut now = H / 6;
+        if repaired {
+            pool.hotseat_switched("current", now);
+        }
+        while now < 200 * H {
+            if !pool.checking() {
+                pool.recheck_available(false, now);
+            }
+            if !pool.checking() {
+                pool.fired(Timer::Recovery, now);
+            }
+            if pool.checking() {
+                if seats {
+                    pool.hotseat_answer(Some(&body(0.0)), now + 1);
+                } else {
+                    pool.answered(Verdict::Failed, now + 1);
+                }
+            }
+            if pool.waiting().is_empty() {
+                return format!("{:.1} h", now as f64 / H as f64);
+            }
+            now += H / 6;
+        }
+        "never in 200 h".to_string()
+    };
+    for (what, told) in [("Codex named the reset", Some(end)), ("Codex named none", None)] {
+        println!("REVIEW {what}: before SE1 {}, joined {}, with the pool told {}",
+            hours(told, false, false), hours(told, true, false), hours(told, true, true));
+    }
 }

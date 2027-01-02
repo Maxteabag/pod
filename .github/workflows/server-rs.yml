@@ -14,8 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rev: 78e2b091282a843bf15acea09974e0f3c02c7203, part: kernel }
-          - { rev: 78e2b091282a843bf15acea09974e0f3c02c7203, part: host }
+          - { rev: 3105976af49c0addda9fc7e06a373464c51a3719, part: kernel }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { path: mine, persist-credentials: false }
