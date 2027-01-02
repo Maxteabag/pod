@@ -1963,6 +1963,109 @@ fn files_are_taken_back_only_when_the_library_is_known_not_to_have_them() {
     assert!(taken.borrow().is_empty());
 }
 
+/// It is in the library, and the Host stopped before that was written down. Then it is to be
+/// stopped, or its link is over, and the next start goes on with it before the agent that holds
+/// what came is open, or while that agent cannot be opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_takes_nothing_from_a_library_that_is_not_open_yet() {
+    for (name, breaks, stops) in [
+        ("links-opening", false, true),
+        ("links-broken", true, true),
+        ("links-opening-over", false, false),
+    ] {
+        let scene = Scene::new(name).await;
+        let bob = &scene.bob;
+        let recovers = bob.app.gallery.ask(|store| {
+            store.recover(true);
+            Ok(())
+        });
+        recovers.await.unwrap();
+        let picture = photo(60, 40, 3);
+        let files: [(&str, &[u8]); 1] = [("asset_a", &picture)];
+        let payload = json!({ "content": "![](/media/asset_a)" });
+        let url = sealed_as(&scene, by_hand("document", payload, &files), &files);
+        let link = Link::read(&url, &[&scene.server.origin]).unwrap();
+        let mut row = Received {
+            receipt_id: "r1".to_owned(),
+            id: link.id().to_owned(),
+            url,
+            taker: Token::new().unwrap().expose().to_owned(),
+            state: ReceivedState::Taking,
+            why: String::new(),
+            created_at: 0,
+            bytes: 0,
+            here: 0,
+            artifact_id: "artifact_b".to_owned(),
+            title: String::new(),
+            kind: String::new(),
+            from_name: String::new(),
+            sent_at: 0,
+            agreed: false,
+            stored: Vec::new(),
+        };
+        let place = bob.app.share_links.place().ok().unwrap().clone();
+        place.keep_received(&row).unwrap();
+        let (at, app) = (place.clone(), bob.app.clone());
+        let arrival = tokio::task::spawn_blocking(move || {
+            let relay = Relay::new(row.url.split_once("/s/").unwrap().0);
+            let receiver = Receiver {
+                place: &at,
+                relay: &relay,
+                blobs: &app.blobs,
+                free: &|| Ok(u64::MAX),
+                takes: &|_, _| Ok(()),
+                in_library: &|_| Ok(false),
+                take_back: &|_| Ok(()),
+            };
+            match receiver.go_on(&mut row, 1, &|_| {}) {
+                Ok(Next::File(arrival)) => *arrival,
+                _ => panic!("all of it is here"),
+            }
+        });
+        let arrival = arrival.await.unwrap();
+        let (blob, asset) = (arrival.assets[0].blob(), arrival.assets[0].asset_id.clone());
+        assert!(super::file(&bob.app, arrival).await.is_ok());
+        if stops {
+            place.to_stop("r1").unwrap();
+        } else {
+            scene.server.shelf().now = now(bob) + LATER;
+        }
+
+        let (app, unopened) = bob.starts_again(breaks);
+        let holder = app.fleet.directory().received().unwrap().clone();
+        let mut unopened = Some(unopened);
+        if breaks {
+            unopened.take().unwrap().begin();
+            holder.agent.opened().await;
+            let row = place.received("r1").unwrap();
+            assert!(super::in_library(&app, &row).await.is_err());
+        }
+        assert!(holder.agent.view().broken.is_some());
+        super::start(&app, bob.data.path());
+        settled().await;
+        // It waits, and has taken nothing.
+        let kept = place.received("r1").unwrap();
+        assert!(
+            kept.state == ReceivedState::Downloading && kept.stored.len() == 1,
+            "{name}"
+        );
+        assert_eq!(place.is_stopping("r1"), stops, "{name}");
+        if let Some(unopened) = unopened {
+            unopened.begin();
+            becomes(bob, &json!({ "receipt_id": "r1" }), "received").await;
+        }
+        // The writer is through with all it was asked before.
+        bob.app.gallery.ask(|_| Ok(())).await.unwrap();
+        assert_eq!(blobs_named(bob, &blob), 1, "{name}");
+        let path = format!("/media/{asset}");
+        assert_eq!(
+            bob.asks(Method::GET, &path, Value::Null).await.0,
+            200,
+            "{name}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_kind_this_host_does_not_know_asks_for_a_newer_one() {
     let scene = Scene::new("links-newer").await;

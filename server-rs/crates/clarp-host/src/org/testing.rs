@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::Method;
@@ -137,6 +138,16 @@ impl Host {
             turns: tokio::sync::Mutex::default(),
             place,
         }
+    }
+
+    /// The next start of this Host, which goes on with nothing yet. Its agents open when that is
+    /// begun, and where it `breaks`, none of them can be opened.
+    pub(crate) fn starts_again(&self, breaks: bool) -> (App, crate::fleet::Unopened) {
+        let (fleet, unopened) = self.place.again(breaks);
+        let mut app = self.app.clone();
+        app.fleet = fleet;
+        app.share_links = Arc::default();
+        (app, unopened)
     }
 
     /// Sets this Host's clock to the time it is. It stands still in between.

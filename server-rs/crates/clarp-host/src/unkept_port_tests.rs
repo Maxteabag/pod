@@ -22,8 +22,19 @@ type Refused = Arc<Mutex<Option<String>>>;
 
 /// The agents' logs, none of which takes an item while a test holds them.
 struct Holding {
-    inner: MemEngine,
+    inner: Arc<MemEngine>,
     held: Arc<Mutex<()>>,
+    /// Not one of them can be opened.
+    breaks: bool,
+}
+
+impl Holding {
+    fn opens(&self) -> Result<(), LogError> {
+        if self.breaks {
+            return Err(LogError::Storage("it cannot be read now".to_string()));
+        }
+        Ok(())
+    }
 }
 
 struct HeldLog {
@@ -36,12 +47,14 @@ impl LogEngine for Holding {
         self.inner.name()
     }
     fn open(&self, dir: &Path, codecs: CodecSet) -> Result<Box<dyn AgentLog>, LogError> {
+        self.opens()?;
         Ok(Box::new(HeldLog {
             inner: self.inner.open(dir, codecs)?,
             held: self.held.clone(),
         }))
     }
     fn read_committed(&self, dir: &Path, codecs: CodecSet) -> Result<Box<dyn AgentLog>, LogError> {
+        self.opens()?;
         self.inner.read_committed(dir, codecs)
     }
 }
@@ -127,6 +140,7 @@ pub(crate) struct Place {
     hub: Arc<Hub>,
     refused: Refused,
     logs_held: Arc<Mutex<()>>,
+    logs: Arc<MemEngine>,
     /// The numbers of the changes: one count for the fleet and the edge, as on a Host.
     revisions: Arc<crate::revisions::Revisions>,
     pub(crate) said: Arc<Mutex<Vec<String>>>,
@@ -164,6 +178,31 @@ impl Place {
 
     pub(crate) fn refuse_reads(&self, kind: &str) {
         *self.refused_read.lock().unwrap() = Some(fleet::shelf(kind));
+    }
+
+    /// The fleet as the next start of this Host reads it. Its agents are still to be opened, and
+    /// where it `breaks`, none of them can be.
+    pub(crate) fn again(&self, breaks: bool) -> (FleetHandle, fleet::Unopened) {
+        let logs = Holding {
+            inner: self.logs.clone(),
+            held: self.logs_held.clone(),
+            breaks,
+        };
+        let works = works(
+            &self.dir,
+            &self.config,
+            &self.clock,
+            &self.revisions,
+            &self.blobs,
+            &self.org,
+            logs,
+        );
+        let store = Refusing {
+            refused_read: self.refused_read.clone(),
+            inner: self.engine.open(&self.dir).unwrap(),
+            refused: self.refused.clone(),
+        };
+        fleet::read(works, Box::new(store)).unwrap()
     }
 
     /// A desk can use the real fleet and its refusing port without starting any timers.
@@ -296,6 +335,41 @@ fn seeded_place(
     open_place(name, seed, refuse, None)
 }
 
+/// What a start of the Host in this folder gives its fleet.
+fn works(
+    dir: &Path,
+    config: &Arc<Config>,
+    clock: &Arc<clarp_ports::clock::ManualClock>,
+    revisions: &Arc<crate::revisions::Revisions>,
+    blobs: &Arc<dyn Blobs>,
+    org: &crate::org::Orgs,
+    logs: Holding,
+) -> fleet::Works {
+    fleet::Works {
+        runtime: tokio::runtime::Handle::current(),
+        opening_gate: crate::calls::opening_launch::channel().0,
+        config: config.clone(),
+        engine: Arc::new(logs),
+        codecs: clarp_codec::standard_set("zstd").unwrap(),
+        launcher: Arc::new(Launcher::by_name("direct", dir.join("unused-shim")).unwrap()),
+        clock: clock.clone(),
+        hub: Arc::new(Hub::new(0)),
+        revisions: revisions.clone(),
+        tool_env: Vec::new(),
+        pusher: crate::pusher::pusher().0,
+        blobs: blobs.clone(),
+        portrait_hints: None,
+        speaks: crate::voice::mouth().0,
+        telling: Telling::new(OwnerFile::new(Some(dir.join("absent.toml")))).with_orgs(org.clone()),
+        tally: crate::usage::tally().0,
+        turns: Arc::default(),
+        pools: Vec::new(),
+        log: Log::to(|_| {}, clock.clone()),
+        left_out: Arc::default(),
+        org: org.clone(),
+    }
+}
+
 fn open_place(
     name: &str,
     seed: impl FnOnce(&mut dyn KeyValue),
@@ -335,40 +409,24 @@ fn open_place(
     let blobs = MemBlobs::new().open(&dir).unwrap();
     let logs_held: Arc<Mutex<()>> = Arc::default();
     let revisions: Arc<crate::revisions::Revisions> = Arc::default();
-    let works = fleet::Works {
-        runtime: tokio::runtime::Handle::current(),
-        opening_gate: crate::calls::opening_launch::channel().0,
-        config: config.clone(),
-        engine: Arc::new(Holding {
-            inner: MemEngine::new(),
-            held: logs_held.clone(),
-        }),
-        codecs: clarp_codec::standard_set("zstd").unwrap(),
-        launcher: Arc::new(
-            Launcher::by_name("direct", shim.unwrap_or_else(|| dir.join("unused-shim"))).unwrap(),
-        ),
-        clock: clock.clone(),
-        hub: hub.clone(),
-        revisions: revisions.clone(),
-        tool_env: Vec::new(),
-        pusher: crate::pusher::pusher().0,
-        blobs: blobs.clone(),
-        portrait_hints: None,
-        speaks: crate::voice::mouth().0,
-        telling: Telling::new(OwnerFile::new(Some(dir.join("absent.toml")))).with_orgs(org.clone()),
-        tally: crate::usage::tally().0,
-        turns: Arc::default(),
-        pools: Vec::new(),
-        log: Log::to(
-            move |line| {
-                heard.lock().unwrap().push(line.to_string());
-                notify.notify_one();
-            },
-            clock.clone(),
-        ),
-        left_out: Arc::default(),
-        org,
+    let logs = Arc::new(MemEngine::new());
+    let held = Holding {
+        inner: logs.clone(),
+        held: logs_held.clone(),
+        breaks: false,
     };
+    let mut works = works(&dir, &config, &clock, &revisions, &blobs, &org, held);
+    works.hub = hub.clone();
+    works.log = Log::to(
+        move |line| {
+            heard.lock().unwrap().push(line.to_string());
+            notify.notify_one();
+        },
+        clock.clone(),
+    );
+    if let Some(shim) = shim {
+        works.launcher = Arc::new(Launcher::by_name("direct", shim).unwrap());
+    }
     let refused: Refused = Arc::default();
     let refused_read: Refused = Arc::default();
     let mut store = Refusing {
@@ -381,7 +439,6 @@ fn open_place(
         .unwrap();
     seed(&mut store);
     *refused.lock().unwrap() = refuse;
-    let org = works.org.clone();
     let fleet = fleet::start(works, Box::new(store))?;
     Ok(Place {
         org,
@@ -394,6 +451,7 @@ fn open_place(
         hub,
         refused,
         logs_held,
+        logs,
         revisions,
         said,
         engine,
