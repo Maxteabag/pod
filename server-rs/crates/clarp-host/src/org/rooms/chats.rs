@@ -98,7 +98,8 @@ impl Whom {
 
 // ---- which there are -----------------------------------------------------------------------------
 
-/// What an agent is told beside its own chats, so that it does not take them for all there are.
+/// What an agent is told beside its own chats where its owner asks it, so that it does not take them
+/// for all there are.
 const THERE_ARE_OTHERS: &str = "`dms` has the chats you were let into, `waiting` and `refused` what \
                                 you asked for. Here is with whom your owner has others that this \
                                 computer knows of, and it is not told of every one: where somebody \
@@ -108,8 +109,8 @@ const THERE_ARE_OTHERS: &str = "`dms` has the chats you were let into, `waiting`
 
 /// `GET /orgs/{org_id}/dms`: the chats between two people that agents of this computer were let
 /// into, what its agents wait for, and what they asked for and did not get. An agent is told of
-/// those it sits in and of what it asked for itself, and with whom there are others. What was
-/// written there is read in the chat.
+/// those it sits in and of what it asked for itself, and in its owner's own turn with whom there are
+/// others: whom they write with is theirs to tell. What was written there is read in the chat.
 async fn list(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -160,7 +161,7 @@ async fn list(
     let mut said = json!({
         "org_id": org_id, "dms": rows, "waiting": waiting, "refused": refused,
     });
-    if agent_id.is_some() {
+    if agent_id.is_some() && asker.is_told_to(&app).await? {
         said["not_let_in"] = json!({ "with": not_let_in, "note": THERE_ARE_OTHERS });
     }
     Ok(Json(by_others(&asker, said)))

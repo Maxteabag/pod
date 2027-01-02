@@ -12,6 +12,7 @@ use super::*;
 mod apart;
 mod around;
 mod artifacts;
+mod chats;
 mod follows;
 mod older;
 mod own_chat;
