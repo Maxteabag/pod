@@ -284,6 +284,13 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
         delayed_reply(status, answer, Duration::ZERO, Duration::ZERO)
     }
 
+    /// How much of a slow upload is read slowly.
+    const SLOW: usize = 2 * 1024 * 1024;
+
+    /// The same, which answers only `delay` after it has read everything, and waits for `pace`
+    /// before each quarter of a MiB of the first [`SLOW`] bytes. It reads the rest at once: some of
+    /// it still lies in the computer's own buffers when the last byte has been sent, and how much
+    /// differs from computer to computer.
     fn delayed_reply(
         status: &'static str,
         answer: &'static str,
@@ -320,7 +327,7 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
             };
             let mut paced = 0;
             while seen.len() < head_end + length {
-                if !pace.is_zero() && seen.len() >= paced {
+                if !pace.is_zero() && paced < SLOW && seen.len() >= paced {
                     std::thread::sleep(pace);
                     paced += 256 * 1024;
                 }
@@ -385,18 +392,19 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
 
     #[test]
     fn the_silent_wait_starts_after_a_slow_moving_upload() {
-        // A request larger than the socket buffers. Sending it takes longer
-        // than the response budget, but the reply after the last byte is quick.
+        // A request larger than the socket buffers, which hold up to 10 MiB with Linux's own
+        // settings. Sending it takes longer than the response budget, but the reply after the last
+        // byte is quick.
         let (address, received) = delayed_reply(
             "200 OK",
             r#"{"text":"Complete."}"#,
             Duration::ZERO,
-            Duration::from_millis(32),
+            Duration::from_millis(100),
         );
         let scribe = Scribe::new("scribe_v3", with_key())
             .at(address)
             .with_response_ceiling(Duration::from_millis(650));
-        let audio = vec![42; 12 * 1024 * 1024];
+        let audio = vec![42; 24 * 1024 * 1024];
         let clip = Clip {
             audio: &audio,
             content_type: "audio/mp4",
