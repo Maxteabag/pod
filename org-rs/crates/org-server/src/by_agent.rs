@@ -28,8 +28,9 @@ fn act(method: &Method, route: &str) -> Option<&'static Setting> {
         // The app itself says what it shows, and stays signed in.
         ("POST", "/v1/calls/{id}/sign" | "/v1/auth/refresh") => return None,
         ("POST", "/v1/artifacts/{id}/copies") => &SHARE,
-        // To be recorded is a yes of theirs, and no part of the call.
-        ("POST", "/v1/calls/{id}/consent") => &DECIDE,
+        // To be recorded is a yes of theirs, and the route asks about that. A no goes through whoever
+        // says it, for nothing may keep a recording going.
+        ("POST", "/v1/calls/{id}/consent") => return None,
         ("POST", "/v1/rooms/{id}/calls") => &CALL,
         (_, route) if route.starts_with("/v1/calls/{id}") => &CALL,
         (_, route) if route.starts_with("/v1/rooms/{id}/agents") => &SEAT,

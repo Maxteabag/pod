@@ -164,7 +164,11 @@ async fn an_agent_says_yes_in_a_call_only_if_its_owner_does() {
     assert_eq!(s.text(&id).await.0, "off");
     agent("owner", "yes").await.is(200);
     assert_eq!(s.text(&id).await.0, "waiting");
-    // To take it back is no yes.
+    // To take it back is no yes, and there is nothing that she would have to leave to it for that.
+    let never = json!({"agents_may":{"decide":"never"}});
+    let sets = s.org.ask("PATCH", "/v1/me/settings", &s.alice);
+    sets.json(never).await.is(200);
+    agent("owner", "yes").await.refused(403, "agents_may_not");
     agent("other", "withdrawn").await.is(200);
     assert_eq!(s.text(&id).await, ("off".to_string(), json!("withdrawn")));
 }

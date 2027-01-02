@@ -468,7 +468,7 @@ The server can see neither. It takes the word of the Host or the app, and writes
 | `call` | `always` | To ring somebody. Where a Host does that, it goes by this one itself. In the owner's app it is whatever is done with a [call](#call-answer-hang-up), its [recording](#the-recording) and its [text](#the-transcript), but for the yes to being recorded |
 | `decide` | `always` | To use the owner's app and change anything else there: about themselves, their devices, Hosts, settings and consent, in an artifact, how a conversation is set, and, where they are an administrator, about the organization. What [an administrator's agent does from a Host](#what-an-administrators-agent-does) goes by it too. Some of it [waits for their own word](#what-waits-for-the-owners-own-word) |
 
-The same holds in the owner's app as on a Host: the server refuses there too what the owner does not leave to their agents, whatever the request changes. A computer that is signed in as a device counts as such an app. Nobody is asked about five things: to send a file, which nobody sees before a message or an artifact names it; to write in a group room as the agent itself, with `from_agent`; to stop the agents in a room; to say that the app [shows the sign](#consent-to-being-recorded); and to stay signed in. What an agent only reads in the app, it reads as its owner does. An app sends the two headers with what an agent does, and not with what it does by itself, such as to say how far its owner has read.
+The same holds in the owner's app as on a Host: the server refuses there too what the owner does not leave to their agents, whatever the request changes. A computer that is signed in as a device counts as such an app. Nobody is asked about six things: to send a file, which nobody sees before a message or an artifact names it; to write in a group room as the agent itself, with `from_agent`; to stop the agents in a room; to say `no` or `withdrawn` [in a call](#consent-to-being-recorded), which stops the recording; to say that the app shows the sign; and to stay signed in. What an agent only reads in the app, it reads as its owner does. An app sends the two headers with what an agent does, and not with what it does by itself, such as to say how far its owner has read.
 
 From a Host that does not work for its owner in person each of them is `403 host_may_not`. One that does gets as far as the device on which its owner approved it: an agent that it lets in reads no more than that. A request without the headers is the Host's own, as it always was, and can only ask.
 
@@ -495,7 +495,7 @@ What lets somebody get at what is the member's, and their yes to something, no s
 
 What somebody wrote stands in such a question in quotation marks, so that nobody takes a name for a part of it, and an address as a computer reads it. In an app these take the owner's own word and no more.
 
-To say no, or to take one of these back, an agent needs no more than the setting: to refuse a device or sign it out, to sign a Host out, `"for_owner":false`, a lower role, `no` and `withdrawn` in a call, `ask`, `off` and `never` beside it, and `rejected` on a card.
+To say no, or to take one of these back, an agent needs no more than the setting: to refuse a device or sign it out, to sign a Host out, `"for_owner":false`, a lower role, `ask`, `off` and `never` beside it, and `rejected` on a card. For `no` and `withdrawn` in a call not even that.
 
 #### What an administrator's agent does
 

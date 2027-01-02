@@ -45,7 +45,7 @@ const BY: [(&str, &str); 16] = [
 ];
 
 /// What changes something and no owner is asked about it in front of the route, and why.
-const FREE: [(&str, &str); 10] = [
+const FREE: [(&str, &str); 11] = [
     (
         "POST /v1/rooms/{id}/messages",
         "the request says whose words they are, and then the route asks: `dms/for_owner.rs`",
@@ -65,6 +65,10 @@ const FREE: [(&str, &str); 10] = [
     (
         "POST /v1/rooms/{id}/stop",
         "it keeps agents from going on, and lets nobody do more",
+    ),
+    (
+        "POST /v1/calls/{id}/consent",
+        "a no stops the recording, and for a yes the route asks: `calls/consent.rs`",
     ),
     (
         "POST /v1/calls/{id}/sign",
