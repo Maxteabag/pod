@@ -108,6 +108,39 @@ struct BackgroundJobsQuery {
     ended_before: Option<String>,
 }
 
+// This tag describes the page the app will hold after applying a delta. A tag on
+// the delta JSON would only describe the changed rows. The ordered row digests
+// already exclude elapsed time and heartbeat age, which tick on the client.
+const PAGE_VALIDATOR: &str = "x-pod-page-validator";
+
+fn page_scope(app: &App, principal: &Principal, revision: u64) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(app.hub.epoch().as_bytes());
+    hash.update([0]);
+    hash.update(principal.device_id().unwrap_or_default().as_bytes());
+    hash.update(revision.to_be_bytes());
+    format!("jobs-{:x}-", hash.finalize())
+}
+
+fn page_validator(
+    scope: &str,
+    rows: &[(String, [u8; 32])],
+    snapshot_revision: u64,
+    ended_next: Option<&str>,
+) -> String {
+    use sha2::{Digest, Sha256};
+
+    let mut hash = Sha256::new();
+    hash.update(scope.as_bytes());
+    hash.update(snapshot_revision.to_be_bytes());
+    for (_, digest) in rows {
+        hash.update(digest);
+    }
+    hash.update(ended_next.unwrap_or_default().as_bytes());
+    format!("{scope}{:x}", hash.finalize())
+}
+
 /// `GET /background-jobs`: what runs, and what ended within a day.
 async fn background_jobs(
     State(app): State<App>,
@@ -224,12 +257,54 @@ async fn background_jobs(
             .snapshot_cache
             .jobs_delta
             .diff(&delta_key, &digest_refs, after_rev);
+        let list_revision = match &outcome {
+            crate::delta::DeltaOutcome::Full { revision }
+            | crate::delta::DeltaOutcome::Delta { revision, .. } => *revision,
+        };
+        // Only full-access clients read the entire unredacted page. Tools and
+        // peers pass through the privacy filter later and never get this tag.
+        let validator = (owner_reader && !limited).then(|| {
+            page_validator(
+                &page_scope(&app, &principal, list_revision),
+                &digests,
+                revision,
+                ended_next.as_deref(),
+            )
+        });
+        let tag = validator
+            .as_deref()
+            .and_then(crate::tagged::weak_etag_header);
+        let mut held = headers.get_all(header::IF_NONE_MATCH).iter();
+        let supplied = held.next();
+        let single = held.next().is_none();
+        let same_scope = single
+            && supplied.is_some_and(|value| {
+                validator.is_some()
+                    && value.to_str().is_ok_and(|value| {
+                        value
+                            .strip_prefix("W/\"")
+                            .and_then(|s| s.strip_suffix('"'))
+                            .and_then(|s| s.strip_prefix(&page_scope(&app, &principal, after_rev)))
+                            .is_some_and(|digest| {
+                                digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+                            })
+                    })
+            });
+        if let (Some(value), Some(expected), Some(raw)) = (supplied, &tag, &validator)
+            && value == expected
+            && single
+            && after_rev == list_revision
+            && matches!(&outcome, crate::delta::DeltaOutcome::Delta { changed, removed, .. }
+                if changed.is_empty() && removed.is_empty())
+        {
+            return Ok(crate::tagged::not_modified(raw));
+        }
         let body = match outcome {
             crate::delta::DeltaOutcome::Delta {
                 revision: delta_rev,
                 changed,
                 removed,
-            } => {
+            } if supplied.is_none() || (same_scope && after_rev != list_revision) => {
                 let changed_jobs: Vec<&Value> = changed.into_iter().map(|i| &listed[i]).collect();
                 json!({
                     "jobs": changed_jobs,
@@ -242,20 +317,24 @@ async fn background_jobs(
                     "observed_at": now,
                 })
             }
-            crate::delta::DeltaOutcome::Full {
-                revision: delta_rev,
-            } => json!({
+            // If the list number stands still but a supplied page tag no longer
+            // matches, a delta alone cannot repair a different order or scope.
+            _ => json!({
                 "jobs": listed,
                 "removed": [],
                 "ended_next": ended_next,
-                "revision": delta_rev,
+                "revision": list_revision,
                 "delta": false,
                 "full": true,
                 "snapshot_revision": revision,
                 "observed_at": now,
             }),
         };
-        return Ok(Json(body).into_response());
+        let mut response = Json(body).into_response();
+        if let Some(tag) = tag {
+            response.headers_mut().insert(PAGE_VALIDATOR, tag);
+        }
+        return Ok(response);
     }
     let delta_rev = app
         .snapshot_cache
