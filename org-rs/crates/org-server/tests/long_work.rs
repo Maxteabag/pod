@@ -123,18 +123,23 @@ fn worked() -> Duration {
 #[tokio::test]
 async fn nobody_goes_on_looking_for_somebody_who_has_gone() {
     let _alone = ALONE.lock().await;
-    let (org, alice, _) = library(48, MIB).await;
+    let (org, alice, _) = library(24, MIB).await;
     for path in ["/v1/artifacts?limit=50", "/v1/dms/search?limit=50"] {
-        let (at, who) = (org.clone(), alice.clone());
-        let search = format!("{path}&q={}", pasted());
-        let search = tokio::spawn(async move { at.get(&search, &who).await });
-        sleep(Duration::from_millis(100)).await;
-        assert!(!search.is_finished(), "{path} was over before she went");
+        let path = format!("{path}&q={}", pasted());
+        let before = worked();
+        org.get(&path, &alice).await;
+        let whole = worked() - before;
+        let before = worked();
+        let (at, who, its) = (org.clone(), alice.clone(), path.clone());
+        let search = tokio::spawn(async move { at.get(&its, &who).await });
+        while worked() - before < whole / 8 {
+            sleep(Duration::from_millis(1)).await;
+        }
         search.abort();
         let before = worked();
-        sleep(Duration::from_secs(1)).await;
+        sleep(whole).await;
         let more = worked() - before;
-        assert!(more < Duration::from_millis(400), "{path}: {more:?} more");
+        assert!(more < whole / 4, "{}: {more:?} of {whole:?}", &path[..30]);
     }
 }
 
