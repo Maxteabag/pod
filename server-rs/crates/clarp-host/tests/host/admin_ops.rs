@@ -596,3 +596,137 @@ fn a_schedule_asked_for_again_after_the_host_died_unanswering_is_made_once() {
     let kept = host.get("/agent-schedules");
     assert_eq!(kept["schedules"].as_array().unwrap().len(), 1, "{kept}");
 }
+
+/// An agent that can fork itself: it has a conversation.
+fn forking_agent(host: &Host) -> String {
+    let boss = host.new_agent("Boss");
+    host.send(&boss, &json!({"session": boss}).to_string(), "bind");
+    wait_for("the parent to have a session", || {
+        host.state(&boss) == "done"
+    });
+    boss
+}
+
+/// The helpers whose name begins so, each with how often it was given the task.
+fn helpers_told(host: &Host, name: &str, task: &str) -> Vec<(String, usize)> {
+    let snapshot = host.get("/agents/snapshot");
+    let rows = snapshot["agents"].as_array().unwrap().iter();
+    let named = rows.filter(|row| row["persona"].as_str().unwrap().starts_with(name));
+    named
+        .map(|row| {
+            let session = row["session"].as_str().unwrap();
+            let turns = host.turns(session);
+            let told = turns.iter().filter(|row| {
+                row["role"] == "user" && row["text"].as_str().unwrap().contains(task)
+            });
+            (session.to_string(), told.count())
+        })
+        .collect()
+}
+
+#[test]
+fn a_fork_asked_for_again_after_the_host_died_unanswering_is_the_same_helpers() {
+    let place = Place::new("fork-across-a-restart");
+    let host = place.start();
+    let boss = forking_agent(&host);
+    let argv = [
+        "agent", "fork", "Nia", "--from", &boss, "--count", "2", "--task", "the task",
+    ];
+    let (host, first, second) = asked_again_after_a_kill(&place, host, &argv);
+    assert_eq!(first["exit"], 0, "{first}");
+    assert_eq!(second, first);
+    let told = helpers_told(&host, "Nia", "the task");
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told.iter().all(|(_, times)| *times == 1), "{told:?}");
+
+    // Another call has no helper of its own by that name.
+    let other = host.post(
+        "/tools/run",
+        json!({
+            "tool": "pod-admin", "argv": argv, "cwd": place.root.display().to_string(),
+            "env": {}, "call_id": "call-fork-another",
+        }),
+    );
+    assert_eq!(other["exit"], 1, "{other}");
+    let said = other["stdout"].as_str().unwrap();
+    assert_eq!(said.matches("contact_occupied").count(), 2, "{other}");
+    assert_eq!(helpers_told(&host, "Nia", "the task"), told);
+}
+
+#[test]
+fn a_helper_made_as_the_host_died_gets_its_task_when_its_fork_is_asked_for_again() {
+    let place = Place::new("fork-without-a-task");
+    let host = place.start();
+    let boss = forking_agent(&host);
+    let call = json!({
+        "tool": "pod-admin",
+        "argv": ["agent", "fork", "Nia", "--from", boss, "--task", "the task"],
+        "cwd": place.root.display().to_string(),
+        "env": {},
+        "call_id": "call-fork-untold",
+    });
+    let first = host.post("/tools/run", call.clone());
+    assert_eq!(first["exit"], 0, "{first}");
+    let snapshot = host.get("/agents/snapshot");
+    let rows = snapshot["agents"].as_array().unwrap();
+    let row = rows.iter().find(|row| row["persona"] == "Nia").unwrap();
+    let of_it = place
+        .root
+        .join("data/agents")
+        .join(row["agent_id"].as_str().unwrap());
+    host.kill();
+    // As it is when the Host dies after it made the helper and before it sent the task.
+    std::fs::remove_dir_all(&of_it).unwrap();
+
+    let host = place.start();
+    assert_eq!(
+        helpers_told(&host, "Nia", "the task"),
+        [("nia".to_string(), 0)]
+    );
+    let second = host.post("/tools/run", call);
+    assert_eq!(second, first);
+    wait_for("the helper to have its task", || {
+        helpers_told(&host, "Nia", "the task") == [("nia".to_string(), 1)]
+    });
+}
+
+#[test]
+fn a_fork_asked_for_again_finds_its_helper_wherever_that_works_by_now() {
+    let place = Place::new("fork-moved-on");
+    let repo = place.root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git_in(&repo, &["init", "-q", "-b", "main"]);
+    git_in(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let mut host = place.start();
+    let boss = forking_agent(&host);
+    let worktree = format!("{}:helper/one", repo.display());
+    let call = json!({
+        "tool": "pod-admin",
+        "argv": [
+            "agent", "fork", "Nia", "--from", boss, "--worktree", worktree, "--task", "the task",
+        ],
+        "cwd": place.root.display().to_string(),
+        "env": {},
+        "call_id": "call-fork-moved-on",
+    });
+    let first = host.post("/tools/run", call.clone());
+    assert_eq!(first["exit"], 0, "{first}");
+    let said: Value = serde_json::from_str(first["stdout"].as_str().unwrap()).unwrap();
+    let tree = PathBuf::from(said["children"][0]["cwd"].as_str().unwrap());
+    // The helper is at work on a branch of its own choice, and then done with its worktree.
+    for gone in [false, true] {
+        host.kill();
+        if gone {
+            let tree = tree.to_str().unwrap();
+            git_in(&repo, &["worktree", "remove", "--force", tree]);
+        } else {
+            git_in(&tree, &["switch", "-q", "-c", "helper/two"]);
+        }
+        host = place.start();
+        let again = host.post("/tools/run", call.clone());
+        assert_eq!(again, first, "its worktree is gone: {gone}");
+        let told = helpers_told(&host, "Nia", "the task");
+        assert_eq!(told, [("nia".to_string(), 1)]);
+        assert_eq!(tree.exists(), !gone);
+    }
+}

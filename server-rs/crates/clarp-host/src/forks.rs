@@ -22,7 +22,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use clarp_actor::conversation::Which;
-use clarp_kernel::conversation::{Entry, ToolCall};
+use clarp_kernel::conversation::{Entry, Message, ToolCall};
 use clarp_kernel::fork::{self, Child, Refused, SaidThing};
 use clarp_kernel::tools::summarize;
 use clarp_protocol::requests::SendRequest;
@@ -217,10 +217,32 @@ async fn seed_of(member: &Member) -> String {
     }
 }
 
-/// Makes one child: its worktree, the helper, and its task sent from its parent. Answers
-/// its row.
-async fn child_of(app: &App, parent: &Member, child: &Child, seed: &str) -> Result<Value, Refused> {
-    parent.agent.accepting_work().map_err(removing)?;
+/// What a child and the message with its task are called, where the call that asks for them
+/// says: asked for again, also of a Host that started anew, they are the ones made before.
+#[derive(Default)]
+struct Names {
+    helper: Option<String>,
+    task: Option<String>,
+}
+
+impl Names {
+    fn of(call: &crate::tools::ToolCall, parent: &str, child: &Child) -> Self {
+        let name = |what: &str| call.name_of(&format!("{what} {}", child.index), parent, 8);
+        Self {
+            helper: Some(name("fork")),
+            task: Some(format!("fork-{}", name("fork task"))),
+        }
+    }
+}
+
+/// Makes the helper of a child, under the id it is to have where one is given, and its worktree
+/// before it. Answers its session and where it works.
+async fn helper_of(
+    app: &App,
+    parent: &Member,
+    child: &Child,
+    agent_id: Option<String>,
+) -> Result<(String, String), Refused> {
     let record = &parent.record;
     let cwd = if child.repo.is_empty() {
         let asked = if child.cwd.is_empty() {
@@ -236,11 +258,7 @@ async fn child_of(app: &App, parent: &Member, child: &Child, seed: &str) -> Resu
         let why = format!("No such directory: {cwd}");
         return Err(Refused::new(400, "cwd_missing", why));
     }
-    let backend = if child.backend.is_empty() {
-        &record.backend
-    } else {
-        &child.backend
-    };
+    let backend = backend_of(parent, child);
     // A helper is a working identity, not a contact: it has no voice.
     let mut asked = Map::new();
     for (key, value) in [
@@ -272,7 +290,11 @@ async fn child_of(app: &App, parent: &Member, child: &Child, seed: &str) -> Resu
     if let Some(cloud_speech) = record.cloud_speech {
         asked.insert("cloud_speech".into(), json!(cloud_speech));
     }
-    let made = match edge::make_agent(app, &asked).await {
+    let making = edge::Making {
+        agent_id,
+        ..edge::Making::default()
+    };
+    let made = match edge::make_agent_as(app, &asked, &making).await {
         Ok(made) => made,
         // In the words the Host has for an agent it does not make.
         Err((status, why)) => {
@@ -286,6 +308,41 @@ async fn child_of(app: &App, parent: &Member, child: &Child, seed: &str) -> Resu
         }
     };
     let helper = made["session"].as_str().unwrap_or_default().to_string();
+    Ok((helper, cwd))
+}
+
+fn backend_of<'a>(parent: &'a Member, child: &'a Child) -> &'a str {
+    if child.backend.is_empty() {
+        &parent.record.backend
+    } else {
+        &child.backend
+    }
+}
+
+/// Makes one child: its worktree, the helper, and its task sent from its parent. Of these,
+/// what this very call made before is not made again. Answers its row.
+async fn child_of(
+    app: &App,
+    parent: &Member,
+    child: &Child,
+    seed: &str,
+    names: Names,
+) -> Result<Value, Refused> {
+    parent.agent.accepting_work().map_err(removing)?;
+    let record = &parent.record;
+    // A helper this call made before may be at work since, on another branch or with its
+    // worktree gone: nothing is asked of where it works.
+    let before = names.helper.as_deref().and_then(|id| {
+        let directory = app.fleet.directory();
+        let member = directory.named(id)?;
+        (member.record.agent_id == id)
+            .then(|| (member.record.session.clone(), member.record.cwd.clone()))
+    });
+    let (helper, cwd) = match before {
+        Some(before) => before,
+        None => helper_of(app, parent, child, names.helper).await?,
+    };
+    let backend = backend_of(parent, child);
     let mut row = json!({
         "name": child.name, "session": helper, "cwd": cwd, "backend": backend,
         "fork": "seed", "delivered": false,
@@ -293,10 +350,18 @@ async fn child_of(app: &App, parent: &Member, child: &Child, seed: &str) -> Resu
     if !child.branch.is_empty() {
         row["branch"] = json!(child.branch);
     }
+    if let Some(task) = &names.task
+        && let Some(member) = app.fleet.directory().named(&helper).cloned()
+        && let Ok(Some(_)) = member.agent.row(Message::filed(task).0).await
+    {
+        row["delivered"] = json!(true);
+        return Ok(row);
+    }
     let text = fork::message(&record.session, &helper, child, &cwd, Some(seed));
     let request = SendRequest {
         session: helper,
         text,
+        client_msg_id: names.task,
         // From its parent, as one agent writes to another. It is not said aloud, and it
         // waits its turn if the helper is at work already.
         sender: Some(json!(record.agent_id)),
@@ -323,8 +388,13 @@ fn removing(why: crate::agent::Unavailable) -> Refused {
 /// Forks an agent into the children a request asks for. Answers the parent and a row for
 /// each child: its name and either its session, where it works, its tool, how it started
 /// and whether its task was delivered, or why it was not made. A request that is malformed
-/// makes nothing.
-pub(crate) async fn fork_agent(app: &App, session: &str, request: &Value) -> Answered {
+/// makes nothing. `call` is the tool's call that asks, where one does.
+pub(crate) async fn fork_agent(
+    app: &App,
+    session: &str,
+    request: &Value,
+    call: Option<&crate::tools::ToolCall>,
+) -> Answered {
     let children = fork::asked(request).map_err(|refused| told(&refused))?;
     let session = session.trim_matches('/');
     let directory = app.fleet.directory();
@@ -358,7 +428,9 @@ pub(crate) async fn fork_agent(app: &App, session: &str, request: &Value) -> Ans
     let seed = seed_of(&parent).await;
     let mut rows = Vec::with_capacity(children.len());
     for child in &children {
-        rows.push(match child_of(app, &parent, child, &seed).await {
+        let names = call.map(|call| Names::of(call, session, child));
+        let names = names.unwrap_or_default();
+        rows.push(match child_of(app, &parent, child, &seed, names).await {
             Ok(row) => row,
             Err(why) => json!({ "name": child.name, "error": why.code, "message": why.message }),
         });
@@ -386,7 +458,7 @@ async fn fork_route(
     if let Err(why) = crate::fleet::delegations::lineage(&app, &session, token).await {
         return why.into_response();
     }
-    match fork_agent(&app, &session, &request).await {
+    match fork_agent(&app, &session, &request, None).await {
         Ok(answer) => Json(answer).into_response(),
         Err((status, why)) => (status, Json(why)).into_response(),
     }
