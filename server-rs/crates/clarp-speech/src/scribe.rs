@@ -127,6 +127,9 @@ fn heard(answer: &Value) -> Result<Heard, Deaf> {
 }
 
 fn failed(observed: &mut Observation, error: ureq::Error) -> Deaf {
+    if matches!(error, ureq::Error::Timeout(ureq::Timeout::RecvBody)) {
+        observed.note_timeout();
+    }
     observed.retry_smaller |= matches!(
         &error,
         ureq::Error::Timeout(_) | ureq::Error::BodyExceedsLimit(_)
@@ -178,6 +181,9 @@ impl Listener for Scribe {
             .map_err(|error| failed(observed, error))?;
         let status = response.status().as_u16();
         observed.retry_smaller = matches!(status, 408 | 413 | 504);
+        if matches!(status, 408 | 504) {
+            observed.note_timeout();
+        }
         let said = response
             .body_mut()
             .read_to_string()
@@ -405,6 +411,37 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
             Err(Deaf::Failed(_))
         ));
         assert!(received.recv().unwrap().contains("complete clip"));
+    }
+
+    /// Run with tools/tests/slow-speech-upload. The kernel paces a private
+    /// interface. The receiver always answers immediately after the final byte.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an isolated 24 kbit/s loopback link"]
+    fn a_throttled_upload_gets_the_full_reply_budget() {
+        let (address, received) = stand_in("200 OK", r#"{"text":"Complete."}"#);
+        let scribe = Scribe::new("scribe_v3", with_key()).at(address);
+        let audio = vec![42; 128 * 1024];
+        let clip = Clip {
+            audio: &audio,
+            content_type: "audio/mp4",
+        };
+        let start = std::time::Instant::now();
+        let result = scribe.hear(clip, asked("", None));
+        assert!(
+            received
+                .recv_timeout(Duration::from_secs(90))
+                .unwrap()
+                .len()
+                > audio.len()
+        );
+        // The shaper forces a lower bound. No assumption about how
+        // quickly this machine can copy, schedule or acknowledge data.
+        assert!(
+            start.elapsed() > crate::listen::response_wait(audio.len()),
+            "run through tools/tests/slow-speech-upload"
+        );
+        assert_eq!(result.unwrap().segments[0].text, "Complete.");
     }
 
     #[test]

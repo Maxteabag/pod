@@ -3,12 +3,13 @@
 use std::fmt;
 use std::io::ErrorKind;
 use std::sync::OnceLock;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ureq::config::Config;
 use ureq::http::Uri;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
-use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+use ureq::unversioned::transport::NextTimeout;
 
 use super::Observation;
 
@@ -56,25 +57,65 @@ pub(crate) fn shared_http_agent() -> &'static ureq::Agent {
             .max_idle_age(Duration::from_secs(60))
             .build();
         // A redirect would put an earlier send and a later connection failure in one result.
-        ureq::Agent::with_parts(
-            config,
-            DefaultConnector::default(),
-            ProviderResolver::default(),
-        )
+        speech_agent(config)
     })
 }
 
+/// Keep the caller's proxy, TLS and redirect policy. Managed speech uses
+/// its own pool, separate from personal speech.
+pub fn speech_agent(config: Config) -> ureq::Agent {
+    ureq::Agent::with_parts(
+        config,
+        super::upload::connector(),
+        ProviderResolver::default(),
+    )
+}
+
+fn log_retry() {
+    eprintln!("clarp-host: speech_upload_retry cause=timeout");
+}
+
 impl Observation {
+    pub fn timed_out(&self) -> bool {
+        self.upload_timeout.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn note_timeout(&self) {
+        self.upload_timeout.store(true, Ordering::Relaxed);
+    }
+
+    /// The Host carries this bit through its fallback sequence. A skipped
+    /// engine, DNS failure or local hearing does not count as a repeat.
+    pub fn record_retry(&self, previous: &mut bool) {
+        if self.sent() {
+            if *previous {
+                log_retry();
+            }
+            *previous = self.timed_out();
+        }
+    }
+
     pub(crate) fn send_http<T>(
         &self,
         send: impl FnOnce() -> Result<T, ureq::Error>,
     ) -> Result<T, ureq::Error> {
-        self.sending_audio(send, |error| match error {
+        let result = self.sending_audio(send, |error| match error {
             ureq::Error::HostNotFound => true,
             ureq::Error::Io(error) => error.kind() == ErrorKind::ConnectionRefused,
             ureq::Error::Other(error) => error.is::<ResolveFailed>(),
             _ => false,
-        })
+        });
+        // A provider may also retry inside one adapter invocation.
+        let timeout = matches!(
+            &result,
+            Err(ureq::Error::Timeout(
+                ureq::Timeout::RecvResponse | ureq::Timeout::SendBody | ureq::Timeout::PerWrite
+            ))
+        );
+        if (result.is_ok() || timeout) && self.upload_timeout.swap(timeout, Ordering::Relaxed) {
+            log_retry();
+        }
+        result
     }
 
     pub(crate) fn send_socket(
@@ -92,6 +133,38 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn only_a_repeat_upload_consumes_a_timeout() {
+        let first = Observation::default();
+        let mut retry = false;
+        assert!(
+            first
+                .send_http(|| Err::<(), _>(ureq::Error::Timeout(ureq::Timeout::RecvResponse)))
+                .is_err()
+        );
+        first.record_retry(&mut retry);
+        assert!(retry);
+        let skipped = Observation::default();
+        assert!(
+            skipped
+                .send_http(|| Err::<(), _>(ureq::Error::HostNotFound))
+                .is_err()
+        );
+        skipped.record_retry(&mut retry);
+        assert!(retry);
+        let next = Observation::default();
+        assert!(next.send_http(|| Ok(())).is_ok());
+        next.record_retry(&mut retry);
+        assert!(!retry);
+        let connect = Observation::default();
+        assert!(
+            connect
+                .send_http(|| Err::<(), _>(ureq::Error::Timeout(ureq::Timeout::Connect)))
+                .is_err()
+        );
+        assert!(!connect.timed_out());
+    }
 
     #[test]
     fn a_later_pre_send_failure_does_not_erase_an_earlier_send() {

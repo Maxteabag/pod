@@ -195,6 +195,9 @@ struct Request {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Review {
+    // The next upload of this saved job is a retry, even after a restart.
+    #[serde(default)]
+    upload_timed_out: bool,
     #[serde(default)]
     source: Option<pieces::Source>,
     #[serde(default)]

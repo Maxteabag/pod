@@ -200,13 +200,13 @@ pub(crate) struct Endpoint {
 }
 
 fn client() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(60)))
-        .build()
-        .into()
+        .build();
+    clarp_speech::listen::speech_agent(config)
 }
 
 fn accepted(response: http::Response<ureq::Body>) -> Result<ureq::Body, StatusCode> {

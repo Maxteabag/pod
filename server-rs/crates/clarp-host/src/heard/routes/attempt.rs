@@ -31,6 +31,17 @@ pub(super) async fn hear_chat(
     let mut attempted = Vec::new();
     let mut language_refusal = None;
     let upload = saved.map(|s| s.upload);
+    let mut retry = matches!(
+        upload,
+        Some(
+            RecordingUpload::Whole {
+                after_timeout: true,
+                ..
+            } | RecordingUpload::Part {
+                after_timeout: true
+            }
+        )
+    );
     while let Some((model, has_fallback)) = order.attempt() {
         let (result, observed) = chat_attempt(
             app,
@@ -42,10 +53,20 @@ pub(super) async fn hear_chat(
             (has_fallback, upload),
         )
         .await;
+        observed.record_retry(&mut retry);
         if observed.retry_smaller
-            && matches!(upload, Some(RecordingUpload::Whole { allow_split: true }))
+            && matches!(
+                upload,
+                Some(RecordingUpload::Whole {
+                    allow_split: true,
+                    ..
+                })
+            )
         {
             // Try smaller pieces on the chosen service before using a backup.
+            if observed.timed_out() {
+                return Err(refuse(StatusCode::GATEWAY_TIMEOUT, "speech_upload_timeout"));
+            }
             return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "retry_smaller"));
         }
         let error = match result {
@@ -119,6 +140,9 @@ pub(super) async fn hear_chat(
             }
             error => {
                 if !more {
+                    if saved.is_some() && retry {
+                        return Err(refuse(StatusCode::GATEWAY_TIMEOUT, "speech_upload_timeout"));
+                    }
                     return Err(error.told());
                 }
                 if failure.reached {

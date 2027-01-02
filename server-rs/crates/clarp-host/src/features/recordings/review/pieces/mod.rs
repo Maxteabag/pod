@@ -249,10 +249,11 @@ async fn checkpoint(app: &App, job: &Review, index: Option<usize>) -> Result<(),
         None => ("$.source".to_string(), serde_json::to_string(&job.source)),
     };
     let data = data.map_err(|_| "recording_storage")?;
+    let retry = job.upload_timed_out.to_string();
     let updated = store::access(app, move |_, db| {
         Ok(db.execute(
-            "UPDATE recording_reviews SET body=json_set(body,?,json(?)) WHERE id=?",
-            params![path, data, id],
+            "UPDATE recording_reviews SET body=json_set(body,?,json(?),'$.upload_timed_out',json(?)) WHERE id=?",
+            params![path, data, retry, id],
         )?)
     })
     .await
@@ -285,7 +286,7 @@ async fn original(
     }
     let previous = job.source.replace(Source::Started);
     checkpoint(app, job, None).await?;
-    job.source = match crate::heard::transcribe_for_janitor(
+    let result = crate::heard::transcribe_for_janitor(
         app,
         identity(),
         bytes.clone(),
@@ -293,12 +294,14 @@ async fn original(
         verify,
         RecordingUpload::Whole {
             allow_split: can_split,
+            after_timeout: job.upload_timed_out,
         },
     )
-    .await
-    {
+    .await;
+    job.upload_timed_out = matches!(&result, Err("speech_upload_timeout"));
+    job.source = match result {
         Ok(heard) => Some(Source::Complete(heard)),
-        Err("retry_smaller") if can_split => Some(Source::Split),
+        Err("speech_upload_timeout" | "retry_smaller") if can_split => Some(Source::Split),
         Err(error) => {
             job.source = previous;
             return Err(error);
@@ -348,16 +351,19 @@ async fn request(
         // the receipt commits. A reservation alone is never a receipt.
         previous.uploading = true;
         checkpoint(app, job, Some(index)).await?;
-        let answer = match crate::heard::transcribe_for_janitor(
+        let result = crate::heard::transcribe_for_janitor(
             app,
             identity(),
             audio.bytes.clone(),
             "audio/wav",
             verify || retry,
-            RecordingUpload::Part,
+            RecordingUpload::Part {
+                after_timeout: job.upload_timed_out,
+            },
         )
-        .await
-        {
+        .await;
+        job.upload_timed_out = matches!(&result, Err("speech_upload_timeout")) && !retry;
+        let answer = match result {
             Ok(value) => value,
             Err(_) if retry => {
                 finish_gap(&mut job.pieces[index]);
