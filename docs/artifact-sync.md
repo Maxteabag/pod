@@ -68,3 +68,21 @@ Keep prior state on a transient `retry`, subject to any explicit revocation.
 A limited device can read the same sections it may fetch separately. It
 receives `unavailable` for libraries. Organization and bound-agent access
 are checked before looking up cards and publishing results.
+
+If another agent’s book cannot be read, a list page can still contain useful
+updates. A page with `incomplete: true` gives `retry_agent_ids` for the affected
+agents. Apply the rows received without deleting absent cards or accepting a
+complete-list validator. Retry the section. An unreadable chat itself always
+returns `retry`. Readable cards of an archived agent still belong to that chat.
+An organization sign-in ending does not remove the owner’s local chat cards.
+Reading a remote document still requires its own organization authorization.
+
+## Job polling
+
+With `background_jobs_page_validator`, an app with full access may store
+`X-Pod-Page-Validator` from a successful `GET /background-jobs?after_revision=N`
+only after applying the full answer or delta. Poll with the resulting `revision`
+and echo that validator as `If-None-Match`. A 304 confirms the whole first page,
+including its order, `ended_next` and `snapshot_revision`. The latter remains
+the event floor. Keep older ended pages separate. If a transport does not carry
+the headers, use the existing revision read and apply its response normally.

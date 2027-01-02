@@ -250,3 +250,72 @@ fn artifact_sync_sees_playback_beyond_the_first_inbox_page() {
     assert_eq!(first["inbox"]["artifacts"], after["inbox"]["artifacts"]);
     assert_ne!(first["inbox"]["validator"], after["inbox"]["validator"]);
 }
+
+#[test]
+fn artifact_sync_keeps_a_healthy_update_when_another_book_is_unreadable() {
+    let place = Place::new("sync-broken");
+    let host = place.start();
+    let a = host.new_agent("Damaged");
+    let b = host.new_agent("Working");
+    let id = agent_id(&host, &a);
+    let mut ask = chat(&host, &a, json!([{"artifact_id":"old-card"}]));
+    ask["inbox"] = json!({});
+    publish(&host, &a, "old-card");
+    host.kill();
+    // A private test fixture. The owner of this log cannot read the file.
+    let dir = place.root.join("data/agents").join(&id);
+    std::fs::write(dir.join("log.db"), b"unreadable log contents").unwrap();
+    let host = place.start();
+    publish(&host, &b, "new-card");
+    let result = host.post(SYNC, ask);
+    assert_eq!(result["chat"], json!({"status":"retry"}), "{result}");
+    assert_eq!(result["inbox"]["incomplete"], true);
+    assert_eq!(result["inbox"]["retry_agent_ids"], json!([id]));
+    assert_eq!(result["inbox"]["artifacts"][0]["artifact_id"], "new-card");
+}
+
+#[test]
+fn artifact_sync_ignores_running_plan_clocks() {
+    let place = Place::new("sync-time");
+    let host = place.start();
+    let session = host.new_agent("Writer");
+    let plan = goal(
+        &host,
+        &place.root,
+        &[
+            "create",
+            &session,
+            "trial",
+            "Try it",
+            r#"[{"id":"work","title":"Do the work"}]"#,
+            r#"{"outcome":"A trial","criteria":["Observed"],"limits":"Offline"}"#,
+        ],
+    );
+    goal(
+        &host,
+        &place.root,
+        &[
+            "step",
+            plan["plan_id"].as_str().unwrap(),
+            "0",
+            "work",
+            "in_progress",
+        ],
+    );
+    let plan = host.get(&format!("/artifacts?session={session}&type=plan"))["artifacts"][0].clone();
+    let id = plan["artifact_id"].as_str().unwrap();
+    let mut ask = chat(&host, &session, json!([{"artifact_id":id}]));
+    let first = host.post(SYNC, ask.clone());
+    let row = &first["chat"]["known"][0];
+    assert_eq!(row["artifact"]["plan"]["items"][0]["status"], "in_progress");
+    ask["chat"]["known"][0]["validator"] = row["validator"].clone();
+    let clock = &row["artifact"]["plan"]["server_now"];
+    wait_for("the plan clock to tick", || {
+        let next = host.get(&format!("/artifacts?session={session}&type=plan"));
+        next["artifacts"][0]["plan"]["server_now"] != *clock
+    });
+    assert_eq!(
+        host.post(SYNC, ask)["chat"]["known"][0]["status"],
+        "unchanged"
+    );
+}

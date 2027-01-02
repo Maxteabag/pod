@@ -4,7 +4,7 @@
 use super::*;
 use crate::bound_privacy::{Reader, may_read};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 mod chat;
 mod lists;
@@ -40,7 +40,7 @@ struct Known {
     validator: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PageRequest {
     validator: Option<String>,
@@ -98,23 +98,10 @@ fn reset() -> Value {
     json!({"status":"reset"})
 }
 
-// A refused organization sign-in can change without a new local artifact or Directory.
-fn grants(app: &App) -> BTreeMap<String, String> {
-    app.org
-        .all()
-        .into_iter()
-        .filter(|org| !org.has_left() && !org.sign_in_refused())
-        .map(|org| {
-            let joined = org.joined();
-            (joined.org_id, joined.user_id)
-        })
-        .collect()
-}
-
 struct Read<'a> {
     app: &'a App,
     directory: Arc<Directory>,
-    grants: BTreeMap<String, String>,
+    org_generation: u64,
     reader: Reader,
     scope: String,
     representation: &'static str,
@@ -126,21 +113,19 @@ struct Read<'a> {
 
 impl Read<'_> {
     fn allowed(&self, member: &Member) -> bool {
+        // This endpoint reads local chat cards, including the owner's own
+        // work after leaving an organization. Remote content is a separate read.
         may_read(&self.reader, &member.record)
-            && member
-                .record
-                .org_id
-                .as_ref()
-                .is_none_or(|id| self.grants.contains_key(id))
     }
 
     fn current(&self) -> bool {
-        Arc::ptr_eq(&self.directory, &self.app.fleet.directory()) && grants(self.app) == self.grants
+        Arc::ptr_eq(&self.directory, &self.app.fleet.directory())
+            && self.app.org.generation() == self.org_generation
     }
 
     /// Make the same list rows as GET. Treat failed supporting reads as a failed
     /// section. In particular, missing playback is not evidence of a reset.
-    async fn rows(&self, items: Vec<PreparedArtifact>) -> Option<Vec<Value>> {
+    async fn rows(&self, items: Vec<PreparedArtifact>, interactive: bool) -> Option<Vec<Value>> {
         if items.is_empty() {
             return Some(Vec::new());
         }
@@ -161,21 +146,30 @@ impl Read<'_> {
             return None;
         }
         hydrate_plans_for_selected(&mut items, self.now, self.representation, false).await;
-        let mut value = serde_json::to_value(WireArtifactSlice {
-            items: &items,
-            now_ms: self.now,
-            representation: self.representation,
-            full: false,
-            capable: self.capable,
-        })
-        .ok()?;
-        if let Some(withheld) = crate::bound_privacy::withheld_of(self.app, &self.reader) {
-            withheld.walk(&mut value);
-        }
-        let Value::Array(rows) = value else {
-            return None;
+        let withheld = crate::bound_privacy::withheld_of(self.app, &self.reader);
+        let (now_ms, representation, capable) = (self.now, self.representation, self.capable);
+        let render = move || {
+            let mut value = serde_json::to_value(WireArtifactSlice {
+                items: &items,
+                now_ms,
+                representation,
+                full: false,
+                capable,
+            })
+            .ok()?;
+            if let Some(withheld) = withheld {
+                withheld.walk(&mut value);
+            }
+            let Value::Array(rows) = value else {
+                return None;
+            };
+            (rows.len() == items.len()).then_some(rows)
         };
-        (rows.len() == items.len()).then_some(rows)
+        if interactive {
+            crate::packed::run_quick(render).await?
+        } else {
+            crate::packed::run_heavy(render).await?
+        }
     }
 
     fn digest(&self, key: &str, bytes: &[u8]) -> String {
@@ -250,14 +244,14 @@ pub(in crate::library) async fn read(
     );
     let plugin_notices =
         reader == Reader::Owner && crate::features::plugins::owner(&app, &principal, &headers);
-    let grants = grants(&app);
+    let org_generation = app.org.generation();
     let scope = wire_rows::sha256_hex(
         &serde_json::to_vec(&(
             app.hub.epoch(),
             principal.device_id(),
             &reader,
             limited,
-            &grants,
+            org_generation,
             representation,
             format!("{capable:?}"),
             plugin_notices,
@@ -268,7 +262,7 @@ pub(in crate::library) async fn read(
         app: &app,
         directory,
         reader,
-        grants,
+        org_generation,
         scope,
         representation,
         capable,
@@ -285,4 +279,22 @@ pub(in crate::library) async fn read(
         return Ok(Json(request.retry()));
     }
     Ok(Json(Value::Object(fields)))
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    // Isolate the field itself: an ordinary edit also advances history_revision
+    // and updated_at, which would hide an over-broad clock exclusion.
+    #[test]
+    fn artifact_sync_hashes_the_authors_elapsed_ms() {
+        let checked = |elapsed: i64| {
+            let row = json!({"type":"document","payload":{"elapsed_ms":elapsed}});
+            let encoded = serde_json::to_vec(&row).expect("fixture");
+            stable_row(&row, &encoded).expect("card").into_owned()
+        };
+        assert_ne!(checked(1), checked(2));
+    }
 }

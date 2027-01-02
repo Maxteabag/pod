@@ -41,10 +41,7 @@ impl Read<'_> {
         }
         let book = &view.books.artifacts;
         let visible = |a: &Artifact| {
-            a.agent_id == chat.agent_id
-                && a.session == chat.session
-                && artifact_is_listed(a)
-                && (member.record.archived_at_ms.is_none() || a.in_custom_library())
+            a.agent_id == chat.agent_id && a.session == chat.session && artifact_is_listed(a)
         };
         let prepare =
             |a: &Artifact| PreparedArtifact::of(member, &view, a.for_side(side_of(&self.reader)));
@@ -57,7 +54,7 @@ impl Read<'_> {
                     .map(prepare)
             })
             .collect();
-        let rows = self.rows(selected).await?;
+        let rows = self.rows(selected, true).await?;
         let mut found = HashMap::new();
         for row in rows {
             let id = row["artifact_id"].as_str()?.to_owned();
@@ -149,7 +146,7 @@ impl Read<'_> {
             None
         };
         let items = selected.into_iter().map(|(_, _, a)| prepare(a)).collect();
-        let rows = self.rows(items).await?;
+        let rows = self.rows(items, true).await?;
         let mut validators = Map::new();
         for row in &rows {
             let id = row["artifact_id"].as_str()?;

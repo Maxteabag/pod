@@ -4,7 +4,25 @@
 use super::*;
 
 #[derive(Default)]
-pub(in crate::library) struct Cache(Mutex<Vec<Entry>>);
+pub(in crate::library) struct Cache {
+    entries: Mutex<Vec<Entry>>,
+    fills: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
+}
+
+impl Cache {
+    // Only identical projections coalesce. A cold library read cannot hold up
+    // a check for an open chat, or a request from another reader.
+    fn fill(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut fills = self.fills.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(lock) = fills.get(key).and_then(Weak::upgrade) {
+            return lock;
+        }
+        fills.retain(|_, lock| lock.strong_count() != 0);
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        fills.insert(key.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
+}
 
 struct Entry {
     key: String,
@@ -108,7 +126,7 @@ impl Read<'_> {
                 .is_ok();
         let mut fleet = Vec::new();
         let mut books = Vec::new();
-        let mut failed = false;
+        let mut missing = Vec::new();
         for member in self.directory.makers().chain(&self.directory.janitors) {
             let view = member.agent.view();
             books.push(Arc::downgrade(&view.books));
@@ -116,7 +134,8 @@ impl Read<'_> {
                 continue;
             }
             if view.broken.is_some() || (view.glanced && member.record.archived_at_ms.is_none()) {
-                failed = true;
+                missing.push(member.record.agent_id.clone());
+                continue;
             }
             if view.books.artifacts.artifacts().next().is_some() {
                 fleet.push((member.clone(), view));
@@ -127,21 +146,44 @@ impl Read<'_> {
         // A decision or countdown can enter or leave a page without a book write.
         let until = expiry(&fleet, self.now);
         for (name, page, key, limit) in needed {
-            let section = if failed || (!owners_ok && name != "inbox") {
+            // A partial result is never eligible to validate an older list.
+            let mut page = page.clone();
+            if !missing.is_empty() {
+                page.validator = None;
+            }
+            let page = &page;
+            let key = if missing.is_empty() {
+                key
+            } else {
+                self.digest(&key, &serde_json::to_vec(&missing).unwrap_or_default())
+            };
+            let section = if !owners_ok && name != "inbox" {
                 None
             } else if name == "recent" {
-                self.recent(&fleet, page).await
+                self.recent(&fleet, page, &key).await
             } else {
+                let lock = self.app.library_cache.sync.fill(&key);
+                let _guard = lock.lock().await;
+                if let Some(kept) = self.lookup(&key) {
+                    fields.insert(
+                        name.into(),
+                        kept.page(name, page, limit).unwrap_or_else(retry),
+                    );
+                    continue;
+                }
                 self.projection(name, &key, &fleet, page)
                     .await
                     .and_then(|projection| {
                         let answer = projection.page(name, page, limit);
-                        if until > self.now && projection.bytes <= LIBRARY_CACHE_MAX_BYTES {
+                        if missing.is_empty()
+                            && until > self.now
+                            && projection.bytes <= LIBRARY_CACHE_MAX_BYTES
+                        {
                             let mut entries = self
                                 .app
                                 .library_cache
                                 .sync
-                                .0
+                                .entries
                                 .lock()
                                 .unwrap_or_else(PoisonError::into_inner);
                             entries.retain(|entry| entry.key != key);
@@ -161,11 +203,16 @@ impl Read<'_> {
                         answer
                     })
             };
-            fields.insert(name.into(), section.unwrap_or_else(retry));
+            let mut answer = section.unwrap_or_else(retry);
+            if !missing.is_empty() && answer["status"] == "page" {
+                answer["incomplete"] = json!(true);
+                answer["retry_agent_ids"] = json!(missing);
+            }
+            fields.insert(name.into(), answer);
         }
     }
 
-    async fn recent(&self, fleet: &Fleet, page: &PageRequest) -> Option<Value> {
+    async fn recent(&self, fleet: &Fleet, page: &PageRequest, key: &str) -> Option<Value> {
         let mut candidates = Vec::new();
         for (member, view) in &fleet.0 {
             if member.record.is_janitor {
@@ -179,7 +226,7 @@ impl Read<'_> {
                 }
             }
         }
-        self.window("recent", page, candidates.into_iter(), |(m, v, a)| {
+        self.window(key, page, candidates.into_iter(), |(m, v, a)| {
             PreparedArtifact::of(m, v, a.for_side(side_of(&self.reader)))
         })
         .await
@@ -190,7 +237,7 @@ impl Read<'_> {
             .app
             .library_cache
             .sync
-            .0
+            .entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         entries
@@ -234,7 +281,7 @@ impl Read<'_> {
                         .cloned()
                         .collect(),
                 );
-                self.rows(cache::pinned(&makers, usize::MAX, &self.reader))
+                self.rows(cache::pinned(&makers, usize::MAX, &self.reader), false)
                     .await?
             }
             "inbox" => {
@@ -247,35 +294,37 @@ impl Read<'_> {
                         ..PreparedArtifact::of(member, view, artifact)
                     })
                     .collect();
-                self.rows(items).await?
+                self.rows(items, false).await?
             }
             _ => return None,
         };
-        let mut ids = HashSet::new();
-        let mut digest = Sha256::new();
-        let mut rows = Vec::with_capacity(values.len());
-        let mut bytes = 0;
-        let id_field = if name == "libraries" {
-            "library_id"
-        } else {
-            "artifact_id"
-        };
-        for row in &values {
-            if !ids.insert(row[id_field].as_str()?) {
-                return None;
+        let (key, scope, library) = (key.to_owned(), self.scope.clone(), name == "libraries");
+        crate::packed::run_heavy(move || {
+            let mut ids = HashSet::new();
+            let mut digest = Sha256::new();
+            let mut rows = Vec::with_capacity(values.len());
+            let mut bytes = 0;
+            digest.update(scope.as_bytes());
+            digest.update(key.as_bytes());
+            let id_field = if library { "library_id" } else { "artifact_id" };
+            for row in &values {
+                if !ids.insert(row[id_field].as_str()?) {
+                    return None;
+                }
+                let encoded = serde_json::to_vec(row).ok()?;
+                let stable = stable_row(row, &encoded)?;
+                digest.update((stable.len() as u64).to_be_bytes());
+                digest.update(&stable);
+                bytes += encoded.len();
+                rows.push(encoded);
             }
-            let encoded = serde_json::to_vec(row).ok()?;
-            let stable = stable_row(row, &encoded)?;
-            digest.update((stable.len() as u64).to_be_bytes());
-            digest.update(&stable);
-            bytes += encoded.len();
-            rows.push(encoded);
-        }
-        Some(Projection {
-            tag: self.digest(key, &digest.finalize()),
-            rows,
-            bytes,
+            Some(Projection {
+                tag: format!("{:x}", digest.finalize()),
+                rows,
+                bytes,
+            })
         })
+        .await?
     }
 }
 
