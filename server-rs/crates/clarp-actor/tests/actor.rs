@@ -1961,6 +1961,38 @@ fn where_artifacts_are_shared_is_read_from_the_log_alone() {
     assert_eq!(orgs, ["org-beta", "org-alpha"], "newest first");
 }
 
+/// What the log says last of an artifact is read from it by the artifact's name, for whoever does
+/// not open the agent. One that was thrown away is left out.
+#[test]
+fn artifacts_are_read_by_name_from_the_log_alone() {
+    use clarp_ports::log::NewItem;
+    let (engine, codecs) = (MemEngine::new(), standard_set("zstd").unwrap());
+    let dir = Path::new("agents/a1");
+    let mut log = engine.open(dir, codecs.clone()).unwrap();
+    let says = |id: &str, title: &str, deleted_at: Option<i64>| {
+        let artifact = json!({
+            "artifact_id": id, "agent_id": "a1", "session": "one", "type": "document",
+            "title": title, "summary": "", "status": "ready", "reference_id": "", "payload": {},
+            "created_at": 1, "updated_at": 1, "deleted_at": deleted_at,
+        });
+        let record = json!({ "at_ms": 1, "artifact": artifact }).to_string();
+        NewItem::new(kind::ARTIFACT, 1, record.into_bytes()).keyed(format!("a-{id}"))
+    };
+    log.append(&[
+        says("changed", "Before", None),
+        says("gone", "Before", None),
+        says("other", "Other", None),
+        says("changed", "Now", None),
+        says("gone", "Before", Some(5)),
+    ])
+    .unwrap();
+    let read = engine.read_committed(dir, codecs).unwrap();
+    let names = ["gone", "unknown", "changed"].map(str::to_owned);
+    let named = clarp_actor::artifacts_named(&*read, &names).unwrap();
+    let titles: Vec<_> = named.iter().map(|it| it.title.as_str()).collect();
+    assert_eq!(titles, ["Now"]);
+}
+
 /// Issue 935: an agent read from what its log committed, while its own thread still opens it,
 /// shows the running turn and the conversation as its opening then shows them, and writes
 /// nothing: the turn's id and start, the tools it showed, the rows and their revisions.

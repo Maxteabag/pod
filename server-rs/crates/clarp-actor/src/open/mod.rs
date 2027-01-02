@@ -34,10 +34,10 @@ impl BooksSnapshot {
 mod dormant;
 use dormant::BookKindCursor;
 pub use dormant::{
-    CommittedReads, DormantLogMeta, artifact_book, artifact_links, dormant_after, dormant_before,
-    dormant_delivery, dormant_tail,
+    CommittedReads, DormantLogMeta, artifact_book, artifact_links, artifacts_named, dormant_after,
+    dormant_before, dormant_delivery, dormant_tail,
 };
-pub(crate) use dormant::{after_stop, io_error, record_item, records, write_whole};
+pub(crate) use dormant::{after_stop, artifact_key, io_error, record_item, records, write_whole};
 
 impl Actor {
     /// Opens an agent from its log. A turn that was live is rejoined, or started if no shim ever

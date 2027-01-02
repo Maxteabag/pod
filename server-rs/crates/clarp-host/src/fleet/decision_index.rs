@@ -18,6 +18,9 @@ struct Card {
     agent_id: String,
     session: String,
     artifact_id: String,
+    // Nothing where an older Host wrote this down.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asked_at: Option<i64>,
     connector: Option<[u8; 32]>,
     due: Option<i64>,
     // A held answer has already dismissed the banner. Its owner is still
@@ -89,6 +92,14 @@ pub(crate) enum Lookup {
     Connector(String),
 }
 
+/// A question that waits for its answer.
+pub(crate) struct OpenQuestion {
+    pub agent_id: String,
+    pub artifact_id: String,
+    /// `None`: an older Host wrote it down.
+    pub asked_at: Option<i64>,
+}
+
 impl FleetHandle {
     pub(crate) async fn decision_step(
         &self,
@@ -108,6 +119,11 @@ impl FleetHandle {
     pub(crate) async fn decision_agents(&self, lookup: Lookup) -> Result<Vec<String>, Unavailable> {
         self.ask(|answer| Ask::DecisionAgents { lookup, answer })
             .await
+    }
+
+    /// Every question that waits for its answer, those of agents that lie closed included.
+    pub(crate) async fn open_questions(&self) -> Result<Vec<OpenQuestion>, Unavailable> {
+        self.ask(|answer| Ask::OpenQuestions { answer }).await
     }
 }
 
@@ -263,6 +279,16 @@ impl Pending {
             .collect()
     }
 
+    pub(super) fn open_questions(&self) -> Vec<OpenQuestion> {
+        let open = self.cards.values().filter(|card| !card.held);
+        open.map(|card| OpenQuestion {
+            agent_id: card.agent_id.clone(),
+            artifact_id: card.artifact_id.clone(),
+            asked_at: card.asked_at,
+        })
+        .collect()
+    }
+
     pub(super) fn wait(&self, now: i64, fallback: Duration) -> Duration {
         self.due.first().map_or(fallback, |(at, _)| {
             fallback.min(Duration::from_millis(at.saturating_sub(now).max(0) as u64))
@@ -380,10 +406,15 @@ impl Pending {
         if !pending && !prior.as_ref().is_some_and(|card| card.held) {
             return Ok(());
         }
+        let asked_at = match &prior {
+            Some(card) => card.asked_at,
+            None => (step == Step::Asked).then_some(now),
+        };
         let mut card = Card {
             agent_id: agent_id.into(),
             session: member.record.session.clone(),
             artifact_id: artifact.artifact_id.clone(),
+            asked_at,
             connector: artifact
                 .payload
                 .get("oauth_connector")
@@ -462,6 +493,7 @@ mod tests {
             agent_id: "first".into(),
             session: "reed".into(),
             artifact_id: "card".into(),
+            asked_at: None,
             connector: None,
             due: None,
             held: true,
@@ -498,14 +530,23 @@ mod tests {
         let approvals = Lookup::Connector("lab-only".into());
         assert_eq!(index.agents(&by_card), ["first"]);
         assert!(index.agents(&approvals).is_empty());
+        assert!(index.open_questions().is_empty());
         card.held = false;
         card.closing = None;
         card.actions = 0;
         card.due = Some(6500);
         index.insert("a".into(), card.clone());
         card.artifact_id = "second".into();
+        card.asked_at = Some(4000);
         index.insert("b".into(), card);
         assert_eq!(index.agents(&approvals), ["first"]);
+        let mut open: Vec<_> = index.open_questions();
+        open.sort_by_key(|one| one.asked_at);
+        let open: Vec<_> = open
+            .iter()
+            .map(|one| (one.artifact_id.as_str(), one.asked_at))
+            .collect();
+        assert_eq!(open, [("card", None), ("second", Some(4000))]);
         assert!(
             index
                 .agents(&Lookup::Connector("different".into()))

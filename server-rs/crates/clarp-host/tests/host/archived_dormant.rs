@@ -39,6 +39,56 @@ pub(super) fn threads_named(pid: u32, prefix: &str) -> usize {
         .count()
 }
 
+/// The most that a Host took of its computer until something had come about, and how long that was.
+#[derive(Debug, Default)]
+#[allow(dead_code)] // It is printed.
+pub(super) struct Took {
+    after_ms: u128,
+    threads: usize,
+    files: usize,
+    mb: usize,
+}
+
+pub(super) fn took(pid: u32, began: Instant, mut is_over: impl FnMut() -> bool) -> Took {
+    let mut most = Took::default();
+    loop {
+        let files = std::fs::read_dir(format!("/proc/{pid}/fd")).unwrap();
+        most.files = most.files.max(files.count());
+        most.threads = most.threads.max(proc_metric(pid, "Threads:"));
+        most.mb = proc_metric(pid, "VmHWM:") / 1_024;
+        most.after_ms = began.elapsed().as_millis();
+        if is_over() {
+            return most;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Has the computer keep nothing of these files in memory.
+const FORGETS: &str = r"
+import os, sys
+for at, _, names in os.walk(sys.argv[1]):
+    for name in names:
+        file = os.open(os.path.join(at, name), os.O_RDONLY)
+        os.fsync(file)
+        os.posix_fadvise(file, 0, 0, os.POSIX_FADV_DONTNEED)
+        os.close(file)
+";
+
+pub(super) fn forgets(place: &Place, folder: &std::path::Path) {
+    let mut command = place.command("python3");
+    let ended = command.args(["-c", FORGETS]).arg(folder).ended();
+    assert!(ended.status.success(), "{ended:?}");
+}
+
+/// Stops this Host as it is stopped for an update: it closes every log.
+pub(super) fn shuts_down(mut host: Host) {
+    use nix::sys::signal::{Signal, kill};
+    let pid = i32::try_from(host.process.id()).unwrap();
+    kill(nix::unistd::Pid::from_raw(pid), Signal::SIGTERM).unwrap();
+    host.process.wait().unwrap();
+}
+
 fn agent_thread_count(pid: u32) -> usize {
     threads_named(pid, "agent-")
 }

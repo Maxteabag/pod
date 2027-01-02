@@ -559,7 +559,7 @@ impl Actor {
             )?);
         }
         for record in &artifacts {
-            let key = format!("a-{}", record.artifact.artifact_id);
+            let key = artifact_key(&record.artifact.artifact_id);
             items.push(record_item(kind::ARTIFACT, key, record, now_ms)?);
         }
         for revision in kept.revisions {

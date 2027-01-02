@@ -1710,6 +1710,11 @@ withdrawn whoever puts it away, each with a line of its own (`org.request_gone`)
 nothing of either, and taking it back brings none of them back. What it asks while it is away stands:
 its owner wrote to it there.
 
+The open decisions of an agent that is away are in `GET /attention` after each start of the Host,
+and the agent is not opened for that: an answer opens it. One that was asked while an older Host ran
+is there only once something has opened the agent since the start, such as its chat being read, and
+on an older Host that holds for all of them.
+
 In the rooms and chats of an organization an agent that is away keeps its seats, and answers nobody.
 The seats go on with what is said there: a `/stop` holds also once it is taken back, and what it was
 asked meanwhile is not answered then. What came meanwhile of what it follows there is looked at as
