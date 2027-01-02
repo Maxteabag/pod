@@ -310,8 +310,15 @@ fn missing() -> ApiError {
 }
 
 fn counts(directory: &Directory, reader: &Reader) -> BTreeMap<String, (usize, i64)> {
+    count_members(directory.makers().chain(&directory.janitors), reader)
+}
+
+pub(super) fn count_members<'a>(
+    members: impl Iterator<Item = &'a Arc<Member>>,
+    reader: &Reader,
+) -> BTreeMap<String, (usize, i64)> {
     let mut counts = BTreeMap::new();
-    for member in directory.makers().chain(&directory.janitors) {
+    for member in members {
         if !may_read(reader, &member.record) {
             continue;
         }
@@ -335,24 +342,18 @@ fn counts(directory: &Directory, reader: &Reader) -> BTreeMap<String, (usize, i6
     counts
 }
 
-async fn list(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Result<Response, ApiError> {
-    let include_agents = flag(&query, "include_agents", true)?;
-    let include_archived = flag(&query, "include_archived", false)?;
-    let reader = reader_of(&app, Some(&principal), &headers).await?;
-    load_owners(&app, &reader, "").await?;
-    let directory = app.fleet.directory();
-    let counts = counts(&directory, &reader);
-    let libraries = catalog(&directory)?;
+pub(super) fn listed_rows(
+    directory: &Directory,
+    counts: &BTreeMap<String, (usize, i64)>,
+    include_agents: bool,
+    include_archived: bool,
+) -> Result<Vec<Value>, ApiError> {
+    let libraries = catalog(directory)?;
     let tree = Tree::of(&libraries);
     let mut rows: Vec<_> = libraries
         .values()
         .filter(|lib| include_archived || lib.row.archived_at.is_none())
-        .map(|lib| library_tree::shown(&tree, &lib.row, &counts))
+        .map(|lib| library_tree::shown(&tree, &lib.row, counts))
         .collect();
     if include_agents {
         rows.extend(directory.members.iter().filter_map(|member| {
@@ -388,6 +389,26 @@ async fn list(
             row["library_id"].as_str().map(str::to_owned),
         )
     });
+    Ok(rows)
+}
+
+async fn list(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, ApiError> {
+    let include_agents = flag(&query, "include_agents", true)?;
+    let include_archived = flag(&query, "include_archived", false)?;
+    let reader = reader_of(&app, Some(&principal), &headers).await?;
+    load_owners(&app, &reader, "").await?;
+    let directory = app.fleet.directory();
+    let rows = listed_rows(
+        &directory,
+        &counts(&directory, &reader),
+        include_agents,
+        include_archived,
+    )?;
     let mut answer = Json(json!({"libraries": rows})).into_response();
     // The privacy guard judges no reader for this route: the list is made for one here, and
     // its tag is that reader's (`tagged`).

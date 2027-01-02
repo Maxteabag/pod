@@ -77,6 +77,8 @@ pub(crate) mod sides;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod sides_tests;
 mod story_guard;
+mod sync;
+pub(crate) use sync::MAX_KNOWN_IDS;
 mod type_routes;
 mod type_store;
 pub(crate) mod versions;
@@ -736,6 +738,7 @@ fn percent_decoded(part: &str) -> String {
 /// The routes of the library, custom artifact types, and the inbox.
 pub fn routes() -> Router<App> {
     routes_for::<App>()
+        .route("/artifact-sync", axum::routing::post(sync::read))
         .merge(type_routes::routes_for::<App>())
         .merge(native_ui::routes())
         .route(

@@ -92,6 +92,14 @@ pub struct Capabilities {
     pub features: Vec<String>,
     #[serde(default)]
     pub hotseat_providers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_sync: Option<ArtifactSync>,
+}
+
+/// Limits for clients that negotiate card reconciliation by feature name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactSync {
+    pub max_known_ids: usize,
 }
 
 impl Capabilities {

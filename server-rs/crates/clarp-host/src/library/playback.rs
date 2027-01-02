@@ -92,6 +92,10 @@ async fn places(app: &App) -> Result<&Places, crate::agent::Unavailable> {
     Ok(places)
 }
 
+pub(super) async fn ready(app: &App) -> Result<(), crate::agent::Unavailable> {
+    places(app).await.map(|_| ())
+}
+
 /// The places for rows about to be shown. The library is still shown when they cannot be read.
 async fn places_for_rows(app: &App) -> Option<&Places> {
     match places(app).await {

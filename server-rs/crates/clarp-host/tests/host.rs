@@ -55,6 +55,8 @@ mod agy_own_provider;
 mod archived_dormant;
 #[path = "host/artifact_libraries.rs"]
 mod artifact_libraries;
+#[path = "host/artifact_sync.rs"]
+mod artifact_sync;
 #[path = "host/artifact_version_tool.rs"]
 mod artifact_version_tool;
 #[path = "host/artifact_versions.rs"]

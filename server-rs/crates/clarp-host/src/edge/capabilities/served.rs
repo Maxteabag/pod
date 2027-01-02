@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("artifact_sync", 385),
     ("plugin_janitor_controls", 384),
     ("background_jobs_page_validator", 383),
     ("function_plugins", 382),

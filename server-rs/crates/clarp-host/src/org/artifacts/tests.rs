@@ -212,3 +212,49 @@ fn taken_out(said: &Value) -> (u64, Vec<&str>) {
 fn png(tag: &[u8]) -> Vec<u8> {
     [b"\x89PNG\r\n\x1a\n".as_slice(), tag].concat()
 }
+
+#[tokio::test]
+async fn artifact_sync_keeps_local_work_but_rechecks_a_cross_organization_grant() {
+    let scene = Scene::new("artifact-sync-org").await;
+    let id = scene.writes(HERS, "Private working notes").await;
+    let agent_id = scene.host.record(HERS).agent_id;
+    let mut ask = json!({"chat":{"agent_id":agent_id,"session":HERS,"known":[{"artifact_id":id}]}});
+    let readers = |ids| {
+        scene
+            .host
+            .app
+            .fleet
+            .amend(agent_id.clone(), crate::fleet::Amend::Readers(ids))
+    };
+    readers(vec![scene.host.record(OWN).agent_id])
+        .await
+        .unwrap()
+        .unwrap();
+    let first = done(
+        scene
+            .host
+            .agent_asks(OWN, Method::POST, "/artifact-sync", ask.clone())
+            .await,
+    );
+    let row = &first["chat"]["known"][0];
+    assert_eq!(row["status"], "changed", "{first}");
+    ask["chat"]["known"][0]["validator"] = row["validator"].clone();
+    readers(Vec::new()).await.unwrap().unwrap();
+    let second = done(
+        scene
+            .host
+            .agent_asks(OWN, Method::POST, "/artifact-sync", ask.clone())
+            .await,
+    );
+    assert_eq!(
+        second,
+        json!({"chat":{"status":"unavailable","known":[{"artifact_id":id,"status":"unavailable"}]}})
+    );
+
+    let org = scene.host.app.org.member("org-alpha").unwrap();
+    org.entrance
+        .refuses(&org.joined().host_token, "user_inactive");
+    let local = done(scene.host.asks(Method::POST, "/artifact-sync", ask).await);
+    assert_eq!(local["chat"]["known"][0]["status"], "changed");
+    assert_eq!(local["chat"]["known"][0]["artifact"]["artifact_id"], id);
+}

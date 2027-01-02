@@ -61,6 +61,7 @@ pub(super) async fn host_start(
 /// Who this Host is: what `GET /server-info` answers and what a pairing hands the new device.
 pub(crate) fn identity(app: &App) -> ServerInfo {
     let effective = crate::config::EffectiveGateway::for_app(app);
+    let offered: Vec<_> = features(app).copied().collect();
     ServerInfo {
         server_id: app.server_id.clone(),
         previous_server_ids: app.previous_server_ids.clone(),
@@ -78,7 +79,14 @@ pub(crate) fn identity(app: &App) -> ServerInfo {
         capabilities: Capabilities {
             version: 1,
             hotseat_providers: crate::seats::providers(app),
-            features: features(app)
+            artifact_sync: offered
+                .iter()
+                .any(|(feature, _)| *feature == "artifact_sync")
+                .then_some(clarp_protocol::server_info::ArtifactSync {
+                    max_known_ids: library::MAX_KNOWN_IDS,
+                }),
+            features: offered
+                .iter()
                 .map(|(feature, _)| (*feature).to_string())
                 .collect(),
         },
@@ -87,7 +95,8 @@ pub(crate) fn identity(app: &App) -> ServerInfo {
             host: HOST_CONTRACT,
             min_ios: MIN_IOS_CONTRACT,
             min_android: Some(1),
-            features: features(app)
+            features: offered
+                .iter()
                 .map(|(feature, introduced)| ((*feature).to_string(), *introduced))
                 .collect(),
         },

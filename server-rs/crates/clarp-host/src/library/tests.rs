@@ -346,3 +346,37 @@ fn legacy_audio_chapters_need_publication_validation_before_projection() {
     .unwrap();
     assert_eq!(wire, public);
 }
+
+#[tokio::test]
+async fn artifact_sync_never_revokes_a_card_while_starting_loading_or_broken() {
+    use crate::org::testing::Host;
+    let host = Host::new("sync-failed-book").await;
+    let agent = host.agent("example", None).await;
+    let ask = json!({"chat":{"agent_id":agent.agent_id,"session":agent.session,
+        "known":[{"artifact_id":"visible"}]}});
+    async fn read(app: &App, ask: &Value) -> Value {
+        let (status, answer) = crate::edge::own_ask(
+            app,
+            &crate::tools::ToolCall::default(),
+            true,
+            axum::http::Method::POST,
+            "/artifact-sync",
+            Some(ask.clone()),
+        )
+        .await;
+        assert_eq!(status, 200, "{answer}");
+        answer
+    }
+    let (mut app, unopened) = host.starts_again(true);
+    app.start = Arc::new(crate::start::Readiness::starting());
+    let unknown = json!({"chat":{"agent_id":"not-opened","session":"other","known":[{"artifact_id":"visible"}]}});
+    let retry = json!({"chat":{"status":"retry"}});
+    assert_eq!(read(&app, &unknown).await, retry);
+    app.start.reach(crate::start::Stage::Started);
+    let member = app.member(&agent.session).unwrap();
+    assert_eq!(read(&app, &ask).await, retry);
+    unopened.begin();
+    member.agent.opened().await;
+    assert!(member.agent.view().broken.is_some());
+    assert_eq!(read(&app, &ask).await, retry);
+}
