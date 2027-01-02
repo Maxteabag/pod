@@ -373,6 +373,15 @@ pub async fn of_the_organization(
     let budget = json!({"group_slug":"team","monthly_usd":5,"enforcement":"hard"});
     let connector = json!({"id":"notes","url":"https://notes.example.test/mcp",
         "require_approval_for_writes":false});
+    // bob is signed in to this one, and is asked before something is written in his name.
+    let mail = json!({"id":"mail","url":"https://mail.example.test/mcp"});
+    let put = org.ask("PUT", "/v1/connectors/mail", carol).json(mail);
+    put.await.is(200);
+    org.sql(&format!(
+        "INSERT INTO connector_grants(who,id,secret,login) VALUES ('{}','mail',X'00','login')",
+        bob.id
+    ));
+    let asks = |yes: bool| json!({"require_approval_for_writes":yes});
     let changes = [
         (
             false,
@@ -433,6 +442,18 @@ pub async fn of_the_organization(
             json!({"user_id":bob.id,"is_group_admin":true}),
         ),
         (false, "PUT", "/v1/policies/org", policy),
+        (
+            true,
+            "PUT",
+            "/v1/policies/org",
+            json!({"contact_details":"owner_decides"}),
+        ),
+        (
+            false,
+            "PUT",
+            "/v1/policies/org",
+            json!({"contact_details":"scrub","device_codes":"never"}),
+        ),
         (false, "PUT", "/v1/groups/team/policy", json!({})),
         (false, "PUT", "/v1/routing/org", json!({})),
         (false, "PUT", "/v1/groups/team/routing", json!({})),
@@ -445,12 +466,8 @@ pub async fn of_the_organization(
         (false, "PUT", "/v1/usage/budgets", budget),
         (false, "PUT", FRAMEWORKS, json!({"frameworks":["gdpr"]})),
         (false, "PUT", "/v1/connectors/notes", connector.clone()),
-        (
-            false,
-            "POST",
-            "/v1/connectors/notes/policy",
-            json!({"require_approval_for_writes":true}),
-        ),
+        (false, "POST", "/v1/connectors/notes/policy", asks(true)),
+        (true, "POST", "/v1/connectors/mail/policy", asks(false)),
         (
             false,
             "POST",

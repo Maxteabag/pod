@@ -361,8 +361,12 @@ async fn put_org_policy(
         let previous = OrgPolicy::stored(conn)?;
         let has_provider = has_provider(conn)?;
         let left = |policy: &OrgPolicy| {
-            let hosts = (policy.contact_details(), policy.personal_agent_read());
-            (hosts, policy.device_codes(has_provider))
+            let codes = policy.device_codes(has_provider);
+            [
+                policy.contact_details(),
+                policy.personal_agent_read(),
+                codes,
+            ]
         };
         let left_before = left(&previous);
         // A console that does not know of something leaves it out, and does not mean to change it.
@@ -375,7 +379,8 @@ async fn put_org_policy(
         policy.personal_agent_read = kept.or(previous.personal_agent_read);
         let kept = policy.device_codes.take();
         policy.device_codes = kept.or(previous.device_codes);
-        if left(&policy) != left_before {
+        let left_now = left(&policy);
+        if left_now != left_before {
             // Neither an administrator nor a computer opens the organization's own words to more.
             Session::require_app(principal.clone())?;
             if !principal.is_org_owner() {
@@ -383,6 +388,11 @@ async fn put_org_policy(
                     "owner_required",
                     "only an owner of the organization decides this",
                 ));
+            }
+            // And no agent of the owner's does it by itself, for it is about everybody's.
+            let mut each = left_now.iter().zip(&left_before);
+            if each.any(|(now, before)| now != before && *now == OrgPolicy::OWNER_DECIDES) {
+                acts::only_if_asked(conn, &principal, &DECIDE)?;
             }
         }
         store_org_policy(conn, Some(&principal), &policy)

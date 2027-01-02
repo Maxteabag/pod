@@ -4,11 +4,13 @@ use crate::members::Session;
 use axum::{
     body::Bytes,
     extract::{OriginalUri, State},
-    http::{HeaderMap, Method},
+    http::{HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
     Router,
 };
+use org_core::acts::{self, Turn};
+use org_core::settings::DECIDE;
 use org_core::{record_audit, ApiError, AppState, GroupPolicy, OrgPolicy, PolicyRule, Principal};
 use pod_oauth::{Access, Error, Identity, Policy, Result};
 use rusqlite::{Connection, OptionalExtension};
@@ -45,6 +47,16 @@ struct Caller {
     is_logged: AtomicBool,
 }
 impl Caller {
+    /// Whoever administers the connectors: an administrator on a device of theirs, or an agent of
+    /// theirs on a Host that works for them.
+    fn manager(&self, db: &Connection) -> std::result::Result<Option<Principal>, ApiError> {
+        if let Some(who) = self.administrator(db)? {
+            return Ok(Some(who));
+        }
+        let who = self.session.principal(db).ok();
+        Ok(who.filter(|who| who.is_org_admin() && who.is_human()))
+    }
+
     /// The administrator for whom a Host of theirs does this. One that uses a connector says for
     /// which agent, and this one does not.
     fn administrator(&self, db: &Connection) -> std::result::Result<Option<Principal>, ApiError> {
@@ -61,12 +73,17 @@ impl Caller {
         who.map(Some)
     }
 
+    /// What an agent is refused because its owner has not asked for it.
+    fn asked_for(&self, db: &Connection) -> std::result::Result<(), ApiError> {
+        match (self.task, self.manager(db)?) {
+            (Some(Task::Change(_)), Some(who)) => acts::only_if_asked(db, &who, &DECIDE),
+            _ => Ok(()),
+        }
+    }
+
     /// A request asks more than once who it is from. The first time is where the change is made, and
     /// if that fails the line in the log goes with it.
-    fn log(&self, db: &Connection, who: &Principal) -> Result<()> {
-        let Some(Task::Change(action)) = self.task else {
-            return Ok(());
-        };
+    fn log(&self, db: &Connection, who: &Principal, action: &str) -> Result<()> {
         if self.is_logged.swap(true, Relaxed) {
             return Ok(());
         }
@@ -104,21 +121,9 @@ impl Caller {
 impl Access for Caller {
     fn identify(&self, db: &Connection) -> Result<Identity> {
         let user = self.principal(db)?;
-        if let Some(who) = self.administrator(db).map_err(|_| Error::Forbidden)? {
-            self.log(db, &who)?;
-            return Ok(Identity {
-                origin: format!("host:{}", user.host_id.unwrap_or_default()),
-                user: who.user_id,
-                manage: true,
-                agent: None,
-                org: true,
-            });
-        }
-        let manage = user.is_org_admin() && user.device_id.is_some() && user.host_id.is_none();
-        if manage {
-            self.log(db, &user)?;
-        }
-        let (origin, agent) = match (&user.host_id, &user.device_id) {
+        let manager = self.manager(db).map_err(|_| Error::Forbidden)?;
+        let (origin, mut agent) = match (&user.host_id, &user.device_id) {
+            (Some(host), _) if manager.is_some() => (format!("host:{host}"), None),
             (Some(host), _) => {
                 // A group or default Host has a shared bearer. It cannot
                 // represent one particular member's consent.
@@ -149,10 +154,17 @@ impl Access for Caller {
             }
             _ => return Err(Error::Forbidden),
         };
+        if let (Some(who), Some(Task::Change(action))) = (&manager, self.task) {
+            self.log(db, who, action)?;
+            // No agent takes away by itself that people are asked before something is written in
+            // their name. The broker refuses that to whoever has a name here.
+            let by_itself = who.by.as_ref().filter(|by| by.turn != Turn::Owner);
+            agent = by_itself.map(|by| by.name.clone());
+        }
         Ok(Identity {
             origin,
             user: user.user_id,
-            manage,
+            manage: manager.is_some(),
             agent,
             org: true,
         })
@@ -266,10 +278,16 @@ async fn dispatch(
     if let Err(refusal) = state.db.with_conn(|conn| caller.administrator(conn)) {
         return refusal.into_response();
     }
-    state
+    let answer = state
         .connectors
-        .respond(&caller, method.as_str(), path, &body)
-        .await
+        .respond(&caller, method.as_str(), path, &body);
+    let answer = answer.await;
+    if answer.status() == StatusCode::FORBIDDEN {
+        if let Err(refusal) = state.db.with_conn(|conn| caller.asked_for(conn)) {
+            return refusal.into_response();
+        }
+    }
+    answer
 }
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
