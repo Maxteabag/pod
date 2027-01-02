@@ -188,7 +188,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/herald/settings", NoWords),
     ("/host/activity", OwnerOnly(Nobody)),
     ("/host/start", NoWords),
-    ("/hotseat/desk", NoWords),
+    ("/hotseat/desk", Rows),
     ("/hotseat/status", NoWords),
     ("/icon.png", NoWords),
     ("/intentions", OwnerOnly(Nobody)),

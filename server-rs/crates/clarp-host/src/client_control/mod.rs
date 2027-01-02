@@ -5,8 +5,8 @@ mod cli;
 #[cfg(test)]
 pub(crate) use attribution::driven;
 pub(crate) use attribution::{
-    command_sender, controlled, driven_chat, nameless, scope_request, sign_in as stream_key,
-    stream_for, who_acts,
+    command_sender, controlled, driven_chat, driving_reader, nameless, scope_request,
+    sign_in as stream_key, stream_for, who_acts,
 };
 mod http;
 mod queue;

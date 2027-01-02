@@ -15,10 +15,11 @@ use std::collections::HashMap;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, Uri};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
 
-use crate::edge::{ApiError, App};
+use crate::bound_privacy::LeftOut;
+use crate::edge::{ApiError, App, Principal};
 
 type Asked = Query<HashMap<String, String>>;
 
@@ -55,11 +56,14 @@ async fn hotseat_status(State(app): State<App>) -> Json<Value> {
 /// `true`, `yes`), after a new reading of the owner's tool where one is allowed.
 async fn hotseat_desk(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Extension(out): Extension<LeftOut>,
     Query(asked): Asked,
 ) -> Result<Json<Value>, ApiError> {
     if crate::seats::turned_off(&app) {
         return Err(ApiError::plain(StatusCode::NOT_FOUND, "not found"));
     }
+    let reader = crate::seats::desk_reader(&app, &principal, out.reader());
     let refresh = asked.get("refresh").map(|said| said.to_lowercase());
     let refresh = matches!(refresh.as_deref(), Some("1" | "true" | "yes"));
     let mut desk = crate::seats::asked(&app, refresh).await;
@@ -77,6 +81,7 @@ async fn hotseat_desk(
     if app.seats.told() {
         desk["switching"] = details;
     }
+    crate::seats::filter_desk(&app, &reader, &mut desk).await;
     Ok(Json(desk))
 }
 

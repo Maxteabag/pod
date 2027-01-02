@@ -40,9 +40,11 @@ mod command;
 use std::sync::atomic::{AtomicBool, Ordering};
 pub(crate) mod repair;
 mod reset;
+mod scope;
 mod switching;
 pub use automatic::start as start_switcher;
 pub use repair::PROGRAM as REPAIR_PROGRAM;
+pub(crate) use scope::{desk_reader, filter_desk};
 use std::time::Duration;
 
 use clarp_kernel::conversation::Message;
@@ -732,6 +734,9 @@ pub async fn asked(app: &App, refresh: bool) -> Value {
     }
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod desk_scope_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
