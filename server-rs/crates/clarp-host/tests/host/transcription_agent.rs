@@ -106,9 +106,11 @@ fn ordered_host_engines_survive_legacy_saves_and_report_the_last_refusal() {
     let (router, seen) =
         speech_reply_stand_in("402 Payment Required", r#"{"error":"do not echo this"}"#);
     let (scribe, sent) = scribe_stand_in(r#"{"text":"A second hearing.","words":[]}"#);
+    let keys = place.root.join("owner.toml");
+    std::fs::write(&keys, "").unwrap();
     let host = place.start_in(
         "admin",
-        &[],
+        &["--speech-keys", keys.to_str().unwrap()],
         &[
             ("OPENROUTER_API_KEY", "test-router"),
             ("CLARP_OPENROUTER_STT_ENDPOINT", &router),
@@ -161,6 +163,37 @@ fn ordered_host_engines_survive_legacy_saves_and_report_the_last_refusal() {
         .find(|r| r["id"] == FIRST)
         .unwrap();
     assert_eq!(row["last_problem"], "provider_quota_exceeded");
+    assert_eq!(row["problem_url"], "https://openrouter.ai/settings/credits");
+    let command = |args: &[&str]| {
+        let mut cmd = vec!["clarp-admin", "transcription", "settings"];
+        cmd.extend_from_slice(args);
+        let (code, out, err) = tool(&host, &place.root, None, &cmd);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    assert_eq!(
+        command(&["--problem", FIRST])["last_problem"],
+        "provider_quota_exceeded"
+    );
+    std::fs::write(&keys, "[openrouter]\napi_key='different-test-key'\n").unwrap();
+    assert!(command(&["--problem", FIRST])["last_problem"].is_null());
+    let third = "google:gemini-transcribe-1";
+    assert_eq!(
+        command(&["--add", third])["engines"],
+        format!("{order},{third}")
+    );
+    assert_eq!(
+        command(&["--move", third, "--to", "1"])["engines"],
+        format!("{third},{order}")
+    );
+    let stale = host.ask_as(
+        "admin",
+        "POST",
+        "/transcription-settings",
+        Some(&json!({"engines":SECOND,"expected_engines":order})),
+    );
+    assert_eq!(stale.0, 409);
+    assert_eq!(command(&["--remove", third])["engines"], order);
     assert!(!status.to_string().contains("do not echo"));
     assert_eq!(seen.lock().unwrap().len(), 2);
     assert_eq!(sent.lock().unwrap().len(), 2);

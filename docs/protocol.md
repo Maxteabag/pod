@@ -2458,6 +2458,7 @@ With `transcription_fallbacks` (389), `GET /transcription-providers` and its
 settings writes support `engines`, a comma-separated list in priority order.
 `engine` remains its first entry. When both are sent they must agree. Saving
 the same `engine` alone preserves the list, changing it alone replaces it.
+Clients may supply `expected_engines` with a list edit. A stale list returns 409. Where a remedy is known, the model row includes a fixed HTTPS `problem_url`.
 An explicit agent list, call policy, device request, managed route or
 long-form override retains its own scope. A Janitor still receives only
 the chosen cloud engine and eligible local alternatives.

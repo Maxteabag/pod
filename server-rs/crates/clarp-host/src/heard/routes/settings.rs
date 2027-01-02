@@ -34,6 +34,24 @@ fn cloud_models(ears: &Ears) -> Vec<Value> {
     for row in &mut rows {
         if let Some(problem) = ears.last_problem(&row["id"], &row["provider"]) {
             row["last_problem"] = json!(problem);
+            // Only fixed provider destinations. Never copy a link from an upstream error.
+            let address = match (row["provider"].as_str(), problem) {
+                (Some("openrouter"), "provider_quota_exceeded") => {
+                    Some("https://openrouter.ai/settings/credits")
+                }
+                (Some("openrouter"), "provider_auth_failed") => {
+                    Some("https://openrouter.ai/settings/keys")
+                }
+                (Some("google"), "provider_auth_failed")
+                    if row["credential"] == "GEMINI_API_KEY" =>
+                {
+                    Some("https://aistudio.google.com/apikey")
+                }
+                _ => None,
+            };
+            if let Some(url) = address {
+                row["problem_url"] = json!(url);
+            }
         }
     }
     rows
@@ -225,6 +243,14 @@ pub(in crate::heard) async fn set_providers_map(
     }
     let _save = app.ears.settings_lock.lock().await;
     let directory = app.fleet.directory();
+    if let Some(before) = data.get("expected_engines")
+        && before != &json!(app.ears.defaults(&directory).join(","))
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "The engine list changed. Refresh before editing it.",
+        ));
+    }
     let mut settings: Vec<(String, String)> = Vec::new();
     let unknown = |engine: &str| {
         clarp_heard::is_unknown_setting_engine(

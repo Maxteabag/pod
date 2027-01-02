@@ -47,6 +47,10 @@ audio to engines chosen by the owner. Keep the order they specify.
 
 ```bash
 pod-admin transcription settings
+pod-admin transcription settings --add google:gemini-transcribe-1
+pod-admin transcription settings --move google:gemini-transcribe-1 --to 2
+pod-admin transcription settings --problem google:gemini-transcribe-1
+pod-admin transcription settings --remove google:gemini-transcribe-1
 pod-admin transcription settings --engines elevenlabs:scribe_v3,google:gemini-transcribe-1
 pod-admin transcription settings --call-engines google:chirp_3 --call-languages no,en
 ```

@@ -421,7 +421,7 @@ impl Ears {
         if own.is_empty()
             && requested.is_empty()
             && long_model.is_empty()
-            && order.model == selected
+            && (order.model == selected || (order.model.is_empty() && selected == "local"))
         {
             order.fallbacks = self.defaults(directory).into_iter().skip(1).collect();
         }

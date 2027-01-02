@@ -88,8 +88,8 @@ fn not_here(what: &str) -> ToolAnswer {
              Speech and voice, or ~/.config/clarp-host/config.toml."
             .to_owned(),
         "transcription" => "pod-admin transcription: use `pod-admin transcription discover` to inspect \
-             available engines, `pod-admin transcription agent` for per-agent settings, or configure \
-             engines in Pod Settings, Speech and voice."
+             available engines, `pod-admin transcription settings` for the computer, \
+             or `pod-admin transcription agent` for one agent."
             .to_owned(),
         "push" => "pod-admin push: push registrations are managed per paired device (`pod-admin pair list`)."
             .to_owned(),
