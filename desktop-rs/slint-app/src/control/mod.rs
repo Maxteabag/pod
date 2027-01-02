@@ -16,7 +16,7 @@ use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::{Act, OrgKey, Turn};
 use clarp_core::panes::Content;
 use clarp_engine::Engine;
-use clarp_engine::people::Remote;
+use clarp_engine::people::{People, Remote};
 use clarp_net::control::Channel;
 use clarp_net::org::OrgHttpClient;
 use serde_json::{Value, json};
@@ -28,18 +28,22 @@ use std::{
 };
 
 thread_local! {
-    /// Who asked for what runs now, where that is not the person at this
-    /// window but a computer of theirs, or an agent on it.
+    /// Who asked for what runs now, where that is not somebody at this window.
     static REMOTE: RefCell<Option<Remote>> = const { RefCell::new(None) };
     /// It asked for something that it may not do.
     static REFUSED: Cell<Option<Refused>> = const { Cell::new(None) };
 }
 
 /// Why an agent was refused something, the last one being the graver.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Refused {
     /// Until the person has said yes to it.
     AskThem,
+    /// The organization has to be told that an agent does it, and goes by no
+    /// such word.
+    Unheard,
+    /// The computer does not say which agent asks.
+    Nameless,
     /// It is theirs alone.
     Theirs,
 }
@@ -49,6 +53,8 @@ impl Refused {
     const fn said(self) -> &'static str {
         match self {
             Self::AskThem => "only the person at this computer can do that, or you once they said yes: ask them on a card first",
+            Self::Unheard => "only the person at this computer can do that: their organization cannot be told yet that an agent does it",
+            Self::Nameless => "only the person at this computer can do that: it is not known which agent asks for it",
             Self::Theirs => "only the person at this computer can do that",
         }
     }
@@ -64,79 +70,101 @@ pub(crate) fn composer_chat(app: &App) -> Option<ChatKey> {
     composer::chat(app)
 }
 
-/// Whether somebody at this window is the one who acts. Every button and key
-/// is a command too, so without this an agent could speak as its owner. Asked
-/// only for what the person alone may do: whoever else asks for that is told.
+/// Whether the person is the one who acts, at this window or from another
+/// device of theirs. Every button and key is a command too, so without this an
+/// agent could speak as its owner. Asked only for what the person alone may
+/// do: whoever else asks for that is told.
 pub(crate) fn by_a_person() -> bool {
-    let person = speaks_as_a_person() || REMOTE.with_borrow(Option::is_none);
-    if !person {
-        refuse(Refused::Theirs);
-    }
-    person
+    theirs(REMOTE.with_borrow(|remote| matches!(remote, None | Some(Remote::Person))))
 }
 
-/// A check drives a call through its commands, in the place of a person.
-fn speaks_as_a_person() -> bool {
-    #[cfg(feature = "e2e")]
-    if std::env::var_os("CLARP_CHECK_COMMANDS_SPEAK").is_some() {
-        return true;
+/// The same for what somebody has to have read at this window first.
+pub(crate) fn by_a_reader() -> bool {
+    theirs(!is_remote())
+}
+
+fn theirs(may: bool) -> bool {
+    if !may {
+        refuse(Refused::Theirs);
     }
-    false
+    may
 }
 
 /// Whether what runs now may do this for the person in `org`. They may, and
 /// so may an agent that they let do it. Whoever else asks for that is told.
 pub(crate) fn may(app: &App, org: &OrgKey, act: Act) -> bool {
-    lets(app, org, act) || { told_no(app, org, act); false }
+    goes_by(app, org, |people, remote| people.lets(org, act, remote))
 }
 
 /// The same for what waits for the person's own word, whatever they leave to
 /// their agents.
 pub(crate) fn may_at_their_word(app: &App, org: &OrgKey, act: Act) -> bool {
-    let may = speaks_as_a_person() || remote().is_none_or(|remote| app.people.borrow().lets_at_their_word(org, act, &remote));
-    may || { told_no(app, org, act); false }
+    goes_by(app, org, |people, remote| people.lets_at_their_word(org, act, remote))
+}
+
+/// The same for what nobody is asked about, such as to stop the agents in a
+/// chat. The organization hears who does it all the same.
+pub(crate) fn may_speak(app: &App, org: &OrgKey) -> bool {
+    goes_by(app, org, |people, remote| people.speaks(org, remote))
+}
+
+/// `rule` says what somebody may do for the person who is not at this window.
+fn goes_by(app: &App, org: &OrgKey, rule: impl Fn(&People, &Remote) -> bool) -> bool {
+    let Some(remote) = acting() else { return true };
+    let people = app.people.borrow();
+    let may = rule(&people, &remote);
+    if !may {
+        refuse(why_not(&people, org, rule, remote));
+    }
+    may
 }
 
 /// A yes of the person is all that is missing where the same is let through
-/// once they gave it. Without a name nobody could tell them who asks.
-fn told_no(app: &App, org: &OrgKey, act: Act) {
-    let asks = remote().filter(|remote| remote.agent.is_some()).map(|remote| Remote { turn: Turn::Owner, ..remote });
-    let waits = asks.is_some_and(|remote| app.people.borrow().lets(org, act, &remote));
-    refuse(if waits { Refused::AskThem } else { Refused::Theirs });
+/// once they gave it.
+fn why_not(people: &People, org: &OrgKey, rule: impl Fn(&People, &Remote) -> bool, remote: Remote) -> Refused {
+    match remote {
+        Remote::Unsaid => Refused::Nameless,
+        Remote::Agent(..) if !people.hears_agents(org) => Refused::Unheard,
+        Remote::Agent(agent, _) if rule(people, &Remote::Agent(agent.clone(), Turn::Owner)) => Refused::AskThem,
+        Remote::Agent(..) | Remote::Person => Refused::Theirs,
+    }
 }
 
 /// The same for the chat with a teammate.
 pub(crate) fn may_in(app: &App, chat: &ChatKey, act: Act) -> bool {
-    match chat {
-        ChatKey::Teammate { org, .. } => may(app, org, act),
-        ChatKey::Agent(_) => true,
-    }
+    in_chat(chat, |org| may(app, org, act))
 }
 
-/// A chat with a teammate that waits for the person's own word.
+/// The same there, for what waits for the person's own word.
 pub(crate) fn may_in_at_their_word(app: &App, chat: &ChatKey, act: Act) -> bool {
+    in_chat(chat, |org| may_at_their_word(app, org, act))
+}
+
+/// The same there, for what nobody is asked about.
+pub(crate) fn may_speak_in(app: &App, chat: &ChatKey) -> bool {
+    in_chat(chat, |org| may_speak(app, org))
+}
+
+fn in_chat(chat: &ChatKey, may: impl FnOnce(&OrgKey) -> bool) -> bool {
     match chat {
-        ChatKey::Teammate { org, .. } => may_at_their_word(app, org, act),
+        ChatKey::Teammate { org, .. } => may(org),
         ChatKey::Agent(_) => true,
     }
 }
 
 /// The same, where there is another way for whoever may not.
 pub(crate) fn lets(app: &App, org: &OrgKey, act: Act) -> bool {
-    speaks_as_a_person() || remote().is_none_or(|remote| app.people.borrow().lets(org, act, &remote))
-}
-
-fn remote() -> Option<Remote> {
-    REMOTE.with_borrow(Clone::clone)
+    acting().is_none_or(|remote| app.people.borrow().lets(org, act, &remote))
 }
 
 /// The way to an organization for whoever acts now. It hears which agent does
-/// something there, and goes by what the person leaves to them.
-pub(crate) fn signed(client: OrgHttpClient) -> OrgHttpClient {
-    match remote() {
-        Some(Remote { agent: Some(agent), turn }) => client.signed(&agent, turn),
-        _ => client,
-    }
+/// something there, and goes by what the person leaves to them. Whoever it
+/// cannot be told of only reads there: it would take the rest for the
+/// person's own.
+pub(crate) fn signed(app: &App, org: &OrgKey, client: OrgHttpClient) -> OrgHttpClient {
+    let Some(remote) = acting() else { return client };
+    let people = app.people.borrow();
+    if people.speaks(org, &remote) { people.speaks_for(org, Some(&remote), client) } else { client.only_reading() }
 }
 
 /// Somebody drives this window for the person.
@@ -158,7 +186,7 @@ pub(crate) fn leave_agents() {
 /// is.
 #[cfg(any(test, feature = "e2e"))]
 pub(crate) fn commanded<R>(run: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
-    commanded_by(Remote::default(), run)
+    commanded_by(Remote::Unsaid, run)
 }
 
 /// Runs what `remote` asked for.
@@ -170,10 +198,10 @@ pub(crate) fn commanded_by<R>(remote: Remote, run: impl FnOnce() -> Result<R, St
     })
 }
 
-/// Who acts now. What follows once there is an answer is done for the same one
-/// ([`acting_for`]).
+/// Who acts now, where that is nobody at this window. What follows once there
+/// is an answer is done for the same one ([`acting_for`]).
 pub(crate) fn acting() -> Option<Remote> {
-    remote()
+    REMOTE.with_borrow(Clone::clone)
 }
 
 /// Runs something for `by`. None is the person at this window.
@@ -197,13 +225,19 @@ pub(crate) fn acting_for<R>(by: Option<Remote>, run: impl FnOnce() -> R) -> R {
     run()
 }
 
-/// Who a command is from, as far as the computer says it: which agent, and
-/// whose words led to it.
-fn sender(command: &Value) -> Remote {
-    let agent = command["by_agent"].as_str().filter(|agent| !agent.is_empty()).map(str::to_owned);
-    // Of nobody it says nothing.
-    let turn = agent.as_ref().and_then(|_| command["turn"].as_str()).map(Turn::named).unwrap_or_default();
-    Remote { agent, turn }
+/// Who a command is from, as far as the computer says it.
+fn sender(app: &App, command: &Value) -> Remote {
+    from(command, app.engine.borrow().says_who_commands())
+}
+
+/// `told`: the computer says of each command who it is from. An older one
+/// leaves that out, and its commands count as an agent's.
+fn from(command: &Value, told: bool) -> Remote {
+    match command["by_agent"].as_str().filter(|agent| !agent.trim().is_empty()) {
+        Some(agent) => Remote::Agent(agent.to_owned(), command["turn"].as_str().map(Turn::named).unwrap_or_default()),
+        None if told && command.get("by_agent").is_some_and(Value::is_null) => Remote::Person,
+        None => Remote::Unsaid,
+    }
 }
 
 fn now() -> i64 {
@@ -270,7 +304,7 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
         "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
     // This is for every agent on that computer, whoever told it what.
-    if let (Some(told), Some(ui)) = (person_on_screen(app, &Remote::default()), ui.as_object_mut()) {
+    if let (Some(told), Some(ui)) = (person_on_screen(app, &Remote::Unsaid), ui.as_object_mut()) {
         ui.extend(told);
     }
     let active = hosts.iter().find(|h| h["active"] == true).map(|h| &h["id"]);
@@ -572,7 +606,7 @@ impl Batch {
                 // An agent that was asked for something may see what it does
                 // there. That goes to this agent, and to no other.
                 if updated["ui"]["active_person"].is_null()
-                    && let Some(seen) = person_on_screen(app, &sender(&command))
+                    && let Some(seen) = person_on_screen(app, &sender(app, &command))
                 {
                     told["ui"] = Value::Object(seen);
                 }
@@ -673,26 +707,40 @@ async fn legacy(
 
 #[cfg(test)]
 mod tests {
-    use super::{ATTENDED, Cell, Refused, Remote, Turn, UNATTENDED, acting, acting_for, by_a_person, commanded, commanded_by, pace, refuse, sender};
+    use super::{ATTENDED, Cell, Refused, Remote, Turn, UNATTENDED, acting, acting_for, by_a_person, by_a_reader, commanded, commanded_by, from, pace, refuse};
     use serde_json::json;
 
     #[test]
     fn a_command_says_who_it_is_from_as_far_as_its_computer_knows() {
-        let agent = |turn| Remote { agent: Some("agent-alice".into()), turn };
-        for (word, turn) in [("owner", Turn::Owner), ("other", Turn::Other), ("person", Turn::Person), ("soon", Turn::Person)] {
-            assert_eq!(sender(&json!({"by_agent": "agent-alice", "turn": word})), agent(turn), "{word}");
+        let agent = |turn| Remote::Agent("agent-alice".into(), turn);
+        for told in [true, false] {
+            for (word, turn) in [("owner", Turn::Owner), ("other", Turn::Other), ("person", Turn::Person), ("soon", Turn::Person)] {
+                assert_eq!(from(&json!({"by_agent": "agent-alice", "turn": word}), told), agent(turn), "{word}");
+            }
+            assert_eq!(from(&json!({"by_agent": "agent-alice"}), told), agent(Turn::Person), "it may have been somebody else's words");
+            // That the person asked for it is said of an agent, or of nobody.
+            for nobody in [json!({}), json!({"turn": "owner"}), json!({"by_agent": "", "turn": "owner"}), json!({"by_agent": " ", "turn": "owner"})] {
+                assert_eq!(from(&nobody, told), Remote::Unsaid, "{nobody}");
+            }
         }
-        assert_eq!(sender(&json!({"by_agent": "agent-alice"})), agent(Turn::Person), "it may have been somebody else's words");
-        // That the person asked for it is said of an agent, or of nobody.
-        for older in [json!({}), json!({"turn": "owner"}), json!({"by_agent": "", "turn": "owner"})] {
-            assert_eq!(sender(&older), Remote::default(), "{older}");
-        }
+        // Only a computer that says it of every command can say that one is
+        // the person's own.
+        let own = json!({"by_agent": null, "turn": null});
+        assert_eq!((from(&own, true), from(&own, false)), (Remote::Person, Remote::Unsaid));
+    }
+
+    /// They have not read what is on this screen, though.
+    #[test]
+    fn what_the_person_asks_for_elsewhere_is_theirs() {
+        assert_eq!(commanded_by(Remote::Person, || Ok(by_a_person())), Ok(true));
+        assert!(commanded_by(Remote::Person, || Ok(by_a_reader())).unwrap_err().contains("only the person"));
+        assert!(by_a_reader());
     }
 
     /// An answer comes later, and the person does other things meanwhile.
     #[test]
     fn what_follows_is_done_for_whoever_asked() {
-        let agent = Remote { agent: Some("agent-alice".into()), turn: Turn::Owner };
+        let agent = Remote::Agent("agent-alice".into(), Turn::Owner);
         let by = commanded_by(agent.clone(), || Ok(acting())).unwrap();
         assert_eq!((acting(), by.clone()), (None, Some(agent)));
         assert_eq!(acting_for(by.clone(), acting), by);
@@ -727,8 +775,15 @@ mod tests {
     fn an_agent_hears_that_a_yes_is_all_that_is_missing() {
         let refused = |reasons: &[Refused]| commanded(|| { reasons.iter().for_each(|why| refuse(*why)); Ok(()) }).unwrap_err();
         assert!(refused(&[Refused::AskThem]).contains("once they said yes"));
-        for both in [[Refused::AskThem, Refused::Theirs], [Refused::Theirs, Refused::AskThem]] {
-            assert!(!refused(&both).contains("once they said yes"));
+        // What no yes helps with is said before that.
+        let reasons = [Refused::AskThem, Refused::Unheard, Refused::Nameless, Refused::Theirs];
+        for (at, why) in reasons.into_iter().enumerate() {
+            let alone = refused(&[why]);
+            assert!(alone.starts_with("only the person at this computer can do that"), "{alone}");
+            for other in &reasons[..at] {
+                assert_eq!((refused(&[*other, why]), refused(&[why, *other])), (alone.clone(), alone.clone()));
+                assert_ne!(refused(&[*other]), alone);
+            }
         }
     }
 

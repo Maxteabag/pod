@@ -42,7 +42,9 @@ pub(super) fn pick_history(history: SeatHistory) {
 }
 
 /// Brings the chosen agent in. To let somebody else read what two people
-/// write is for the person to do, or for whom they let do it.
+/// write is for the person to do, or for whom they let do it. One that asked
+/// before and got no yes waits for their own word. Which those are only the
+/// organization knows, and it says so then.
 pub(super) fn invite(app: &App, chat: &ChatKey) {
     if !crate::control::may_in(app, chat, Act::Seat) {
         return;

@@ -27,6 +27,13 @@ impl Engine {
     /// Only the identified primary connection may execute device commands.
     pub fn control_v2(&self) -> bool { self.control_v2 }
 
+    /// Whether the computer says of each command who it is from, so that the
+    /// user's own can be told from an agent's. On a computer that an
+    /// organization runs nobody is the user alone.
+    pub fn says_who_commands(&self) -> bool {
+        self.control_by_agent && !self.is_managed_host()
+    }
+
     pub fn voice_generation(&self) -> Option<u64> {
         (!self.peer && self.server_info_loaded && self.connected).then(|| self.api.media_generation())
     }

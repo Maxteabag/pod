@@ -132,13 +132,19 @@ impl OrgFailure {
         ["forbidden", "artifact_not_found"].iter().any(|code| self.is(code))
     }
 
+    /// Whether it was refused to an agent of the person's, who may do it
+    /// themselves.
+    pub fn refuses_agents(&self) -> bool {
+        ["agents_may_not", "host_may_not"].iter().any(|code| self.is(code))
+    }
+
     /// What it says to the person who asked.
     pub fn sentence(&self) -> String {
         match self {
             // i18n: Organization, a request did not reach the organization's service
             Self::Unreachable => tr!("Your organization couldn’t be reached. Check your connection and try again."),
             Self::SignedOut => format_api_error(401, ""),
-            Self::Refused { status, code, body } => said(code).unwrap_or_else(|| format_api_error(*status, body)),
+            Self::Refused { status, code, body } => said(code, body).unwrap_or_else(|| format_api_error(*status, body)),
         }
     }
 }
@@ -154,7 +160,12 @@ impl fmt::Debug for OrgFailure {
     }
 }
 
-fn said(code: &str) -> Option<String> {
+/// Whether the yes of the person is all that is missing.
+fn asks_them(body: &str) -> bool {
+    serde_json::from_str::<Value>(body).is_ok_and(|reply| reply["ask_owner"] == true)
+}
+
+pub(super) fn said(code: &str, body: &str) -> Option<String> {
     Some(match code {
         "stale_revision" | "revision_conflict" => changed_elsewhere(),
         // i18n: a shared artifact's versions, the one that was to be brought back is not kept
@@ -193,6 +204,8 @@ fn said(code: &str) -> Option<String> {
         "org_sign_in_refused" => tr!("The computer that keeps this has to join the organization again."),
         // i18n: sharing one's own artifact from a device with limited access to the computer that keeps it
         "owner_only" => tr!("Only the owner of this computer can do this."),
+        // i18n: sharing one's own artifact from a computer that an agent connected to the one that keeps it, and nobody has said yet whose it is
+        "device_unconfirmed" => tr!("An agent connected this computer. Confirm on a device you already use that it’s yours, then try again."),
         // i18n: a setting of one's own computer that the organization has decided for all its members
         "org_policy_forbids" => tr!("Your organization decides this for everyone."),
         "invalid_display_name" => name_rule(),
@@ -234,6 +247,10 @@ fn said(code: &str) -> Option<String> {
         "disk_low" => tr!("Your organization’s storage is full. One of its administrators has to make room."),
         // i18n: a teammate's chat, the computer an agent runs on is not connected to the organization
         "host_not_found" => tr!("The agent’s computer isn’t connected to this organization."),
+        // i18n: an agent was to do something for you in an organization, which it may do once you have said yes to it
+        "agents_may_not" if asks_them(body) => tr!("Your agent has to ask you first."),
+        // i18n: an agent was to share something of yours, and you are asked about it in the chat with that agent first
+        "asks_first" => tr!("This waits for your answer in your agent’s chat."),
         // i18n: an agent was to do something for you in an organization, and you don't let your agents do that there
         "agents_may_not" => tr!("You don’t let your agents do this."),
         // i18n: an agent was to do something for you in an organization, from a computer whose agents don't act for you there

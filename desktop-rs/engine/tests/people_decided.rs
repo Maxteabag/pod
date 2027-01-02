@@ -36,7 +36,7 @@ fn computer(name: &str, org: &Host, host_id: &str) -> (Host, Driver) {
 }
 
 fn agent(turn: Turn) -> Remote {
-    Remote { agent: Some("agent-alice".into()), turn }
+    Remote::Agent("agent-alice".into(), turn)
 }
 
 fn sent(org: &Host) -> Vec<Value> {
@@ -181,12 +181,15 @@ fn a_computer_that_waits_decides_nothing() {
 fn an_agent_does_what_the_person_lets_it() {
     let (org, mut desk, key) = begun("decided-lets", json!({"agents_may": {"write": "always", "share": "asked"}}));
     assert!(!desk.people.lets(&key, Act::Write, &agent(Turn::Owner)), "no computer drives this app yet");
+    assert!(!desk.people.lets(&key, Act::Write, &Remote::Person));
     let (_host, driver) = computer("decided-lets-host", &org, "hst_alice");
     desk.people.driven_by(driver.engine.driver());
     assert!(desk.people.lets(&key, Act::Write, &agent(Turn::Other)));
-    assert!(!desk.people.lets(&key, Act::Write, &Remote { agent: None, turn: Turn::Owner }), "a message says who wrote it, or is not written");
+    assert!(!desk.people.lets(&key, Act::Write, &Remote::Unsaid), "a message says who wrote it, or is not written");
     assert!(desk.people.lets(&key, Act::Share, &agent(Turn::Owner)) && !desk.people.lets(&key, Act::Share, &agent(Turn::Other)));
     assert!(!desk.people.lets(&key, Act::Decide, &agent(Turn::Owner)));
+    // What they have this app do from their phone is theirs, and nobody else's.
+    assert!(Act::ALL.into_iter().all(|act| desk.people.lets_at_their_word(&key, act, &Remote::Person)));
     // The answer to another change of the profile says nothing of it.
     desk.people.remove_picture(&key);
     desk.until("the picture is gone", |_| !org.requests("DELETE", "/v1/me/avatar").is_empty());
@@ -208,16 +211,65 @@ fn some_of_it_waits_for_the_persons_own_word() {
     for act in Act::ALL {
         let lets = |turn| (desk.people.lets(&key, act, &agent(turn)), desk.people.lets_at_their_word(&key, act, &agent(turn)));
         assert_eq!([lets(Turn::Owner), lets(Turn::Other), lets(Turn::Person)], [(true, true), (true, false), (false, false)], "{act:?}");
+        // One that does not say who it is can say nothing of whose word it was.
+        assert!(!desk.people.lets(&key, act, &Remote::Unsaid) && !desk.people.lets_at_their_word(&key, act, &Remote::Unsaid), "{act:?}");
     }
+    // Nobody is asked whether the agents in a chat may be stopped.
+    assert!(desk.people.speaks(&key, &agent(Turn::Person)) && !desk.people.speaks(&key, &Remote::Unsaid));
     assert!(desk.people.person_for(&bob, &agent(Turn::Person)).is_some(), "to look at the app is no act");
 
     org.control("/__control/own", json!({"agents_may": {"decide": "asked"}}));
     desk.until("only where they ask for it", |people| !people.lets(&key, Act::Decide, &agent(Turn::Other)));
     assert!(desk.people.lets_at_their_word(&key, Act::Decide, &agent(Turn::Owner)));
     assert!(desk.people.person_for(&bob, &agent(Turn::Owner)).is_some() && desk.people.person_for(&bob, &agent(Turn::Person)).is_none());
+    assert!(desk.people.person_for(&bob, &Remote::Person).is_none(), "every agent there can read what the person was answered");
     org.control("/__control/own", json!({"agents_may": {"decide": "never"}}));
     desk.until("and never", |people| !people.lets(&key, Act::Decide, &agent(Turn::Owner)));
     assert!(!desk.people.lets_at_their_word(&key, Act::Decide, &agent(Turn::Owner)), "then they do it themselves");
+}
+
+/// It would take whatever an agent does there for the person's own act. So
+/// nothing is changed there for one, which still sees what they see.
+#[test]
+fn an_organization_that_hears_nothing_of_agents_is_changed_by_none() {
+    let org = org("decided-unheard", &[]);
+    say(&org, "bob", "Hi");
+    org.control("/__control/own", json!({"agents_may": {"write": "always", "seat": "always", "share": "always", "call": "always", "decide": "always"}}));
+    org.control("/__control/capabilities", json!({"without": ["acts_by_agent"]}));
+    let key = connection(&org, "org-alpha").key();
+    let mut desk = Desk::at(&org);
+    desk.until("one's own settings", |people| people.own_settings(&key).is_some() && !people.acting_hosts(&key).is_empty());
+    let bob = desk.open("bob");
+    let (_host, driver) = computer("decided-unheard-host", &org, "hst_alice");
+    desk.people.driven_by(driver.engine.driver());
+    let (asked, problem) = (agent(Turn::Owner), |people: &People| people.organization(&key).unwrap().account.picture_problem.clone());
+    assert!(Act::ALL.into_iter().all(|act| !desk.people.lets(&key, act, &asked)) && !desk.people.speaks(&key, &asked));
+    assert!(desk.people.person_for(&bob, &asked).is_some(), "and the person leaves all of it to them");
+    let removed = |org: &Host| org.requests("DELETE", "/v1/me/avatar").iter().map(signature).collect::<Vec<_>>();
+    desk.people.acts_for(Some(asked));
+    desk.people.remove_picture(&key);
+    desk.until("it says why", |people| problem(people).is_some());
+    assert_eq!((problem(&desk.people).as_deref(), removed(&org)), (Some("You don’t let your agents do this."), vec![]));
+
+    // Its next version does, and the app learns it with the next connection.
+    org.control("/__control/capabilities", json!({"capabilities": ["member_profiles", "direct_messages", "org_events", "artifact_refs", "acts_by_agent"]}));
+    org.control("/__control/cut", json!({}));
+    desk.until("it hears of agents", |people| people.hears_agents(&key));
+    assert!(desk.people.lets(&key, Act::Write, &agent(Turn::Other)) && desk.people.lets_at_their_word(&key, Act::Decide, &agent(Turn::Owner)));
+    desk.people.remove_picture(&key);
+    desk.until("and which one removes the picture", |_| !removed(&org).is_empty());
+    assert_eq!(removed(&org), [("agent-alice".to_owned(), "owner".to_owned())]);
+
+    // One that nobody knows is not taken for the person there either.
+    desk.people.acts_for(Some(Remote::Unsaid));
+    desk.people.remove_picture(&key);
+    desk.until("it says why", |people| problem(people).is_some());
+    for (person, times) in [(None, 2), (Some(Remote::Person), 3)] {
+        desk.people.acts_for(person);
+        desk.people.remove_picture(&key);
+        desk.until("the person does, here or from elsewhere", |_| removed(&org).len() == times);
+        assert_eq!(removed(&org)[times - 1], (String::new(), String::new()));
+    }
 }
 
 /// Once one of them does not act for the person any more, each has to show
@@ -243,6 +295,14 @@ fn a_computer_that_acts_no_more_does_nothing_here() {
     desk.until("the organization has both", |_| ["hst_alice", "hst_laptop"].iter().all(|host| !org.requests("PATCH", &format!("/v1/me/hosts/{host}")).is_empty()));
     desk.settle(Duration::from_millis(200));
     assert!(acts(&desk.people).is_empty() && !desk.people.lets(&key, Act::Write, &agent(Turn::Owner)));
+    // What it says to be the person's own counts for no more.
+    assert!(!desk.people.lets(&key, Act::Write, &Remote::Person));
+    let removed = |org: &Host| org.requests("DELETE", "/v1/me/avatar").len();
+    desk.people.acts_for(Some(Remote::Person));
+    desk.people.remove_picture(&key);
+    desk.until("it says why", |people| people.organization(&key).unwrap().account.picture_problem.is_some());
+    desk.people.acts_for(None);
+    assert_eq!(removed(&org), 0);
 
     desk.people.sign_out(&key, SignOut::Computer("hst_laptop".into()));
     desk.until("it is in the list no more", |people| people.acting_hosts(&key).iter().all(|host| host.id != "hst_laptop"));

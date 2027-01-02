@@ -86,6 +86,12 @@ msgstr ""
 msgid "Allow this computer on another of your devices."
 msgstr "Tillat denne datamaskinen på en annen av enhetene dine."
 
+#. sharing one's own artifact from a computer that an agent connected to the one that keeps it, and nobody has said yet whose it is
+msgid ""
+"An agent connected this computer. Confirm on a device you already use that it’s yours, then try again."
+msgstr ""
+"En agent koblet til denne datamaskinen. Bekreft på en enhet du allerede bruker at den er din, og prøv igjen."
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the call of whoever is calling you.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague calls, and you take it (verb)
 msgid "Answer call"
@@ -136,10 +142,6 @@ msgstr "Ring igjen"
 #. call with a colleague: it is over
 msgid "Call ended"
 msgstr "Samtalen er avsluttet"
-
-#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent rings somebody of the organization for you (verb phrase)
-msgid "Call people for you"
-msgstr "Ringe folk for deg"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with sound.
 #. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with sound.
@@ -213,6 +215,10 @@ msgstr "Også endret av {}"
 #. sign on a shared artifact: you changed the same words on this computer and on another device; you have to choose
 msgid "Changed elsewhere too"
 msgstr "Også endret et annet sted"
+
+#. Organization, beside the button “Connect my computer”: an agent began to connect you, and the last step is yours
+msgid "Choose Connect my computer to go on."
+msgstr "Velg Koble til datamaskinen min for å gå videre."
 
 #. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
 msgid "Choose a JPEG, PNG or WebP picture."
@@ -491,6 +497,10 @@ msgstr "Leter etter personer…"
 msgid "Lost or stolen"
 msgstr "Mistet eller stjålet"
 
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent rings somebody of the organization for you, or answers when somebody rings (verb phrase)
+msgid "Make and take calls for you"
+msgstr "Ringe og ta anrop for deg"
+
 #. your change was saved together with an agent's; {} is the agent and whose it is, as “Milo (Ada’s agent)”
 msgid "Merged with changes by {}"
 msgstr "Slått sammen med endringer av {}"
@@ -744,6 +754,12 @@ msgstr "Åpner profilen til personen du chatter med."
 msgid "Organizations"
 msgstr "Organisasjoner"
 
+#. Organization, under the choice "Share things for you"; "them" are the things. Both of you: you and the person in the chat
+msgid ""
+"Others in the organization can then open them. From a chat they get a copy, and the chat says so to both of you."
+msgstr ""
+"Andre i organisasjonen kan da åpne dem. Fra en chat får de en kopi, og chatten sier det til dere begge."
+
 #. Updates page, question in the row before an artifact is deleted that other people can read too
 msgid "Others keep it. Delete it only here?"
 msgstr "Andre beholder det. Vil du slette det bare her?"
@@ -761,10 +777,6 @@ msgstr "Andre leser det samme"
 #. others and you changed an artifact at the same time, and you let yours stand: they read it now
 msgid "Others read your version now"
 msgstr "Andre leser versjonen din nå"
-
-#. Organization, under the choice "Share from your chats". Both of you: you and the person in the chat
-msgid "Others then get a copy, and the chat says so to both of you."
-msgstr "Andre får da en kopi, og chatten sier det til dere begge."
 
 #. sharing an artifact, beside somebody who could be added and who owns the organization, not the artifact; {} is the organization's name
 msgid "Owner of {}"
@@ -907,9 +919,9 @@ msgstr "Del en kopi…"
 msgid "Share artifact"
 msgstr "Del artefakt"
 
-#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent gives a copy of something from a chat with a person to others (verb phrase)
-msgid "Share from your chats"
-msgstr "Dele fra chattene dine"
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent lets others open something of yours (verb phrase)
+msgid "Share things for you"
+msgstr "Dele ting for deg"
 
 #. title of the sheet where you share an artifact; {} is the artifact's title
 msgid "Share “{}”"
@@ -1145,9 +1157,11 @@ msgstr "Det finnes en nyere versjon, så dette ble ikke delt. Se på den først.
 msgid "There is no transcript: it could not be written"
 msgstr "Det finnes ingen transkripsjon: den kunne ikke skrives"
 
-#. Organization, under the choice "Let agents into your chats"; "they" are your agents
-msgid "They can also answer an agent that asks, and take one out."
-msgstr "De kan også svare en agent som spør, og ta en ut."
+#. Organization, under the choice "Let agents into your chats"; "they" are your agents, "one" is another agent
+msgid ""
+"They can also turn an agent away or take one out. Before they say yes to one that asks, they ask you."
+msgstr ""
+"De kan også avvise en agent eller ta en ut. Før de sier ja til en som spør, spør de deg."
 
 #. Organization, under the switch "Let its agents act for you"; "above" are the choices under "What your agents may do"
 msgid "They may then do what you allow above."
@@ -1165,9 +1179,9 @@ msgstr ""
 
 #. Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's. The second sentence: whatever the answer is
 msgid ""
-"They then see its screen and can press what you can. Before they change these settings, they ask you."
+"They then see its screen and can press what you can. For some of it, such as these settings and new devices, they always ask you first."
 msgstr ""
-"Da ser de skjermen i appen og kan trykke på det du kan. Før de endrer disse innstillingene, spør de deg."
+"Da ser de skjermen i appen og kan trykke på det du kan. For noe av det, som disse innstillingene og nye enheter, spør de deg alltid først."
 
 #. who can read an artifact that was sent in a chat of two people
 #. sharing an artifact that was sent in a chat of two people
@@ -1188,10 +1202,11 @@ msgstr ""
 msgid "This computer couldn’t save this. Free up some space and try again."
 msgstr "Denne datamaskinen kunne ikke lagre dette. Frigjør litt plass og prøv igjen."
 
-#. Organization, under the choice "Call people for you"
-msgid "This computer is in the call from the start, as if you had begun it."
+#. Organization, under the choice "Make and take calls for you"
+msgid ""
+"This computer is in the call from the start, as if you had begun or answered it yourself."
 msgstr ""
-"Denne datamaskinen er med i anropet fra starten, som om du hadde startet det selv."
+"Denne datamaskinen er med i anropet fra starten, som om du hadde startet eller besvart det selv."
 
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
@@ -1298,6 +1313,10 @@ msgstr "Denne versjonen er ikke lenger lagret."
 #. an earlier version of an artifact can't be shown: nobody has it any more
 msgid "This version isn’t there any more."
 msgstr "Denne versjonen finnes ikke lenger."
+
+#. an agent was to share something of yours, and you are asked about it in the chat with that agent first
+msgid "This waits for your answer in your agent’s chat."
+msgstr "Dette venter på svaret ditt i chatten med agenten din."
 
 #. a change to an artifact was not saved, because somebody else changed it first
 msgid "This was changed in the meantime."
@@ -1583,6 +1602,10 @@ msgstr ""
 #. list of an artifact's versions, under the name of an agent of yours that made it
 msgid "Your agent"
 msgstr "Agenten din"
+
+#. an agent was to do something for you in an organization, which it may do once you have said yes to it
+msgid "Your agent has to ask you first."
+msgstr "Agenten din må spørre deg først."
 
 #. call with a colleague, under a question that was answered: the organization could not be reached
 msgid "Your answer did not arrive. Try again."

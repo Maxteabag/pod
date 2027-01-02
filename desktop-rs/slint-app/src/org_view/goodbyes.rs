@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clarp_core::org_client::{Goodbye, OrgConnection, OrgRefreshResult};
+use clarp_engine::people::Remote;
 use clarp_net::org_goodbyes::say_goodbye;
 use tokio::task::JoinHandle;
 
@@ -16,7 +17,10 @@ const FIRST_REST: Duration = Duration::from_secs(5);
 
 /// The session in `left` has just ended here.
 pub(super) fn say(app: &Rc<App>, left: &OrgConnection) {
-    let Some((goodbye, tokens)) = Goodbye::to(left, chrono::Utc::now().timestamp_millis()) else { return };
+    let Some((mut goodbye, tokens)) = Goodbye::to(left, chrono::Utc::now().timestamp_millis()) else { return };
+    if let Some(Remote::Agent(agent, turn)) = crate::control::acting() {
+        goodbye.by = Some((agent, turn));
+    }
     let kept = credentials::put(app, goodbye.credential(), Goodbye::seal(&tokens));
     if kept.is_some() {
         goodbye.remember(app.engine.borrow_mut().settings_mut());

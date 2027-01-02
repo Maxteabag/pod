@@ -8,6 +8,7 @@
 use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::{Act, ActingHost, OrgFailure, OrgKey, OwnSetting, OwnSettings, Turn};
 use clarp_core::own_host::HostMembership;
+use clarp_net::org::OrgHttpClient;
 use serde_json::Value;
 
 use super::invite::OwnComputer;
@@ -34,13 +35,42 @@ impl OwnWish {
     }
 }
 
-/// One of the person's computers drives this app, or an agent on it does.
+/// Who has this app do something without being at its window. A computer that
+/// it is connected to asks for that.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Remote {
-    /// The agent's name. None where the computer does not say.
-    pub agent: Option<String>,
-    /// Whose words made it do that.
-    pub turn: Turn,
+pub enum Remote {
+    /// The person, on another device of theirs.
+    Person,
+    /// An agent, by its name, and whose words made it do that.
+    Agent(String, Turn),
+    /// The computer does not say who.
+    #[default]
+    Unsaid,
+}
+
+impl Remote {
+    /// The agent's name.
+    pub fn agent(&self) -> Option<&str> {
+        match self {
+            Self::Agent(name, _) => Some(name),
+            Self::Person | Self::Unsaid => None,
+        }
+    }
+
+    /// Whether it counts as an agent. Whoever the computer doesn't name can
+    /// be one.
+    pub fn is_agent(&self) -> bool {
+        *self != Self::Person
+    }
+
+    /// Whose words led to what it does.
+    pub(super) fn turn(&self) -> Turn {
+        match self {
+            Self::Person => Turn::Owner,
+            Self::Agent(_, turn) => *turn,
+            Self::Unsaid => Turn::Person,
+        }
+    }
 }
 
 /// The computer whose commands this app runs.
@@ -181,15 +211,11 @@ impl People {
         });
     }
 
-    /// Whether `remote` may do this for the person in `org`. What is opened
-    /// holds once the organization has it, and what is closed at once.
-    pub fn lets(&self, org: &OrgKey, act: Act, remote: &Remote) -> bool {
-        let Some((org, driver)) = self.decides(org).zip(self.driver.as_ref()) else { return false };
-        // A message that could not say who wrote it is not written.
-        if act == Act::Write && remote.agent.is_none() {
-            return false;
-        }
-        let Some(kept) = &org.decided.hosts else { return false };
+    /// Whether the computer that drives this app acts for the person in
+    /// `org`. What is opened holds once the organization has it, and what is
+    /// closed at once.
+    fn drives(&self, org: &Organization) -> bool {
+        let Some((driver, kept)) = self.driver.as_ref().zip(org.decided.hosts.as_ref()) else { return false };
         let managed = driver.computer.managed_by.is_some();
         let called = driver.memberships.iter().flatten().find(|row| row.org == org.key && row.user.as_ref() == Some(&org.me) && !row.host_id.is_empty());
         let acts = |hosts: &[ActingHost]| match called {
@@ -203,24 +229,69 @@ impl People {
             // to show that it is another one.
             None => hosts.iter().all(|host| host.for_owner || host.managed),
         };
-        let allows = |own: Option<OwnSettings>| own.is_some_and(|own| own.allows(act, remote.turn));
-        acts(kept) && acts(&org.wanted_hosts()) && allows(org.kept()) && allows(org.wanted())
+        acts(kept) && acts(&org.wanted_hosts())
+    }
+
+    /// Whether the person leaves this to their agents in `org`, where `turn`
+    /// led to it.
+    fn allows(&self, org: &OrgKey, act: Act, turn: Turn) -> bool {
+        let allows = |own: Option<OwnSettings>| own.is_some_and(|own| own.allows(act, turn));
+        self.decides(org).is_some_and(|org| self.drives(org) && allows(org.kept()) && allows(org.wanted()))
+    }
+
+    /// Whether `org` hears which agent does something there, and whose words
+    /// led to it. What nobody says of it, it takes for the person's own.
+    pub fn hears_agents(&self, org: &OrgKey) -> bool {
+        self.organization(org).is_some_and(|org| org.abilities.hears_agents)
+    }
+
+    /// Whether `remote` can do something in `org` at all. Its computer has to
+    /// act for the person there, and `org` has to hear of an agent. That is
+    /// enough for what nobody is asked about, such as to stop the agents in a
+    /// chat.
+    pub fn speaks(&self, org: &OrgKey, remote: &Remote) -> bool {
+        let told = match remote {
+            Remote::Person => true,
+            Remote::Agent(..) => self.hears_agents(org),
+            Remote::Unsaid => false,
+        };
+        told && self.decides(org).is_some_and(|org| self.drives(org))
+    }
+
+    /// Whether `remote` may do this for the person in `org`.
+    pub fn lets(&self, org: &OrgKey, act: Act, remote: &Remote) -> bool {
+        self.speaks(org, remote) && (*remote == Remote::Person || self.allows(org, act, remote.turn()))
     }
 
     /// The same for what waits for the person's own word, whatever they leave
     /// to their agents: what those may do and read, who else signs in as the
-    /// person or works for them, and a yes to somebody.
+    /// person or works for them, a way into the organization, and a yes to
+    /// somebody.
     pub fn lets_at_their_word(&self, org: &OrgKey, act: Act, remote: &Remote) -> bool {
-        remote.turn == Turn::Owner && self.lets(org, act, remote)
+        remote.turn() == Turn::Owner && self.lets(org, act, remote)
     }
 
-    /// Who a chat is with, for who may use this app for the person.
+    /// `client` as `remote` uses it in `org`. None is the person at this
+    /// window, or this app by itself. Whoever `org` cannot be told of only
+    /// reads there.
+    pub fn speaks_for(&self, org: &OrgKey, remote: Option<&Remote>, client: OrgHttpClient) -> OrgHttpClient {
+        match remote {
+            None => client,
+            Some(Remote::Person) if self.speaks(org, &Remote::Person) => client,
+            Some(Remote::Agent(agent, turn)) if self.hears_agents(org) => client.signed(agent, *turn),
+            Some(_) => client.only_reading(),
+        }
+    }
+
+    /// Who a chat is with, for who may use this app for the person. The
+    /// computer keeps what it is told, and its agents can read that. So where
+    /// the person themselves asks, it is no more than all of them may know.
     pub fn person_for(&self, chat: &ChatKey, remote: &Remote) -> Option<Value> {
         let ChatKey::Teammate { org, .. } = chat else { return None };
-        // To look is no act, so nobody is asked whose words led to it.
-        let turn = if remote.turn == Turn::Owner { Turn::Owner } else { Turn::Other };
-        let looks = Remote { turn, ..remote.clone() };
-        if self.lets(org, Act::Decide, &looks) { self.own_settings(org)?.person(chat, turn) } else { None }
+        // To look is no act, so nobody is asked whose words led to it, and no
+        // organization hears of it.
+        let turn = if matches!(remote, Remote::Agent(_, Turn::Owner)) { Turn::Owner } else { Turn::Other };
+        if self.allows(org, Act::Decide, turn) { self.own_settings(org)?.person(chat, turn) } else { None }
     }
 
     /// What is asked for from now on is asked for by `remote`, and the

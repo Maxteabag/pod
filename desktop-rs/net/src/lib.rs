@@ -25,6 +25,7 @@ pub mod org_goodbyes;
 mod org_line;
 pub mod org_media;
 pub mod org_people;
+mod org_speaker;
 pub use org_enterprise::unconfirmed as edge_unconfirmed;
 pub mod pairing;
 pub mod probe;

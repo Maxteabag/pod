@@ -15,7 +15,7 @@ use super::{STATE, set_error};
 use crate::{AppWindow, OrgBridge, OrgConsole};
 use clarp_core::{
     org_client::{
-        OrgConnection, OrgInviteCreated, OrgMcpServer,
+        Act, OrgConnection, OrgInviteCreated, OrgMcpServer,
         compliance::{Posture, Write},
         console::*,
     },
@@ -105,6 +105,12 @@ pub(super) fn name_groups(w: &AppWindow) {
 
 pub(super) fn is_tab(tab: &str) -> bool {
     matches!(tab, "members" | "budgets" | "compliance")
+}
+
+/// What went wrong on the page that is open. Empty on all the others.
+pub(super) fn problem(w: &AppWindow) -> slint::SharedString {
+    let here = is_tab(&w.global::<OrgBridge>().get_active_tab());
+    if here { w.global::<OrgConsole>().get_error() } else { Default::default() }
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -268,6 +274,22 @@ impl Operation {
             _ => "members",
         }
     }
+
+    /// Whether whoever acts now may do it. More rights for somebody wait for
+    /// the member's own word, and so does another way in for one who is here
+    /// already: who that is only the organization knows, and it says so then.
+    fn may(&self) -> bool {
+        let gives_rights = match self {
+            Self::Compliance(None) | Self::Members | Self::Spending => return true,
+            Self::Create(invite) => is_above(&invite.role, "member"),
+            Self::Change(id, change) => {
+                DATA.with_borrow(|d| d.members.iter().any(|m| m.person.id == *id && change.gives_rights(m)))
+            }
+            _ => false,
+        };
+        if gives_rights { super::client_at_their_word().is_some() } else { super::may(Act::Decide) }
+    }
+
     async fn execute(
         self,
         client: OrgHttpClient,
@@ -378,7 +400,7 @@ fn run(w: &AppWindow, op: Operation) {
     let c = w.global::<OrgConsole>();
     let b = w.global::<OrgBridge>();
     let tab = op.tab();
-    if !c.get_editable() || b.get_active_tab() != tab {
+    if !c.get_editable() || b.get_active_tab() != tab || !op.may() {
         return;
     }
     let Some((runtime, client, cfg)) = super::current_client() else {
@@ -449,6 +471,13 @@ fn complete(generation: u64, tab: &str, creating: bool, reply: Result<Reply, Fai
         Err(Failure::Denied) => {
             denied(&w);
             return;
+        }
+        Err(Failure::Agents(why)) => {
+            // Nothing was changed, and what the member may do is as before.
+            w.global::<crate::OrgCompliance>().set_pending_fix("".into());
+            c.set_notice("".into());
+            c.set_error(why.into());
+            None
         }
         Err(Failure::BudgetConflict) => {
             // i18n: Usage and budgets, another administrator changed settings before this save

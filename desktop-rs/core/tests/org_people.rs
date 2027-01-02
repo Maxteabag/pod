@@ -7,7 +7,7 @@ use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
     AgentSeat, DirectChange, DirectFrom, DirectPost, DirectSetting, MemberChange, OrgApiBuilder, OrgApiRequest, OrgEvent,
-    OrgCreateRoom, OrgFailure, OwnChange, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name,
+    OrgCreateRoom, OrgFailure, OwnChange, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name, format_api_error,
     parse_device, parse_devices, parse_direct_chat, parse_direct_chats, parse_direct_message, parse_direct_page,
     parse_direct_search, parse_direct_settings, parse_member, parse_members, parse_org_event, parse_peer_card,
     parse_profile, parse_read_mark, parse_rooms_list, parse_seat, parse_seats,
@@ -274,6 +274,17 @@ fn an_organization_says_whether_it_spares_the_computers() {
     assert!(!parse_peer_card(&card).abilities().spares_computers, "an older one signs them out with the device");
 }
 
+/// What an agent asks for is signed only there. Elsewhere it would count as
+/// the member's own word.
+#[test]
+fn an_organization_says_whether_it_hears_of_agents() {
+    let mut card = answer("peer-card");
+    for (capabilities, hears) in [(json!(["direct_messages", "acts_by_agent"]), true), (json!(["direct_messages"]), false)] {
+        card.insert("capabilities".into(), capabilities);
+        assert_eq!(parse_peer_card(&card).abilities().hears_agents, hears);
+    }
+}
+
 #[test]
 fn a_direct_chat_has_the_person_the_last_message_and_what_is_unread() {
     let chats = parse_direct_chats(&answer("dms-list"));
@@ -464,6 +475,27 @@ fn every_refusal_is_a_sentence_without_its_code() {
         assert!(!failure.passes(), "{name}: the same request is refused again");
     }
     assert!(seen > 20, "{seen}");
+}
+
+/// The pages of an organization and a chat say the same of it: it is no
+/// matter of the role. What the organization writes is for the agent.
+#[test]
+fn an_agent_that_was_refused_is_told_from_a_role_that_allows_less() {
+    for (code, ask_owner, sentence) in [
+        ("agents_may_not", json!(true), "Your agent has to ask you first."),
+        ("agents_may_not", json!(false), "You don’t let your agents do this."),
+        // One from before says nothing of it.
+        ("agents_may_not", json!(null), "You don’t let your agents do this."),
+        ("host_may_not", json!(true), "The agents on this computer don’t act for you."),
+    ] {
+        let body = json!({"error": code, "message": "Its owner has to ask for this, or say yes to it.", "ask_owner": ask_owner}).to_string();
+        let refused = OrgFailure::read(403, &body);
+        assert_eq!((format_api_error(403, &body), refused.sentence()), (sentence.to_owned(), sentence.to_owned()));
+        assert!(refused.refuses_agents(), "{code}");
+    }
+    let role = r#"{"error": "forbidden"}"#;
+    assert_eq!(format_api_error(403, role), "Your role in the organization does not allow this.");
+    assert!(!OrgFailure::read(403, role).refuses_agents() && !OrgFailure::SignedOut.refuses_agents());
 }
 
 #[test]

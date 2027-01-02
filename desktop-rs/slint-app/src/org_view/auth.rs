@@ -1,7 +1,7 @@
 //! Organization connection health, auth/bootstrap/invite/device/runner, OIDC, and SCIM callbacks.
 
 use crate::control::bindings::*;
-use clarp_core::org_client::{self, OrgAuthSession, OrgHealth, OrgJoinLink, OrgOidcConfig};
+use clarp_core::org_client::{self, Act, OrgAuthSession, OrgHealth, OrgJoinLink, OrgOidcConfig, console::is_above};
 use clarp_core::people::CALL_TEXT;
 use clarp_net::org::OrgHttpClient;
 use slint::{ComponentHandle, SharedString};
@@ -9,8 +9,8 @@ use slint::{ComponentHandle, SharedString};
 use crate::{AppWindow, OrgBridge, OrgScimUserItem, model_sync};
 
 use super::{
-    STATE, apply_profile_to_bridge, current_client, format_role_map, is_connection_tab, know_connections,
-    load_tab, parse_role_map, set_busy, set_error, set_status, show_connection, split_csv, use_typed_address,
+    STATE, apply_profile_to_bridge, client_at_their_word, client_to, current_client, format_role_map, is_connection_tab,
+    know_connections, load_tab, parse_role_map, set_busy, set_error, set_status, show_connection, split_csv, use_typed_address,
 };
 use super::rooms::stop_room_stream;
 use super::{console, credentials, live, renewal, workspace};
@@ -160,12 +160,13 @@ fn end_session(window: &AppWindow, known: bool) {
 }
 
 /// The organization at the typed address, if a setup key or a sign-in may be
-/// sent there.
+/// sent there. Nobody is signed in with that yet, so no account goes along.
 fn at_typed_address(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttpClient, org_client::OrgConnection)> {
     use_typed_address(window);
-    let found = current_client()?;
-    if org_client::keeps_secrets(&found.2.effective_base_url()) {
-        return Some(found);
+    let (runtime, _, org) = current_client()?;
+    let address = org.effective_base_url();
+    if org_client::keeps_secrets(&address) {
+        return Some((runtime, OrgHttpClient::new(address, ""), org));
     }
     set_error(window, needs_encryption());
     None
@@ -227,7 +228,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_revoke_device(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, org)) = current_client() else {
+        let Some((runtime, client, org)) = client_to(Act::Decide) else {
             return;
         };
         if org.device_id.is_empty() {
@@ -260,7 +261,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     });
 
     bridge.bind_sign_out(|| {
-        let Some(window) = crate::window() else { return };
+        let (Some(window), Some(_)) = (crate::window(), client_to(Act::Decide)) else { return };
         end_session(&window, false);
         set_status(&window, {
             // i18n: Organization, after signing out
@@ -337,7 +338,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let client = OrgHttpClient::new(target.clone(), "");
         let agreed = b.get_join_agreement().then_some(CALL_TEXT);
         // Nobody agrees in the person's place.
-        if agreed.is_some() && !(crate::control::by_a_person() && crate::call_view::can_be_read(&app, &window)) {
+        if agreed.is_some() && !(crate::control::by_a_reader() && crate::call_view::can_be_read(&app, &window)) {
             return;
         }
         b.set_error_message(SharedString::new());
@@ -368,7 +369,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_submit_device_approve(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_at_their_word() else {
             return;
         };
         let code = window.global::<OrgBridge>().get_device_user_code().to_string();
@@ -458,7 +459,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_submit_create_runner(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_at_their_word() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -539,7 +540,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_save_oidc(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_at_their_word() else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -578,7 +579,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_generate_scim_token(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_at_their_word() else {
             return;
         };
         set_busy(&window, true);
@@ -656,14 +657,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_create_scim_user(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
-            return;
-        };
         let b = window.global::<OrgBridge>();
+        let role = b.get_scim_new_role().to_string();
+        let client = if is_above(&role, "member") { client_at_their_word() } else { client_to(Act::Decide) };
+        let Some((runtime, client, _)) = client else { return };
         let scim_tok = b.get_scim_token().to_string();
         let email = b.get_scim_new_email().to_string();
         let name = b.get_scim_new_name().to_string();
-        let role = b.get_scim_new_role().to_string();
         if scim_tok.trim().is_empty() || email.trim().is_empty() {
             set_error(&window, {
                 // i18n: Organization, adding a user to directory sync
@@ -710,7 +710,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_toggle_scim_user(|user_id, active| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_to(Act::Decide) else {
             return;
         };
         let scim_tok = window.global::<OrgBridge>().get_scim_token().to_string();

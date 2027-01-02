@@ -11,6 +11,13 @@ pub const ROLES: [&str; 5] = [
     "org_owner",
 ];
 
+/// Whether somebody may do more in the organization as `role` than as `other`.
+/// What one may do that nobody here knows could be anything.
+pub fn is_above(role: &str, other: &str) -> bool {
+    let rank = |role: &str| ["external_guest", "member", "group_admin", "org_admin", "org_owner"].iter().position(|known| *known == role);
+    rank(role).is_none_or(|its| Some(its) > rank(other))
+}
+
 pub struct Invite {
     pub email: String,
     pub name: String,
@@ -100,6 +107,16 @@ impl Change {
             Self::Active(active) => Some(json!({"active":active})),
             Self::Role(role) if ROLES.contains(&role.as_str()) => Some(json!({"role":role})),
             _ => None,
+        }
+    }
+
+    /// Whether `member` may do more in the organization after it. Somebody who
+    /// had left comes in again like somebody new.
+    pub fn gives_rights(&self, member: &Member) -> bool {
+        let now = &member.person.role;
+        match self {
+            Self::Role(role) => is_above(role, now),
+            Self::Active(active) => *active && !member.active && is_above(now, "member"),
         }
     }
 }

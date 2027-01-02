@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use clarp_core::org_client::{Goodbye, OrgConnection, OrgRefreshResult};
+use clarp_core::org_client::{Goodbye, OrgConnection, OrgRefreshResult, Turn};
 use clarp_net::credentials::Backend;
 use clarp_net::org_goodbyes::say_goodbye;
 use common::{Org, Reply, Request};
@@ -161,6 +161,27 @@ async fn what_another_copy_of_the_app_has_used_is_not_shown_again() {
     org.seen.lock().unwrap().clear();
     ends(say_goodbye(&goodbye, Some(tokens), Some(&store.backend), REST)).await;
     assert_eq!(asked(&org), [with(SIGN_OUT, "Bearer access-1")], "the other one has told it");
+}
+
+/// The organization hears that it was an agent, each time it is told. That
+/// the app renews what this takes is nobody's act.
+#[tokio::test]
+async fn an_agent_that_signed_the_person_out_is_named() {
+    let org = Org::start(|request, _| match (request.line.as_str(), request.headers.get("authorization").map(String::as_str)) {
+        (RENEW, _) => Reply::json(json!({"access_token": "access-2", "refresh_token": "refresh-2"})),
+        (_, Some("Bearer access-2")) => Reply::json(json!({"ok": true})),
+        _ => refusal(401, "unauthorized"),
+    })
+    .await;
+    let (goodbye, tokens) = goodbye(&org, 0);
+    let agents = Goodbye { by: Some(("agent-alice".into(), Turn::Owner)), ..goodbye.clone() };
+    ends(say_goodbye(&agents, Some(tokens.clone()), None, REST)).await;
+    let only_then = |said: &str| vec![Some(said.to_owned()), None, Some(said.to_owned())];
+    assert_eq!((org.header("pod-by-agent"), org.header("pod-turn")), (only_then("agent-alice"), only_then("owner")));
+
+    org.seen.lock().unwrap().clear();
+    ends(say_goodbye(&goodbye, Some(tokens), None, REST)).await;
+    assert_eq!(org.header("pod-by-agent"), [None, None, None], "and nobody where the person did it");
 }
 
 #[tokio::test]

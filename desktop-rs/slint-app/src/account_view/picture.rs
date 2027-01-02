@@ -4,12 +4,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use clarp_core::media::{self, NoPicture};
-use clarp_core::org_client::{OrgFailure, OrgKey};
+use clarp_core::org_client::{Act, OrgFailure, OrgKey};
 use slint::ComponentHandle;
 
 use super::{PAGE, fill, is_open, turn};
 use crate::platform::clipboard::{self, Contents, Request};
-use crate::{AccountBridge, App, AppWindow, people_view, view};
+use crate::{AccountBridge, App, AppWindow, control, people_view, view};
 
 /// A larger file is no photo, and is not read to find out.
 const MOST: u64 = 256 << 20;
@@ -20,16 +20,26 @@ pub(crate) fn whose(app: &App) -> Option<OrgKey> {
     PAGE.with_borrow(|page| page.key.clone().filter(|_| is_open(app)))
 }
 
+/// The same, where whoever acts now may change it for the person.
+fn may_change() -> Option<OrgKey> {
+    let app = crate::app()?;
+    whose(&app).filter(|key| control::may(&app, key, Act::Decide))
+}
+
+/// Somebody at this window picks the file, whoever asked for that.
 pub(super) fn choose() {
-    let Some(key) = crate::app().and_then(|app| whose(&app)) else { return };
+    let Some(key) = may_change() else { return };
     view::choose_picture(move |path| take(&key, move || read(&path)));
 }
 
 pub(crate) fn paste() {
-    let Some(key) = crate::app().and_then(|app| whose(&app)) else { return };
-    clipboard::read(Request::Image, move |contents| match contents {
-        Contents::Image(bytes) => pasted(&key, bytes),
-        Contents::Text(_) | Contents::Empty => refused(&key, NoPicture::Unreadable),
+    let Some(key) = may_change() else { return };
+    let by = control::acting();
+    clipboard::read(Request::Image, move |contents| {
+        control::acting_for(by, || match contents {
+            Contents::Image(bytes) => pasted(&key, bytes),
+            Contents::Text(_) | Contents::Empty => refused(&key, NoPicture::Unreadable),
+        });
     });
 }
 
@@ -83,7 +93,7 @@ fn take(key: &OrgKey, bytes: impl FnOnce() -> Result<Vec<u8>, NoPicture> + Send 
     if !stays || !crate::window().is_some_and(|window| is_wanted(&window)) {
         return;
     }
-    let key = key.clone();
+    let (key, by) = (key.clone(), control::acting());
     turn(|page| {
         page.preparing = true;
         page.everywhere = false;
@@ -93,7 +103,7 @@ fn take(key: &OrgKey, bytes: impl FnOnce() -> Result<Vec<u8>, NoPicture> + Send 
         let made = bytes().and_then(|bytes| media::profile_picture(&bytes));
         let _ = slint::invoke_from_event_loop(move || match made {
             Err(why) => refused(&key, why),
-            Ok((kind, picture)) => crate::with_window(|app, window| send(app, window, &key, kind, picture)),
+            Ok((kind, picture)) => control::acting_for(by, || crate::with_window(|app, window| send(app, window, &key, kind, picture))),
         });
     });
 }

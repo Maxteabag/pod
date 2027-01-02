@@ -14,7 +14,7 @@ use clarp_core::org_client::{
     OrgRegisterMcpServer, OrgRoomMessage, OrgRoomStreamEvent, OrgRoomSummary,
     OrgRunnerCreated, OrgRunnerEnrolled, OrgScimToken, OrgScimUser,
     OrgSendRoomMessage, OrgSharedAgent, OrgSkill, OrgTransferAgent, OrgUserProfile, PolicyDraft,
-    StoredPolicy, Turn,
+    StoredPolicy,
 };
 use clarp_core::sse::SseParser;
 use reqwest::Method;
@@ -27,6 +27,7 @@ pub use crate::org_access::{OrgAccess, Renew, Renewed};
 use crate::org_access::Renewal;
 pub use crate::org_events::OrgEventSignal;
 pub use crate::org_line::Watch;
+use crate::org_speaker::{Speaker, UNSENT};
 
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
@@ -45,8 +46,7 @@ pub struct OrgHttpClient {
     editor_etag: Option<String>,
     pub(crate) renewal: Option<Renewal>,
     pub(crate) watch: Watch,
-    /// The agent of the person's that this is for, and whose words led to it.
-    pub(crate) by_agent: Option<(String, Turn)>,
+    pub(crate) speaker: Speaker,
 }
 
 /// Why a policy was not saved.
@@ -87,7 +87,7 @@ impl OrgHttpClient {
             editor_etag: None,
             renewal: None,
             watch: Watch::default(),
-            by_agent: None,
+            speaker: Speaker::default(),
         }
     }
 
@@ -109,11 +109,8 @@ impl OrgHttpClient {
         self
     }
 
-    pub(crate) async fn send_raw(&self, mut req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
-        if let Some((agent, turn)) = self.by_agent.as_ref().filter(|_| req.method != "GET") {
-            req.headers.push(("Pod-By-Agent".to_owned(), agent.clone()));
-            req.headers.push(("Pod-Turn".to_owned(), turn.word().to_owned()));
-        }
+    pub(crate) async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
+        let Some(req) = self.speaker.sends(req) else { return Ok((403, None, UNSENT.to_owned())) };
         self.with_access(req, |req| self.send_once(req), |(status, ..)| *status == 401).await
     }
 

@@ -239,6 +239,31 @@ async fn directory_denial_and_invalid_responses_are_not_legacy_results() {
     server.await.unwrap();
 }
 
+/// The member themselves has lost nothing then, and is told why.
+#[tokio::test]
+async fn an_agent_that_is_turned_away_is_no_lost_right() {
+    let no = |code: &str, ask_owner: bool| json!({"error": code, "message": "its owner has to ask for this", "ask_owner": ask_owner});
+    let (patch, role) = ("PATCH /v1/users/u", json!({"role":"org_admin"}));
+    let (client, server) = fixture(vec![
+        (patch, role.clone(), 403, no("agents_may_not", true)),
+        (patch, role.clone(), 403, no("agents_may_not", false)),
+        (patch, role.clone(), 403, no("host_may_not", false)),
+        (patch, role, 403, json!({"error":"forbidden"})),
+    ])
+    .await;
+    let agents = |why: &str| Failure::Agents(why.to_owned());
+    for failure in [
+        agents("Your agent has to ask you first."),
+        agents("You don’t let your agents do this."),
+        agents("The agents on this computer don’t act for you."),
+        Failure::Denied,
+    ] {
+        let change = Change::Role("org_admin".into());
+        assert_eq!(client.change_member("u", change).await.unwrap_err(), failure);
+    }
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn first_cap_preserves_the_directory_revision_and_reports_conflict() {
     let tag = r#""a-5""#;
@@ -729,6 +754,7 @@ async fn compliance_writes_use_the_displayed_revision_and_read_back_without_repl
         ("POST /v1/org/compliance/remediate",json!({"setting_key":"policy"}),412,json!({})),
         (get,Value::Null,200,latest),
         (get,Value::Null,403,json!({})),
+        ("POST /v1/org/compliance/remediate",json!({"setting_key":"policy"}),403,json!({"error":"agents_may_not","ask_owner":true})),
     ]).await;
     let (p, result) = client.compliance("team", None).await.unwrap();
     assert_eq!(result, ChangeResult::Read);
@@ -748,6 +774,11 @@ async fn compliance_writes_use_the_displayed_revision_and_read_back_without_repl
     assert_eq!(
         client.compliance("team", None).await.unwrap_err(),
         Failure::Denied
+    );
+    let asked = client.compliance("team", p.remediate("policy")).await;
+    assert_eq!(
+        asked.unwrap_err(),
+        Failure::Agents("Your agent has to ask you first.".into())
     );
     server.await.unwrap();
 }

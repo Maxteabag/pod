@@ -2236,6 +2236,8 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("artifact_history")
             if shares.on:
                 features.append("org_artifact_refs")
+            if shares.hears_agents:
+                features.append("client_control_by_agent")
             if "message_search" in features:
                 info["contract"]["features"]["message_search"] = 196
             if "search_positions" in features:
@@ -2915,7 +2917,8 @@ class Handler(BaseHTTPRequestHandler):
     def shared(self, method, path, body):
         """Answers what is about sharing with an organization. Whether it was."""
         with state_lock:
-            answer = shares.route(method, path, body) if shares.on else None
+            by_agent = self.headers.get("X-Pod-Agent-Action") is not None
+            answer = shares.route(method, path, body, by_agent) if shares.on else None
         if answer is None:
             return False
         status, said, changed = answer
@@ -2963,7 +2966,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.new_version(path, body, histories.publish)
         if path.startswith("/orgs/") and shares.on:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-            record({"method": "PATCH", "path": path, "body": body})
+            record({"method": "PATCH", "path": path, "body": body, "agent_action": self.headers.get("X-Pod-Agent-Action")})
             return self.shared("PATCH", path, body) or self.reply(404, {"error": "unknown route"})
         if module_contract != "257" or not path.startswith("/modules/"):
             return self.reply(404, {"error": "unknown route"})
@@ -3982,7 +3985,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if self.in_outage():
             return
-        record({"method": "POST", "path": url.path, "body": body,
+        record({"method": "POST", "path": url.path, "body": body, "agent_action": self.headers.get("X-Pod-Agent-Action"),
                 "authorization": self.headers.get("Authorization", ""), "client": self.headers.get("X-Clarp-Client", "")})
         if url.path == "/pairing/exchange":
             hold_native_reply("connection-pair", url.path)
@@ -4364,7 +4367,7 @@ def do_PUT(self):
     url = urlparse(self.path)
     length = int(self.headers.get("Content-Length", "0"))
     body = json.loads(self.rfile.read(length) or b"{}")
-    record({"method": "PUT", "path": url.path, "body": body})
+    record({"method": "PUT", "path": url.path, "body": body, "agent_action": self.headers.get("X-Pod-Agent-Action")})
     if not self.authorized():
         return self.reply(401, {"error": "unauthorized"})
     if url.path == "/proactive-settings" and proactive["on"]:

@@ -253,6 +253,10 @@ pub(super) fn wire(w: &AppWindow) {
     });
     c.bind_confirm(|confirmed| {
         let Some(w) = crate::window() else { return };
+        // The question stays for the member where an agent may not say yes.
+        if confirmed && !DATA.with_borrow(|d| d.pending.as_ref().is_none_or(Operation::may)) {
+            return;
+        }
         let op = DATA.with_borrow_mut(|d| d.pending.take());
         w.global::<OrgConsole>().set_question("".into());
         w.global::<OrgConsole>().set_confirm_label("".into());

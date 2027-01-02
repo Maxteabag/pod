@@ -4,7 +4,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use clarp_core::json::Object;
 use clarp_core::org_client::{ArtifactRole, Audience, OrgFailure, OrgKey, Sharing, SharingChange, parse_sharing, sharing_after_conflict};
@@ -73,6 +73,12 @@ pub trait SharingSource: Send + Sync {
 
     /// Lets nobody else read it, whoever else changed that meanwhile.
     fn stop(&self) -> Soon<'_, Ended>;
+
+    /// The same, where whoever decides it is told whether an agent asks. None
+    /// where the way to them says so already.
+    fn asked_by(&self, _agent: bool) -> Option<Arc<dyn SharingSource>> {
+        None
+    }
 }
 
 /// Why it was not done. Nobody who may not manage it is told that it is over:
@@ -266,5 +272,10 @@ impl SharingSource for OwnSharing {
                 Err(failure) => Err(own_problem(failure)),
             }
         })
+    }
+
+    fn asked_by(&self, agent: bool) -> Option<Arc<dyn SharingSource>> {
+        let (host, there) = (self.host.for_agent(agent), self.there.clone());
+        Some(Arc::new(Self { host, id: self.id.clone(), org: self.org.clone(), there }))
     }
 }

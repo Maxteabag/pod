@@ -40,7 +40,12 @@ async fn kept(goodbye: &Goodbye, store: &Backend) -> Option<OrgRefreshResult> {
 
 async fn say_once(goodbye: &Goodbye, tokens: &mut OrgRefreshResult, store: Option<&Backend>) -> Answer<()> {
     let client = |access: &str| OrgHttpClient::new(goodbye.org.origin.as_str(), access);
-    let answer = client(&tokens.access_token).sign_out_device(&goodbye.device, false).await;
+    // To renew what this takes is the app's own doing, whoever signed out.
+    let whose = |client: OrgHttpClient| match &goodbye.by {
+        Some((agent, turn)) => client.signed(agent, *turn),
+        None => client,
+    };
+    let answer = whose(client(&tokens.access_token)).sign_out_device(&goodbye.device, false).await;
     if answer != Err(OrgFailure::SignedOut) {
         return answer;
     }
@@ -62,7 +67,7 @@ async fn say_once(goodbye: &Goodbye, tokens: &mut OrgRefreshResult, store: Optio
             {
                 eprintln!("Organization: the end of a sign-in could not be stored: {error}");
             }
-            client(&tokens.access_token).sign_out_device(&goodbye.device, false).await
+            whose(client(&tokens.access_token)).sign_out_device(&goodbye.device, false).await
         }
         Err(OrgAccess::Failed(_)) => Err(OrgFailure::Unreachable),
         Err(OrgAccess::Expired | OrgAccess::Ended | OrgAccess::Removed) => answer,

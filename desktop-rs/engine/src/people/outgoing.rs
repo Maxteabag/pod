@@ -138,8 +138,8 @@ impl People {
             files,
             client_id: uuid::Uuid::new_v4().to_string(),
             at_ms: now_ms(),
-            written_by: self.acting.as_ref().and_then(|remote| remote.agent.clone()),
-            turn: self.acting.as_ref().map(|remote| remote.turn).unwrap_or_default(),
+            written_by: self.acting.as_ref().and_then(Remote::agent).map(str::to_owned),
+            turn: self.acting.as_ref().map(Remote::turn).unwrap_or_default(),
             ..Outgoing::default()
         }
     }
@@ -205,7 +205,7 @@ impl People {
     /// A message goes as from whoever wrote it. It may have waited, and
     /// somebody else does something by now.
     fn step(&mut self, at: usize, user: UserId, message: Outgoing) {
-        let writer = message.written_by.clone().map(|agent| Remote { agent: Some(agent), turn: message.turn });
+        let writer = message.written_by.clone().map(|agent| Remote::Agent(agent, message.turn));
         let before = self.acts_for(writer);
         self.next_step(at, user, message);
         self.acts_for(before);

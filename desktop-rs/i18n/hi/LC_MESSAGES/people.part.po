@@ -91,6 +91,12 @@ msgstr ""
 msgid "Allow this computer on another of your devices."
 msgstr "अपने किसी दूसरे डिवाइस पर इस कंप्यूटर को अनुमति दें।"
 
+#. sharing one's own artifact from a computer that an agent connected to the one that keeps it, and nobody has said yet whose it is
+msgid ""
+"An agent connected this computer. Confirm on a device you already use that it’s yours, then try again."
+msgstr ""
+"इस कंप्यूटर को एक एजेंट ने जोड़ा है। जिस डिवाइस का आप पहले से इस्तेमाल करते हैं, उस पर पुष्टि करें कि यह आपका है, फिर दोबारा कोशिश करें।"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the call of whoever is calling you.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague calls, and you take it (verb)
 msgid "Answer call"
@@ -141,10 +147,6 @@ msgstr "फिर कॉल करें"
 #. call with a colleague: it is over
 msgid "Call ended"
 msgstr "कॉल समाप्त हुआ"
-
-#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent rings somebody of the organization for you (verb phrase)
-msgid "Call people for you"
-msgstr "आपकी ओर से लोगों को कॉल करना"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with sound.
 #. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with sound.
@@ -225,6 +227,10 @@ msgstr "{} ने भी बदला"
 #. sign on a shared artifact: you changed the same words on this computer and on another device; you have to choose
 msgid "Changed elsewhere too"
 msgstr "कहीं और भी बदला गया"
+
+#. Organization, beside the button “Connect my computer”: an agent began to connect you, and the last step is yours
+msgid "Choose Connect my computer to go on."
+msgstr "आगे बढ़ने के लिए मेरा कंप्यूटर जोड़ें चुनें।"
 
 #. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
 msgid "Choose a JPEG, PNG or WebP picture."
@@ -517,6 +523,10 @@ msgstr "लोगों को खोजा जा रहा है…"
 msgid "Lost or stolen"
 msgstr "खोया या चोरी हुआ"
 
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent rings somebody of the organization for you, or answers when somebody rings (verb phrase)
+msgid "Make and take calls for you"
+msgstr "आपकी ओर से कॉल करना और उठाना"
+
 #. your change was saved together with an agent's; {} is the agent and whose it is, as “Milo (Ada’s agent)”
 msgid "Merged with changes by {}"
 msgstr "{} के किए बदलावों के साथ मिलाया गया"
@@ -783,6 +793,12 @@ msgstr "जिस व्यक्ति से यह चैट है, उस�
 msgid "Organizations"
 msgstr "संगठन"
 
+#. Organization, under the choice "Share things for you"; "them" are the things. Both of you: you and the person in the chat
+msgid ""
+"Others in the organization can then open them. From a chat they get a copy, and the chat says so to both of you."
+msgstr ""
+"तब संगठन के दूसरे लोग उन्हें खोल सकते हैं। चैट से उन्हें एक कॉपी मिलती है, और चैट में आप दोनों को यह दिखता है।"
+
 #. Updates page, question in the row before an artifact is deleted that other people can read too
 msgid "Others keep it. Delete it only here?"
 msgstr "दूसरों के पास यह बना रहेगा। केवल यहाँ से मिटाएँ?"
@@ -800,10 +816,6 @@ msgstr "दूसरे लोग भी यही पढ़ते हैं"
 #. others and you changed an artifact at the same time, and you let yours stand: they read it now
 msgid "Others read your version now"
 msgstr "अब दूसरे लोग आपका वर्शन पढ़ते हैं"
-
-#. Organization, under the choice "Share from your chats". Both of you: you and the person in the chat
-msgid "Others then get a copy, and the chat says so to both of you."
-msgstr "तब दूसरों को एक कॉपी मिलती है, और चैट में आप दोनों को यह दिखता है।"
 
 #. sharing an artifact, beside somebody who could be added and who owns the organization, not the artifact; {} is the organization's name
 msgid "Owner of {}"
@@ -951,9 +963,9 @@ msgstr "कॉपी शेयर करें…"
 msgid "Share artifact"
 msgstr "आर्टिफ़ैक्ट शेयर करें"
 
-#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent gives a copy of something from a chat with a person to others (verb phrase)
-msgid "Share from your chats"
-msgstr "आपकी चैट से शेयर करना"
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent lets others open something of yours (verb phrase)
+msgid "Share things for you"
+msgstr "आपकी ओर से चीज़ें शेयर करना"
 
 #. title of the sheet where you share an artifact; {} is the artifact's title
 msgid "Share “{}”"
@@ -1199,9 +1211,11 @@ msgstr "इसका नया वर्शन मौजूद है, इसल
 msgid "There is no transcript: it could not be written"
 msgstr "कोई लिखित रूप नहीं है: इसे तैयार नहीं किया जा सका"
 
-#. Organization, under the choice "Let agents into your chats"; "they" are your agents
-msgid "They can also answer an agent that asks, and take one out."
-msgstr "वे पूछने वाले एजेंट को जवाब भी दे सकते हैं और किसी एजेंट को हटा भी सकते हैं।"
+#. Organization, under the choice "Let agents into your chats"; "they" are your agents, "one" is another agent
+msgid ""
+"They can also turn an agent away or take one out. Before they say yes to one that asks, they ask you."
+msgstr ""
+"वे किसी एजेंट को मना भी कर सकते हैं या हटा भी सकते हैं। पूछने वाले एजेंट को हाँ कहने से पहले वे आपसे पूछते हैं।"
 
 #. Organization, under the switch "Let its agents act for you"; "above" are the choices under "What your agents may do"
 msgid "They may then do what you allow above."
@@ -1220,9 +1234,9 @@ msgstr ""
 
 #. Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's. The second sentence: whatever the answer is
 msgid ""
-"They then see its screen and can press what you can. Before they change these settings, they ask you."
+"They then see its screen and can press what you can. For some of it, such as these settings and new devices, they always ask you first."
 msgstr ""
-"तब वे ऐप की स्क्रीन देखते हैं और वह सब दबा सकते हैं जो आप दबा सकते हैं। ये सेटिंग बदलने से पहले वे आपसे पूछते हैं।"
+"तब वे ऐप की स्क्रीन देखते हैं और वह सब दबा सकते हैं जो आप दबा सकते हैं। इनमें से कुछ चीज़ों के लिए, जैसे ये सेटिंग और नए डिवाइस, वे हमेशा पहले आपसे पूछते हैं।"
 
 #. who can read an artifact that was sent in a chat of two people
 #. sharing an artifact that was sent in a chat of two people
@@ -1243,9 +1257,11 @@ msgstr ""
 msgid "This computer couldn’t save this. Free up some space and try again."
 msgstr "यह कंप्यूटर इसे सेव नहीं कर सका। थोड़ी जगह खाली करें और फिर कोशिश करें।"
 
-#. Organization, under the choice "Call people for you"
-msgid "This computer is in the call from the start, as if you had begun it."
-msgstr "यह कंप्यूटर शुरू से ही कॉल में होता है, मानो आपने ही उसे शुरू किया हो।"
+#. Organization, under the choice "Make and take calls for you"
+msgid ""
+"This computer is in the call from the start, as if you had begun or answered it yourself."
+msgstr ""
+"यह कंप्यूटर शुरू से ही कॉल में होता है, मानो आपने ही उसे शुरू किया या उठाया हो।"
 
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
@@ -1352,6 +1368,10 @@ msgstr "यह वर्शन अब नहीं रखा गया है।
 #. an earlier version of an artifact can't be shown: nobody has it any more
 msgid "This version isn’t there any more."
 msgstr "यह वर्शन अब मौजूद नहीं है।"
+
+#. an agent was to share something of yours, and you are asked about it in the chat with that agent first
+msgid "This waits for your answer in your agent’s chat."
+msgstr "यह आपके एजेंट की चैट में आपके जवाब का इंतज़ार कर रहा है।"
 
 #. a change to an artifact was not saved, because somebody else changed it first
 msgid "This was changed in the meantime."
@@ -1648,6 +1668,10 @@ msgstr ""
 #. list of an artifact's versions, under the name of an agent of yours that made it
 msgid "Your agent"
 msgstr "आपका एजेंट"
+
+#. an agent was to do something for you in an organization, which it may do once you have said yes to it
+msgid "Your agent has to ask you first."
+msgstr "आपके एजेंट को पहले आपसे पूछना होगा।"
 
 #. call with a colleague, under a question that was answered: the organization could not be reached
 msgid "Your answer did not arrive. Try again."

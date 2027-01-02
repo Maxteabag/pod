@@ -203,6 +203,38 @@ async fn what_an_agent_does_says_so() {
     }
 }
 
+/// It would take what such a one does for the person's own.
+#[tokio::test]
+async fn an_agent_that_the_organization_cannot_be_told_of_only_reads() {
+    let org = Org::start(|_| Reply(200, "application/json", b"{}".to_vec())).await;
+    let untold = org.client().only_reading();
+    let note = examples().join("release-notes.txt");
+    let refused = [
+        untold.let_host_act("hst_alice", false).await,
+        untold.upload_my_picture("image/png", vec![1], progress().0).await.map(drop),
+        untold.upload_direct_file(&room(), "text/plain", &note, progress().0).await.map(drop),
+        // It is not let off by being given its name again and then not.
+        untold.signed("agent-alice", Turn::Owner).only_reading().let_host_act("hst_alice", true).await,
+    ];
+    assert!(refused.iter().all(|done| done.as_ref().is_err_and(|why| why.is("agents_may_not"))), "{refused:?}");
+    assert_eq!(untold.stop_room("room_alice_bob").await.unwrap_err(), "You don’t let your agents do this.");
+    assert!(org.asked().is_empty());
+    untold.acting_hosts().await.unwrap();
+    assert_eq!(org.asked().len(), 1, "what the person reads, it reads too");
+}
+
+/// A file says it as everything else does.
+#[tokio::test]
+async fn a_file_says_which_agent_sends_it() {
+    let org = Org::start(|_| Reply(201, "application/json", br#"{"media_id": "med_note"}"#.to_vec())).await;
+    let agent = org.client().signed("agent-alice", Turn::Other);
+    let _ = agent.upload_my_picture("image/png", vec![1], progress().0).await;
+    agent.upload_direct_file(&room(), "text/plain", &examples().join("release-notes.txt"), progress().0).await.unwrap();
+    let said: Vec<_> = org.asked().into_iter().map(|asked| (asked.method, asked.agent)).collect();
+    let by = ["agent-alice", "other"].map(str::to_owned);
+    assert_eq!(said, [("PUT".to_owned(), by.clone()), ("POST".to_owned(), by)]);
+}
+
 #[tokio::test]
 async fn a_picture_goes_as_it_is_with_its_type_and_its_length() {
     let org = org(&["me-avatar-put", "me-avatar-delete"]).await;

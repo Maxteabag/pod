@@ -32,7 +32,7 @@ fn computer(name: &str, orgs: &[(&Host, &str)]) -> (Host, Driver) {
     let host = Host::start(name);
     let row = |(org, name): &(&Host, &str)| json!({"org_id": name.replace('-', "_"), "name": name, "url": org.base, "user_id": "usr_alice", "host_id": "hst_alice", "agents": []});
     host.control("/__control/orgs", json!({"rows": orgs.iter().map(row).collect::<Vec<_>>()}));
-    host.control(SHARES, json!({"on": true}));
+    host.control(SHARES, json!({"on": true, "hears_agents": true}));
     host.control("/__control/artifact-history", json!({"on": true}));
     let made = |id: &str, kind: &str, more: Value| {
         let mut row = json!({"artifact_id": id, "type": kind, "title": "Plan", "session": "rachel", "agent_id": "a1", "created_at": 1000, "updated_at": 1000, "status": "ready"});
@@ -115,6 +115,29 @@ fn ones_own_artifact_is_shared_changed_and_closed_again() {
     later.readers.write(to(Audience::Everyone, &[], 0));
     assert!(!later.open().busy, "whoever shares it again opens it again");
     assert!(org.log().iter().all(|line| !line["path"].as_str().unwrap_or_default().starts_with("/v1/artifacts")), "its computer does all of it");
+}
+
+/// It is filled in like any other sheet. Its computer asks the person before
+/// it does anything, and they can press the same button themselves.
+#[test]
+fn what_an_agent_presses_waits_for_the_person() {
+    let org = org("own-sharing-agent-org", &[]);
+    let alpha = place(&org, "org-alpha");
+    let (host, d) = computer("own-sharing-agent", &[(&org, "org-alpha")]);
+    let waits = || Outcome::Failed(SharingProblem::Said("This waits for your answer in your agent’s chat.".to_owned()));
+    let mut sheet = opened(&d, &[alpha]);
+    sheet.readers.asked_by(true);
+    assert_eq!(sheet.writes(to(Audience::Everyone, &[], 0)), waits());
+    assert!(there(&org).is_empty() && !sheet.open().busy && sheet.open().places.len() == 1, "nobody reads it, and the sheet is as it was");
+
+    sheet.readers.asked_by(false);
+    assert!(matches!(sheet.writes(to(Audience::Everyone, &[], 0)), Outcome::Shared(_)));
+    sheet.readers.asked_by(true);
+    sheet.readers.stop();
+    assert_eq!((sheet.told(), sheet.number()), (waits(), Some(1)));
+    assert_eq!(there(&org)[0].2, "org", "everybody reads it as before");
+    let marks = |path: &str| host.requests("POST", path).iter().map(|request| request["agent_action"].clone()).collect::<Vec<_>>();
+    assert_eq!((marks("/artifacts/plan/share-to-org"), marks("/artifacts/plan/org-sync")), (vec![json!("1"), json!(null)], vec![json!("1")]));
 }
 
 #[test]

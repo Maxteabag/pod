@@ -340,6 +340,39 @@ async fn its_computer_ends_it_or_says_that_it_will() {
     assert!(matches!(stopped(|| refused(409, "shared_again")).await, Err(SharingProblem::Said(why)) if !why.contains("pod-admin")));
 }
 
+/// The person is asked before an agent of theirs opens something of their own
+/// to others, or closes it. Until then it is as it was, and nothing says that
+/// it was done.
+#[tokio::test]
+async fn a_computer_hears_that_an_agent_asks() {
+    let card = || Reply::json(json!({"ok": true, "asked": {"org_id": "org_alpha", "org_artifact_id": "art_podcast", "changed": false}, "note": "pod-admin says so"}));
+    let host = Org::start(move |request, _| if asks(request, "GET") { example("sharing") } else { card() }).await;
+    let round = |there: &str| OwnSharing::new(own_host(&host.base).hearing_agents(true), "round", &OrgKey::new("org_alpha", "https://org.example.test"), there);
+    let waits = || SharingProblem::Said("This waits for your answer in your agent’s chat.".to_owned());
+    let agents = round("art_podcast").asked_by(true).expect("its computer can be told");
+    assert_eq!(agents.read().await.unwrap().map(|now| now.revision), Some(1), "to look is no act");
+    assert_eq!(agents.write(&wish(1)).await, Err(waits()));
+    assert_eq!(agents.stop().await, Err(waits()));
+    assert_eq!(round("").asked_by(true).unwrap().write(&wish(0)).await, Err(waits()), "nor is it shared for the first time");
+    let (marked, unmarked) = (|| Some("1".to_owned()), None::<String>);
+    assert_eq!(host.header("x-pod-agent-action"), [unmarked.clone(), marked(), marked(), marked()]);
+    // The same sheet, and the person presses the button.
+    let theirs = agents.asked_by(false).unwrap();
+    assert_eq!(theirs.write(&wish(1)).await, Err(waits()), "a computer that asks all the same has not done it");
+    assert_eq!(host.header("x-pod-agent-action").last(), Some(&unmarked));
+}
+
+/// A computer from before would take an agent for the person.
+#[tokio::test]
+async fn a_computer_that_hears_of_no_agents_is_asked_for_nothing_by_one() {
+    let host = Org::start(|_, _| example("sharing")).await;
+    let agents = own(&host, "art_podcast").asked_by(true).unwrap();
+    assert!(agents.read().await.is_ok());
+    let theirs = SharingProblem::Said("Only the owner of this computer can do this.".to_owned());
+    assert_eq!((agents.write(&wish(1)).await, agents.stop().await), (Err(theirs.clone()), Err(theirs)));
+    assert_eq!(lines(&host), ["GET /orgs/org_alpha/artifacts/art_podcast/sharing"]);
+}
+
 /// What a computer says about itself is for a terminal. The person reads it
 /// in the same words as from an organization, without names of commands.
 #[tokio::test]
@@ -355,7 +388,7 @@ async fn a_computer_says_why_not() {
     assert!(matches!(after(conflict).await, SharingProblem::Outrun(now) if now.revision == 2));
     assert_eq!(after(|| refused(502, "org_unreachable")).await, SharingProblem::Unreachable);
     assert_eq!(after(|| refused(409, "org_server_outdated")).await, SharingProblem::Outdated);
-    for code in ["already_shared", "not_shareable", "file_gone", "file_of_another", "content_too_long", "media_too_large", "org_not_joined", "org_sign_in_refused", "owner_only"] {
+    for code in ["already_shared", "not_shareable", "file_gone", "file_of_another", "content_too_long", "media_too_large", "org_not_joined", "org_sign_in_refused", "owner_only", "device_unconfirmed"] {
         let host = Org::start(move |_, _| refused(409, code)).await;
         let why = own(&host, "").write(&wish(0)).await.unwrap_err();
         assert!(matches!(&why, SharingProblem::Said(why) if !why.contains("pod-admin") && !why.contains("org_alpha")), "{code}: {why:?}");

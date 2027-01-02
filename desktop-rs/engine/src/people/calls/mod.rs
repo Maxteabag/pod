@@ -148,6 +148,8 @@ pub struct LiveCall {
     user: UserId,
     /// Who had this app call, where it was not the person themselves.
     by: Option<Remote>,
+    /// The same for the last answer about writing it down.
+    answered_by: Option<Remote>,
     /// Tells its answers from those of a call before it.
     number: u64,
     call: Option<Call>,
@@ -199,7 +201,7 @@ impl LiveCall {
     pub fn asked_by(&self) -> Option<&str> {
         match &self.call {
             Some(call) => call.asked_by(),
-            None => self.by.as_ref()?.agent.as_deref(),
+            None => self.by.as_ref()?.agent(),
         }
     }
 
@@ -453,12 +455,15 @@ impl People {
     /// Before the app closes: the other person does not wait for somebody who
     /// is gone. It takes a second at most.
     pub fn leave_calls(&mut self) {
+        // Whoever closes the app: that nobody is there any more, it says itself.
+        let by = self.acts_for(None);
         self.hang_up();
         let begun = Instant::now();
         while self.calls.is_unheard() && begun.elapsed() < Duration::from_secs(1) {
             std::thread::sleep(Duration::from_millis(10));
             self.changes = self.pump();
         }
+        self.acts_for(by);
     }
 
     pub fn mute_call(&mut self, muted: bool) {
@@ -527,6 +532,7 @@ impl People {
             run: org.run,
             user: user.clone(),
             by: self.acting.clone().filter(|_| outgoing),
+            answered_by: None,
             number: self.calls.number,
             call: None,
             media: None,
@@ -558,7 +564,7 @@ impl People {
     fn ask_for_call(&mut self, at: usize, number: u64, nonce: String, tries: u32) {
         let Some(live) = self.calls.live(number) else { return };
         let (run, user, video, by) = (live.run, live.user.clone(), live.video, live.by.clone());
-        let agent = by.as_ref().and_then(|by| by.agent.clone());
+        let agent = by.as_ref().and_then(Remote::agent).map(str::to_owned);
         let leaving = self.calls.is_leaving(run);
         // However often it is asked for, it is for the same one.
         let before = self.acts_for(by);
@@ -636,11 +642,11 @@ impl People {
     fn leave_first(&mut self, at: usize, then: impl FnOnce(&mut Self, usize) + Send + 'static) {
         let (run, me, number) = (self.orgs[at].run, self.orgs[at].me.clone(), self.calls.number);
         let Some(room) = self.calls.given_up.iter().find(|one| one.is_in(run, &one.room)).map(|one| one.room.clone()) else {
-            return self.after(at, SOON, then);
+            return self.again(at, SOON, then);
         };
         let there = room.clone();
         self.ask(at, move |client| async move { client.calls(&there, None, 5).await }, move |people, at, answer| {
-            let Ok(page) = answer else { return people.after(at, AGAIN, then) };
+            let Ok(page) = answer else { return people.again(at, AGAIN, then) };
             // Otherwise another one was begun since, and may be among them.
             if people.calls.number == number || !people.calls.is_in(run) {
                 let given_up = &people.calls.given_up;
@@ -653,7 +659,7 @@ impl People {
                     people.say_goodbye(at, id, Goodbye::Cancel, 0);
                 }
             }
-            people.after(at, SOON, then);
+            people.again(at, SOON, then);
         });
     }
 
@@ -674,7 +680,7 @@ impl People {
             }
             Err(failure) if leaving && failure.is(IN_A_CALL) => people.leave_first(at, move |people, _| people.answer_there(number, tries)),
             Err(failure) if failure.passes() && tries + 1 < TRIES => {
-                people.after(at, AGAIN, move |people, _| people.answer_there(number, tries + 1));
+                people.again(at, AGAIN, move |people, _| people.answer_there(number, tries + 1));
             }
             Err(failure) => people.end_call(number, match &failure {
                 failure if failure.is("answered_elsewhere") => CallOver::Elsewhere,
@@ -741,7 +747,7 @@ impl People {
             }
         }, move |people, at, answer| {
             if answer.as_ref().is_err_and(OrgFailure::passes) && tries < GOODBYES {
-                return people.after(at, AGAIN * (tries + 1).min(5), move |people, at| people.say_goodbye(at, again, how, tries + 1));
+                return people.again(at, AGAIN * (tries + 1).min(5), move |people, at| people.say_goodbye(at, again, how, tries + 1));
             }
             people.calls.leaving.remove(&heard);
             if let Ok(call) = answer {

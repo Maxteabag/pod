@@ -31,6 +31,8 @@ class Shares:
     def __init__(self, histories, file, lock, announce):
         self.histories, self.file, self.lock, self.announce = histories, file, lock, announce
         self.on = False
+        # It can be told that an agent has an app ask (client_control_by_agent).
+        self.hears_agents = False
         # The rows of GET /orgs.
         self.orgs = []
         self.links = {}
@@ -345,10 +347,27 @@ class Shares:
                 "chosen": {name: mine[name] for name in left}, "policy": policy,
                 "decided_by": {name: "owner" if by_owner else "organization" for name, by_owner in left.items()}}
 
-    def route(self, method, path, body):
+    def asks(self, method, parts, body):
+        """What an agent has an app do waits for its owner, who is asked on a card. None for what it only reads."""
+        if method == "GET":
+            return None
+        if parts[2:] == ["settings"]:
+            raise Said(403, "owner_only", "Only the owner changes what their computer does there.")
+        if parts[0] == "artifacts":
+            what = {"artifact_id": parts[1], "org_sync": self.links.get(parts[1])}
+        else:
+            self.org(parts[1])
+            what = {"org_id": parts[1], "org_artifact_id": parts[3], "changed": False}
+        return {"ok": True, "asked": what, "note": "Your user was asked on a card. Do not ask again."}
+
+    def route(self, method, path, body, by_agent=False):
         """(status, answer, what changed here), or None where it is no route of these."""
         parts = path.strip("/").split("/")
+        ours = parts[0] == "artifacts" and parts[2:] in (["share-to-org"], ["org-sync"]) or parts[0] == "orgs" and (parts[2:] == ["settings"] or parts[4:] == ["sharing"])
         try:
+            asked = self.asks(method, parts, body) if by_agent and self.hears_agents and ours else None
+            if asked:
+                return 200, asked, None
             if parts[0] == "artifacts" and len(parts) == 3 and method == "POST" and parts[2] in ("share-to-org", "org-sync"):
                 return 200, (self.share if parts[2] == "share-to-org" else self.sync)(parts[1], body), parts[1]
             if parts[0] == "orgs" and parts[2:3] == ["artifacts"] and parts[4:] == ["sharing"] and method in ("GET", "PUT"):
@@ -360,12 +379,14 @@ class Shares:
         return None
 
     def control(self, ask):
-        """`on` has the Host share. `taken_out` is what it leaves out of what it
-        sends from now on, and `settings` has an organization decide something
+        """`on` has the Host share, and `hears_agents` ask about what an agent
+        has an app do. `taken_out` is what it leaves out of what it sends from
+        now on, and `settings` has an organization decide something
         (its `policy`). With an `id`, `link` changes what is said of that one
         (null: nobody else reads it), and `hears` takes in what the
         organization has of it."""
         self.on = ask.get("on", self.on)
+        self.hears_agents = ask.get("hears_agents", self.hears_agents)
         self.taken_out = ask.get("taken_out", self.taken_out)
         for org_id, chosen in ask.get("settings", {}).items():
             self.settings(org_id)

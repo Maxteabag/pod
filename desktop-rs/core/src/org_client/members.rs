@@ -32,6 +32,9 @@ pub struct OrgAbilities {
     /// A computer stays in when the device on which it was allowed is signed
     /// out, unless that one is lost or stolen.
     pub spares_computers: bool,
+    /// It hears which agent does something in an app, and whose words led to
+    /// that. What nobody says of it, it takes for the person's own.
+    pub hears_agents: bool,
     /// The largest file it takes, where it says so.
     pub media_bytes: Option<u64>,
     /// How many characters somebody can say about themselves, where it says
@@ -56,6 +59,7 @@ impl OrgPeerCard {
             artifact_refs: can("artifact_refs"),
             artifact_copies: can("artifact_copies"),
             spares_computers: can("stolen_devices"),
+            hears_agents: can("acts_by_agent"),
             media_bytes: self.media_bytes,
             bio_chars: self.bio_chars.and_then(|most| usize::try_from(most).ok()),
         }

@@ -49,7 +49,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use clarp_core::org_client::{
-    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgAuditEntry, OrgConnection,
+    self, Act, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgAuditEntry, OrgConnection,
     OrgConnections, OrgKey, OrgRoomMessage, OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgUserProfile,
 };
 use clarp_net::org::OrgHttpClient;
@@ -171,14 +171,40 @@ fn current_client() -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConnect
     know_connections(&app);
     let runtime = app.engine.borrow().runtime();
     let org = STATE.with_borrow(|st| st.orgs.active.clone());
-    Some((runtime, crate::control::signed(renewal::client(&org)), org))
+    Some((runtime, crate::control::signed(&app, &org.key(), renewal::client(&org)), org))
+}
+
+/// The same where whoever acts `may` do what it is for. An agent that may not
+/// gets none, and is told.
+fn client_where(may: impl FnOnce(&App, &OrgKey) -> bool) -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConnection)> {
+    let app = crate::app()?;
+    current_client().filter(|(_, _, org)| may(&app, &org.key()))
+}
+
+/// The same for what the member can leave to their agents.
+fn client_to(act: Act) -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConnection)> {
+    client_where(|app, org| crate::control::may(app, org, act))
+}
+
+/// The same for what waits for the member's own word, whatever they leave to
+/// their agents: another computer, a way in or more rights for somebody, and a
+/// yes to what an agent asks for.
+fn client_at_their_word() -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConnection)> {
+    client_where(|app, org| crate::control::may_at_their_word(app, org, Act::Decide))
+}
+
+/// Whether whoever acts now may do this for the member in the organization on
+/// screen.
+pub(crate) fn may(act: Act) -> bool {
+    client_to(act).is_some()
 }
 
 /// The same for an organization that need not be on screen.
 fn client_of(key: &OrgKey) -> Option<(tokio::runtime::Handle, OrgHttpClient)> {
-    let runtime = crate::app()?.engine.borrow().runtime();
+    let app = crate::app()?;
+    let runtime = app.engine.borrow().runtime();
     let org = STATE.with_borrow(|st| st.orgs.get(key).filter(|org| org.has_session()).cloned())?;
-    Some((runtime, crate::control::signed(renewal::client(&org))))
+    Some((runtime, crate::control::signed(&app, key, renewal::client(&org))))
 }
 
 /// Goes to the address in the field. The organization that was on screen keeps

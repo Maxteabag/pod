@@ -32,6 +32,7 @@ impl Engine {
             .and_then(Value::as_array).is_some_and(|features| features.iter().any(|v| v == "client_control_v2"));
         self.control_offered = self.control_v2 || object.get("capabilities").and_then(|v| v.get("features"))
             .and_then(Value::as_array).is_some_and(|features| features.iter().any(|v| v == "client_control"));
+        self.control_by_agent = clarp_core::host_mode::has_server_info_feature(object, "client_control_by_agent");
         self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Pod").to_owned();
         self.server_version = json::string(object, "clarp_version");
         self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());

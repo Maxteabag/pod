@@ -1,6 +1,7 @@
 """What the fake organization keeps of what its members decide about their own devices, agents and computers."""
 from urllib.parse import unquote
 
+# What a member has here who left little to their agents. A real one leaves them more at first.
 FIRST = dict(new_devices="ask", agents_read_chats="invited", before_sharing="clean",
              agents_may=dict(write="never", seat="asked", share="asked", call="asked", decide="never"))
 WORDS = dict(new_devices=("ask", "open"), agents_read_chats=("invited", "all"), before_sharing=("clean", "keep"))
@@ -53,9 +54,10 @@ class Own:
                 self.tell("dm_updated", dict(room_id=room_id, change="agents"), room["people"])
 
     def asked_by(self, headers):
-        """The agent that makes a request in the member's place, and whose words led to it."""
+        """The agent that makes a request in the member's place, and whose words led to it. None: as far as is known, they
+        do it themselves. An organization that does not say that it hears of agents goes by no such word."""
         name, turn = headers.get("Pod-By-Agent"), headers.get("Pod-Turn", "person")
-        if name is None:
+        if name is None or "acts_by_agent" not in self.capabilities:
             return None
         if turn not in TURNS:
             self.refuse(400, "invalid_turn", "Pod-Turn is 'owner', 'other' or 'person'")
@@ -65,26 +67,34 @@ class Own:
 
     def act_of(self, method, parts, body):
         """The act that an agent's request is in the member's app, and whether it waits for the member's own word. None:
-        it only reads, or anybody's agent does it. What is written in the member's name and what is copied out of a chat
+        it only reads, or nobody is asked about it. What is written in the member's name, and who gets to read an artifact,
         is looked at where that is done."""
-        what, body = parts[1:], body if isinstance(body, dict) else {}
-        if method == "GET" or len(what) < 2:
+        body = body if isinstance(body, dict) else {}
+        what, below = (*parts[1:], "")[0], "/".join(parts[3:])
+        itself = (("media", below), ("rooms", "messages"), ("rooms", "stop"), ("calls", "sign"), ("artifacts", "sharing"))
+        if method == "GET" or (what, below) in itself or parts[1:] == ["artifacts"]:
             return None
-        if what[0] == "rooms":
-            if what[2:3] == ["agents"]:
-                return "seat", body.get("answer") == "yes"
-            return dict(read=("decide", False), settings=("decide", body.get("transcribe") in ("always", "default"))).get("/".join(what[2:]))
-        if what[0] == "calls":
-            return "decide", body.get("answer") == "yes"
+        if what == "rooms" and below.startswith("agents"):
+            return "seat", body.get("answer") == "yes"
+        if (what, below) == ("artifacts", "copies"):
+            return "share", False
+        if what == "calls" and below != "consent" or (what, below) == ("rooms", "calls"):
+            return "call", False
         # To say no goes by the setting: to sign a device out, or a computer.
-        own_word = dict(settings=bool({"agents_may", "agents_read_chats", "new_devices"} & body.keys()), hosts=body.get("for_owner") is True,
-                        devices=method == "POST", host=True, **{"transcription-consent": body.get("answer") == "always"})
-        return ("decide", own_word[what[1]]) if what[0] == "me" and what[1] in own_word else None
+        mine = dict(settings=bool({"agents_may", "agents_read_chats", "new_devices"} & body.keys()), hosts=body.get("for_owner") is True,
+                    devices=method == "POST", host=True, **{"transcription-consent": body.get("answer") == "always"})
+        own_word = (what == "me" and mine.get("".join(parts[2:3]), False) or (what, below) == ("calls", "consent") and body.get("answer") == "yes"
+                    or (what, below) == ("rooms", "settings") and body.get("transcribe") in ("always", "default")
+                    or (what, below) == ("approvals", "resolve") and body.get("approved") is True
+                    or parts[1:] in (["runners"], ["auth", "device", "approve"], ["auth", "oidc", "config"], ["auth", "scim", "token"]))
+        return "decide", own_word
 
     def leaves(self, act, agent, own_word=False):
         """Refuses what the member does not leave to their agents, or only where they asked for it."""
+        if agent is None:
+            return
         word = self.own["agents_may"][act] if self.own else "never"
-        turn = agent and agent[1]
+        turn = agent[1]
         if turn not in LETS[word] or own_word and turn != "owner":
             self.refuse(403, "agents_may_not", "its owner does not leave this to their agents", act=act, setting=word, ask_owner=word != "never")
 

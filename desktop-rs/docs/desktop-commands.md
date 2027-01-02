@@ -64,9 +64,10 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
   agent that they let use this app for them.
 - `org.dm.send` with `org_id`, `user_id` and `text` shows that chat and puts the
   text in its composer, below what is written there. Where the member lets their
-  agents send messages for them, and nobody else's words led to it, it is sent,
-  and the message says which agent wrote it. `sent` in the receipt's `result`
-  says which of the two it was.
+  agents send messages for them, nobody else's words led to it and the
+  organization can be told that an agent does it, it is sent, and the message says
+  which agent wrote it. `sent` in the receipt's `result` says which of the two it
+  was.
 - `org.call.start` with `org_id`, `user_id` and `video` calls a teammate.
   `org.call.answer` with `camera` takes the call of whoever rings first,
   `org.call.decline` declines it, and `org.call.end` hangs up.
@@ -74,8 +75,9 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
   transcribed, and with `withdraw` turns that off for the rest of it. A call asks
   for a `yes` only where the member wants to be asked in each call. Without a
   question it fails. All of these exist for the person's own keys and for checks.
-  From an agent they fail, unless the member lets their agents call people
-  (`org.call.start`) or use this app (the others).
+  From an agent they fail, unless the member lets their agents make and take calls
+  for them. `org.call.consent` goes by whether they may use this app, and a `yes`
+  waits for the member's own word.
 
 The person at this computer writes to a teammate, calls one or takes their
 call, opens the microphone or the camera in a call, agrees to a call being turned
@@ -90,11 +92,15 @@ like all others. A command that reaches one, also by a key or a click it sends,
 fails and says that only the person can do that.
 
 An organization can keep what the member lets their agents do for them: send
-messages, let agents into chats, share from chats, call people, and use this
-app. Each is never, when the member asks, or always (`ui.computers.answer`).
-Where one of them is allowed, the command does what it says, and the
-organization hears which agent did it. A command says itself who it is from:
-`by_agent` is the agent's name, and `turn` says whose words led to it.
+messages, let agents into chats, share, make and take calls, and use this app.
+Each is never, when the member asks, or always (`ui.computers.answer`). To share
+is to let somebody open an artifact, or a copy of one from a chat. To only take
+something back goes by using this app, like every other change of an artifact.
+To take a call is whatever is done with it, also its microphone and camera, and
+deleting what was recorded or written down of it. Where one of them is allowed,
+the command does what it says, and the organization hears which agent did it. A
+command says itself who it is from: `by_agent` is the agent's name, and `turn`
+says whose words led to it.
 
 - `owner`: the member asked for it in their own chat with that agent, or said yes
   on a card.
@@ -110,16 +116,36 @@ and everything else fails. Where a yes of the member is all that is missing, the
 words of the failure end with "ask them on a card first". The agent asks, and
 after a yes the same command comes again with `owner`.
 
-Some of it takes `owner` also with "Always": what agents may do and read, whether
-a new device reads everything by itself, allowing one that waits, starting anew on
-this one, letting a computer act for the member, letting in an agent that asks to
-join a chat, and a yes to transcription. To say no there, and to take a yes back,
-goes by the setting alone.
+Some of it takes `owner` also with "Always":
 
-Without a name all of this fails, and a message waits in the composer. On a
-computer that the member's own organization runs all of it is off until the member
-turns it on for that computer. It stays off on one that another organization runs,
-and on one that the member has taken it from.
+- what agents may do and read, whether a new device reads everything by itself,
+  and letting a computer act for the member (`ui.computers.answer`,
+  `ui.computers.choose`, `ui.account.open_devices`).
+- allowing a device that waits, starting anew on this one, and connecting to the
+  computer that the organization runs for the member
+  (`ui.account.approve_device`, `ui.account.start_fresh`,
+  `ui.orggov.start_fresh`, `ui.orggov.provision_managed_host`).
+- letting in an agent that asks to join a chat, a yes to transcription, and a yes
+  to what an agent asks for on the Organization page (`ui.org.resolve_approval`).
+- there as well: approving a computer with its code, a runner, how people sign in
+  with an identity provider, and the token for SCIM
+  (`ui.org.submit_device_approve`, `ui.org.submit_create_runner`,
+  `ui.org.save_oidc`, `ui.org.generate_scim_token`).
+
+To say no there, and to take a yes back, goes by the setting alone. An invitation
+waits for the member's own word only where it is for somebody who belongs to the
+organization already. The organization says so then.
+
+None of that list is done for a command without a name, or where the organization
+does not say that it hears which agent does something (`acts_by_agent` among the
+capabilities of its card). It would take it for the member's own word. The same
+holds for an invitation, for letting an agent into a chat, and for a message,
+which then waits in the composer. Everything else fails without a name too, and
+the words of the failure say what was missing.
+
+On a computer that the member's own organization runs all of it is off until the
+member turns it on for that computer. It stays off on one that another
+organization runs, and on one that the member has taken it from.
 
 ## Versions of an artifact
 

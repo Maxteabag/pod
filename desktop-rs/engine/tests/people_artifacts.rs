@@ -9,10 +9,10 @@ mod panel;
 
 use std::time::{Duration, Instant};
 
-use clarp_core::org_client::OrgKey;
+use clarp_core::org_client::{OrgKey, Turn};
 use clarp_core::versions::Author;
 use clarp_engine::history::Outcome;
-use clarp_engine::people::{Link, People, PeopleChange};
+use clarp_engine::people::{Link, People, PeopleChange, Remote};
 use clarp_net::history::HistoryProblem;
 use common::Host;
 use desk::{Desk, answered, connection, everything_in, org, say};
@@ -114,6 +114,33 @@ fn an_earlier_version_is_looked_at_and_brought_back() {
     desk.people.open_artifact(&key, &id);
     desk.until("nobody asks for them any more", |people| people.artifact_closed(&key, &id));
     assert!(desk.people.history_of(&key, &id).is_none());
+}
+
+/// Which agent brings one back is told there. One that is not known reads
+/// them, and that is all.
+#[test]
+fn an_agent_brings_one_back_under_its_own_name() {
+    let org = org("artifact-history-agent", &[]);
+    org.control("/__control/own", json!({"agents_may": {"decide": "always"}}));
+    let id = shared(&org, "One boat.");
+    org.control("/__control/change_artifact", json!({"id": id, "by": "alice", "content": "Two boats."}));
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("the organization has said what it can do", |people| people.history_of(&key, &id).is_some());
+    let restored = |org: &Host| org.requests("POST", &format!("/v1/artifacts/{id}/restore"));
+    desk.people.acts_for(Some(Remote::Unsaid));
+    let mut panel = Panel::of(desk.people.history_of(&key, &id).unwrap());
+    assert_eq!(panel.numbers(), [2, 1]);
+    panel.history.restore(1);
+    assert!(matches!(panel.told(), Outcome::Failed(_)));
+    assert!(restored(&org).is_empty());
+
+    desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Other)));
+    panel.history.through(desk.people.history_of(&key, &id).unwrap());
+    panel.history.restore(1);
+    assert_eq!(panel.told(), Outcome::Restored { number: 1, before: 2 });
+    let by: Vec<_> = restored(&org).iter().map(|asked| (asked["by_agent"].clone(), asked["turn"].clone())).collect();
+    assert_eq!(by, [(json!("agent-alice"), json!("other"))]);
 }
 
 /// An organization that has not learned it yet, and one that isn't there.

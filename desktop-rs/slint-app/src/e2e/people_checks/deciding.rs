@@ -15,13 +15,29 @@ const READERS: &str = "All your agents can read this chat, also what was said be
 /// An agent on the member's computer asks for a command, because of what was
 /// said by `turn`.
 pub(super) fn agent(turn: Turn, command: &str, params: Value) -> Result<(), String> {
-    let remote = Remote { agent: Some("agent-alice".into()), turn };
+    let remote = Remote::Agent("agent-alice".into(), turn);
     crate::control::commanded_by(remote, || crate::control::registry::DesktopCommandRegistry::named(command, params))
 }
 
 /// It was not done, and the agent hears that it may once the member says yes.
 fn has_to_ask(done: &Result<(), String>) -> bool {
     is_refused(done) && done.as_ref().is_err_and(|why| why.ends_with("ask them on a card first"))
+}
+
+/// It was not done, and no yes of the member would help.
+fn cannot_be_told(done: &Result<(), String>) -> bool {
+    is_refused(done) && done.as_ref().is_err_and(|why| why.ends_with("their organization cannot be told yet that an agent does it"))
+}
+
+/// A computer of the organization's gets a name and a way in.
+fn lets_a_runner_in(window: &AppWindow, turn: Turn) -> Result<(), String> {
+    window.global::<OrgBridge>().set_runner_name("Build".into());
+    agent(turn, "ui.org.submit_create_runner", json!({}))
+}
+
+/// Which agent asked for each of them, and whose word it said that it had.
+fn runners() -> Vec<(Value, Value)> {
+    posted("alpha", "/v1/runners").iter().map(|entry| (entry["by_agent"].clone(), entry["turn"].clone())).collect()
 }
 
 /// What is written to bob is taken away again.
@@ -144,7 +160,7 @@ fn opens(out: &str) -> Vec<Stage> {
         when("the page says what agents may do", |_, window| lines(window).len() == 6, |_, window| {
             let wanted = [
                 ("Read all your chats", "off"), ("Send messages for you", "Never"), ("Let agents into your chats", "When you ask"),
-                ("Share from your chats", "When you ask"), ("Call people for you", "When you ask"), ("Use this app for you", "Never"),
+                ("Share things for you", "When you ask"), ("Make and take calls for you", "When you ask"), ("Use this app for you", "Never"),
             ];
             let lines = lines(window);
             check(lines.iter().map(|(label, answer)| (label.as_str(), answer.as_str())).eq(wanted), &format!("everything begins closed: {lines:?}"));
@@ -256,6 +272,15 @@ fn reaches() -> Vec<Stage> {
             check(has_to_ask(&done), &format!("but not because of somebody else's words: {done:?}"));
             let done = agent(Turn::Other, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": true}));
             check(has_to_ask(&done) && kept().len() == 8, &format!("and what agents may read waits for the member's own: {done:?}"));
+        }),
+        when("so does a way into the organization", |_, window| !window.global::<OrgBridge>().get_busy(), |_, window| {
+            let done = lets_a_runner_in(window, Turn::Other);
+            check(has_to_ask(&done) && runners().is_empty(), &format!("no agent opens one by itself: {done:?}"));
+            let done = lets_a_runner_in(window, Turn::Owner);
+            check(done.is_ok(), &format!("it does when the member says so: {done:?}"));
+        }),
+        when("the organization hears whose word it was", |_, window| !runners().is_empty() && !window.global::<OrgBridge>().get_busy(), |_, _| {
+            check(runners() == [(json!("agent-alice"), json!("owner"))], &format!("{:?}", runners()));
             ctrl("1");
         }),
         when("nobody reads along any more", |_, window| window.get_surface() == "chats" && report().composer_focused && !says_who_reads(window), |app, window| {
@@ -339,7 +364,21 @@ fn devices(out: &str) -> Vec<Stage> {
             check(is_refused(&done) && posted("beta", "/v1/me/devices/dev_new/approve").is_empty(), &format!("an agent lets nobody in there: {done:?}"));
             press(Key::Escape);
         }),
-        when("the page is closed once more", |_, window| window.get_overlay().is_empty(), |_, _| {}),
+        when("the page is closed once more", |_, window| window.get_overlay().is_empty(), |_, _| {
+            // It goes by no such word any more, as one from before this.
+            org_does("alpha", "own", json!({"agents_may": {"write": "always", "decide": "always"}}));
+            org_does("alpha", "capabilities", json!({"without": ["acts_by_agent"]}));
+            org_does("alpha", "cut", json!({}));
+        }),
+        when("an organization cannot be told that it is an agent", |app, _| {
+            let ChatKey::Teammate { org, .. } = person("org-alpha", "bob") else { return false };
+            !app.people.borrow().hears_agents(&org) && view().draft.contains("Still me")
+        }, |_, window| {
+            let done = lets_a_runner_in(window, Turn::Owner);
+            check(cannot_be_told(&done) && runners().len() == 1, &format!("so it lets nobody in there: {done:?}"));
+            let done = agent(Turn::Owner, "org.dm.send", to_bob(json!({"text": "Nobody hears whose this is"})));
+            check(done.is_ok() && sent().len() == 1 && view().draft.contains("Nobody hears whose this is"), &format!("and what it writes waits for the member: {done:?}"));
+        }),
     ]
 }
 

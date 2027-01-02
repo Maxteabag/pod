@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use clarp_core::chat_key::{ChatKey, UserId};
-use clarp_core::org_client::{ArtifactRole, OrgKey, OrgMember, SharingChange};
+use clarp_core::org_client::{Act, ArtifactRole, OrgKey, OrgMember, SharingChange};
 use clarp_core::own_sharing::{OwnShare, TakenOut};
 use clarp_engine::history::HistoryProblem;
 use clarp_engine::people::{Link, People};
@@ -484,6 +484,11 @@ impl Open {
         (asked && yes).then_some(Next::Stop)
     }
 
+    pub(super) fn act_of(&self, change: &SharingChange) -> Act {
+        let now = self.sheet.as_ref().and_then(Sheet::now);
+        if now.is_some_and(|now| change.only_takes_away(now)) { Act::Decide } else { Act::Share }
+    }
+
     pub(super) fn writes(&mut self, app: &App, change: SharingChange) {
         self.told = None;
         self.said_by(app);
@@ -496,13 +501,13 @@ impl Open {
         self.readers.stop();
     }
 
-    /// The organization is told of an agent that does it for the person, and
+    /// Whoever decides it is told of an agent that does it for the person, and
     /// of none where they press the button themselves, whoever opened the
     /// sheet.
     fn said_by(&mut self, app: &App) {
         let people = app.people.borrow();
         let source = match &self.what {
-            What::Own(_) => None,
+            What::Own(_) => return self.readers.asked_by(crate::control::acting().is_some_and(|remote| remote.is_agent())),
             What::Shared(org, id) => people.sharing_source(org, id),
             What::Copy(org, id, seen) => people.copy_source(org, id, *seen, &self.turn),
         };

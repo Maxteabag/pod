@@ -9,7 +9,7 @@ use crate::json::{integer, string};
 use crate::settings::Settings;
 
 use super::http::encode_segment;
-use super::{OrgConnection, OrgKey, OrgRefreshResult, keeps_secrets, parse_refresh};
+use super::{OrgConnection, OrgKey, OrgRefreshResult, Turn, keeps_secrets, parse_refresh};
 
 /// In settings.json for as long as an organization has something to hear.
 const WAITING_KEY: &str = "org/goodbyes";
@@ -24,6 +24,8 @@ pub struct Goodbye {
     pub org: OrgKey,
     pub device: String,
     pub ended_at_ms: i64,
+    /// The agent that ended it for the person, and whose words led to it.
+    pub by: Option<(String, Turn)>,
 }
 
 impl Goodbye {
@@ -34,7 +36,7 @@ impl Goodbye {
         let heard = tokens != OrgRefreshResult::default() && !left.device_id.is_empty();
         (heard && keeps_secrets(&left.effective_base_url())).then(|| {
             let org = OrgKey::new(&left.org_id, &left.effective_base_url());
-            (Self { org, device: left.device_id.clone(), ended_at_ms: now_ms }, tokens)
+            (Self { org, device: left.device_id.clone(), ended_at_ms: now_ms, by: None }, tokens)
         })
     }
 
@@ -82,10 +84,14 @@ impl Goodbye {
             };
             lines.retain(|line| Self::read(line).is_some_and(|other| (&other.org, &other.device) != (&self.org, &self.device)));
             if waits {
-                lines.push(json!({
+                let mut line = json!({
                     "org_id": self.org.org_id, "address": self.org.origin,
                     "device": self.device, "ended_at_ms": self.ended_at_ms,
-                }));
+                });
+                if let Some((agent, turn)) = &self.by {
+                    (line["by_agent"], line["turn"]) = (json!(agent), json!(turn.word()));
+                }
+                lines.push(line);
             }
             if !lines.is_empty() {
                 values.insert(WAITING_KEY.to_owned(), Value::Array(lines));
@@ -96,10 +102,12 @@ impl Goodbye {
     fn read(line: &Value) -> Option<Self> {
         let line = line.as_object()?;
         let (address, device) = (string(line, "address"), string(line, "device"));
+        let agent = Some(string(line, "by_agent")).filter(|agent| !agent.is_empty());
         (!address.is_empty() && !device.is_empty()).then(|| Self {
             org: OrgKey::new(&string(line, "org_id"), &address),
             device,
             ended_at_ms: integer(line, "ended_at_ms"),
+            by: agent.map(|agent| (agent, Turn::named(&string(line, "turn")))),
         })
     }
 }

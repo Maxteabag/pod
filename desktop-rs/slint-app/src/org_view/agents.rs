@@ -2,13 +2,13 @@
 
 use crate::control::bindings::*;
 use clarp_core::tr;
-use clarp_core::org_client::{self, OrgTranscriptEntry, OrgTransferAgent};
+use clarp_core::org_client::{self, Act, OrgTranscriptEntry, OrgTransferAgent};
 use slint::{ComponentHandle, SharedString};
 
 use crate::{AppWindow, OrgAgentTurnItem, OrgBridge, OrgSharedAgentItem, model_sync};
 
 use super::{
-    workspace, STATE, ask_sign_in, current_client, day_and_time, set_busy, set_error, set_status, split_csv,
+    workspace, STATE, ask_sign_in, client_to, current_client, day_and_time, set_busy, set_error, set_status, split_csv,
 };
 
 pub(super) fn sync_agents_model(window: &AppWindow) {
@@ -176,7 +176,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_send_agent_turn(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_to(Act::Decide) else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -220,7 +220,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_graduate_agent(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_to(Act::Decide) else {
             return;
         };
         let b = window.global::<OrgBridge>();

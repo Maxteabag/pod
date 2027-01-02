@@ -486,9 +486,11 @@ fn the_phone_was_faster() {
 #[test]
 fn a_call_that_an_agent_asked_for_says_so() {
     let org = org("call-by-agent", &[]);
+    // They let their agents call where they ask for it.
+    org.control("/__control/own", json!({}));
     let (mut desk, _media, bob) = caller(&org);
     org.control("/__control/fail", json!({"method": "POST", "path": "/calls", "after": true}));
-    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), turn: Turn::Owner }));
+    desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Owner)));
     assert!(desk.people.start_call(&bob, false));
     desk.people.acts_for(None);
     let asked_by = |people: &People| people.call().unwrap().asked_by().map(str::to_owned);
@@ -505,6 +507,43 @@ fn a_call_that_an_agent_asked_for_says_so() {
     assert_eq!((asked_by(&desk.people), &kept(&org)["started_by_agent"]), (None, &Value::Null));
     let asked = org.requests("POST", "/v1/rooms/room_alice_bob/calls");
     assert_eq!(asked.last().map(by), Some((Value::Null, Value::Null, Value::Null)));
+}
+
+/// The organization hears who answered, who wants nothing written down and
+/// who hung up, however often it has to be asked.
+#[test]
+fn what_is_asked_once_more_is_still_for_the_same_one() {
+    let org = org("call-by-agent-again", &[]);
+    org.control("/__control/own", json!({"agents_may": {"call": "always", "decide": "always"}}));
+    rules(&org, json!({"standing": {"alice": "always", "bob": "always"}}));
+    let (mut desk, media, bob) = caller(&org);
+    let does = |desk: &mut Desk, what: &str, act: &dyn Fn(&mut People)| {
+        org.control("/__control/fail", json!({"method": "POST", "path": what, "status": 503, "error": "unavailable"}));
+        desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Other)));
+        act(&mut desk.people);
+        desk.people.acts_for(None);
+        desk.until("it is asked once more", |_| asked_about(&org, what).len() == 2);
+        let by: Vec<_> = asked_about(&org, what).iter().map(|asked| (asked["by_agent"].clone(), asked["turn"].clone())).collect();
+        assert_eq!(by, vec![(json!("agent-alice"), json!("other")); 2], "{what}");
+    };
+    call(&org, "bob", "start");
+    desk.until("it rings", |people| !people.rings().is_empty());
+    does(&mut desk, "/answer", &|people| assert!(people.answer_call(&bob, false)));
+    enter(&org, &mut desk, &media);
+    does(&mut desk, "/consent", &People::stop_transcribing);
+    does(&mut desk, "/end", &People::hang_up);
+}
+
+/// Nobody is asked whether an agent may close the app.
+#[test]
+fn an_app_that_an_agent_closes_hangs_up_by_itself() {
+    let org = org("call-closed-by-agent", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.people.acts_for(Some(Remote::Unsaid));
+    desk.people.leave_calls();
+    assert_eq!(kept(&org)["state"], "ended");
+    assert!(asked_about(&org, "/end").iter().all(|asked| asked["by_agent"].is_null()));
 }
 
 /// The organization may hear of the new call before it hears that the one
@@ -1129,7 +1168,7 @@ fn what_was_answered_once_holds_for_the_next_call_and_its_sign_is_asked_for_agai
     assert!(!desk.people.call().unwrap().asks(), "nobody is asked twice");
     assert!(!sign(&org), "and nobody says that it is there before it is");
     // That it is there, the window knows, whoever does something in it now.
-    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), turn: Turn::Person }));
+    desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Person)));
     desk.people.sign_seen(true);
     desk.people.acts_for(None);
     desk.until("the organization knows it", |_| sign(&org));

@@ -3,15 +3,15 @@
 use crate::control::bindings::*;
 
 use clarp_core::i18n::format::Clock;
-use clarp_core::org_client::OrgBundleFetch;
+use clarp_core::org_client::{Act, OrgBundleFetch};
 use clarp_core::tr;
 use slint::{ComponentHandle, SharedString};
 
 use crate::{AppWindow, OrgApprovalItem, OrgAuditRow, OrgBridge, OrgDirectoryUserItem, model_sync};
 
 use super::{
-    apply_bundle_to_bridge, apply_profile_to_bridge, ask_sign_in, current_client, set_busy, set_error,
-    set_status, workspace,
+    apply_bundle_to_bridge, apply_profile_to_bridge, ask_sign_in, client_at_their_word, client_to, current_client,
+    set_busy, set_error, set_status, workspace,
 };
 
 pub(super) fn directory_item(user: clarp_core::org_client::OrgUserProfile) -> OrgDirectoryUserItem {
@@ -235,7 +235,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let Some(window) = crate::window() else {
             return;
         };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_to(Act::Decide) else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -296,13 +296,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let Some(window) = crate::window() else {
             return;
         };
-        let Some((runtime, client, _)) = current_client() else {
-            return;
-        };
         let b = window.global::<OrgBridge>();
+        let is_admin = b.get_member_is_admin();
+        let client = if is_admin { client_at_their_word() } else { client_to(Act::Decide) };
+        let Some((runtime, client, _)) = client else { return };
         let slug = b.get_member_group_slug().to_string();
         let user_id = b.get_member_user_id().to_string();
-        let is_admin = b.get_member_is_admin();
         if slug.trim().is_empty() || user_id.trim().is_empty() {
             // i18n: Group membership form, no member chosen.
             set_error(&window, tr!("Choose the person to add."));
@@ -345,7 +344,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let Some(window) = crate::window() else {
             return;
         };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = (if approved { client_at_their_word() } else { client_to(Act::Decide) }) else {
             return;
         };
         let note = window.global::<OrgBridge>().get_approval_note().to_string();

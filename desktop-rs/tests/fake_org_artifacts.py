@@ -328,6 +328,7 @@ class Artifacts:
                 scope = body.get("scope", "org")
                 if scope.startswith("room:"):
                     self.room_for(scope.removeprefix("room:"), me)
+                self.leaves("decide" if scope == "private" and not body.get("members") else "share", self.asked_by(headers))
                 return self.once(me, body, lambda: self.publish(me, body, self.agent_of(body)))
             scope, words, kind = query.get("scope"), query.get("q", "").casefold(), query.get("kind")
             rows = [row for row in self.artifacts.values() if self.role_of(row, me)
@@ -366,7 +367,7 @@ class Artifacts:
                 return self.once(me, body, lambda: self.copy(row, me, body, by and by[0]))
             if rest[1:] == ["sharing"]:
                 if method == "PUT":
-                    self.change_sharing(row, body)
+                    self.change_sharing(row, body, self.asked_by(headers))
                 return 200, self.sharing_of(row, me), {}
         self.refuse(404, "not_found", "no such route")
 
@@ -405,7 +406,15 @@ class Artifacts:
             self.refuse(400, "agent_name_not_allowed", "a person writes as themselves")
         return agent
 
-    def change_sharing(self, row, body):
+    def only_takes_away(self, row, ask):
+        """Nobody gets to do more, now or by coming into a group later."""
+        ranks = (None, "view", "edit", "owner")
+        role = ask.get("scope_role", "view")
+        after = dict(row, scope=ask["scope"], scope_role=role, members=self.checked_members(ask.get("members", [])))
+        narrower = ask["scope"] == "private" or row["scope"] in (ask["scope"], "org") and ranks.index(role) <= ranks.index(row["scope_role"])
+        return narrower and all(ranks.index(self.role_of(after, user)) <= ranks.index(self.role_of(row, user)) for user in self.members)
+
+    def change_sharing(self, row, body, agent):
         if row["scope"].startswith("room:"):
             self.refuse(400, "dm_scope_fixed", "it belongs to a direct message")
         if row["artifact_kind"] == "call_transcript":
@@ -414,6 +423,7 @@ class Artifacts:
             self.refuse(403, "not_artifact_owner", "only its owner does that")
         if body.get("expected_sharing_revision") != row["sharing_revision"]:
             self.refuse(409, "sharing_conflict", "it was changed meanwhile", **self.sharing_of(row, self.me))
+        self.leaves("decide" if self.only_takes_away(row, body) else "share", agent)
         self.share(row, body)
 
     def history(self, row, query):

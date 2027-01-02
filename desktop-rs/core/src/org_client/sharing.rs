@@ -227,6 +227,15 @@ impl SharingChange {
         self.audience != was.audience || role(self) != role(&was) || sorted(self.readers.clone()) != sorted(was.readers)
     }
 
+    /// Whether nobody gets to do more, now or by coming into a group later.
+    /// Of somebody who is named anew nobody here knows what they could do.
+    pub fn only_takes_away(&self, now: &Sharing) -> bool {
+        let same = self.audience == now.audience || now.audience == Audience::Everyone;
+        let narrower = self.audience == Audience::Named || (same && self.audience_role <= now.audience_role);
+        let had = |user: &UserId, role: ArtifactRole| now.readers.iter().any(|reader| reader.user == *user && role <= reader.role);
+        narrower && self.readers.iter().all(|(user, role)| had(user, *role))
+    }
+
     /// Who is meant, as an organization and one's own computer both read it.
     pub fn fields(&self) -> Map<String, Value> {
         let members: Vec<Value> =

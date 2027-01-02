@@ -293,14 +293,25 @@ fn named(app: &Rc<App>, id: &str) -> Option<OrgKey> {
     organizations::mine(app).into_iter().map(|org| org.key).find(|key| key.to_string() == id)
 }
 
-/// What decides who reads the member's chats is for them to say. An agent
-/// does it once they said so.
-fn at_their_word(run: impl FnOnce(&Rc<App>, &OrgKey)) {
+/// The same where whoever acts `may` decide for the member.
+fn act_if(may: fn(&App, &OrgKey, Act) -> bool, run: impl FnOnce(&Rc<App>, &OrgKey)) {
     act(|app, key| {
-        if control::may_at_their_word(app, key, Act::Decide) {
+        if may(app, key, Act::Decide) {
             run(app, key);
         }
     });
+}
+
+/// What others see of the member is for them to say, or for whom they leave
+/// that to.
+fn decides(run: impl FnOnce(&Rc<App>, &OrgKey)) {
+    act_if(control::may, run);
+}
+
+/// What decides who reads the member's chats is for them to say. An agent
+/// does it once they said so.
+fn at_their_word(run: impl FnOnce(&Rc<App>, &OrgKey)) {
+    act_if(control::may_at_their_word, run);
 }
 
 fn saved(org: &Organization) -> Words {
@@ -309,7 +320,7 @@ fn saved(org: &Organization) -> Words {
 }
 
 fn save() {
-    act(|app, key| {
+    decides(|app, key| {
         let Some(saved) = app.people.borrow().organization(key).map(saved) else { return };
         let (changed, against) = PAGE.with_borrow_mut(|page| {
             page.everywhere = false;
@@ -328,12 +339,16 @@ fn save() {
 }
 
 fn save_everywhere() {
-    let words = PAGE.with_borrow_mut(|page| {
-        page.everywhere = true;
-        page.sent.clone_from(&page.shown);
-        page.shown.clone()
-    });
     act(|app, key| {
+        // All of them take it, or none.
+        if !organizations::mine(app).iter().all(|org| control::may(app, &org.key, Act::Decide)) {
+            return;
+        }
+        let words = PAGE.with_borrow_mut(|page| {
+            page.everywhere = true;
+            page.sent.clone_from(&page.shown);
+            page.shown.clone()
+        });
         let whole = ProfileChange { name: Some(words.name), bio: Some(words.bio) };
         app.people.borrow_mut().save_everywhere(key, whole);
     });
@@ -398,7 +413,7 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_save_everywhere(save_everywhere);
     bridge.bind_choose_picture(picture::choose);
     bridge.bind_paste_picture(picture::paste);
-    bridge.bind_remove_picture(|| act(|app, key| app.people.borrow_mut().remove_picture(key)));
+    bridge.bind_remove_picture(|| decides(|app, key| app.people.borrow_mut().remove_picture(key)));
     devices::wire(&bridge);
     bridge.bind_start_fresh(|| at_their_word(|app, key| app.people.borrow_mut().start_fresh(key)));
     bridge.bind_open_organization(|id| go(Some(&id), Place::Last));

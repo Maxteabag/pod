@@ -2,7 +2,7 @@
 
 use crate::control::bindings::*;
 use clarp_core::org_client::{
-    OrgCreateRoom, OrgRoomMessage, OrgRoomNotice, OrgRoomStreamEvent, OrgSendRoomMessage,
+    Act, OrgCreateRoom, OrgRoomMessage, OrgRoomNotice, OrgRoomStreamEvent, OrgSendRoomMessage,
 };
 use clarp_core::tr;
 use clarp_net::org::{OrgHttpClient, OrgRoomStreamSignal};
@@ -11,8 +11,8 @@ use slint::{ComponentHandle, SharedString};
 use crate::{AppWindow, OrgBridge, OrgRoomItem, OrgRoomMessageItem, model_sync};
 
 use super::{
-    OrgState, STATE, ask_sign_in, cards, current_client, day_and_time, set_busy, set_error, set_status,
-    short_hash, workspace,
+    OrgState, STATE, ask_sign_in, cards, client_to, client_where, current_client, day_and_time, set_busy, set_error,
+    set_status, short_hash, workspace,
 };
 
 /// The most the server gives in one answer.
@@ -330,7 +330,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_create_room(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
+        let Some((runtime, client, _)) = client_to(Act::Decide) else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -382,13 +382,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_send_room_message(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
-            return;
-        };
         let b = window.global::<OrgBridge>();
         let room_id = STATE.with(|s| s.borrow().selected_room_id.clone());
         let body = b.get_room_composer_text().to_string();
         let agent = b.get_room_composer_agent().to_string();
+        // Nobody is asked about what an agent writes as itself.
+        let client = if agent.trim().is_empty() { client_to(Act::Write) } else { client_where(crate::control::may_speak) };
+        let Some((runtime, client, _)) = client else { return };
         if room_id.is_empty() || body.trim().is_empty() {
             return;
         }
@@ -441,9 +441,6 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.bind_toggle_room_stopped(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client() else {
-            return;
-        };
         let (room_id, stopped) = STATE.with(|s| {
             let st = s.borrow();
             let stopped = st
@@ -456,6 +453,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         if room_id.is_empty() {
             return;
         }
+        // Whoever speaks here may stop the agents. To let them go on is a
+        // decision.
+        let client = if stopped { client_to(Act::Decide) } else { client_where(crate::control::may_speak) };
+        let Some((runtime, client, _)) = client else { return };
         set_busy(&window, true);
         let workspace = workspace::mark();
         runtime.spawn(async move {

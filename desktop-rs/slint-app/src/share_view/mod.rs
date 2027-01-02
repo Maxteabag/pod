@@ -334,19 +334,20 @@ fn act(run: impl FnOnce(&App, &mut Open)) {
     });
 }
 
-/// Who can read it is for the person to say, or for whom they let do it.
+/// Who can read it is for the person to say, or for whom they let do it. To
+/// take it back from somebody is no sharing, but a decision like others.
 fn go_on(app: &App, window: &AppWindow, next: Option<Next>) {
     let org = with(|open| open.org().cloned()).flatten();
-    let may = || org.as_ref().map_or_else(control::by_a_person, |org| control::may(app, org, Act::Share));
+    let may = |act| org.as_ref().map_or_else(control::by_a_person, |org| control::may(app, org, act));
     match next {
         Some(Next::Close) => return close(app, window),
         Some(Next::Ask) => {
             with(|open| open.asks = true);
         }
-        Some(Next::Write(change)) if may() => {
+        Some(Next::Write(change)) if may(with(|open| open.act_of(&change)).unwrap_or(Act::Share)) => {
             with(|open| open.writes(app, change));
         }
-        Some(Next::Stop) if may() => {
+        Some(Next::Stop) if may(Act::Decide) => {
             with(|open| open.stops(app));
         }
         _ => {}

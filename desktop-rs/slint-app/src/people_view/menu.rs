@@ -8,7 +8,7 @@ use clarp_presenter::people as presenter;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::list;
-use crate::{App, AppWindow, ChatChoice, ChatMenu, RowChoice, RowMenu, chat_menu};
+use crate::{App, AppWindow, ChatChoice, ChatMenu, RowChoice, RowMenu, chat_menu, control};
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -91,17 +91,24 @@ pub(crate) fn settings(app: &App, chat: &ChatKey) -> Option<DirectSettings> {
 }
 
 /// The source says that the window has to show it, as soon as it is asked.
+/// It holds on all their devices, so it is for the person to choose, or for
+/// whom they leave that to.
 pub(crate) fn set(app: &App, chat: &ChatKey, change: DirectSetting) {
-    app.people.borrow_mut().change(chat, vec![change]);
+    if control::may_in(app, chat, Act::Decide) {
+        app.people.borrow_mut().change(chat, vec![change]);
+    }
 }
 
-/// Stops the agents in the chat, which anybody may, or lets them go on. False
-/// without one: nobody stops a person.
+/// Stops the agents in the chat, which whoever speaks there may, or lets them
+/// go on. False without one: nobody stops a person.
 pub(crate) fn toggle_agents(app: &App, chat: &ChatKey) -> bool {
     let stopped = app.people.borrow().person(chat).and_then(|person| person.chat).filter(|direct| presenter::stop_label(direct).is_some()).map(|direct| direct.stopped);
-    let Some(stopped) = stopped.filter(|stopped| !stopped || crate::control::may_in(app, chat, Act::Decide)) else { return false };
-    app.people.borrow_mut().stop(chat, !stopped);
-    true
+    let Some(stopped) = stopped else { return false };
+    let may = if stopped { control::may_in(app, chat, Act::Decide) } else { control::may_speak_in(app, chat) };
+    if may {
+        app.people.borrow_mut().stop(chat, !stopped);
+    }
+    may
 }
 
 /// Stops the agents in the chat. False when none of them is going on.
@@ -119,7 +126,7 @@ pub(crate) fn retry_latest(app: &App, chat: &ChatKey) -> bool {
     let row = app.people.borrow().conversation(chat).and_then(|conversation| {
         conversation.rows().iter().rev().find(|message| message.role == "user" && message.delivery_failed).map(|message| message.id.clone())
     });
-    let Some(row) = row.filter(|_| crate::control::may_in(app, chat, Act::Write)) else { return false };
+    let Some(row) = row.filter(|_| control::may_in(app, chat, Act::Write)) else { return false };
     app.people.borrow_mut().retry(chat, &row);
     true
 }

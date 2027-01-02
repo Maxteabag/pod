@@ -4,6 +4,7 @@ mod callback;
 
 use super::{ApiClient, JSON_ACCEPT, auth_headers_with_value};
 use crate::org::OrgHttpClient;
+use crate::org_speaker::Speaker;
 use reqwest::header::{CONTENT_TYPE, HeaderMap};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -45,6 +46,8 @@ pub struct Client {
     base: Url,
     headers: HeaderMap,
     host: Option<(Arc<AtomicU64>, u64)>,
+    /// Who an organization is told of.
+    speaker: Speaker,
 }
 
 impl ApiClient {
@@ -58,6 +61,7 @@ impl ApiClient {
                 self.generation.clone(),
                 self.generation.load(Ordering::SeqCst),
             )),
+            speaker: Speaker::default(),
         })
     }
 }
@@ -78,6 +82,7 @@ impl OrgHttpClient {
             base: Url::parse(&req.url).ok()?,
             headers,
             host: None,
+            speaker: self.speaker.clone(),
         })
     }
 }
@@ -90,6 +95,7 @@ impl Client {
             .is_none_or(|(generation, expected)| generation.load(Ordering::SeqCst) == *expected)
     }
 
+    /// Whoever acts in it.
     pub fn same_session(&self, other: &Self) -> bool {
         match (&self.host, &other.host) {
             (Some((a, x)), Some((b, y))) => Arc::ptr_eq(a, b) && x == y,
@@ -117,9 +123,13 @@ impl Client {
             url.path_segments_mut()
                 .map_err(|_| Failure::Request)?
                 .extend([id, action]);
-            http.post(url)
-                .header(CONTENT_TYPE, JSON_ACCEPT)
-                .body(body.to_string())
+            let said = self.speaker.said().ok_or(Failure::Request)?;
+            said.into_iter().fold(
+                http.post(url)
+                    .header(CONTENT_TYPE, JSON_ACCEPT)
+                    .body(body.to_string()),
+                |post, (name, value)| post.header(name, value),
+            )
         } else {
             http.get(url)
         };

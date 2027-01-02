@@ -12,7 +12,7 @@ use clarp_engine::people::People;
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 
-use super::{STATE, artifacts, auth, know_connections, live, put_invitation, show_tab, switcher};
+use super::{STATE, artifacts, auth, console, know_connections, live, put_invitation, show_tab, switcher};
 use crate::control::{self, field};
 use crate::control::registry::DesktopCommand;
 use crate::launch::protocol::Link;
@@ -89,6 +89,9 @@ fn profile(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), Stri
     let change = ProfileChange { name: given("name"), bio: given("bio") };
     if change.is_empty() {
         return Err("missing name or bio".into());
+    }
+    if !control::may(app, &key, Act::Decide) {
+        return Err("the profile is for the person to change".into());
     }
     let saving = |people: &People| people.organization(&key).is_some_and(|org| org.account.saving);
     if saving(&app.people.borrow()) {
@@ -261,11 +264,14 @@ pub(crate) fn describe(engine: &Engine, people: &People, window: &AppWindow) -> 
         let page = (window.get_surface() == "organization" && may(&st.orgs.active)).then(|| {
             let b = window.global::<OrgBridge>();
             let artifact = st.selected_artifact.as_ref().map(|open| &open.summary);
+            // Some of its pages say in a place of their own what went wrong.
+            let problem = Some(b.get_error_message()).filter(|said| !said.is_empty());
+            let problem = problem.unwrap_or_else(|| console::problem(window));
             json!({
                 "tab": b.get_active_tab().as_str(),
                 "artifact": artifact.map(|open| json!({"id": open.artifact_id, "revision": open.revision})),
                 "status": b.get_status_message().as_str(),
-                "error": b.get_error_message().as_str(),
+                "error": problem.as_str(),
             })
         });
         (organizations, page.into())

@@ -4,7 +4,7 @@
 
 use crate::control::bindings::*;
 use clarp_core::org_client::{
-    OrgArtifactChange, OrgArtifactDetail, OrgArtifactSummary, OrgKey, OrgPublishArtifact, artifact_row, media_id,
+    Act, OrgArtifactChange, OrgArtifactDetail, OrgArtifactSummary, OrgKey, OrgPublishArtifact, artifact_row, media_id,
 };
 use clarp_core::tr;
 use clarp_engine::people::PeopleChange;
@@ -15,8 +15,8 @@ use crate::share_view::{self, Signs};
 use crate::{App, AppWindow, MessageBlock, OrgArtifactItem, OrgBridge, artifacts_view, model_sync};
 
 use super::{
-    OrgState, STATE, ask_sign_in, cards, current_client, day_and_time, media, pictures, set_busy, set_error, set_status,
-    workspace,
+    OrgState, STATE, ask_sign_in, cards, client_to, current_client, day_and_time, media, pictures, set_busy, set_error,
+    set_status, workspace,
 };
 
 /// The audience and the words a list was asked for.
@@ -470,7 +470,9 @@ fn changed(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
 /// Shares an artifact in the organization on screen, and says how it went.
 /// Only what the form sent empties the form.
 pub(super) fn publish(window: &AppWindow, request: OrgPublishArtifact, form: bool) {
-    let Some((runtime, client, _)) = current_client() else { return };
+    // What nobody else can read is not shared yet.
+    let act = if request.scope == "private" { Act::Decide } else { Act::Share };
+    let Some((runtime, client, _)) = client_to(act) else { return };
     set_busy(window, true);
     let workspace = workspace::mark();
     runtime.spawn(async move {

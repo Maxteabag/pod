@@ -7,9 +7,9 @@ mod desk;
 
 use std::time::Duration;
 
-use clarp_core::org_client::OrgKey;
+use clarp_core::org_client::{OrgKey, Turn};
 use clarp_core::own_choices::{Choice, Matter};
-use clarp_engine::people::People;
+use clarp_engine::people::{People, Remote};
 use common::{Driver, Host};
 use desk::{Desk, connection, org};
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ fn own_host(name: &str, org: &Host, row: Value, policy: Value) -> (Host, Driver)
     said.as_object_mut().unwrap().extend(row.as_object().unwrap().clone());
     let id = said["org_id"].as_str().unwrap().to_owned();
     host.control("/__control/orgs", json!({"rows": [said]}));
-    host.control("/__control/artifact-sharing", json!({"on": true, "settings": {id: {"policy": policy}}}));
+    host.control("/__control/artifact-sharing", json!({"on": true, "hears_agents": true, "settings": {id: {"policy": policy}}}));
     let mut driver = Driver::new(&host.base);
     driver.connect();
     (host, driver)
@@ -87,6 +87,34 @@ fn what_is_refused_is_said_and_read_again() {
     assert!(problem(&desk.people, &alpha).is_some(), "the reason is still there to be read");
     desk.people.look_at_choices(&alpha, driver.engine.own_computers());
     desk.until("a new look at it", |people| problem(people, &alpha).is_none());
+}
+
+/// What a computer does there is not for an agent to say, whatever the person
+/// leaves to them in the organization.
+#[test]
+fn an_agent_changes_nothing_of_what_a_computer_does() {
+    let org = org("choices-agent", &[]);
+    let (host, driver) = own_host("choices-agent-host", &org, json!({}), open());
+    let mut desk = Desk::at(&org);
+    let alpha = connection(&org, "org-alpha").key();
+    desk.people.look_at_choices(&alpha, driver.engine.own_computers());
+    desk.until("what the computer does", |people| there(people, &alpha, Matter::AgentsRead).is_some());
+    let id = desk.people.choices(&alpha)[0].id.clone();
+    let by = |remote: Option<Remote>, desk: &mut Desk| {
+        desk.people.acts_for(remote);
+        desk.people.choose(&alpha, &id, Matter::AgentsRead, false);
+        desk.people.acts_for(None);
+    };
+    by(Some(Remote::Agent("agent-alice".into(), Turn::Owner)), &mut desk);
+    desk.until("why not", |people| problem(people, &alpha).is_some());
+    assert_eq!(problem(&desk.people, &alpha).unwrap(), "Only the owner of this computer can do this.");
+    assert_eq!(there(&desk.people, &alpha, Matter::AgentsRead), Some(Choice { on: true, free: true }));
+
+    // From another device of theirs.
+    by(Some(Remote::Person), &mut desk);
+    desk.until("the person does", |people| there(people, &alpha, Matter::AgentsRead) == Some(Choice { on: false, free: true }));
+    let marks: Vec<_> = host.requests("PATCH", SETTINGS).iter().map(|request| request["agent_action"].clone()).collect();
+    assert_eq!(marks, [json!("1"), json!(null)]);
 }
 
 #[test]

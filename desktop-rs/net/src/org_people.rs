@@ -9,7 +9,7 @@ use clarp_core::json::Object;
 use clarp_core::org_client::{
     self, ActingHost, AgentSeat, ArtifactEdit, ArtifactList, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
     DirectSettings, EditOutcome, OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
-    OrgPublishArtifact, OwnSetting, OwnSettings, ProfileChange, RoomId, SeatHistory, Sharing, SharingChange, Turn,
+    OrgPublishArtifact, OwnSetting, OwnSettings, ProfileChange, RoomId, SeatHistory, Sharing, SharingChange,
 };
 use clarp_core::versions::{Version, VersionPage};
 use futures_util::stream::try_unfold;
@@ -19,6 +19,7 @@ use tokio::io::AsyncReadExt;
 
 use crate::org::OrgHttpClient;
 use crate::org_media::OrgMediaError;
+use crate::org_speaker::UNSENT;
 
 pub(crate) type Answer<T> = Result<T, OrgFailure>;
 
@@ -42,21 +43,7 @@ pub(crate) fn read<T>(found: Option<T>) -> Answer<T> {
     found.ok_or_else(|| unread(&"a field is missing"))
 }
 
-/// A name as a header can have it: `Åse` is `%C3%85se`.
-fn in_a_header(name: &str) -> String {
-    name.bytes().map(|byte| if byte.is_ascii_graphic() && byte != b'%' { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
-}
-
 impl OrgHttpClient {
-    /// For what one of the person's agents does in their place: the
-    /// organization is told which one, and whose words led to it. To read, it
-    /// needs no more than the person does, so nothing is said of that.
-    pub fn signed(&self, agent: &str, turn: Turn) -> Self {
-        let mut signed = self.clone();
-        signed.by_agent = Some((in_a_header(agent), turn));
-        signed
-    }
-
     pub(crate) async fn asked(&self, request: OrgApiRequest) -> Answer<Object> {
         let ask = |request| async move {
             // The reason went to the log, without the address: that names people.
@@ -302,6 +289,7 @@ impl OrgHttpClient {
 
     /// Sends a file, and once more when the access had run out.
     async fn upload(&self, request: OrgApiRequest, source: Source, sent: Sent) -> Answer<Object> {
+        let Some(request) = self.speaker.sends(request) else { return Err(OrgFailure::read(403, UNSENT)) };
         let start = |request: OrgApiRequest| {
             let (source, sent) = (source.clone(), sent.clone());
             async move {

@@ -43,6 +43,11 @@ pub struct OwnArtifact {
 }
 
 impl Engine {
+    /// The computer itself, for what it does in organizations.
+    pub(crate) fn own_host(&self) -> Option<OwnHost> {
+        Some(self.api.own_host()?.hearing_agents(self.control_by_agent))
+    }
+
     /// None for what cannot be shared, or not by its computer, and for what no
     /// computer has.
     pub fn own_artifact(&self, id: &str) -> Option<OwnArtifact> {
@@ -55,7 +60,7 @@ impl Engine {
             Some(role) => role == ArtifactRole::Owner && can_share(&row),
             None => share.is_some() || can_share(&row),
         };
-        let host = owner.api.own_host().filter(|_| able && owner.host_mode_info().org_sharing)?;
+        let host = owner.own_host().filter(|_| able && owner.host_mode_info().org_sharing)?;
         Some(OwnArtifact { id: id.to_owned(), host, share: share.filter(|_| over.is_none()) })
     }
 
@@ -182,6 +187,15 @@ impl Readers {
     /// somebody else than who opened it.
     pub fn through(&mut self, source: Arc<dyn SharingSource>) {
         if let Some(open) = self.open.as_mut().filter(|open| !open.busy && open.source.is_some()) {
+            open.source = Some(source);
+        }
+    }
+
+    /// The same for what one of the person's computers decides: it is told
+    /// whether an agent asks for what is done next, or they do.
+    pub fn asked_by(&mut self, agent: bool) {
+        let Some(open) = self.open.as_mut().filter(|open| !open.busy) else { return };
+        if let Some(source) = open.source.as_ref().and_then(|source| source.asked_by(agent)) {
             open.source = Some(source);
         }
     }

@@ -45,7 +45,7 @@ pub(crate) fn ask_in(app: &Rc<App>, window: &AppWindow, pane: &str, row: &str) {
 /// It is gone for somebody else too, so it is done only after the question,
 /// and by nobody whom the person does not let do it.
 fn ask(app: &Rc<App>, window: &AppWindow, chat: ChatKey, call: CallId) {
-    if !control::may_in(app, &chat, Act::Decide) {
+    if !control::may_in(app, &chat, Act::Call) {
         return;
     }
     // i18n: chat with a teammate, title of the question before what was recorded in a call is deleted. There is no transcript of it yet
@@ -55,7 +55,7 @@ fn ask(app: &Rc<App>, window: &AppWindow, chat: ChatKey, call: CallId) {
     // i18n: chat with a teammate, button that answers “Delete the recording of this call?” (verb phrase)
     let yes = tr!("Delete recording");
     look::confirm_callback(app, window, title, says, yes, true, move |app, window| {
-        if control::may_in(app, &chat, Act::Decide) {
+        if control::may_in(app, &chat, Act::Call) {
             app.people.borrow_mut().delete_transcript(&chat, &call);
             people_view::settle(app, window);
         }

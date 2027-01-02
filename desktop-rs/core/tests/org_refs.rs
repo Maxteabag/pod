@@ -78,6 +78,41 @@ fn wish(audience: Audience, audience_role: ArtifactRole, named: &[(&str, Artifac
     SharingChange { audience, audience_role, readers, expected }
 }
 
+/// That much an agent may do with what it sees to for its owner. To give more
+/// away is another question.
+#[test]
+fn a_change_says_whether_it_only_takes_something_away() {
+    use ArtifactRole::{Edit, View};
+    let told = |name: &str| parse_sharing(&answer(name)).unwrap();
+    let design = || Audience::Group("design".into());
+    // bob may change each of them.
+    let named = told("sharing");
+    let (all_read, all_change) = (told("sharing-put-org"), told("sharing-put-scope-edit"));
+    let group = Sharing { audience: design(), ..all_read.clone() };
+    for (now, audience, role, readers, takes) in [
+        (&named, Audience::Named, View, vec![], true),
+        (&named, Audience::Named, View, vec![("usr_bob", View)], true),
+        (&named, Audience::Named, View, vec![("usr_bob", Edit)], true),
+        (&named, Audience::Named, View, vec![("usr_bob", View), ("usr_dave", View)], false),
+        (&named, Audience::Everyone, View, vec![], false),
+        (&named, design(), View, vec![], false),
+        (&all_read, Audience::Everyone, View, vec![], true),
+        (&all_read, Audience::Everyone, Edit, vec![("usr_bob", Edit)], false),
+        (&all_read, design(), View, vec![("usr_bob", Edit)], true),
+        (&all_read, design(), Edit, vec![("usr_bob", Edit)], false),
+        (&all_read, Audience::Named, View, vec![("usr_bob", Edit)], true),
+        (&all_change, Audience::Everyone, View, vec![("usr_bob", Edit)], true),
+        (&all_change, design(), Edit, vec![("usr_bob", Edit)], true),
+        (&group, design(), View, vec![("usr_bob", View)], true),
+        (&group, Audience::Group("sales".into()), View, vec![], false),
+        (&group, Audience::Everyone, View, vec![], false),
+        (&group, Audience::Named, View, vec![], true),
+    ] {
+        let change = wish(audience, role, &readers, 1);
+        assert_eq!(change.only_takes_away(now), takes, "{:?} {:?} to {change:?}", now.audience, now.audience_role);
+    }
+}
+
 // ---- requests
 
 #[test]

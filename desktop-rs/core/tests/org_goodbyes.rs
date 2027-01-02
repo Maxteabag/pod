@@ -1,7 +1,7 @@
 //! What is kept of a sign-in that ended here until its organization has heard
 //! it, and what counts as its answer.
 
-use clarp_core::org_client::{Goodbye, OrgConnection, OrgFailure, OrgRefreshResult};
+use clarp_core::org_client::{Goodbye, OrgConnection, OrgFailure, OrgRefreshResult, Turn};
 use clarp_core::settings::Settings;
 
 /// The first moment of 2026.
@@ -45,6 +45,21 @@ fn it_waits_in_the_settings_until_it_is_heard() {
     second.forget(&mut here);
     assert!(here.get("org/goodbyes").is_none(), "nothing is left behind");
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// After the next start it is still told as an agent's, where one did it.
+#[test]
+fn who_ended_it_is_kept_with_it() {
+    let mut settings = Settings::in_memory();
+    let theirs = goodbye(&left(), THEN);
+    theirs.remember(&mut settings);
+    let line = settings.get("org/goodbyes").unwrap()[0].clone();
+    assert!(line["by_agent"].is_null() && line["turn"].is_null(), "the person did it themselves: {line}");
+    for turn in [Turn::Owner, Turn::Other, Turn::Person] {
+        let agents = Goodbye { by: Some(("agent-alice".into(), turn)), ..theirs.clone() };
+        agents.remember(&mut settings);
+        assert_eq!(Goodbye::waiting(&settings), [agents]);
+    }
 }
 
 #[test]

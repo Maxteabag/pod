@@ -20,18 +20,20 @@ fn what_an_organization_does_not_keep_is_not_offered() {
 #[test]
 fn all_of_it_stands_in_one_order_and_calls_only_where_there_are_some() {
     let labels = |calls| agents(&settings(), calls).into_iter().map(|row| row.label).collect::<Vec<_>>();
-    assert_eq!(labels(true), ["Read all your chats", "Send messages for you", "Let agents into your chats", "Share from your chats", "Call people for you", "Use this app for you"]);
-    assert!(!labels(false).contains(&"Call people for you".to_owned()));
+    assert_eq!(labels(true), ["Read all your chats", "Send messages for you", "Let agents into your chats", "Share things for you", "Make and take calls for you", "Use this app for you"]);
+    assert!(!labels(false).contains(&"Make and take calls for you".to_owned()));
     let footer = agents_footer(&agents(&settings(), true));
     assert!(footer.starts_with("“When you ask” means") && footer.ends_with("asks you first, also with “Always”."), "both answers are explained: {footer}");
 }
 
-/// What agents may do is never for them to change by themselves.
+/// Whatever they answer, some of it is never for an agent to do by itself:
+/// what agents may do, who else signs in, and a yes to another agent.
 #[test]
-fn whoever_may_use_the_app_asks_before_these_settings_change() {
-    let decide = agents(&settings(), true).pop().unwrap();
-    assert_eq!(decide.about, About::Act(Act::Decide));
-    assert!(decide.note.ends_with("Before they change these settings, they ask you."), "{:?}", decide.note);
+fn whatever_waits_for_the_persons_own_word_is_said_beside_it() {
+    let rows = agents(&settings(), true);
+    let note = |act| rows.iter().find(|row| row.about == About::Act(act)).unwrap().note.clone();
+    assert!(note(Act::Decide).ends_with("such as these settings and new devices, they always ask you first."), "{:?}", note(Act::Decide));
+    assert!(note(Act::Seat).ends_with("Before they say yes to one that asks, they ask you."), "{:?}", note(Act::Seat));
 }
 
 #[test]

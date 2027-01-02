@@ -6,6 +6,7 @@ use clarp_core::org_client::{OrgFailure, OrgKey};
 use clarp_core::own_choices::{Choices, Matter};
 use clarp_core::tr;
 
+use super::decided::Remote;
 use super::invite::OwnComputer;
 use super::{People, PeopleChange};
 
@@ -94,13 +95,13 @@ impl People {
     }
 
     /// Has the computer `id` do something in `org`, or stop it. One change at a
-    /// time.
+    /// time. It hears where an agent wants that, and decides what it does then.
     pub fn choose(&mut self, org: &OrgKey, id: &str, matter: Matter, on: bool) {
         let Some(at) = self.at(org) else { return };
-        let back = self.back(at);
+        let (back, by_agent) = (self.back(at), self.acting.as_ref().is_some_and(Remote::is_agent));
         let Some(known) = self.orgs[at].chosen.said.iter_mut().find(|known| known.id == id && !known.busy) else { return };
         (known.busy, known.problem) = (true, None);
-        let (id, host, org) = (id.to_owned(), known.computer.host.clone(), org.clone());
+        let (id, host, org) = (id.to_owned(), known.computer.host.for_agent(by_agent), org.clone());
         self.runtime.spawn(async move {
             let (now, failure) = match host.choose(&org, matter, on).await {
                 Ok(now) => (Some(now), None),

@@ -575,6 +575,8 @@ impl People {
     /// window has to show again.
     pub fn pump(&mut self) -> Vec<PeopleChange> {
         self.pumping = true;
+        // Whoever acts now has asked for none of this.
+        let by = self.acts_for(None);
         while let Ok((run, then)) = self.answers.1.try_recv() {
             if let Some(at) = self.orgs.iter().position(|org| org.run == run) {
                 then(self, at);
@@ -583,6 +585,7 @@ impl People {
         self.hear_calls();
         self.settle_calls();
         self.save();
+        self.acts_for(by);
         self.pumping = false;
         std::mem::take(&mut self.changes)
     }
@@ -603,11 +606,8 @@ impl People {
     /// The way to an organization for whoever acts now. None when nobody is
     /// signed in there.
     fn way_to(&self, at: usize) -> Option<OrgHttpClient> {
-        let client = self.orgs[at].client.clone()?;
-        Some(match &self.acting {
-            Some(Remote { agent: Some(agent), turn }) => client.signed(agent, *turn),
-            _ => client,
-        })
+        let org = &self.orgs[at];
+        Some(self.speaks_for(&org.key, self.acting.as_ref(), org.client.clone()?))
     }
 
     /// Asks the organization, and takes in its answer. False when nobody is
@@ -658,6 +658,17 @@ impl People {
         self.runtime.spawn(async move {
             tokio::time::sleep(wait).await;
             back.send(then);
+        });
+    }
+
+    /// The same for what is asked for once more: it is still for whoever acts
+    /// now.
+    fn again(&self, at: usize, wait: Duration, then: impl FnOnce(&mut Self, usize) + Send + 'static) {
+        let acting = self.acting.clone();
+        self.after(at, wait, move |people, at| {
+            let before = people.acts_for(acting);
+            then(people, at);
+            people.acts_for(before);
         });
     }
 

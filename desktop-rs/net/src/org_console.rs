@@ -3,13 +3,16 @@
 use super::org::OrgHttpClient;
 use clarp_core::org_client::compliance::{Posture, Write};
 use clarp_core::org_client::{
-    OrgApiRequest, OrgInviteCreated, OrgMcpServer, console::*, parse_mcp_server,
+    OrgApiRequest, OrgFailure, OrgInviteCreated, OrgMcpServer, console::*, parse_mcp_server,
 };
 use serde_json::Value;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
     Denied,
+    /// An agent of the member may not do this, for the reason that is given.
+    /// They themselves can do what they could before.
+    Agents(String),
     Unavailable,
     Invalid,
     BudgetConflict,
@@ -25,6 +28,12 @@ pub struct GroupDirectory {
 }
 
 type Result<T> = std::result::Result<T, Failure>;
+
+/// Who was turned away: the member, or an agent of theirs.
+fn turned_away(status: u16, text: &str) -> Failure {
+    let why = OrgFailure::read(status, text);
+    if why.refuses_agents() { Failure::Agents(why.sentence()) } else { Failure::Denied }
+}
 
 #[derive(Clone, Copy)]
 pub enum Revocation {
@@ -104,7 +113,7 @@ impl OrgHttpClient {
 
     fn console_body(status: u16, text: &str, expected: u16) -> Result<Value> {
         match status {
-            401 | 403 => Err(Failure::Denied),
+            401 | 403 => Err(turned_away(status, text)),
             s if s != expected => Err(Failure::Unavailable),
             204 => Ok(Value::Null),
             _ => serde_json::from_str(text).map_err(|_| Failure::Invalid),
@@ -329,7 +338,7 @@ impl OrgHttpClient {
                 .compliance_write(org_id, change.clone())
                 .ok_or(Failure::Invalid)?;
             match self.send_raw(req).await {
-                Ok((401 | 403, _, _)) => return Err(Failure::Denied),
+                Ok((status @ (401 | 403), _, text)) => return Err(turned_away(status, &text)),
                 Ok((409 | 412, _, _)) => ChangeResult::Conflict,
                 Ok((200..=299, _, body)) => {
                     receipt = serde_json::from_str::<Value>(&body).ok();

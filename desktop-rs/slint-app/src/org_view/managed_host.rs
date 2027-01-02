@@ -69,10 +69,10 @@ fn none_assigned(window: &AppWindow) {
     set_managed_error(window, clarp_core::tr!("Ask your organization to check which computer is assigned to you."));
 }
 
-/// This device has to be let in first. It says what helps on the page of that
-/// organization, beside the button that asks again. Somebody who has no other
-/// device to do that on can go on from there.
-fn must_wait(app: &Rc<App>, window: &AppWindow, org: &OrgConnection, refusal: &OrgFailure, devices: &[OrgDevice]) {
+/// Brings the page of that organization to the front, where the button asks
+/// for the member's computer. False for somebody who went on to something
+/// else: they hear how it stands when they ask again.
+fn shows_its_page(app: &Rc<App>, window: &AppWindow, org: &OrgConnection) -> bool {
     let asked_in_dialog = app.overlay.borrow().as_str() == "connection";
     let on_page = window.get_surface() == "organization";
     let in_front = STATE.with_borrow(|st| st.orgs.active.key() == org.key());
@@ -82,11 +82,20 @@ fn must_wait(app: &Rc<App>, window: &AppWindow, org: &OrgConnection, refusal: &O
     if asked_in_dialog || (on_page && !in_front) {
         account::visit(app, window, Some(&org.key()), account::Page::SignIn);
     } else if !in_front {
-        // Somebody who went on to something else hears it when they ask again.
-        return note(window, "");
+        return false;
     } else if on_page && window.global::<OrgBridge>().get_active_tab() == "connect" {
         // There the button is only for somebody who is not signed in yet.
         show_tab(window, "setup");
+    }
+    true
+}
+
+/// This device has to be let in first. It says what helps beside the button
+/// that asks again. Somebody who has no other device to do that on can go on
+/// from there.
+fn must_wait(app: &Rc<App>, window: &AppWindow, org: &OrgConnection, refusal: &OrgFailure, devices: &[OrgDevice]) {
+    if !shows_its_page(app, window, org) {
+        return note(window, "");
     }
     let alone = people::starts_fresh(devices);
     note(window, &if alone { people::waiting(devices) } else { refusal.sentence() });
@@ -173,11 +182,13 @@ fn begin<T: Send + 'static>(
 
 /// Asks the organization for the member's computer, and connects to it.
 /// `fresh`: this device first goes on without the older messages, as somebody
-/// does who has no other one to let it in on.
-fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, org: OrgConnection, fresh: bool) {
+/// does who has no other one to let it in on. Both wait for the member's own
+/// word (`asks_for_computer`).
+fn spawn_provision(app: &App, window: &AppWindow, org: OrgConnection, fresh: bool) {
+    let runtime = app.engine.borrow().runtime();
     // i18n: Organization, waiting for a computer to be assigned
     let waiting = clarp_core::tr!("Getting your work computer ready…");
-    let client = crate::control::signed(renewal::client(&org));
+    let client = crate::control::signed(app, &org.key(), renewal::client(&org));
     let work = async move {
         if fresh && let Err(failure) = client.start_fresh().await {
             return Err((failure, Vec::new()));
@@ -197,6 +208,23 @@ fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, org: Org
         Err((failure, _)) if failure.is("managed_host_not_assigned") => none_assigned(window),
         Err((failure, _)) => set_managed_error(window, failure.sentence()),
     });
+}
+
+/// A computer that works for the member, and from when on this one reads, are
+/// for them to say.
+fn asks_for_computer(app: &App, org: &OrgConnection) -> bool {
+    crate::control::may_at_their_word(app, &org.key(), Act::Decide)
+}
+
+/// The last step of what began with an address. Where an agent began it, the
+/// member may only have signed in.
+fn ask_for_computer(app: &Rc<App>, window: &AppWindow, org: OrgConnection) {
+    if asks_for_computer(app, &org) {
+        return spawn_provision(app, window, org, false);
+    }
+    let here = shows_its_page(app, window, &org);
+    // i18n: Organization, beside the button “Connect my computer”: an agent began to connect you, and the last step is yours
+    note(window, &if here { clarp_core::tr!("Choose Connect my computer to go on.") } else { String::new() });
 }
 
 /// Launches OIDC/PKCE sign-in against `base_url` and, on completion, saves the
@@ -249,8 +277,7 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
         let done = clarp_core::tr!("Signed in via Organization SSO.");
         save_auth_session(window, &base_url, &found, &session, &done);
         if provision_after {
-            let rt = app.engine.borrow().runtime();
-            spawn_provision(window, rt, STATE.with_borrow(|st| st.orgs.active.clone()), false);
+            ask_for_computer(app, window, STATE.with_borrow(|st| st.orgs.active.clone()));
         } else {
             set_managed_busy(window, false);
         }
@@ -286,8 +313,7 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
             st.orgs.all().find(|org| org.has_session() && org.key().origin == origin).cloned()
         });
         if let Some(org) = member {
-            let rt = app.engine.borrow().runtime();
-            spawn_provision(window, rt, org, false);
+            ask_for_computer(app, window, org);
         } else if disc.oidc_enabled {
             run_oidc_login(window, base_url, true);
         } else {
@@ -339,25 +365,25 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
 
     gov.bind_provision_managed_host(|| {
-        let Some(window) = crate::window() else { return };
-        let Some((runtime, _, org)) = super::current_client() else {
-            return;
-        };
-        if !org.has_session() {
-            // i18n: Organization, a computer was asked for before signing in
-            set_managed_error(&window, clarp_core::tr!("Sign in to your organization first."));
-            return;
-        }
-        spawn_provision(&window, runtime, org, false);
+        crate::with_window(|app, window| {
+            let Some((_, _, org)) = super::current_client() else { return };
+            if !org.has_session() {
+                // i18n: Organization, a computer was asked for before signing in
+                set_managed_error(window, clarp_core::tr!("Sign in to your organization first."));
+                return;
+            }
+            if asks_for_computer(app, &org) {
+                spawn_provision(app, window, org, false);
+            }
+        });
     });
 
     gov.bind_start_fresh(|| {
         crate::with_window(|app, window| {
-            let Some((runtime, _, org)) = super::current_client() else { return };
-            // From when on this computer reads is for the member to say, and
-            // only where it was offered.
-            if crate::control::may_at_their_word(app, &org.key(), Act::Decide) && window.global::<OrgGovBridge>().get_managed_host_fresh() {
-                spawn_provision(window, runtime, org, true);
+            let Some((_, _, org)) = super::current_client() else { return };
+            // Only where it was offered.
+            if asks_for_computer(app, &org) && window.global::<OrgGovBridge>().get_managed_host_fresh() {
+                spawn_provision(app, window, org, true);
             }
         });
     });

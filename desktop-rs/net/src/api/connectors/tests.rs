@@ -1,4 +1,5 @@
 use super::*;
+use clarp_core::org_client::Turn;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
@@ -104,7 +105,7 @@ async fn round_trip(org: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/prefix", listener.local_addr().unwrap());
     let client = if org {
-        OrgHttpClient::new(base, "fixture").connectors().unwrap()
+        OrgHttpClient::new(base, "fixture").signed("agent-alice", Turn::Other).connectors().unwrap()
     } else {
         let api = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
         api.set_endpoint(Url::parse(&base).unwrap(), "fixture");
@@ -132,6 +133,7 @@ async fn round_trip(org: bool) {
             let mut size = 0;
             let mut authorized = false;
             let mut desktop = false;
+            let mut agent = Vec::new();
             loop {
                 line.clear();
                 assert!(stream.read_line(&mut line).await.unwrap() > 0);
@@ -143,10 +145,14 @@ async fn round_trip(org: bool) {
                     "authorization" => authorized = v.trim() == "Bearer fixture",
                     "x-clarp-client" => desktop = v.trim().starts_with("desktop/"),
                     "content-length" => size = v.trim().parse().unwrap(),
+                    "pod-by-agent" | "pod-turn" => agent.push(v.trim().to_owned()),
                     _ => {}
                 }
             }
             assert!(authorized && (org || desktop));
+            // Only an organization is told who changes something there.
+            let said: &[&str] = if org && !action.is_empty() { &["agent-alice", "other"] } else { &[] };
+            assert_eq!(agent, said, "{action}");
             let mut buf = vec![0; size];
             stream.read_exact(&mut buf).await.unwrap();
             let body: Value = if size == 0 {
@@ -203,6 +209,17 @@ async fn round_trip(org: bool) {
     client.policy(&item.id, false).await.unwrap();
     client.disconnect(&item.id).await.unwrap();
     server.await.unwrap();
+}
+
+/// Nothing is changed there for an agent that it cannot be told of.
+#[tokio::test]
+async fn connectors_are_left_as_they_are_by_an_agent_without_a_name() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let client = OrgHttpClient::new(base, "fixture").only_reading().connectors().unwrap();
+    assert!(client.disconnect("a").await.is_err() && client.policy("a", false).await.is_err());
+    assert!(client.connect("a", async |_| panic!("there is nothing to open")).await.is_err());
+    assert!(timeout(Duration::from_millis(100), listener.accept()).await.is_err(), "nobody was asked");
 }
 
 #[tokio::test]

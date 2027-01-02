@@ -148,13 +148,14 @@ pub(crate) fn can_be_read(app: &App, window: &AppWindow) -> bool {
 
 fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
     let Some((chat, muted, speaker, camera)) = app.people.borrow().call().map(|call| (call.chat.clone(), call.muted, call.speaker, call.camera)) else { return };
-    // Whoever drives this window may close the microphone and the camera. The
-    // rest is for the person, or for whom they let do it, and a yes waits for
-    // their own word.
+    // Whoever drives this window may close the microphone and the camera. To
+    // open them is for the person, or for whom they let call for them. Whether
+    // the call becomes text is a decision, and a yes waits for their own word.
     let may = match action {
         "mute" if !muted => true,
         "camera" if camera => true,
         "speaker" => true,
+        "mute" | "camera" => control::may_in(app, &chat, Act::Call),
         "yes" => control::may_in_at_their_word(app, &chat, Act::Decide),
         _ => control::may_in(app, &chat, Act::Decide),
     };
@@ -202,7 +203,7 @@ pub(crate) fn start(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, video: bo
 /// Takes the call of somebody who rings. Any other call is left for it.
 pub(crate) fn answer(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, camera: bool) {
     let Some(video) = app.people.borrow().rings().iter().find(|ring| ring.chat == *chat).map(|ring| ring.video) else { return };
-    if !control::may_in(app, chat, Act::Decide) {
+    if !control::may_in(app, chat, Act::Call) {
         return;
     }
     control::leave_agents();
@@ -213,7 +214,7 @@ pub(crate) fn answer(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, camera: 
 }
 
 pub(crate) fn decline(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
-    if !control::may_in(app, chat, Act::Decide) {
+    if !control::may_in(app, chat, Act::Call) {
         return;
     }
     app.people.borrow_mut().decline_call(chat);
@@ -224,7 +225,7 @@ pub(crate) fn decline(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
 /// Hangs up, or puts away what is said about a call that is over.
 pub(crate) fn end(app: &Rc<App>, window: &AppWindow) {
     let goes_on = app.people.borrow().call().filter(|call| !call.is_over()).map(|call| call.chat.clone());
-    if goes_on.is_some_and(|chat| !control::may_in(app, &chat, Act::Decide)) {
+    if goes_on.is_some_and(|chat| !control::may_in(app, &chat, Act::Call)) {
         return;
     }
     app.people.borrow_mut().hang_up();

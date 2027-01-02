@@ -214,13 +214,9 @@ pub(crate) fn wire(window: &AppWindow) {
         let choices = presenter::transcribe_choices(Transcribe::Default);
         let Some(choice) = usize::try_from(index).ok().and_then(|index| choices.get(index)) else { return };
         let setting = presenter::transcribe_setting(choice.value);
-        // All but these can come to a yes without another one.
-        let may = match setting {
-            Transcribe::Never => true,
-            Transcribe::Ask => control::may_in(app, chat, Act::Decide),
-            Transcribe::Always | Transcribe::Default => control::may_in_at_their_word(app, chat, Act::Decide),
-        };
-        if may {
+        // These can come to a yes without another one.
+        let agrees = matches!(setting, Transcribe::Always | Transcribe::Default);
+        if !agrees || control::may_in_at_their_word(app, chat, Act::Decide) {
             menu::set(app, chat, DirectSetting::Transcribe(setting));
         }
     }));

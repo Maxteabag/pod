@@ -77,7 +77,7 @@ pub(super) fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
 fn delete(app: &Rc<App>, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let Some((chat, call)) = SHOWN.with_borrow(Clone::clone).filter(|_| bridge.get_asks_delete_transcript()) else { return };
-    if control::may_in(app, &chat, Act::Decide) {
+    if control::may_in(app, &chat, Act::Call) {
         bridge.set_asks_delete_transcript(false);
         app.people.borrow_mut().delete_transcript(&chat, &call);
         people_view::settle(app, window);

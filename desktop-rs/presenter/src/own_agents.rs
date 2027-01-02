@@ -112,26 +112,26 @@ fn words(act: Act) -> (String, String) {
         Act::Seat => (
             // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent lets itself or another agent into a chat with a person (verb phrase)
             tr!("Let agents into your chats"),
-            // i18n: Organization, under the choice "Let agents into your chats"; "they" are your agents
-            tr!("They can also answer an agent that asks, and take one out."),
+            // i18n: Organization, under the choice "Let agents into your chats"; "they" are your agents, "one" is another agent
+            tr!("They can also turn an agent away or take one out. Before they say yes to one that asks, they ask you."),
         ),
         Act::Share => (
-            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent gives a copy of something from a chat with a person to others (verb phrase)
-            tr!("Share from your chats"),
-            // i18n: Organization, under the choice "Share from your chats". Both of you: you and the person in the chat
-            tr!("Others then get a copy, and the chat says so to both of you."),
+            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent lets others open something of yours (verb phrase)
+            tr!("Share things for you"),
+            // i18n: Organization, under the choice "Share things for you"; "them" are the things. Both of you: you and the person in the chat
+            tr!("Others in the organization can then open them. From a chat they get a copy, and the chat says so to both of you."),
         ),
         Act::Call => (
-            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent rings somebody of the organization for you (verb phrase)
-            tr!("Call people for you"),
-            // i18n: Organization, under the choice "Call people for you"
-            tr!("This computer is in the call from the start, as if you had begun it."),
+            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent rings somebody of the organization for you, or answers when somebody rings (verb phrase)
+            tr!("Make and take calls for you"),
+            // i18n: Organization, under the choice "Make and take calls for you"
+            tr!("This computer is in the call from the start, as if you had begun or answered it yourself."),
         ),
         Act::Decide => (
             // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent presses what otherwise only you can press (verb phrase)
             tr!("Use this app for you"),
             // i18n: Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's. The second sentence: whatever the answer is
-            tr!("They then see its screen and can press what you can. Before they change these settings, they ask you."),
+            tr!("They then see its screen and can press what you can. For some of it, such as these settings and new devices, they always ask you first."),
         ),
     }
 }

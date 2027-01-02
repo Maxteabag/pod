@@ -28,10 +28,10 @@ DAY = 86_400_000
 START = 1_767_225_600_000
 CAPABILITIES = ["rooms", "sse", "open_room_protocol_v1", "mcp_gateway", "artifacts", "artifact_revisions", "media",
                 "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs",
-                "calls", "call_transcripts", "artifact_copies", "client_artifact_id", "stolen_devices", "agent_working"]
+                "calls", "call_transcripts", "artifact_copies", "client_artifact_id", "stolen_devices", "agent_working", "acts_by_agent"]
 # What came with them, and what an older server lacks.
 RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs", "calls", "call_transcripts",
-          "artifact_copies", "client_artifact_id", "stolen_devices", "agent_working")
+          "artifact_copies", "client_artifact_id", "stolen_devices", "agent_working", "acts_by_agent")
 
 
 def png(size, color):
@@ -258,10 +258,11 @@ class Org(Artifacts, Calls, Own):
         me, device = self.me, self.devices["dev_desktop"]
         agent = self.asked_by(headers)
         if (method, parts[:2], parts[3:]) == ("POST", ["v1", "rooms"], ["messages"]) and body.get("written_by_agent"):
-            self.leaves("write", agent)
+            # Where nobody says whose words led to it, they count as somebody else's.
+            self.leaves("write", agent or (body["written_by_agent"], "person"))
             if self.room_for(parts[2], me)["stopped"]:
                 raise Refused(409, "room_stopped", "room is halted; resume before posting messages")
-        elif agent and (act := self.act_of(method, parts, body)):
+        elif act := self.act_of(method, parts, body):
             self.leaves(act[0], agent, act[1])
         if path == "/v1/me":
             if method == "PATCH":
@@ -311,6 +312,8 @@ class Org(Artifacts, Calls, Own):
             return self.artifact_route(method, parts[2:], query, headers, body)
         if path == "/v1/users":
             return 200, dict(users=[self.profile(user) for user in self.members]), {}
+        if (method, path) == ("POST", "/v1/runners"):
+            return 200, dict(runner_id="run_build", enrollment_token="example"), {}
         if path in ("/v1/agents", "/v1/approvals", "/v1/skills", "/v1/mcp/servers", "/v1/runners"):
             return 200, {parts[1] if parts[1] != "mcp" else "servers": []}, {}
         raise Refused(404, "not_found", "no such route")

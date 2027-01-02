@@ -281,10 +281,12 @@ fn others_get_a_copy_of_what_lies_in_a_chat() {
 #[test]
 fn the_organization_hears_which_agent_shared_something() {
     let org = org("sharing-by-agent", &[]);
+    // To take something back is none of the sharing that they leave to agents.
+    org.control("/__control/own", json!({"agents_may": {"share": "asked", "decide": "always"}}));
     let (mut desk, key, id) = in_the_chat(&org);
     let place = desk.people.place(&key).unwrap();
     let mut sheet = sheet::Desk::of(place, desk.people.copy_source(&key, &id, 1, "first").unwrap());
-    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), turn: Turn::Owner }));
+    desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Owner)));
     sheet.readers.through(desk.people.copy_source(&key, &id, 1, "first").unwrap());
     desk.people.acts_for(None);
     let Outcome::Shared(made) = sheet.writes(for_everybody()) else { panic!("it was not shared") };
@@ -293,7 +295,7 @@ fn the_organization_hears_which_agent_shared_something() {
     assert_eq!(copies(&org, &id).iter().map(by).collect::<Vec<_>>(), [(json!("agent-alice"), json!("owner"))]);
     // The same for what is shared itself, and not for what the person does.
     let changes = |org: &Host| answered(org, "PUT", &format!("/v1/artifacts/{made}/sharing")).iter().map(by).collect::<Vec<_>>();
-    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), turn: Turn::Other }));
+    desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Other)));
     sheet.readers.through(desk.people.sharing_source(&key, &made).unwrap());
     desk.people.acts_for(None);
     let private = |expected| SharingChange { audience: Audience::Named, expected, ..for_everybody() };

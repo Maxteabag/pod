@@ -257,8 +257,10 @@ pub fn format_api_error(status: u16, body: &str) -> String {
         Ok(Value::Object(reply)) => (string(&reply, "message"), string(&reply, "error")),
         _ => (String::new(), String::new()),
     };
-    if code == "stale_revision" {
-        return changed_elsewhere();
+    // What it says itself of these is for whoever reads its answers.
+    let ours = ["stale_revision", "agents_may_not", "host_may_not"].contains(&code.as_str());
+    if let Some(sentence) = ours.then(|| failure::said(&code, body)).flatten() {
+        return sentence;
     }
     if let Some(sentence) = [said, code].into_iter().find(|text| crate::ui_text::is_sentence(text.trim())) {
         return sentence.trim().to_owned();

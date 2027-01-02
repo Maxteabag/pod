@@ -79,7 +79,7 @@ impl Engine {
 
     fn connected_computer(&self, name: String, server_id: Option<String>) -> Option<OwnComputer> {
         let mode = self.host_mode_info();
-        let host = self.api.own_host().filter(|_| self.connected)?;
+        let host = self.own_host().filter(|_| self.connected)?;
         let managed_by = mode.is_managed().then(|| mode.managed_org_name.clone().unwrap_or_default());
         Some(OwnComputer { name, managed_by, server_id, host })
     }
@@ -142,6 +142,8 @@ impl People {
             let asked = SeatRequest::new(&key, &room, &there, &name);
             let invite = |client: clarp_net::org::OrgHttpClient| async move {
                 let seat = client.invite_agent(&room, &host_id, &name, history).await?;
+                // Whoever asked may do that: the organization has said so, and
+                // the computer only has its agent sit there.
                 let Err(refusal) = computer.host.seat(&asked).await else { return Ok((seat, None)) };
                 // Nobody answers from a seat that its computer knows nothing of.
                 let seat = client.remove_seat(&room, &seat.id).await.unwrap_or(seat);

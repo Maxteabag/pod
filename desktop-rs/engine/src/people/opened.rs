@@ -46,8 +46,9 @@ impl People {
     /// signed in there, where it keeps none, and for one that this person may
     /// not read any more.
     pub fn history_of(&self, org: &OrgKey, id: &str) -> Option<Arc<dyn HistorySource>> {
-        let org = &self.orgs[self.at(org)?];
-        let client = org.client.clone().filter(|_| org.abilities.artifact_refs && !org.closed.contains(id))?;
+        let at = self.at(org)?;
+        let org = &self.orgs[at];
+        let client = self.way_to(at).filter(|_| org.abilities.artifact_refs && !org.closed.contains(id))?;
         Some(Arc::new(SharedHistory::new(client, org.me().clone(), id)))
     }
 

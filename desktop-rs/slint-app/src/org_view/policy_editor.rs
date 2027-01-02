@@ -1,7 +1,7 @@
 //! The rules form. Saving replaces the whole stored policy, so the form opens
 //! only on what is stored and sends back everything left untouched.
 
-use clarp_core::org_client::{OrgPolicyRule, PolicyDraft, PolicyGap, StoredPolicy};
+use clarp_core::org_client::{Act, OrgPolicyRule, PolicyDraft, PolicyGap, StoredPolicy};
 use clarp_core::tr;
 use clarp_net::org::PolicySaveError;
 use slint::ComponentHandle;
@@ -10,7 +10,7 @@ use crate::control::bindings::*;
 use crate::{AppWindow, OrgBridge, OrgPolicyRuleItem, model_sync};
 
 use super::enterprise_gov::{EDITORS, Read, editor_client};
-use super::{ask_sign_in, current_client, set_busy, set_error, set_status};
+use super::{ask_sign_in, current_client, may, set_busy, set_error, set_status};
 
 /// The policy the form was filled in from, and the rules left in the form.
 pub(super) struct Editing {
@@ -131,7 +131,7 @@ fn load(w: &AppWindow) {
 fn save(w: &AppWindow) {
     let b = w.global::<OrgBridge>();
     let ui = w.global::<crate::OrgCompliance>();
-    if b.get_busy() || ui.get_editor_saving() || ui.get_protected_tab() == "policies" {
+    if b.get_busy() || ui.get_editor_saving() || ui.get_protected_tab() == "policies" || !may(Act::Decide) {
         return;
     }
     let group = chosen_group(&b);

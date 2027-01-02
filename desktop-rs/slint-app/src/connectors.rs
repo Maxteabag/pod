@@ -1,6 +1,7 @@
 //! Shared Settings and Organization connector rows. Each surface owns its
 //! authenticated client, browser listener and model independently.
 use crate::{App, AppWindow, OrgBridge, ProviderConnectorRow, SettingRow};
+use clarp_core::org_client::Act;
 use clarp_core::tr;
 use clarp_net::connectors::{Client, Failure, List};
 use clarp_presenter::settings_layout::SettingScope;
@@ -148,17 +149,18 @@ impl Scope {
 }
 
 impl Panel {
+    /// What is done next goes this way: who acts can be somebody else than
+    /// who had the list read. True where the rows are of another session.
     fn select(&mut self, client: Client) -> bool {
-        if self
+        let same = self
             .client
             .as_ref()
-            .is_some_and(|old| old.same_session(&client))
-        {
-            return false;
+            .is_some_and(|old| old.same_session(&client));
+        if !same {
+            *self = Self::default();
         }
-        *self = Self::default();
         self.client = Some(Arc::new(client));
-        true
+        !same
     }
 
     fn key(&self, action: &str) -> String {
@@ -459,19 +461,19 @@ pub fn org_action(key: &str) {
     {
         return;
     }
+    // To look again, and to wait no longer, changes nothing there.
+    let changes = ![":refresh", ":cancel"].iter().any(|end| key.ends_with(end));
+    if changes && !crate::org_view::may(Act::Decide) {
+        return;
+    }
     let Some(client) = crate::org_view::connector_client() else {
         reset_org(&window);
         return;
     };
-    if ORG.with_borrow(|p| {
-        p.client
-            .as_ref()
-            .is_some_and(|old| old.same_session(&client))
-    }) {
-        Scope::Org.activate(&app, &window, key);
-    } else {
-        // The rows are of another session.
+    if ORG.with_borrow_mut(|p| p.select(client)) {
         refresh_org(&window);
+    } else {
+        Scope::Org.activate(&app, &window, key);
     }
 }
 

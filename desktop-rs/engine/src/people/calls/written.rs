@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use clarp_core::org_client::{CallId, OrgFailure, OrgKey, Standing, StandingAnswer};
-use clarp_core::people::{Asked, CALL_TEXT, Note, Telling, ToSend};
+use clarp_core::people::{Asked, CALL_TEXT, Note, Telling, ToSend, Transcribing};
 
 use super::super::reading::Reading;
 use super::super::{AGAIN, People, PeopleChange, Remote};
@@ -57,12 +57,21 @@ impl People {
     // ---- in a call
 
     pub fn answer_in_call(&mut self, yes: bool) {
-        self.about_text(|live| live.text.answer(yes));
+        self.answer_about_text(|text| text.answer(yes));
     }
 
     /// The person does not want this call to be written down any more.
     pub fn stop_transcribing(&mut self) {
-        self.about_text(|live| live.text.object());
+        self.answer_about_text(Transcribing::object);
+    }
+
+    /// It may be sent later, or more than once, and is theirs who gave it.
+    fn answer_about_text(&mut self, answer: impl FnOnce(&mut Transcribing)) {
+        let by = self.acting.clone();
+        self.about_text(|live| {
+            live.answered_by = by;
+            answer(&mut live.text);
+        });
     }
 
     /// Whether the person can see the sign at this moment, and heard that the
@@ -114,13 +123,17 @@ impl People {
         let call = id.clone();
         let sent = match telling {
             Telling::ThisCall(answer) => {
-                self.ask(at, move |client| async move { client.consent(&call, answer).await }, move |people, at, answer| {
+                let by = self.calls.live(number).and_then(|live| live.answered_by.clone());
+                let before = self.acts_for(by);
+                let sent = self.ask(at, move |client| async move { client.consent(&call, answer).await }, move |people, at, answer| {
                     let became = became(&answer);
                     if let Ok(call) = answer {
                         people.take_call(at, call);
                     }
                     people.text_told(number, telling, became);
-                })
+                });
+                self.acts_for(before);
+                sent
             }
             Telling::Sign(shown) => {
                 self.ask_itself(at, move |client| async move { client.show_sign(&call, shown).await }, move |people, at, answer| {
