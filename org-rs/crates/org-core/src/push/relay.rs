@@ -44,6 +44,8 @@ impl Push for Relay {
             match ask.json(&json!({ "notifications": [push] })).send().await {
                 Ok(response) => answered(response, push.push_type).await,
                 Err(err) if err.is_connect() => Outcome::Later(Duration::ZERO),
+                // An app that looks for itself shows nothing twice.
+                Err(_) if push.push_type == Kind::Data => Outcome::Later(Duration::ZERO),
                 Err(_) => Outcome::Refused("no_answer".to_string()),
             }
         })
@@ -57,15 +59,16 @@ async fn answered(response: Response, kind: Kind) -> Outcome {
     match status {
         200 => delivered(&answer["results"][0], wait, kind),
         401 => Outcome::Gone,
-        // It is a leave for something else, or the phone takes no calls any more.
-        403 | 409 if kind == Kind::Voip => Outcome::Gone,
+        // It is a leave for something else, or the phone is not reached by it any more.
+        403 | 409 if kind != Kind::Alert => Outcome::Gone,
         429 | 503 => Outcome::Later(wait),
         _ => refused(status, word(&answer["error"]["code"])),
     }
 }
 
-/// What Apple said to the relay. A token that is dead ends nothing for alerts: the leave is that of
-/// the phone, and holds for the token it gets next. For calls the app gives another leave with it.
+/// What Apple or Google said to the relay. A token that is dead ends nothing for alerts: the leave
+/// is that of the phone, and holds for the token it gets next. For calls the app gives another leave
+/// with it, and on Android it registers again.
 fn delivered(result: &Value, wait: Duration, kind: Kind) -> Outcome {
     let status = result["status"].as_u64().unwrap_or(0);
     let status = u16::try_from(status).unwrap_or(0);
@@ -74,7 +77,7 @@ fn delivered(result: &Value, wait: Duration, kind: Kind) -> Outcome {
     match (status, reason.as_str()) {
         (200, _) => Outcome::Sent,
         (410, _) | (_, "Unregistered" | "BadDeviceToken" | "DeviceTokenNotForTopic")
-            if kind == Kind::Voip =>
+            if kind != Kind::Alert =>
         {
             Outcome::Gone
         }

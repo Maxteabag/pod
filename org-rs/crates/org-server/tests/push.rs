@@ -8,6 +8,8 @@ use phones::{with_phones, Phones};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[path = "push/android.rs"]
+mod android;
 #[path = "push/attention.rs"]
 mod attention;
 #[path = "push/calls.rs"]
@@ -47,6 +49,11 @@ pub struct Scene {
 pub fn registration(address: &str) -> Value {
     json!({"platform":"ios","environment":"production","alert_grant":format!("pg1.{address}"),
         "voip_grant":null,"features":[],"origin":"https://org-alpha.example.test"})
+}
+
+/// The same of an Android app.
+pub fn android(address: &str) -> Value {
+    json!({"platform":"android","environment":"production","alert_grant":format!("pg1.{address}")})
 }
 
 pub async fn register(org: &Org, who: &Person, body: Value) -> Reply {

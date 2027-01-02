@@ -1,0 +1,22 @@
+{
+  "to": [
+    "carol"
+  ],
+  "push": {
+    "pushType": "data",
+    "priority": "10",
+    "collapseId": "org-attention:disk:recordings",
+    "payload": {
+      "kind": "org-attention",
+      "org_id": "org_alpha",
+      "device_id": "dev_carol_phone",
+      "id": "disk:recordings"
+    }
+  },
+  "arrives": {
+    "kind": "org-attention",
+    "org_id": "org_alpha",
+    "device_id": "dev_carol_phone",
+    "id": "disk:recordings"
+  }
+}

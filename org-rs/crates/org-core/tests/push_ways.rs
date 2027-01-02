@@ -6,7 +6,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use org_core::push::{configured, Address, Notification, Outcome, Push};
+use org_core::push::{configured, Address, Kind, Notification, Outcome, Push};
 use ring::rand::SystemRandom;
 use ring::signature::{
     EcdsaKeyPair, KeyPair, UnparsedPublicKey, ECDSA_P256_SHA256_FIXED,
@@ -19,6 +19,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
@@ -129,6 +130,15 @@ fn call() -> Notification {
     )
 }
 
+/// What an Android phone is given.
+fn news() -> Notification {
+    Notification {
+        push_type: Kind::Data,
+        payload: json!({"kind":"org-message","seq":42}),
+        ..message()
+    }
+}
+
 fn to(address: &str) -> Address<'_> {
     Address {
         address,
@@ -150,6 +160,7 @@ async fn the_relay_is_given_the_push_and_the_leave_of_the_phone() {
     assert!(!way.by_token());
     assert_eq!(way.send(to(GRANT), &message()).await, Outcome::Sent);
     assert_eq!(way.send(to(GRANT), &call()).await, Outcome::Sent);
+    assert_eq!(way.send(to(GRANT), &news()).await, Outcome::Sent);
     let given = relay.given.lock().unwrap();
     for push in given.iter() {
         assert_eq!(push.path, "/v1/push/send");
@@ -163,6 +174,9 @@ async fn the_relay_is_given_the_push_and_the_leave_of_the_phone() {
         json!({"notifications":[{"pushType":"voip","priority":"10",
             "collapseId":"org-call:call_example","expiration":1_767_225_645,
             "payload":{"kind":"org-call","call_id":"call_example"}}]}),
+        json!({"notifications":[{"pushType":"data","priority":"10",
+            "collapseId":"org-message:room_example",
+            "payload":{"kind":"org-message","seq":42}}]}),
     ];
     assert_eq!(bodies, expected.iter().collect::<Vec<_>>());
 }
@@ -234,9 +248,10 @@ async fn what_the_relay_answers_says_whether_to_send_it_again() {
 }
 
 /// For calls a phone gives a leave of its own, with the token that it is for. Neither outlives the
-/// other, and whoever gets no ring has to be told in another way at once.
+/// other, and whoever gets no ring has to be told in another way at once. An Android phone with
+/// another token registers again.
 #[tokio::test]
-async fn a_leave_for_calls_that_is_dead_is_given_up() {
+async fn a_leave_for_calls_or_of_an_android_phone_is_given_up_once_it_is_dead() {
     let (relay, url) = Service::start(false).await;
     let way = way(&json!({ "url": url }));
     let result = |status: u16, reason: &str| json!({"results":[{"status":status,"reason":reason}]});
@@ -263,9 +278,34 @@ async fn a_leave_for_calls_that_is_dead_is_given_up() {
         ),
         (200, result(200, ""), Outcome::Sent),
     ] {
-        relay.answers(status, "", body.clone());
-        let outcome = way.send(to(GRANT), &call()).await;
-        assert_eq!(outcome, expected, "{status} {body}");
+        for push in [call(), news()] {
+            relay.answers(status, "", body.clone());
+            let outcome = way.send(to(GRANT), &push).await;
+            assert_eq!(outcome, expected, "{status} {body}");
+        }
+    }
+}
+
+/// An Android app goes by what it then reads, so to tell it twice does no harm. A person would be
+/// shown the same words twice.
+#[tokio::test]
+async fn what_may_have_been_told_is_told_again_on_android_alone() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    // It hangs up as soon as it has heard something.
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0]).await;
+        }
+    });
+    let way = way(&json!({ "url": url }));
+    for (push, expected) in [
+        (message(), refused("no_answer")),
+        (call(), refused("no_answer")),
+        (news(), SOON),
+    ] {
+        assert_eq!(way.send(to(GRANT), &push).await, expected);
     }
 }
 

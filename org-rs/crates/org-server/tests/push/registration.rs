@@ -209,6 +209,30 @@ async fn without_a_way_to_phones_nothing_is_promised() {
     assert!(can(org.get(card, &bob).await));
 }
 
+/// Nobody can call it yet, and it is sent no words that could be sealed.
+#[tokio::test]
+async fn an_android_phone_is_reached_by_its_leave_and_by_nothing_else() {
+    let (org, _, bob) = one().await;
+    let answer = register(&org, &bob, android("bob")).await.is(200);
+    let expected = json!({"registered":true,"platform":"android","environment":"production",
+        "previews":false,"features":[],"sealed":false});
+    assert_eq!(answer, expected);
+    assert_eq!(reached(&org), json!({ &bob.device: ["pg1.bob", null] }));
+    for (field, value) in [
+        ("alert_grant", Value::Null),
+        ("voip_grant", json!("pg1.bob-voip")),
+        ("alert_token", json!("0123456789abcdef".repeat(4))),
+        ("voip_token", json!("0123456789abcdef".repeat(4))),
+        ("sealing_key", json!(URL_SAFE_NO_PAD.encode([9; 32]))),
+    ] {
+        let mut body = android("bob");
+        body[field] = value;
+        let refused = register(&org, &bob, body).await;
+        assert_eq!(refused.status, 400, "{field}");
+        refused.refused(400, "invalid_push");
+    }
+}
+
 /// With a key of the operator's own a phone is reached by its token, and a leave for the relay is
 /// of no use.
 #[tokio::test]
@@ -233,4 +257,9 @@ async fn the_way_decides_what_a_phone_is_reached_by() {
     body["voip_token"] = json!(token);
     register(&org, &bob, body).await.is(200);
     assert_eq!(reached(&org), json!({ &bob.device: [token, token] }));
+    // That key is Apple's, and its app can see so before it asks.
+    let card = org.get("/v1/peers/self/card", &bob).await;
+    assert!(!card["capabilities"].to_string().contains("android_push"));
+    let refused = register(&org, &bob, android("bob")).await;
+    refused.refused(503, "push_unavailable");
 }

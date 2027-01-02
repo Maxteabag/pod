@@ -1,14 +1,12 @@
-//! For a phone that gave a key: whatever names somebody or says something goes to it sealed, so
-//! that it can be read there, and by nobody on the way.
-use org_core::push::seal;
+//! What names somebody or says something is read by nobody on the way. To a phone that gave a key
+//! it goes sealed. To an Android phone it does not go at all.
+use org_core::push::{seal, Kind, Notification};
 use serde_json::{json, Map, Value};
 
-/// What stays readable: of which kind it is, where it belongs, and how it is shown.
-const READABLE: [&str; 10] = [
-    "aps",
+/// What anybody may read: of which kind it is, and where it belongs.
+const IDS: [&str; 8] = [
     "kind",
     "org_id",
-    "origin",
     "device_id",
     "room_id",
     "seq",
@@ -16,6 +14,8 @@ const READABLE: [&str; 10] = [
     "id",
     "expires_at",
 ];
+/// How it is shown, and the address at which the app knows this organization.
+const SHOWN: [&str; 2] = ["aps", "origin"];
 
 /// What a push of this kind is about, and what a phone shows that cannot open it: the key of the
 /// words, and the words.
@@ -23,13 +23,22 @@ fn outside(kind: &str) -> [&'static str; 3] {
     match kind {
         "org-message" => ["seq", "message_sealed", "New message"],
         "org-call-missed" => ["call_id", "call_missed_sealed", "Missed call"],
-        "org-attention" => [
+        // For a ring the phone has words of its own.
+        "org-call" | "org-call-alert" => ["call_id", "call_ringing_sealed", "Incoming call"],
+        _ => [
             "id",
             "attention_sealed",
             "Your organization needs attention",
         ],
-        // For a ring the phone has words of its own.
-        _ => ["call_id", "call_ringing_sealed", "Incoming call"],
+    }
+}
+
+/// For an Android phone. Its app asks this server for the rest, at the address that it has kept:
+/// none is in the push, so nobody can lead it anywhere else.
+pub(super) fn only_ids(push: &mut Notification) {
+    push.push_type = Kind::Data;
+    if let Some(fields) = push.payload.as_object_mut() {
+        fields.retain(|name, _| IDS.contains(&name.as_str()));
     }
 }
 
@@ -48,7 +57,7 @@ pub(super) fn seal_push(payload: &mut Value, key: &str) {
     };
     let mut inside = Map::new();
     fields.retain(|name, value| {
-        let stays = READABLE.contains(&name.as_str());
+        let stays = IDS.iter().chain(&SHOWN).any(|known| known == name);
         if !stays {
             inside.insert(name.clone(), value.take());
         }

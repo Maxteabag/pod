@@ -42,7 +42,8 @@
         "call_recordings",
         "device_codes",
         "org_push",
-        "sealed_push"
+        "sealed_push",
+        "android_push"
       ],
       "limits": {
         "media_bytes": 1073741824,

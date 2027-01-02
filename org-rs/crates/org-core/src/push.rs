@@ -29,6 +29,8 @@ pub enum Kind {
     /// Rings as a call does. A phone has to show a call for every one of these, so nothing but a
     /// call is ever sent as one.
     Voip,
+    /// For an Android phone, which shows nothing by itself: its app looks what there is.
+    Data,
 }
 
 /// What a phone is told, in the words of the relay.

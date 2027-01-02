@@ -75,8 +75,11 @@ async fn get_peer_card(
         capabilities.push("device_codes");
     }
     // What the operator has to set up first.
-    if state.push.is_some() {
+    if let Some(way) = &state.push {
         capabilities.extend(["org_push", "sealed_push"]);
+        if !way.by_token() {
+            capabilities.push("android_push");
+        }
     }
     if let Some(calls) = &state.calls {
         capabilities.push("calls");

@@ -1,0 +1,23 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/push",
+    "body": {
+      "platform": "android",
+      "environment": "production",
+      "alert_grant": "pg1.example.alert.secret"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "registered": true,
+      "platform": "android",
+      "environment": "production",
+      "previews": false,
+      "features": [],
+      "sealed": false
+    }
+  }
+}

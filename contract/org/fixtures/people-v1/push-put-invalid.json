@@ -15,7 +15,7 @@
     "status": 400,
     "body": {
       "error": "invalid_push",
-      "message": "platform is 'ios'"
+      "message": "platform is 'ios' or 'android'"
     }
   }
 }

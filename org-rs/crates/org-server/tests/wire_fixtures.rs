@@ -92,6 +92,14 @@ async fn the_examples_of_pushes_that_only_the_phone_can_read() {
 }
 
 #[tokio::test]
+async fn the_examples_of_pushes_to_android_phones() {
+    let mut wire = Wire::new("android-push-v1");
+    wire.has_calls();
+    calls::android_phones(&mut wire).await;
+    wire.is_complete();
+}
+
+#[tokio::test]
 async fn the_examples_of_shared_artifacts() {
     let mut wire = Wire::new("artifact-refs-v1");
     refs::alice_shares_a_podcast(&mut wire).await;

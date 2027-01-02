@@ -89,7 +89,7 @@ impl AppState {
     /// and so nobody is told that nothing does. What they set for one conversation does not show.
     pub fn can_ring(&self, conn: &Connection, user_id: &str) -> Result<Option<bool>, ApiError> {
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT d.id, p.device_id IS NOT NULL, {RUNG_BY} IS NOT NULL
+            "SELECT d.id, p.platform IS 'ios', {RUNG_BY} IS NOT NULL
              FROM devices d LEFT JOIN push_devices p ON p.device_id = d.id
              WHERE d.user_id = ?1 AND d.revoked = 0 AND d.kind = 'app'
                AND d.private_from_ms IS NOT NULL"
@@ -98,7 +98,8 @@ impl AppState {
             stmt.query_map([user_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         let devices = devices.collect::<Result<Vec<(String, bool, bool)>, _>>()?;
         let listeners = self.listeners.near();
-        // What each says. A phone that only shows a note of it may still bring its owner.
+        // What each says. A phone that only shows a note of it may still bring its owner. One with
+        // Android is told of no call.
         let mut said = Vec::new();
         for (id, is_told, rings) in &devices {
             if self.push.is_some() && *is_told {

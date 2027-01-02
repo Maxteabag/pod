@@ -95,6 +95,9 @@ async fn a_caller_is_told_when_nothing_of_the_other_one_can_ring() {
     assert_eq!(can_ring().await, none);
     org.ask("DELETE", PUSH, bob).send("").await;
     assert_eq!(can_ring().await, false);
+    // An Android phone is not even told of it.
+    register(org, bob, android("bob")).await.is(200);
+    assert_eq!(can_ring().await, false);
 
     // Nobody hears that he wants no calls from her.
     scene.sets(json!({"calls":"silent"})).await;

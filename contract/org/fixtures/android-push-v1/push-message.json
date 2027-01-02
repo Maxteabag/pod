@@ -1,0 +1,24 @@
+{
+  "to": [
+    "bob"
+  ],
+  "push": {
+    "pushType": "data",
+    "priority": "10",
+    "collapseId": "org-message:room_alice_bob",
+    "payload": {
+      "kind": "org-message",
+      "org_id": "org_alpha",
+      "device_id": "dev_bob_phone",
+      "room_id": "room_alice_bob",
+      "seq": 1
+    }
+  },
+  "arrives": {
+    "kind": "org-message",
+    "org_id": "org_alpha",
+    "device_id": "dev_bob_phone",
+    "room_id": "room_alice_bob",
+    "seq": "1"
+  }
+}

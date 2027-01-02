@@ -37,16 +37,20 @@ An app that is open hears by itself of a message or a call. To tell a phone whos
 | Value | Meaning |
 | --- | --- |
 | `{"url":"https://push.example.test"}` | A push relay that holds the key of the app. Each phone gives this organization a leave of its own and can take it back |
-| `{"mode":"apns_direct","key_file":"/run/secrets/apns.p8","key_id":"KEY1234567","team_id":"TEAM123456","bundle_id":"test.example.app"}` | Apple itself, with your own key. It reaches only an app that your team signs |
+| `{"mode":"apns_direct","key_file":"/run/secrets/apns.p8","key_id":"KEY1234567","team_id":"TEAM123456","bundle_id":"test.example.app"}` | Apple itself, with your own key. It reaches only an app that your team signs, and no Android phone |
 | `{"mode":"off"}` | Nothing, the same as unset |
 
 The server does not start with a value it cannot use, and says what is wrong with it. `key_file` must be readable by the server alone (mode 0600). A client has no say in where a push is sent.
 
-A push goes through Apple, and through the relay where you use one. Both can read what is in it: who wrote or calls, the address of your server, and the IDs of the organization, the phone, the conversation and the call. Both also see when a phone is told something. An iPhone is told nothing in any other way while the app is closed, so to send nothing there, leave `POD_ORG_PUSH` unset.
+A push to an iPhone goes through Apple, and through the relay where you use one. Both can read what is in it: who wrote or calls, the address of your server, and the IDs of the organization, the phone, the conversation and the call. Both also see when a phone is told something.
 
 An app can give your server a key for its phone. Names and words are then [sealed](../../contract/org/SPEC.md#sealed-for-the-phone) with it, and nobody on the way can read those. There is nothing to set up for it.
 
 The words of a message are in a push only for those who ask for previews, and never where the policy of the organization keeps such words from outside services.
+
+A push to [an Android phone](../../contract/org/SPEC.md#an-android-phone) goes through the relay and Google. Both see when this phone is told something, of which kind it is, and the IDs of the organization, the phone and the conversation. Names and words are not in it: the app reads them from your server.
+
+While the app is closed, a phone is told nothing in any other way. To send nothing to any of these services, leave `POD_ORG_PUSH` unset.
 
 ## Data
 

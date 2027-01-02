@@ -398,12 +398,21 @@ impl Wire {
     }
 
     /// Has the phones told what there is to tell by now, and looks for the push of an example. One
-    /// that is sealed is opened as well, with the key that the example names.
+    /// that is sealed is opened as well, with the key that the example names. What Google makes of one
+    /// for Android is the same in texts.
     pub async fn pushed(&mut self, file: &str) {
         let example = self.example(file);
         let key = example["opens_with"].as_str().map(Key::read);
         let opens = |push: &Value| json!(key.as_ref().map(|key| key.opens(&push["payload"])));
         assert_eq!(opens(&example["push"]), example["opened"], "{file}");
+        if let Some(arrives) = example["arrives"].as_object() {
+            let sent = example["push"]["payload"].as_object().unwrap();
+            let texts = sent.iter().map(|(name, value)| match value {
+                Value::String(text) => (name.clone(), json!(text)),
+                other => (name.clone(), json!(other.to_string())),
+            });
+            assert_eq!(*arrives, texts.collect::<serde_json::Map<_, _>>(), "{file}");
+        }
         let expected = json!([example["push"], example["opened"]]);
         // Longer than a message waits for being read.
         let now = now_ms() + 10_000;

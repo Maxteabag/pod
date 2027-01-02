@@ -43,6 +43,7 @@
         "device_codes",
         "org_push",
         "sealed_push",
+        "android_push",
         "calls",
         "call_transcripts"
       ],

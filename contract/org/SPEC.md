@@ -576,10 +576,11 @@ A server whose operator has set up a way to phones names `org_push` on its peer 
 - A registration ends with its device, and with the membership.
 - A message that is not read within two seconds is told to the phones of everybody in the direct message but its writer, in a push of the kind `org-message` with `org_id`, `origin`, `device_id`, `room_id` and `seq`. Several of one room become one. Nothing is sent for a room that is muted, that has `notify` at `none`, or that the device may not read.
 - The push says "New message from alice". What the message says is in it only if that person asked for `previews`, and never under a policy that keeps such words from services outside.
-- Every push goes through Apple, and through the push relay where there is one. Both can read all that is in it and is not [sealed](#sealed-for-the-phone): the name of who wrote or calls, `origin`, and the IDs and numbers named here. Both also see that a phone was told something by this organization, and when.
+- Every push to an iPhone goes through Apple, and through the push relay where there is one. Both can read all that is in it and is not [sealed](#sealed-for-the-phone): the name of who wrote or calls, `origin`, and the IDs and numbers named here. Both also see that a phone was told something by this organization, and when.
 - Every alert has `"mutable-content":1`, so that the app can look at it before the phone shows it. Where the words are the server's own, they are in English in `aps`. Beside `aps` stand `body_loc_key` and `body_loc_args`, by which an app says them in the language of the phone: `notify.body.message_from`, `notify.body.call_ringing` and `notify.body.call_missed`, each with the name. Those of what [needs an administrator](#what-needs-an-administrator) are told there.
 - `device_id` is the device whose session registered the phone. An app that has signed in anew since then shows none that is for another device.
 - Only direct messages are told to phones, and not what is said in other rooms.
+- All of this is for an iPhone. [An Android phone](#an-android-phone) is told less.
 
 ### Sealed for the phone
 
@@ -599,9 +600,21 @@ A server that names `sealed_push` on its peer card hides names and words from Ap
 - `kind`, `org_id`, `origin`, `device_id`, `room_id`, `seq`, `call_id`, `id`, `expires_at` and how a push is shown stay readable. So Apple and the relay still see that this organization told this phone something, when, of which kind and in which conversation.
 - It is sealed by HPKE (RFC 9180) in base mode, with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305. `info` is `pod.push/1`. `sealed` is base64url without padding of the 32 bytes of the encapsulated key and, right behind them, the ciphertext.
 - The authenticated data are four values with a line break between them: `kind`, `org_id`, `device_id` (empty for `org-call`, which has none), and `seq` of a message, `call_id` of a call or `id` of what needs an administrator. So what was sealed for one push opens in no other.
-- Spaces follow the JSON up to the next multiple of 512 bytes. So its length says nothing about a name or a text.
+- Spaces follow the JSON up to the next multiple of 512 bytes. So its length says almost nothing about a name or a text.
 - A phone that cannot open it, for instance because nobody has unlocked it since it was started, shows the readable words. It reports a ring in any case, for iOS wants every one of them reported.
 - It proves nothing about who sent a push. What a message says and whether a call still rings, an app asks the server.
+
+### An Android phone
+
+A server that names `android_push` on its peer card tells Android phones too. Their pushes go through Google, with a key that only the push relay has, so a server that sends to Apple itself has no such way. Only the kind of the news and IDs go along, and the app reads the rest from the server. The examples are in [`fixtures/android-push-v1`](fixtures/README.md).
+
+- `PUT /v1/me/push` `{"platform":"android","environment":"production","alert_grant"}` registers the device of the session. `voip_grant`, `alert_token`, `voip_token` and `sealing_key` are for an iPhone, and here they are `400 invalid_push`. `origin`, `previews` and `features` may be there and change nothing. A server without such a way answers `503 push_unavailable`.
+- It is told of a message and of what [needs an administrator](#what-needs-an-administrator) when an iPhone would be. The push has `kind`, `org_id` and `device_id`, with `room_id` and `seq` of the message or the `id` of what needs somebody. Google hands on every value as a text.
+- For `org-message` the app reads [`GET /v1/dms`](#open-and-list), and for `org-attention` `GET /v1/org/attention`. For any other kind it shows nothing.
+- It asks the address that it has kept for this `org_id` and `device_id`. No push says where to ask, because whoever has the grant could otherwise lead the phone, with its sign-in, to a server of their own.
+- Nobody can call an Android phone yet. It is told of no call, not even of a missed one, and [`can_ring`](#call-answer-hang-up) does not count it.
+- The server forgets a phone that Google or the relay does not reach any more. So an app registers each time it is opened.
+- Google and the relay see that this organization told this phone something, when, of which kind and in which conversation.
 
 ### What administrators see
 
@@ -703,7 +716,7 @@ Only a person does these, in an app that may read the direct message. A Host get
   - `can_ring` says whether anything of the other person's rings now. It is in this answer alone, and no call is refused for it.
     - `true`: a phone of theirs [rings](#ringing-a-phone), or an app of theirs listens that [shows calls](#call_updated).
     - `false`: nothing does. An app says so and offers "Write a message", which cancels the call, and "Call anyway", which goes on with it.
-    - `null`, and the same where the field is missing: it is not known, and an app says nothing of it. So it is for a minute after an app of theirs was cut off or the server started, where an app of theirs does not say whether it shows calls, where a phone of theirs gets [notifications](#notifications) but does not ring, and for a call that does not ring any more.
+    - `null`, and the same where the field is missing: it is not known, and an app says nothing of it. So it is for a minute after an app of theirs was cut off or the server started, where an app of theirs does not say whether it shows calls, where an iPhone of theirs gets [notifications](#notifications) but does not ring, and for a call that does not ring any more.
     - Whoever has `calls` at `silent` looks the same as anybody else.
   - `400 dm_required` in any other room, `409 already_in_call`, `409 busy` when the other person is in a call (with whom is not said), `409 peer_inactive`, `429 too_many_calls` after thirty calls to one person within a minute, which nobody makes by hand.
 - `POST /v1/calls/:id/answer` -> `{"call","join"}`. The first device wins, and every other gets `409 answered_elsewhere`. The same device may ask again.
@@ -745,7 +758,7 @@ With [`org_push`](#notifications), a phone rings while the app is closed. A devi
 
 - For a phone that gave a [key](#sealed-for-the-phone), `sealed` stands in the place of `caller_name` and `media`.
 - It expires with the ring, and at most 44 seconds after it is sent, because a relay takes no call for longer than 45 seconds by its own clock. `expires_at` in it can therefore be up to a second before that of the call. The app then reads the call, and stops ringing if it is over.
-- Any other device gets an ordinary [alert](#notifications) of the kind `org-call-alert` with the same fields and `device_id`, and so does one whose VoIP push cannot be delivered while it still rings.
+- Any other iPhone gets an ordinary [alert](#notifications) of the kind `org-call-alert` with the same fields and `device_id`, and so does one whose VoIP push cannot be delivered while it still rings.
 - A call that is `missed` or `cancelled` becomes one alert of the kind `org-call-missed`, without `expires_at`.
 - `calls` at `silent` keeps a phone from ringing. A conversation that is muted, or has `notify` at `none`, still rings, but its missed calls are not told.
 

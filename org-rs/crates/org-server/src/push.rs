@@ -38,6 +38,8 @@ struct Phone {
     previews: bool,
     /// What names and words are sealed with on their way, if it gave such a key.
     sealing_key: Option<String>,
+    /// Its app is told only that there is something, and looks for itself.
+    is_android: bool,
     /// Whether they run the organization.
     is_administrator: bool,
 }
@@ -70,7 +72,7 @@ impl Phone {
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT d.id, d.user_id, d.private_from_ms, p.environment, p.alert, p.origin, p.previews,
                     {RUNG_BY},
-                    u.role IN ('org_owner', 'org_admin'), p.sealing_key
+                    u.role IN ('org_owner', 'org_admin'), p.sealing_key, p.platform = 'android'
              FROM push_devices p JOIN devices d ON d.id = p.device_id
              JOIN users u ON u.id = d.user_id
              WHERE d.id = ?1 AND d.revoked = 0 AND d.kind = 'app' AND u.active != 0
@@ -88,6 +90,7 @@ impl Phone {
                 voip: row.get(7)?,
                 is_administrator: row.get(8)?,
                 sealing_key: row.get(9)?,
+                is_android: row.get(10)?,
             })
         };
         let mut found = stmt.query_map([device_id], read)?;
@@ -146,6 +149,10 @@ impl Phone {
         tries: u32,
         now: i64,
     ) -> Result<Option<(String, Notification)>, ApiError> {
+        // No app for Android has a page for calls yet.
+        if self.is_android {
+            return Ok(None);
+        }
         let ring = org_calls::ring(conn, call_id, &self.user_id, self.since_ms, now)?;
         let Some(ring) = ring else {
             return Ok(None);
@@ -259,18 +266,23 @@ pub fn due(state: &AppState, now: i64) -> Result<Vec<Due>, ApiError> {
                 None => None,
             };
             match (phone, push) {
-                (Some(phone), Some((address, push))) => told.push(Due {
-                    way: way.clone(),
-                    device_id: phone.device_id,
-                    topic,
-                    id,
-                    mark,
-                    tries,
-                    address,
-                    sandbox: phone.sandbox,
-                    sealing_key: phone.sealing_key,
-                    push,
-                }),
+                (Some(phone), Some((address, mut push))) => {
+                    if phone.is_android {
+                        sealed::only_ids(&mut push);
+                    }
+                    told.push(Due {
+                        way: way.clone(),
+                        device_id: phone.device_id,
+                        topic,
+                        id,
+                        mark,
+                        tries,
+                        address,
+                        sandbox: phone.sandbox,
+                        sealing_key: phone.sealing_key,
+                        push,
+                    });
+                }
                 _ => done(conn, &device_id, &topic, &id, mark)?,
             }
         }

@@ -120,6 +120,7 @@ impl Apns {
             Kind::Alert => ("alert", self.bundle_id.clone()),
             // Calls have a topic of their own.
             Kind::Voip => ("voip", format!("{}.voip", self.bundle_id)),
+            Kind::Data => return Err(ApiError::internal("Apple reaches no Android phone")),
         };
         let mut request = Request::post(format!("{base}3/device/{}", to.address))
             .header("authorization", format!("bearer {}", self.token()?))

@@ -391,7 +391,24 @@ pub async fn phones_that_gave_a_key(wire: &mut Wire) {
     wire.org.sql("UPDATE push_devices SET voip = NULL");
     wire.calls("call_second", "audio").await;
     wire.pushed("push-call-alert").await;
+    an_administrator_hears_of_the_disk(wire).await;
+}
 
+/// What an Android phone is told: of which kind it is, and where. Its app reads the rest.
+pub async fn android_phones(wire: &mut Wire) {
+    everybody(wire).await;
+    wire.exchange("push-put-invalid").await;
+    wire.exchange("push-put").await;
+    let messages = format!("/v1/rooms/{}/messages", wire.real("room_alice_bob"));
+    let says = json!({"body":"The release is ready"});
+    let said = wire.org.post(&messages, wire.person("alice"), says);
+    said.await.is(201);
+    wire.pushed("push-message").await;
+    an_administrator_hears_of_the_disk(wire).await;
+}
+
+/// The phone that bob registered is the one of carol now.
+async fn an_administrator_hears_of_the_disk(wire: &mut Wire) {
     wire.org.sql(&format!(
         "UPDATE push_devices SET device_id = '{}'",
         wire.person("carol").device

@@ -62,9 +62,24 @@ fn is_origin(text: &str) -> bool {
 }
 
 impl Registration {
+    fn is_android(&self) -> bool {
+        self.platform == "android"
+    }
+
     fn check(&self) -> Result<(), ApiError> {
-        if self.platform != "ios" {
-            return Err(invalid("platform is 'ios'"));
+        if !matches!(self.platform.as_str(), "ios" | "android") {
+            return Err(invalid("platform is 'ios' or 'android'"));
+        }
+        let of_an_iphone = [
+            &self.voip_grant,
+            &self.alert_token,
+            &self.voip_token,
+            &self.sealing_key,
+        ];
+        if self.is_android() && of_an_iphone.iter().any(|given| given.is_some()) {
+            return Err(invalid(
+                "an Android phone is reached by an alert_grant alone",
+            ));
         }
         if !matches!(self.environment.as_str(), "production" | "sandbox") {
             return Err(invalid("environment is 'production' or 'sandbox'"));
@@ -169,11 +184,14 @@ async fn register(
     state.db.write(|conn| {
         let person = session.person(conn)?;
         given.check()?;
-        let way = state.push.as_ref().ok_or_else(|| {
+        // The key of an operator is one of Apple's.
+        let way = state.push.as_ref();
+        let way = way.filter(|way| !(given.is_android() && way.by_token()));
+        let way = way.ok_or_else(|| {
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "push_unavailable",
-                "this organization has no way to phones",
+                "this organization has no way to such a phone",
             )
         })?;
         let addresses = given.addresses(way.by_token())?;

@@ -1,0 +1,20 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/push",
+    "body": {
+      "platform": "android",
+      "environment": "production",
+      "alert_grant": "pg1.example.alert.secret",
+      "voip_grant": "pg1.example.voip.secret"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_push",
+      "message": "an Android phone is reached by an alert_grant alone"
+    }
+  }
+}
