@@ -3,6 +3,7 @@
 //! wait for it, or stop it and run next; where the turn cannot take words at all, `steer` stops
 //! it instead, and what is no words waits. One file a piece, declared in `host.rs`.
 
+use super::bound_privacy::{agent_id, first_turn_token};
 use super::*;
 
 /// A Claude Code stand-in, as `queue_steer.rs` has it: its turn on "work" takes nothing on its
@@ -130,26 +131,31 @@ fn the_owner_sets_what_send_does_while_the_agent_works_and_every_app_is_told() {
         host.get("/send-settings"),
         json!({"while_busy": "after_turn"})
     );
-    // A request from an agent's own turn is audited and allowed.
-    let body = json!({"while_busy": "after_turn"}).to_string();
-    let headers = [("X-Clarp-Turn", "a-turn")];
-    let answered = fetch(
-        &host,
-        &host.token,
-        "POST",
-        "/send-settings",
-        &headers,
-        body.as_bytes(),
-    );
-    assert_eq!(answered.status, 200);
-    assert_eq!(
-        host.get("/send-settings"),
-        json!({"while_busy": "after_turn"})
-    );
+    // A request from an agent's own turn is audited and allowed; a turn that is nobody's is not.
+    let session = host.new_agent("Sender");
+    host.send(&session, "hello", "first");
+    wait_for("the agent's turn", || host.state(&session) == "done");
+    let its_turn = first_turn_token(&place, &agent_id(&host, &session));
+    for (turn, status, kept) in [
+        ("a-turn", 403, "after_turn"),
+        (its_turn.as_str(), 200, "steer"),
+    ] {
+        let body = json!({"while_busy": "steer"}).to_string();
+        let headers = [("X-Clarp-Turn", turn)];
+        let answered = fetch(
+            &host,
+            &host.token,
+            "POST",
+            "/send-settings",
+            &headers,
+            body.as_bytes(),
+        );
+        assert_eq!(answered.status, status, "{}", answered.text());
+        assert_eq!(host.get("/send-settings"), json!({"while_busy": kept}));
+    }
     let changed = host.post("/send-settings", json!({"while_busy": "take_over"}));
     assert_eq!(changed["while_busy"], "take_over");
     // A send names a value of the three, or none.
-    let session = host.new_agent("Sender");
     let (status, refused) = host.ask(
         "POST",
         "/send",

@@ -25,8 +25,8 @@ component ChipAction inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     opacity: root.spinning ? 0.7 : 1;
     action-row := HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.room;
+        padding-left: Look.pill-icon-pad(Grid.u12, Grid.u6);
+        padding-right: Look.pill-text-pad(Space.normal, root.border-radius, Grid.u12);
         spacing: Space.small;
         Image {
             source: root.icon;

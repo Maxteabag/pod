@@ -21,6 +21,7 @@ async fn work_from_a_call_that_a_tool_has_a_part_in_says_so() {
             if call.asked.strategy == Strategy::DirectContact {
                 call.asked.direct_agent_id = Some(worker.agent_id.clone());
             }
+            earlier_action(&app, &call).await;
             let (mut session, mut comes) = open(&app, &call).await;
             call.by_a_tool.has_a_part(by_a_tool);
             launch(&mut session, &mut comes, tool, false).await;

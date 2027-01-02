@@ -341,6 +341,12 @@ fn artifact_sync_reports_a_damaged_roster_record_only_to_the_owner() {
     place.start_with_token("admin").kill();
     keep_record(&place, "agent", "not-readable", &json!({"bad":true}));
     let host = place.start_with_token("admin");
+    // Listening precedes recovery. Sync deliberately answers retry during
+    // startup, before it can say which records the roster left out.
+    wait_for("the restarted Host to finish recovery", || {
+        host.get("/host/start")["stage"] == "started"
+    });
+    assert_eq!(host.get("/host/start")["left_out"]["agent"], 1);
     let ask = json!({"chat":{"session":"gone","agent_id":"not-readable"},"inbox":{}});
     let owner = host.post(SYNC, ask.clone());
     assert_eq!(owner["inbox"]["incomplete"], true, "{owner}");

@@ -305,6 +305,15 @@ export global Look {
     public pure function inner-radius(radius: length, span: length, inset: length) -> length {
         return Math.max(0px, Math.min(radius, span / 2) - inset);
     }
+    // Concentric horizontal insets for pills, chips, badges, and icon-text controls:
+    // - Icon edge: (span - icon) / 2 centers the glyph on the semicircular end cap.
+    // - Text edge: base + (1 - pi / 4) * effective_radius gives back corner area eaten by the arc.
+    public pure function pill-icon-pad(span: length, icon: length) -> length {
+        return Math.max(Space.tight, Math.round(((span - icon) / 2) / Grid.pixel) * Grid.pixel);
+    }
+    public pure function pill-text-pad(base: length, radius: length, span: length) -> length {
+        return Math.round((base + 0.2146 * Math.min(radius, span / 2)) / Grid.pixel) * Grid.pixel;
+    }
     out property <duration> t-fast: Design.feedback;
     out property <duration> t-normal: Design.duration;
     out property <duration> t-panel: Design.duration;

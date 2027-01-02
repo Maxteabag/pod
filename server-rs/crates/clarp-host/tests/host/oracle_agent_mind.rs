@@ -55,7 +55,9 @@ fn a_call_that_an_agents_tool_opened_is_not_the_word_of_its_user() {
         let session = made["session"].as_str().unwrap();
         let trip = json!({ "session": session, "type": "document", "title": "Our trip",
             "payload": { "content": "Made up." } });
-        let trip = host.post("/artifacts", trip)["artifact"]["artifact_id"].clone();
+        let (status, made) = host.ask("POST", "/artifacts", Some(&trip));
+        assert_eq!(status, 201, "{made}");
+        let trip = made["artifact"]["artifact_id"].clone();
         let offer = json!({ "attempt_id": name, "sdp": AUDIO, "mode": "api",
             "oracle_session": session, "delegation_strategy": "agent_mind" });
         let mut headers = vec![("content-type", "application/json")];
