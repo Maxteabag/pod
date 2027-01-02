@@ -1809,3 +1809,45 @@ fn a_legacy_give_back_journal_replays_a_third_return_and_next_start() {
         Some(Turn::Starting(turn)) if turn.id == TurnId(5)
     ));
 }
+
+#[test]
+fn an_agents_edit_keeps_its_author_after_reopening_and_never_becomes_a_user_instruction() {
+    let engine = MemEngine::new();
+    let mut recorder = open(&engine);
+    for at in [1, 2] {
+        recorder
+            .accept_message(
+                Incoming {
+                    key: Some(format!("u-{at}")),
+                    body: b"{}".to_vec(),
+                    origin: Origin::User,
+                    admission: Admission::Queue,
+                    coordination: None,
+                    user_word: true,
+                },
+                at,
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        recorder
+            .reword_as(
+                TurnId(2),
+                Some("writer".to_owned()),
+                |_| Ok(b"{}".to_vec()),
+                3
+            )
+            .unwrap(),
+        Reworded::Done
+    );
+    drop(recorder);
+    let restored = open(&engine);
+    let edited = restored.agent().waiting().next().unwrap();
+    assert_eq!(
+        edited.origin,
+        Origin::Agent {
+            agent_id: "writer".to_owned()
+        }
+    );
+    assert!(edited.edited_by_agent && !edited.user_word);
+}

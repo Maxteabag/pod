@@ -1040,6 +1040,7 @@ fn the_words_of_a_waiting_message_are_written_anew_and_it_keeps_its_place() {
     a.user(12);
     let revision = a.agent.queue_revision();
     let anew = |turn: u64, message_seq: u64| Command::Reword {
+        editor: None,
         turn: TurnId(turn),
         message_seq,
     };
@@ -2452,6 +2453,7 @@ fn under_any_order_of_commands_nothing_is_lost_and_nothing_runs_twice() {
                     by: "alice".to_string(),
                 },
                 10 => Command::Reword {
+                    editor: None,
                     turn: TurnId(next(accepted + 2)),
                     message_seq: 1_000 + step,
                 },
