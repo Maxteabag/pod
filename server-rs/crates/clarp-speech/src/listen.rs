@@ -9,6 +9,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+pub(crate) mod google;
 mod provider;
 mod upload;
 pub(crate) use provider::shared_http_agent;
