@@ -267,19 +267,27 @@ fn exec_recovery_keeps_one_reply_per_native_final() {
         .parse::<jiff::Timestamp>()
         .unwrap()
         .as_millisecond();
-    let run = |history: &str, events: &str| {
-        fs::write(&path, history).unwrap();
-        let mut reader = CodexInterpreter::reading(3, "m1", Some(sessions.clone()));
+    // Only fields used from the paired rollout.
+    let context = r#"{"type":"turn_context","payload":{"turn_id":"turn-a","model":"demo"}}"#;
+    let message = r#"{"type":"event_msg","payload":{"type":"agent_message","phase":"final_answer","message":"The parcel is ready."}}
+{"type":"response_item","payload":{"type":"message","id":"msg_test_0","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"The parcel is ready."}]},"metadata":{"retained_source":{"id":{"message_id":"msg_test_0","turn_id":"turn-a"}}}}"#;
+    let done = r#"{"timestamp":"2027-01-02T04:42:40.795Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-a","last_agent_message":"The parcel is ready."}}"#;
+    let one = [context, message, done].join("\n");
+    let reader = || CodexInterpreter::reading(3, "m1", Some(sessions.clone()));
+    let feed = |reader: &mut CodexInterpreter, events: &str, at: i64| {
         let mut out = Vec::new();
         for (i, line) in events.lines().enumerate() {
             reader.on_record(
                 &Record {
-                    t: start + i as i64 * 250,
+                    t: at + i as i64 * 400,
                     entry: Entry::Out(line.to_owned()),
                 },
                 &mut out,
             );
         }
+        out
+    };
+    let replies = |out: &[Signal]| {
         let ids = out
             .iter()
             .filter_map(|signal| match signal {
@@ -293,6 +301,11 @@ fn exec_recovery_keeps_one_reply_per_native_final() {
                 .count(),
             ids.len()
         );
+        ids
+    };
+    let run = |history: &str, events: &str| {
+        fs::write(&path, history).unwrap();
+        let out = feed(&mut reader(), events, start);
         assert_eq!(
             out.iter().filter(|s| matches!(s, Signal::Answered)).count(),
             1
@@ -301,15 +314,8 @@ fn exec_recovery_keeps_one_reply_per_native_final() {
             tokens_in: 101,
             tokens_out: 7
         }));
-        ids
+        replies(&out)
     };
-
-    // Only fields used from the paired rollout.
-    let context = r#"{"type":"turn_context","payload":{"turn_id":"turn-a","model":"demo"}}"#;
-    let message = r#"{"type":"event_msg","payload":{"type":"agent_message","phase":"final_answer","message":"The parcel is ready."}}
-{"type":"response_item","payload":{"type":"message","id":"msg_test_0","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"The parcel is ready."}]},"metadata":{"retained_source":{"id":{"message_id":"msg_test_0","turn_id":"turn-a"}}}}"#;
-    let done = r#"{"timestamp":"2027-01-02T04:42:40.795Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-a","last_agent_message":"The parcel is ready."}}"#;
-    let one = [context, message, done].join("\n");
     let second = message.replace("msg_test_0", "msg_test_1");
     let two = [context, message, &second, done].join("\n");
     let both = ["r-m1-item_1", "r-m1-item_2"];
@@ -333,5 +339,98 @@ fn exec_recovery_keeps_one_reply_per_native_final() {
         &format!("{final_item}\n{}", final_item.replace("item_2", "item_3")),
     );
     assert_eq!(run(&two, &three), both);
+    // A failed turn or a process exit without a completion must release the candidate.
+    let unfinished = stream.split_once(r#"{"type":"turn.completed""#).unwrap().0;
+    for failed in [true, false] {
+        let mut process = reader();
+        let mut out = feed(&mut process, unfinished, start);
+        assert_eq!(replies(&out), ["r-m1-item_1"]);
+        let entry = if failed {
+            Entry::Out(r#"{"type":"turn.failed","error":{"message":"failed"}}"#.into())
+        } else {
+            Entry::Shim(ShimEvent::Exited {
+                code: None,
+                signal: Some(15),
+            })
+        };
+        process.on_record(
+            &Record {
+                t: start + 1000,
+                entry,
+            },
+            &mut out,
+        );
+        assert_eq!(replies(&out), both);
+    }
+
+    // A bound agent uses only its own rollout. A mismatch while the candidate
+    // is pending must not let that item through, even on process exit.
+    let provider =
+        |name: &str| json!({"type":"session_meta","payload":{"id":THREAD,"model_provider":name}});
+    let own = clarp_backend::own_provider::OwnProvider::new(sessions.to_str().unwrap(), "stand-in")
+        .unwrap();
+    let private = own.sessions();
+    fs::create_dir(&private).unwrap();
+    let private_path = private.join(path.file_name().unwrap());
+    for halted in [false, true] {
+        fs::write(&private_path, format!("{}\n{one}", provider("stand-in"))).unwrap();
+        let mut process =
+            CodexInterpreter::reading(3, "m1", Some(private.clone())).bound_to(own.clone());
+        let mut out = feed(&mut process, unfinished, start);
+        if halted {
+            fs::write(&private_path, format!("{}\n{one}", provider("other"))).unwrap();
+        }
+        out.extend(feed(
+            &mut process,
+            &stream[unfinished.len()..],
+            start + 1000,
+        ));
+        process.on_record(
+            &Record {
+                t: start + 1100,
+                entry: Entry::Shim(ShimEvent::Exited {
+                    code: Some(0),
+                    signal: None,
+                }),
+            },
+            &mut out,
+        );
+        assert_eq!(out.contains(&Signal::Halt), halted);
+        assert_eq!(out.contains(&Signal::Answered), !halted);
+        assert_eq!(replies(&out), ["r-m1-item_1"]);
+    }
+
+    // A goal can run several turns in one process. Test both a successful
+    // recovery on each turn and the same single answer on two separate turns.
+    let next = one
+        .replace("turn-a", "turn-b")
+        .replace("msg_test_0", "msg_test_1")
+        .replace("04:42:40", "04:42:42");
+    for recovered in [true, false] {
+        let mut process = reader();
+        fs::write(&path, &one).unwrap();
+        let first = if recovered {
+            stream.to_owned()
+        } else {
+            stream.replace(&format!("{final_item}\n"), "")
+        };
+        assert_eq!(replies(&feed(&mut process, &first, start)), ["r-m1-item_1"]);
+        fs::write(&path, format!("{one}\n{next}")).unwrap();
+        let follow = first.split_once('\n').unwrap().1;
+        let (follow, expected) = if recovered {
+            (
+                follow
+                    .replace("item_1", "item_3")
+                    .replace("item_2", "item_4"),
+                "r-m1-item_3",
+            )
+        } else {
+            (follow.replace("item_1", "item_2"), "r-m1-item_2")
+        };
+        assert_eq!(
+            replies(&feed(&mut process, &follow, start + 2000)),
+            [expected]
+        );
+    }
     fs::remove_dir_all(sessions).unwrap();
 }

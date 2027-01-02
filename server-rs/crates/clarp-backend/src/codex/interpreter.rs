@@ -349,7 +349,6 @@ impl CodexInterpreter {
         }
         match kind {
             "thread.started" => {
-                self.finals.started = Some(t);
                 let thread = text_of(&event["thread_id"]).trim();
                 if !thread.is_empty() {
                     self.thread = Some(thread.to_string());
@@ -358,7 +357,10 @@ impl CodexInterpreter {
                     });
                 }
             }
-            "turn.started" => self.moved(Activity::Thinking, out),
+            "turn.started" => {
+                self.finals.begin(t);
+                self.moved(Activity::Thinking, out);
+            }
             step @ ("item.started" | "item.updated" | "item.completed") => {
                 if step != "item.completed" || !self.finals.hold(&event["item"]) {
                     self.on_item(step, &event["item"], t, out);

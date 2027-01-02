@@ -6,13 +6,21 @@ use sha2::{Digest, Sha256};
 
 #[derive(Default)]
 pub(super) struct Finals {
-    pub started: Option<i64>,
+    started: Option<i64>,
     printed: Vec<[u8; 32]>,
     last: Option<u64>,
     pending: Option<Value>,
 }
 
 impl Finals {
+    /// One exec process may carry a goal across several turns.
+    pub fn begin(&mut self, at: i64) {
+        *self = Self {
+            started: Some(at),
+            ..Self::default()
+        };
+    }
+
     /// Hold at most one numbered exec final until the very next event.
     pub fn hold(&mut self, item: &Value) -> bool {
         let Some(n) = item["id"]
