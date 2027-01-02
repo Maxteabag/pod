@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
-use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, shared_http_agent, strip};
+use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, google, strip};
 
 /// Where a token that renews itself buys a short-lived one.
 pub const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -183,17 +183,6 @@ pub struct Chirp {
     /// Held while a token is bought: the pieces of one clip are asked for together, and
     /// only the first of them buys.
     buying: Mutex<()>,
-}
-
-/// What an answer that is no success is said to be: the status and the beginning of what
-/// came with it.
-fn refused(what: &str, status: u16, said: &str) -> String {
-    let detail: String = said.chars().take(300).collect();
-    let detail = match detail.as_str() {
-        "" => "no reason given",
-        detail => detail,
-    };
-    format!("{what} HTTP {status}: {detail}")
 }
 
 pub(crate) fn pcm_decoder() -> Vec<String> {
@@ -368,44 +357,6 @@ impl Chirp {
         self
     }
 
-    /// One request, answered with JSON. `Err` is why not, in the Python Host's words.
-    fn post(
-        url: &str,
-        headers: &[(&str, &str)],
-        body: &[u8],
-        timeout: Duration,
-        what: &str,
-        audio: Option<&Observation>,
-    ) -> Result<Value, String> {
-        let request = shared_http_agent().post(url);
-        let mut request = if audio.is_some() {
-            crate::listen::batch_request(request, timeout)
-        } else {
-            // OAuth exchanges have no audio and retain their own deadline.
-            request.config().timeout_global(Some(timeout)).build()
-        };
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        // How it failed, and nothing of what was sent.
-        let failed = |error: &dyn std::fmt::Display| format!("{what} request failed: {error}");
-        let send = || request.send(body);
-        let response = match audio {
-            Some(observed) => observed.send_http(send),
-            None => send(),
-        };
-        let mut response = response.map_err(|error| failed(&error))?;
-        let status = response.status().as_u16();
-        let said = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|error| failed(&error))?;
-        if !(200..300).contains(&status) {
-            return Err(refused(what, status, &said));
-        }
-        serde_json::from_str(&said).map_err(|error| failed(&error))
-    }
-
     fn tokens(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, (String, Instant)>> {
         self.tokens.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -452,14 +403,15 @@ impl Chirp {
             ("client_secret", &secret),
         ]);
         let kind = [("Content-Type", "application/x-www-form-urlencoded")];
-        let bought = Self::post(
+        let bought = google::post(
             token_url,
             &kind,
             form.as_bytes(),
             Duration::from_secs(15),
             "Google token",
             None,
-        )?;
+        )
+        .map_err(|e| e.message)?;
         let Some(token) = bought["access_token"]
             .as_str()
             .filter(|token| !token.is_empty())
@@ -563,35 +515,30 @@ impl Chirp {
         let seconds = piece.len() as f64 / BYTES_PER_SECOND as f64;
         let patience =
             Duration::from_secs_f64((8.0 + seconds / 5.0).min(self.timeout.as_secs_f64()));
-        let mut answer = Err(String::new());
-        for attempt in 0..2 {
-            let token = self.token(&account.credentials)?;
-            let bearer = format!("Bearer {token}");
-            let headers = [
-                ("Authorization", bearer.as_str()),
-                ("x-goog-user-project", account.project.as_str()),
-                ("Content-Type", "application/json"),
-            ];
-            answer = Self::post(
-                &url,
-                &headers,
-                body.as_bytes(),
-                patience,
-                "Google STT",
-                Some(observed),
-            );
-            let Err(why) = &answer else { break };
-            let refused_token = why.contains("HTTP 401");
-            if refused_token {
+        let answer = google::upload(
+            observed,
+            patience,
+            |piece| {
+                let token = self.token(&account.credentials)?;
+                let bearer = format!("Bearer {token}");
+                let headers = [
+                    ("Authorization", bearer.as_str()),
+                    ("x-goog-user-project", account.project.as_str()),
+                    ("Content-Type", "application/json"),
+                ];
+                google::post(
+                    &url,
+                    &headers,
+                    body.as_bytes(),
+                    patience,
+                    "Google STT",
+                    Some(piece),
+                )
+            },
+            Some(&|| {
                 self.tokens().remove(&account.credentials);
-            }
-            let stuck =
-                why.contains("timed out") || why.contains("HTTP 5") || why.contains("HTTP 429");
-            if attempt == 1 || !(refused_token || stuck) {
-                break;
-            }
-        }
-        let answer = answer?;
+            }),
+        )?;
         let mut texts = Vec::new();
         for result in answer["results"].as_array().into_iter().flatten() {
             if let Some(text) = result["alternatives"][0]["transcript"].as_str() {

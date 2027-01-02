@@ -221,6 +221,7 @@ fn stand_in(script: Script) -> (String, Arc<Mutex<Vec<String>>>) {
     let taken: Arc<Mutex<Vec<String>>> = Arc::default();
     let keeps = taken.clone();
     std::thread::spawn(move || {
+        let mut silent = Vec::new();
         let mut script = script.into_iter();
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
@@ -229,6 +230,10 @@ fn stand_in(script: Script) -> (String, Arc<Mutex<Vec<String>>>) {
             let Some((status, body)) = script.next() else {
                 break;
             };
+            if status == "silent" {
+                silent.push(stream);
+                continue;
+            }
             let reply = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
                      Connection: close\r\n\r\n{body}",
@@ -565,4 +570,25 @@ fn pcm_fast_path_extracts_16k_mono_s16le_wav_without_ffmpeg() {
     assert_eq!(try_extract_pcm_16k_mono_s16le(&rate_44k), None);
     assert_eq!(try_extract_pcm_16k_mono_s16le(b"not a wav"), None);
     assert_eq!(try_extract_pcm_16k_mono_s16le(&wav[..wav.len() - 1]), None);
+}
+
+#[test]
+fn chirp_repeats_a_silent_piece_just_once() {
+    let silent = ("silent", String::new());
+    let (address, taken) = stand_in(vec![
+        token("token"),
+        silent.clone(),
+        heard("After retry."),
+        silent.clone(),
+        silent,
+        heard("Unexpected."),
+    ]);
+    let (mut chirp, file) = engine(&address, "silent");
+    chirp.timeout = Duration::from_millis(500);
+    let audio = vec![0; BYTES_PER_SECOND];
+    let recovered = hear(&chirp, &audio, Some("en")).unwrap();
+    assert_eq!(recovered.segments[0].text, "After retry.");
+    assert!(hear(&chirp, &audio, Some("en")).is_err());
+    assert_eq!(taken.lock().unwrap().len(), 5);
+    std::fs::remove_file(file).unwrap();
 }

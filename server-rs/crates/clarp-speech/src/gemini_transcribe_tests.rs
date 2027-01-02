@@ -17,6 +17,7 @@ fn stand_in(answers: Vec<(&'static str, String)>) -> (String, Arc<Mutex<Vec<Stri
     let captured: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let keep = captured.clone();
     std::thread::spawn(move || {
+        let mut silent = Vec::new();
         for (status, body) in answers {
             let Ok((mut stream, _)) = listener.accept() else {
                 break;
@@ -48,6 +49,10 @@ fn stand_in(answers: Vec<(&'static str, String)>) -> (String, Arc<Mutex<Vec<Stri
             keep.lock()
                 .unwrap()
                 .push(String::from_utf8_lossy(&seen).to_string());
+            if status == "silent" {
+                silent.push(stream);
+                continue;
+            }
             let reply = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
                  Connection: close\r\n\r\n{body}",
@@ -291,7 +296,10 @@ fn http_error_retries_transient_503_and_never_leaks_api_key() {
     assert_eq!(heard.segments[0].text, "recovered");
     assert_eq!(seen.lock().unwrap().len(), 2);
 
-    let (url_err, _) = stand_in(vec![("401 Unauthorized", "bad credentials".into())]);
+    let (url_err, _) = stand_in(vec![(
+        "401 Unauthorized",
+        "timed out upstream, HTTP 503".into(),
+    )]);
     let engine = GeminiTranscribe::verbatim(Box::new(|| Some("SECRET-KEY-999".into()))).at(url_err);
     let err = engine
         .hear(
@@ -313,4 +321,27 @@ fn http_error_retries_transient_503_and_never_leaks_api_key() {
         }
         other => panic!("unexpected {other:?}"),
     }
+}
+
+#[test]
+fn gemini_repeats_a_silent_upload_just_once() {
+    let silent = ("silent", String::new());
+    let (url, seen) = stand_in(vec![silent.clone(), silent, ("200 OK", "{}".into())]);
+    let engine = GeminiTranscribe::verbatim(Box::new(|| Some("test-key".into())))
+        .at(url)
+        .with_timeout(Duration::from_millis(500));
+    let wav = sample_wav();
+    let result = engine.hear(
+        Clip {
+            audio: &wav,
+            content_type: "audio/wav",
+        },
+        Asked {
+            listen_for: "",
+            language: None,
+            wait: Duration::from_secs(5),
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(seen.lock().unwrap().len(), 2);
 }

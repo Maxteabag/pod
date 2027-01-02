@@ -2532,6 +2532,20 @@ fn recording_review_splits_only_on_size_or_provider_timeout_and_keeps_piece_spea
         let review = host.get(&path);
         assert_eq!(review["raw"], "Scout, find\na map.");
         assert_eq!(review["speaker_segments"], json!([]));
+        let retries = || {
+            host.heard
+                .lock()
+                .unwrap()
+                .lines()
+                .filter(|line| *line == "clarp-host: speech_upload_retry cause=timeout")
+                .count()
+        };
+        if rejection.starts_with("504") {
+            wait_for("one journal marker for the timed-out upload", || {
+                retries() == 1
+            });
+        }
+        assert_eq!(retries(), usize::from(rejection.starts_with("504")));
         let uploads = requests.lock().unwrap();
         assert_eq!(uploads.len(), 3);
         assert!(uploads[0].contains("name=\"diarize\"\r\n\r\ntrue\r\n"));

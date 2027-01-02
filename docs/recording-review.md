@@ -47,10 +47,20 @@ A second provider's credentials never grant permission to send it the audio.
 ## Whole recordings and repairs
 
 Send the original recording first. Batch transcription bounds connection
-setup and each stalled write separately. The response wait begins after
-upload and grows from 30 seconds to ten minutes as the audio size grows.
-A long upload can keep making progress. A stalled request releases the
-next permitted engine. Chirp keeps its own response budget per piece.
+setup and each stalled write separately. On Linux and macOS, the Host
+checks the TCP send queue after the last local write. Sending new bytes
+or receiving acknowledgements keeps the upload alive. A queue that makes
+no progress for 30 seconds times out. After the queue drains, the response
+allowance runs from 30 seconds to ten minutes depending on audio size.
+When a queue counter is unavailable, the Host gives the buffered tail up
+to 30 extra seconds. Chirp keeps its own response budget per piece.
+
+The Host logs `speech_upload_retry cause=timeout` for another upload
+attempt after a timeout in the same fallback sequence, adapter retry or
+saved recording job. Retrying a whole clip as pieces counts once when
+the first piece goes out. This marker includes no audio, transcript,
+identity or destination. It counts retry attempts, not provider charges.
+An independent client submission is a separate job.
 
 Only the whole saved recording requests Scribe speaker groups. Voice
 messages, individual repairs and separate fallback uploads omit that option.

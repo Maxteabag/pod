@@ -13,5 +13,11 @@ regex.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 
+# Safe wrappers for Linux TIOCOUTQ and macOS SO_NWRITE.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+axum-socket-backpressure = "=0.8.3"
+# TCP_INFO / TCP_CONNECTION_INFO distinguish transmission from an ACK.
+fast-talker = { version = "=0.3.4", default-features = false }
+
 [lints]
 workspace = true

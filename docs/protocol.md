@@ -2470,9 +2470,10 @@ where `engines` are the engines that can take a set and `reasons` says in words 
 owner's engines could take over (the Host's own engine being off or unavailable is one such
 reason, never a 500): show `message`, it says what to change. A
 recording is never sent to a provider the owner did not choose for transcription.
-An agent's engines are tried in order, each once, and never the same recording to one provider
-twice: a provider the recording reached (it answered, or failed after the audio left) is not asked
-again with another of its models. A refusal before any audio left (a language set the engine cannot
+An agent's engines are tried in order. A provider the recording reached
+is skipped for later models. Chirp and Gemini Transcribe may repeat the same
+request once on a temporary refusal or a stalled upload with enough time
+for the following engine. Chirp can also renew an expired token once. A refusal before any audio left (a language set the engine cannot
 take, no key, an unknown model) does not use up its provider, so its next model may still try.
 
 A janitor that writes down a recording names itself in `X-Transcription-Session` (feature

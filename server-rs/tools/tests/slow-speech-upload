@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Run the clarp-speech lib test executable on a private 24 kbit/s loopback.
+# Never change the runner's network. No account or paid request is involved.
+set -euo pipefail
+exec unshare --user --map-root-user --net bash -ec '
+    ip link set lo mtu 1200 up
+    tc qdisc add dev lo root tbf rate 24kbit burst 4kb latency 60s
+    unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+    exec "$1" --ignored --exact scribe::tests::a_throttled_upload_gets_the_full_reply_budget
+' _ "${1:?pass the compiled clarp-speech lib test executable}"
