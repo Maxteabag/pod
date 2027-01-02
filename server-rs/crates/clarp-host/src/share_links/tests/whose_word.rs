@@ -21,7 +21,7 @@ async fn is_on_its_users_word(host: &Host, session: &str) -> bool {
 async fn it_is_while_the_turn_runs_that_its_user_wrote_to_it_in() {
     let host = Host::new("word-runs").await;
     host.agent(AGENT, None).await;
-    host.turns_run();
+    host.turns_run().await;
     assert!(is_on_its_users_word(&host, AGENT).await);
     // It may wait for a tool, a job or a card, for as long as that takes.
     host.passes(3 * 86_400_000);
@@ -49,7 +49,7 @@ impl By {
     /// does in it is on its user's word. `sends` answers the message that begins it.
     async fn begins(self, host: &Host, name: &str, sends: impl AsyncFn(&str) -> String) -> bool {
         host.agent(name, None).await;
-        host.turns_run();
+        host.turns_run().await;
         let message = sends(name).await;
         host.works_on(name, &message).await;
         let is_theirs = is_on_its_users_word(host, name).await;
@@ -98,7 +98,7 @@ async fn a_message_sent_again_at_the_word_of_an_agents_tool_is_not_its_users_wor
                 let first = message(session, json!({}));
                 done(host.asks(Method::POST, "/send", first).await);
                 host.works_on(session, "u-one").await;
-                host.turns_run();
+                host.turns_run().await;
                 let mut again = json!({ "session": session, "message_id": "u-one" });
                 if later {
                     again["at_ms"] = json!(now(&host) + 60_000);

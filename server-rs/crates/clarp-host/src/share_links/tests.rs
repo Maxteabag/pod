@@ -654,7 +654,7 @@ async fn an_agent_neither_makes_nor_opens_a_link_by_these_routes() {
 async fn an_agent_makes_a_link_only_where_its_user_wrote_to_it() {
     let scene = Scene::new("links-command").await;
     let (alice, id) = (&scene.alice, scene.artifact.as_str());
-    alice.turns_run();
+    alice.turns_run().await;
     let words = ["link", id, "--expires", "2h", "--one-person"];
     let tool = "pod-agent-artifacts";
     let made = alice.tool(AGENT, tool, &words).await;
@@ -1174,7 +1174,7 @@ async fn an_agent_asks_its_user_whether_an_unchecked_photo_may_go() {
     let scene = &night.scene;
     let id = with_a_raw_photo(&scene.alice).await;
     let tool = "pod-agent-artifacts";
-    scene.alice.turns_run();
+    scene.alice.turns_run().await;
     let refused = scene.alice.tool(AGENT, tool, &["link", &id]).await;
     scene.alice.turns_end().await;
     assert_ne!(refused.exit, 0);

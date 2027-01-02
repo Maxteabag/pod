@@ -14,6 +14,7 @@ use clarp_ports::clock::Clock as _;
 use clarp_protocol::requests::CreateAgentRequest;
 use serde_json::{Value, json};
 
+use crate::agent::TerminalLease;
 use crate::edge::{App, own_ask};
 use crate::fleet::{AgentRecord, Member};
 use crate::tools::{On, ToolCall};
@@ -102,6 +103,8 @@ pub(crate) struct Host {
     pub(crate) data: Scratch,
     /// The token of one turn of each agent that asked something, with the agent's id, by session.
     turns: tokio::sync::Mutex<HashMap<String, (String, String)>>,
+    /// A terminal at each agent, while the turns that begin run.
+    terminals: tokio::sync::Mutex<Option<Vec<TerminalLease>>>,
     place: Place,
 }
 
@@ -136,6 +139,7 @@ impl Host {
             app,
             data,
             turns: tokio::sync::Mutex::default(),
+            terminals: tokio::sync::Mutex::default(),
             place,
         }
     }
@@ -205,7 +209,12 @@ impl Host {
             org_id: org_id.map(str::to_string),
             ..CreateAgentRequest::default()
         };
-        self.app.fleet.create(asked).await.unwrap().unwrap()
+        let record = self.app.fleet.create(asked).await.unwrap().unwrap();
+        if let Some(open) = self.terminals.lock().await.as_mut() {
+            let member = self.app.member(&record.session).unwrap();
+            open.push(member.agent.open_terminal().await.unwrap());
+        }
+        record
     }
 
     /// An agent as it is known now.
@@ -338,14 +347,20 @@ impl Host {
     }
 
     /// The turns that begin from now on run until [`Self::turns_end`]: whoever asks in one that its
-    /// user wrote to it in is working on their word.
-    pub(crate) fn turns_run(&self) {
-        self.place.turns_run();
+    /// user wrote to it in is working on their word. A terminal is open at each agent, and a turn
+    /// waits for that before its tool is started, so there need be none here.
+    pub(crate) async fn turns_run(&self) {
+        self.turns.lock().await.clear();
+        let mut open = Vec::new();
+        for member in &self.app.fleet.directory().members {
+            open.push(member.agent.open_terminal().await.unwrap());
+        }
+        *self.terminals.lock().await = Some(open);
     }
 
     /// The turns that run come to their end.
     pub(crate) async fn turns_end(&self) {
-        self.place.turns_end();
+        *self.terminals.lock().await = None;
         let turns: Vec<_> = self.turns.lock().await.values().cloned().collect();
         for (agent_id, token) in turns {
             let claim = clarp_kernel::turn_identity::read(&KEY, &token).unwrap();
@@ -359,17 +374,8 @@ impl Host {
     /// Has what this agent asks from now on come from the turn that this message of its chat began.
     pub(crate) async fn works_on(&self, session: &str, message_id: &str) {
         let member = self.app.member(session).unwrap();
-        let number = async || {
-            let row = member.agent.row(message_id.to_owned()).await.unwrap();
-            row.and_then(|row| row.turn_number)
-        };
-        until("the turn of the message", async || number().await.is_some()).await;
-        let turn = number().await.unwrap();
-        Self::comes_to(&member, turn, self.place.do_turns_run()).await;
-        let agent_id = member.record.agent_id.clone();
-        let token = make(&KEY, &agent_id, turn);
-        let mut turns = self.turns.lock().await;
-        turns.insert(session.to_string(), (agent_id, token));
+        let turn = self.turn_of_message(&member, message_id).await;
+        self.turns.lock().await.insert(session.to_string(), turn);
     }
 
     /// The token of a turn of this agent's. That turn is over at once, since there is no tool here
@@ -403,9 +409,22 @@ impl Host {
 
     /// The agent's id, and the token of the turn.
     async fn turn_begun_by(&self, member: &Member, message: Message) -> (String, String) {
-        let sent = member.agent.send(message, Admission::Queue).await.unwrap();
-        let turn = sent.turn.unwrap().0;
-        Self::comes_to(member, turn, self.place.do_turns_run()).await;
+        let id = message.id.clone();
+        member.agent.send(message, Admission::Queue).await.unwrap();
+        self.turn_of_message(member, &id).await
+    }
+
+    /// The agent's id and the token of the turn that this message of its chat began, once that
+    /// turn runs, or is over where none runs.
+    async fn turn_of_message(&self, member: &Member, message_id: &str) -> (String, String) {
+        let number = async || {
+            let row = member.agent.row(message_id.to_owned()).await.unwrap();
+            row.and_then(|row| row.turn_number)
+        };
+        until("the turn of the message", async || number().await.is_some()).await;
+        let turn = number().await.unwrap();
+        let runs = self.terminals.lock().await.is_some();
+        Self::comes_to(member, turn, runs).await;
         let agent_id = member.record.agent_id.clone();
         let token = make(&KEY, &agent_id, turn);
         (agent_id, token)
