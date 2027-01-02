@@ -2604,7 +2604,8 @@ the answer a clip with an `X-Transcription-ID` is given again when it is sent ag
 **What an agent sends** (with the tools' token, or with a turn in `X-Clarp-Turn`) is a recording that it has, and
 nothing that its user says. It is heard as the agent that `X-Transcription-Session` names, or else as the one
 whose turn it shows, with that agent's languages and engines and by its rules, and never as the chat that somebody
-has open. An agent that is kept off cloud speech is heard as itself whomever it names. Without a turn and a name it
+has open. An agent that is kept off cloud speech is heard as itself whomever it names, and so is one that works for
+an organization, unless whom it names works there too. Without a turn and a name it
 is heard as nobody's, with the Host's engines. Where an agent works for an organization or is kept off cloud speech,
 a clip that shows no turn may be from that one: it is refused with `403 {"error": "verified_turn_required",
 "message"}`, whatever it names but a janitor. The Host keeps nothing of such a clip, as of a janitor's: not the

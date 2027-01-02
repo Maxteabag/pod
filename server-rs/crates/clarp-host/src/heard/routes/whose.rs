@@ -24,9 +24,11 @@ pub(super) fn is_an_agents(parts: &Parts) -> bool {
 /// As which agent an agent's clip is heard: as the one it names, or else as itself, by the turn it
 /// shows. `None` is as nobody, with the engines of the Host.
 ///
-/// An agent that is kept off cloud speech is heard as itself whomever it names. Where one is, or
-/// works for an organization, a clip that does not show whose it is may be theirs, and only a
-/// janitor can be named for it.
+/// An agent that is kept off cloud speech is heard as itself whomever it names. So is one that works
+/// for an organization, unless whom it names works there too: what that organization decides of
+/// speech holds for what its agents send, whomever its owner lets them reach. Where there is such an
+/// agent, a clip that does not show whose it is may be theirs, and only a janitor can be named for
+/// it.
 pub(super) fn sent_as<'a>(
     directory: &'a Directory,
     parts: &Parts,
@@ -36,7 +38,9 @@ pub(super) fn sent_as<'a>(
     let named = header_text(&parts.headers, NAMED_CHAT);
     let named = directory.anyone(clarp_kernel::python::strip(&named));
     if let Some(sender) = sender.map(|sender| &sender.record) {
-        let itself = named.is_none() || !sender.speaks_to_cloud();
+        let under_another_rule =
+            |named: &Arc<Member>| sender.org_id.is_some() && named.record.org_id != sender.org_id;
+        let itself = named.is_none_or(under_another_rule) || !sender.speaks_to_cloud();
         return Ok(if itself {
             directory.anyone(&sender.session)
         } else {
@@ -118,7 +122,11 @@ mod tests {
         org.person("alice", "member");
         host.joins(&org, "usr-alice").await;
         host.agent("agent-alice", Some("org-alpha")).await;
+        host.agent("agent-ada", Some("org-alpha")).await;
         heard("agent-alice", "", Ok("agent-alice")).await;
+        heard("agent-alice", "agent-ada", Ok("agent-ada")).await;
+        heard("agent-alice", "agent-open", Ok("agent-alice")).await;
+        heard("agent-alice", "agent-sweeper", Ok("agent-alice")).await;
         for named in ["", "agent-open", "agent-own"] {
             heard("", named, Err(403)).await;
         }
