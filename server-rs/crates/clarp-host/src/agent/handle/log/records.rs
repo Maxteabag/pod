@@ -100,6 +100,12 @@ impl AgentHandle {
         self.ask(|answer| Ask::Row { id, answer }).await
     }
 
+    /// [`Self::row`], answered by the agent once it is open: by then the fleet has been told what
+    /// its opening found.
+    pub(crate) async fn row_once_open(&self, id: String) -> Result<Option<Versioned>, Unavailable> {
+        self.ask(|answer| Ask::Row { id, answer }).await
+    }
+
     /// The delivery of the user sends of a page (send_delivery_state): the page's rows with
     /// theirs, and the fields of the answer, as the query asks.
     pub async fn delivery(

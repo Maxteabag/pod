@@ -59,6 +59,11 @@ impl Actor {
             .map(|(from, to)| (from.to_string(), to.to_string()))
     }
 
+    /// When the log last changed the agent's tool.
+    pub fn changed_tool_at_ms(&self) -> Option<i64> {
+        self.recorder.agent().changed_at_ms()
+    }
+
     pub fn changed_tool_selection(&self) -> Option<&clarp_kernel::agent::ToolSelection> {
         self.recorder.agent().changed_selection()
     }
@@ -171,7 +176,8 @@ impl Actor {
 
     /// The agent goes on with another tool, `backend`: the session of it its conversation was
     /// written as, or none, when its next turn is to begin one with the Host's record of it.
-    /// `notice` is what its conversation says of the change, quietly, in the same write.
+    /// `notice` is what its conversation says of the change, quietly, in the same write: the id
+    /// of that row and its words.
     /// The inner error is the agent's refusal: a turn runs, or messages wait.
     pub fn change_tool(
         &mut self,
@@ -179,7 +185,7 @@ impl Actor {
         selection: clarp_kernel::agent::ToolSelection,
         backend_session: Option<String>,
         opening: Option<String>,
-        notice: &str,
+        (row, notice): (String, &str),
         now_ms: i64,
     ) -> Result<(Result<(), String>, Outputs), ActorError> {
         let from = self.backend_id().to_string();
@@ -210,7 +216,7 @@ impl Actor {
         }
         if !notice.trim().is_empty() {
             let said = Entry::Notice(Notice {
-                id: format!("{TRANSIT_ROW}{now_ms}"),
+                id: row,
                 turn: None,
                 code: Notice::TRANSIT.to_string(),
                 text: notice.to_string(),

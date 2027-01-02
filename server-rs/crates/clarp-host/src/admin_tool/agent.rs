@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use super::{named_from, not_here, refused_by_host, shown, written_from};
 use crate::artifact_tool::parse;
 use crate::edge::App;
-use crate::ids;
 use crate::roster;
 use crate::tools::{ToolAnswer, ToolCall};
 
@@ -211,7 +210,7 @@ async fn agent_helper_state(app: &App, args: &[String]) -> ToolAnswer {
 /// `pod-admin agent transit --session S --backend B [--model M] [--effort E]`: moves an agent
 /// to another backend with its conversation ([`crate::agent_transit`]), waits until the change
 /// is done or failed, and prints its last state; exits 1 when it failed or was refused.
-async fn agent_transit(app: &App, args: &[String]) -> ToolAnswer {
+async fn agent_transit(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     let usage = |why: &str| {
         ToolAnswer::said(
             2,
@@ -246,7 +245,13 @@ async fn agent_transit(app: &App, args: &[String]) -> ToolAnswer {
     if let Some(effort) = parsed.option("--effort") {
         asked.insert("effort".to_string(), json!(effort));
     }
-    asked.insert("request_id".to_string(), json!(ids::uuid()));
+    // Asked again after a Host restart, the change that was made is known by it.
+    let request_id = call.name_of(
+        "transit",
+        parsed.option("--session").unwrap_or_default(),
+        16,
+    );
+    asked.insert("request_id".to_string(), json!(request_id));
     match crate::agent_transit::start_and_wait(app, &asked).await {
         Ok(state) if state["phase"] == "done" => shown(&state),
         Ok(state) => ToolAnswer::said(1, python::dumps(&state)),
@@ -612,7 +617,7 @@ pub(super) async fn agent(
         Some((command, [])) if command == "list" => super::messaging::sessions(app),
         Some((command, rest)) if command == "helper-state" => agent_helper_state(app, rest).await,
         Some((command, rest)) if command == "fork" => agent_fork(app, call, rest).await,
-        Some((command, rest)) if command == "transit" => agent_transit(app, rest).await,
+        Some((command, rest)) if command == "transit" => agent_transit(app, call, rest).await,
         Some((command, rest)) if command == "archive" => agent_archive(app, call, rest).await,
         Some((command, rest)) if command == "provider" => {
             agent_provider(app, call, rest, owner_token).await

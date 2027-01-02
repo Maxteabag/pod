@@ -468,6 +468,15 @@ async fn mcp(
 /// Sets an agent's model and effort from what a request said, and answers what the route
 /// answers. The agent's own tool for it (`clarp-admin model`) asks the same thing.
 pub(crate) async fn tune(app: &App, asked: &Fields) -> Result<Value, Refusal> {
+    tune_for(app, asked, None).await
+}
+
+/// [`tune`] for a request that leaves `row` in the agent's conversation once it is done.
+pub(crate) async fn tune_for(
+    app: &App,
+    asked: &Fields,
+    row: Option<String>,
+) -> Result<Value, Refusal> {
     let session = edge::body_text(asked, "session")?;
     if session.is_empty() {
         return Err(bad("session required"));
@@ -532,7 +541,8 @@ pub(crate) async fn tune(app: &App, asked: &Fields) -> Result<Value, Refusal> {
         },
     };
     // By its id: the agent that was looked at is the one that is changed.
-    let record = amend(app, &member.record.agent_id, Amend::Tune { model, effort }).await?;
+    let change = Amend::Tune { model, effort, row };
+    let record = amend(app, &member.record.agent_id, change).await?;
     Ok(json!({
         "ok": true,
         "backend": backend,

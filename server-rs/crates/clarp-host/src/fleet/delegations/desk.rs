@@ -116,6 +116,20 @@ impl Rejoin {
         notify(expect.binding, state);
     }
 
+    /// Tells the fleet of a move that the agent's log has and its record missed. Nobody waits:
+    /// where the fleet cannot keep it, the next opening tells it again.
+    pub(crate) fn tool_follows(&self, agent_id: &str, change: super::super::Amend) {
+        if let Some(tx) = self.fleet.upgrade() {
+            let (answer, _) = tokio::sync::oneshot::channel();
+            let _ = tx.send(super::super::Ask::Amend {
+                key: agent_id.to_owned(),
+                change,
+                of_any: true,
+                answer,
+            });
+        }
+    }
+
     pub(crate) fn descends_from(&self, agent: &str, ancestor: &str) -> bool {
         let roster = self.roster.borrow();
         let mut id = agent;

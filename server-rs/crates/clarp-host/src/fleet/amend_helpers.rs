@@ -49,7 +49,10 @@ impl Fleet {
             Amend::ArchiveBy(_, by) => Some(by.said()),
             _ => None,
         };
-        let edits_mcp = matches!(change, Amend::McpServers(_) | Amend::ClaudeAllowUserMcp(_));
+        let only_tool = matches!(
+            change,
+            Amend::McpServers(_) | Amend::ClaudeAllowUserMcp(_) | Amend::ToolFollows { .. }
+        );
         match change {
             Amend::Mute(muted, owner) => {
                 if owner.is_some_and(|id| id != record.agent_id) {
@@ -97,7 +100,10 @@ impl Fleet {
                 record.archived_at_ms = archived.then(|| self.now_ms());
                 record.archived_by = archived.then_some(by);
             }
-            Amend::Tune { model, effort } => {
+            Amend::Tune { model, effort, row } => {
+                if row.is_some() {
+                    record.tuned_by = row;
+                }
                 if let Some(model) = model {
                     record.model = model;
                 }
@@ -119,6 +125,21 @@ impl Fleet {
                 record.backend = backend;
                 record.model = model;
                 record.effort = effort;
+            }
+            // A janitor's settings change with its tool: its next run puts it right
+            // (`janitors::put_on`).
+            Amend::ToolFollows {
+                from,
+                backend,
+                model,
+                effort,
+                moved_at_ms,
+            } => {
+                if !record.is_janitor && record.behind(&from, &backend, moved_at_ms) {
+                    record.backend = backend;
+                    record.model = model;
+                    record.effort = effort;
+                }
             }
             Amend::McpServers(names) => record.mcp_servers = Some(names),
             Amend::ClaudeAllowUserMcp(allow) => record.claude_allow_user_mcp = allow,
@@ -236,6 +257,9 @@ impl Fleet {
                     .and_then(|id| self.book.picture_of(&owner, id));
             }
         }
+        if record.backend != before.backend {
+            record.backend_set_at_ms = Some(self.now_ms());
+        }
         let (took, taken) = oneshot::channel();
         if record == *before {
             let _ = took.send(());
@@ -254,8 +278,9 @@ impl Fleet {
         } else {
             None
         };
-        // An MCP edit to an archived agent changes only its tool selection.
-        let put_away = record.archived_at_ms.is_some() && !edits_mcp;
+        // An MCP edit to an archived agent changes only its tool selection, and so does a
+        // move its record missed.
+        let put_away = record.archived_at_ms.is_some() && !only_tool;
         self.replace(at, record.clone(), took)?;
         if renamed {
             self.works.hub.publish(

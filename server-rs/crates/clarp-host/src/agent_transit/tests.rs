@@ -199,6 +199,7 @@ fn failed_destination_validation_undoes_written_session_and_keeps_source_usable(
         ..AgentRecord::default()
     };
     let change = Change {
+        row: None,
         from: "codex".into(),
         backend: "claude".into(),
         model: "claude-sonnet-4-6".into(),

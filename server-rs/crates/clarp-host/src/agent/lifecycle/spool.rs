@@ -324,10 +324,11 @@ impl Worker {
         }
         .map_err(|error| error.to_string())?;
         // The agent's log changed its tool, and its record still says the tool it changed
-        // from: the Host stopped between the two writes. The log is what the agent runs on.
+        // from: the Host stopped between the two writes. The log is what the agent runs on,
+        // and the fleet hears of it, so that the record follows.
+        let moved_at_ms = actor.changed_tool_at_ms().unwrap_or_default();
         if let Some((from, to)) = actor.changed_tool()
-            && from == self.setup.record.backend
-            && to != from
+            && self.setup.record.behind(&from, &to, moved_at_ms)
             && let Some(backend) = clarp_backend::by_id(&to)
         {
             eprintln!(
@@ -335,6 +336,9 @@ impl Worker {
                 self.setup.record.session
             );
             let selection = actor.changed_tool_selection().cloned();
+            // An agent that lives on another computer now is left here as it was. The retired
+            // Antigravity has its own way, which keeps the selection (`retire_legacy_agy`).
+            let follows = actor.moved().is_none() && !legacy_agy;
             drop(actor);
             let (model, effort) = selection.map_or_else(
                 || {
@@ -346,6 +350,17 @@ impl Worker {
                 |selection| (selection.model, selection.effort),
             );
             self.adopt_tool(backend, &to, &model, &effort);
+            if follows {
+                let agent_id = &self.setup.record.agent_id;
+                let change = crate::fleet::Amend::ToolFollows {
+                    from,
+                    backend: to,
+                    model,
+                    effort,
+                    moved_at_ms,
+                };
+                self.setup.delegation_rejoin.tool_follows(agent_id, change);
+            }
             return self.open();
         }
         // A re-open in this process must keep an active Transit fenced. Otherwise the
