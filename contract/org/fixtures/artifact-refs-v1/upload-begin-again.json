@@ -1,0 +1,19 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/media/uploads",
+    "body": {
+      "content_type": "audio/mpeg",
+      "bytes": 7000,
+      "client_upload_id": "interview.mp3"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "upload_id": "upl_interview",
+      "received": 4500
+    }
+  }
+}

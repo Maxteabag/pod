@@ -81,7 +81,7 @@ async fn a_name_that_deceives_or_says_nothing_is_refused() {
         let reply = patch(&org, &alice, "\"1\"", json!({"display_name":name})).await;
         reply.refused(400, "invalid_display_name");
     }
-    for bio in ["b".repeat(281), "a\u{202e}b".into(), "a\u{0}".into()] {
+    for bio in ["b".repeat(2001), "a\u{202e}b".into(), "a\u{0}".into()] {
         let reply = patch(&org, &alice, "\"1\"", json!({"bio":bio})).await;
         reply.refused(400, "invalid_bio");
     }
@@ -98,7 +98,7 @@ async fn a_name_that_deceives_or_says_nothing_is_refused() {
             &org,
             &alice,
             tag,
-            json!({"display_name":name,"bio":"b".repeat(280)}),
+            json!({"display_name":name,"bio":"b".repeat(2000)}),
         );
         assert_eq!(taken.await.is(200)["display_name"], name);
     }

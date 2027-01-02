@@ -239,6 +239,7 @@ async fn main() -> ExitCode {
         () = drained => Ok(()),
         () = org_server::push::run(state.clone()) => return ExitCode::FAILURE,
         () = org_calls::run(state.clone()) => return ExitCode::FAILURE,
+        () = org_server::media::run(state.clone()) => return ExitCode::FAILURE,
         () = org_server::activity::run(state) => return ExitCode::FAILURE,
     };
     if let Err(err) = result {

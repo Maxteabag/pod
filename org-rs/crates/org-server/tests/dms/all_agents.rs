@@ -188,6 +188,77 @@ async fn only_a_host_that_works_for_its_owner_reads_them_all() {
         .refused(404, "host_not_found");
 }
 
+/// An old phone is given away. What was approved on it works on as before, and alice still sees
+/// which device that was.
+#[tokio::test]
+async fn a_host_reads_on_after_the_phone_on_which_it_was_approved_is_signed_out() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    two.say(alice, "hello").await;
+    let desktop = org.second(carol, alice, "alice").await;
+    decide(org, &desktop, "all").await;
+    let (host, managed) = (org.host(alice).await, two.managed(alice).await);
+    let phone = format!("/v1/devices/{}", alice.device);
+    let out = org.ask("DELETE", &phone, &desktop).send("").await.is(200);
+    assert_eq!(out["revoked_host_ids"], json!([]));
+    assert_eq!(org.get(ME, &host).await["for_owner"], true);
+    assert_eq!(two.history(&host, "").await, ["hello"]);
+    assert_eq!(org.get(ME, &managed).await["for_owner"], false);
+    let hosts = org.get(HOSTS, &desktop).await;
+    let hosts = hosts["hosts"].as_array().unwrap();
+    assert_eq!(hosts.len(), 2);
+    for listed in hosts {
+        let by = json!({"device_id":alice.device,"name":"alice phone"});
+        assert_eq!(listed["let_in_by"], by, "{listed}");
+    }
+}
+
+/// A computer that joins is a device of its own, and approves its Host with that. It is out when
+/// this device is, whoever signs it out. One from before has not said that it is a Host.
+#[tokio::test]
+async fn a_computer_that_leaves_takes_its_host_along() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    for (n, kind) in ["host", "host", "host", "", "", ""].into_iter().enumerate() {
+        let name = format!("dave-{n}");
+        let code = org.code(&carol, &name, json!({})).await;
+        let computer = org.redeem(&code, "computer", kind).await;
+        let computer = signed_in(&computer.is(200));
+        let phone = org.again(&carol, &name, "phone", "app").await;
+        let host = org.host(&computer).await;
+        org.get(ME, &host).await;
+
+        let by = [&computer, &phone, &carol][n % 3];
+        let path = format!("/v1/devices/{}", computer.device);
+        let out = org.ask("DELETE", &path, by).send("").await.is(200);
+        assert_eq!(out["revoked_host_ids"], json!([host.device]), "{n}");
+        let gone = org.read(ME, &host).await;
+        gone.refused(401, "token_revoked_or_expired");
+    }
+}
+
+/// Somebody got in with a code for alice, and approved a Host. They do not keep that when they are
+/// sent away, or go by themselves.
+#[tokio::test]
+async fn a_host_that_a_waiting_device_approved_goes_with_it() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    for sent_away in [true, false] {
+        let tablet = org.again(carol, "alice", "alice tablet", "app").await;
+        let strange = org.host(&tablet).await;
+        let by = if sent_away { alice } else { &tablet };
+        let path = format!("/v1/devices/{}", tablet.device);
+        let out = org.ask("DELETE", &path, by).send("").await.is(200);
+        assert_eq!(out["revoked_host_ids"], json!([strange.device]));
+        let gone = org.read(ME, &strange).await;
+        gone.refused(401, "token_revoked_or_expired");
+    }
+}
+
 /// Somebody has a copy of what alice's phone keeps, and approved a Host with it. When that comes
 /// out the phone is signed out, and the Host too, whatever was said of it.
 #[tokio::test]
@@ -256,9 +327,142 @@ async fn what_an_app_was_given_for_a_managed_host_goes_with_its_device() {
     gone.refused(401, "token_revoked_or_expired");
     // The Host is still signed in on the other device, with what she said of it.
     assert_eq!(out["revoked_host_ids"], json!([]));
+    let hosts = org.get(HOSTS, alice).await;
+    assert_eq!(hosts["hosts"][0]["let_in_by"], Value::Null);
     org.get(&history, &other).await;
 }
 
+/// Whoever uses a Host that the organization runs for a member gets at what its agents read, and
+/// hears what becomes of what they ask for. A device that waits is given none until it is let in.
+#[tokio::test]
+async fn a_device_that_waits_gets_no_host_of_its_member() {
+    for key in [json!(null), json!("test-owner-key")] {
+        let two = Two::new().await;
+        let Two {
+            org, carol, alice, ..
+        } = &two;
+        let asks = async |who: &Person| org.post("/v1/me/host", who, json!({})).await;
+        let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
+            "host_url":"https://host.example.test","host_token":key});
+        org.post("/v1/managed-hosts", carol, made).await.is(201);
+        let tablet = org.again(carol, "alice", "alice tablet", "app").await;
+        let waits = asks(&tablet).await;
+        waits.refused(403, "device_not_approved");
+        // An app that does not know the code shows what is said, if that is a sentence.
+        let said = text(&waits.json()["message"]);
+        assert!(said.starts_with(char::is_uppercase), "{said}");
+        asks(alice).await.is(200);
+
+        org.approve(alice, &tablet).await.is(200);
+        asks(&tablet).await.is(200);
+    }
+}
+
+/// An app from before there was a difference does not say what it is, and a computer that is a Host
+/// reads nothing by its device. Both may have been let in.
+#[tokio::test]
+async fn whoever_was_let_in_gets_the_host_of_the_member() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let asks = async |who: &Person| org.post("/v1/me/host", who, json!({})).await;
+    let managed = two.managed(alice).await;
+    let open = json!({"new_devices":"open"});
+    let said = org.ask("PATCH", "/v1/me/settings", alice).json(open);
+    said.await.is(200);
+    let computer = org.again(carol, "alice", "alice computer", "host").await;
+    let phone = org.again(carol, "alice", "alice old phone", "").await;
+    for device in [&computer, &phone] {
+        asks(device).await.is(200);
+    }
+    // What the agents of one Host read is not for another.
+    two.seat(alice, &managed, "agent-alice", "all").await;
+    asks(&computer).await.refused(403, "device_not_approved");
+    asks(&phone).await.is(200);
+}
+
+/// No agent of a Host that several people use is in a direct message. This one was alice's alone,
+/// and what its agent asked for then is not answered yet.
+#[tokio::test]
+async fn a_device_that_waits_gets_a_host_that_is_shared() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let asks = async |who: &Person| org.post("/v1/me/host", who, json!({})).await;
+    let tablet = org.again(carol, "alice", "alice tablet", "app").await;
+    let managed = two.managed(alice).await;
+    let wish = json!({"agent_name":"agent-alice"});
+    let request = two.path("/agents/request");
+    let request = org.post(&request, &managed, wish).await.is(201);
+    let shared = json!({"id":"hst_managed","host_name":"host-managed",
+        "host_url":"https://host.example.test","host_token":"test-shared-key"});
+    org.post("/v1/managed-hosts", carol, shared).await.is(201);
+    asks(&tablet).await.refused(403, "device_not_approved");
+
+    let answer = two.path(&format!("/agents/{}/answer", text(&request["seat_id"])));
+    org.post(&answer, alice, json!({"answer":"no"}))
+        .await
+        .is(200);
+    asks(&tablet).await.is(200);
+}
+
+/// Before, a device that waits got a token of such a Host, and for some time nobody noted whose it
+/// was. What it may have ends at the upgrade, and everybody else goes on.
+#[tokio::test]
+async fn what_a_waiting_device_was_given_ends_at_the_upgrade() {
+    let disk = Disk::new();
+    let two = Two::of(disk.open()).await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let made = async |id: &str, user: Value| {
+        let made = json!({"id":id,"user_id":user,"host_name":id,
+            "host_url":"https://host.example.test"});
+        org.post("/v1/managed-hosts", carol, made).await.is(201);
+    };
+    let given = async |who: &Person| {
+        let given = org.post("/v1/me/host", who, json!({})).await.is(200);
+        Person {
+            device: text(&given["host_id"]),
+            token: text(&given["session_token"]),
+            ..alice.clone()
+        }
+    };
+    let change = |host: &Person, to: &str| {
+        let hash = org_core::sha256_hex(host.token.as_bytes());
+        let change = format!("UPDATE tokens SET {to} WHERE token_hash = '{hash}'");
+        org.sql(&change);
+    };
+    let tablet = org.second(carol, alice, "alice").await;
+    made("hst_shared", json!(null)).await;
+    let shared = given(&tablet).await;
+    made("hst_alice", json!(alice.id)).await;
+    let (hers, waiting) = (given(alice).await, given(&tablet).await);
+    let (unknown, older) = (given(alice).await, given(alice).await);
+    change(&unknown, "approved_by_device_id = NULL");
+    change(&older, "approved_by_device_id = NULL, created_at = 1");
+    // One that runs has its own, which no device asked for.
+    let running = two.managed(alice).await;
+    change(&running, "approved_by_device_id = NULL");
+    // One of the tablet's own reads as little as the tablet.
+    let own = org.host(&tablet).await;
+    let waits = format!(
+        "UPDATE devices SET private_from_ms = NULL WHERE id = '{}'",
+        tablet.device
+    );
+    org.sql(&waits);
+
+    let org = disk.open();
+    for host in [&waiting, &unknown] {
+        let gone = org.read(ME, host).await;
+        gone.refused(401, "token_revoked_or_expired");
+    }
+    for host in [&hers, &older, &running, &own, &shared] {
+        org.get(ME, host).await;
+    }
+}
 /// One that they do not know, or do not want any more, goes by itself.
 #[tokio::test]
 async fn a_member_signs_out_one_of_their_hosts() {
@@ -321,10 +525,10 @@ async fn both_are_told_where_a_host_of_the_organization_reads_along() {
     assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
     assert_eq!(notices().await[0]["host_managed"], false);
 
-    // It is signed out with the phone on which alice signed it in.
+    // It is signed out with the phone on which alice signed it in, if that is stolen.
     employ(org, alice, &managed, true).await.is(200);
     assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
-    let phone = format!("/v1/devices/{}", alice.device);
+    let phone = format!("/v1/devices/{}?stolen=true", alice.device);
     org.ask("DELETE", &phone, alice).send("").await.is(200);
     assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
     assert_eq!(two.listed(bob).await["notices"][0]["host_managed"], false);

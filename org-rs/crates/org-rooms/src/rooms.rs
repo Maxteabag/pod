@@ -40,7 +40,7 @@ fn default_kind() -> String {
 }
 
 fn default_max_hops() -> i64 {
-    2
+    rooms::MAX_HOPS
 }
 
 #[derive(Debug, Clone, Serialize)]

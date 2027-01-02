@@ -3,8 +3,9 @@
 use super::{assignment, hooks, retire, Assignments, HostLabel};
 use crate::{members::Session, routing};
 use axum::{extract::State, Json};
+use org_core::auth::device_not_approved;
 use org_core::{
-    now_ms, random_token_hex, sha256_hex, ApiError, AppState, Principal, HOST_TOKEN_TTL_MS,
+    devices, now_ms, random_token_hex, sha256_hex, ApiError, AppState, Principal, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -71,6 +72,10 @@ fn begin(state: &AppState, session: &Session, conn: &Connection) -> Result<Start
             "managed_host_not_assigned",
             "no managed host is assigned for this user, their groups, or organization default",
         ));
+    }
+    // The one that would be made is this member's alone.
+    if devices::waits(conn, &who)? {
+        return Err(device_not_approved());
     }
     let hook_token = state
         .host_hooks

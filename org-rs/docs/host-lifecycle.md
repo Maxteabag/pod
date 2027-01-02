@@ -14,6 +14,12 @@ The UI uses `host_url` and `session_token` for that Host. Never log the reply.
 For a Host that was registered without a `host_token`, the server makes one for
 the device that asks, and ends it when that device is signed out.
 
+A device that [waits to be let in](../../contract/org/SPEC.md#devices) gets no
+Host that runs for its member alone. The server answers 403
+`device_not_approved` before it calls the deployment service, so none is made
+either. Once the member has allowed the device on one that they already use, the
+same request gives it the Host. A group or organization Host is not held back.
+
 ## Configure the deployment service
 
 Only an operator can supply these environment variables to the Org server.

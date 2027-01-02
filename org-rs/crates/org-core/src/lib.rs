@@ -102,7 +102,10 @@ pub struct AppState {
     /// Rung after a commit that added to the log of events. It wakes the streams of this process;
     /// what there is to tell, they read from the log.
     pub org_events: Arc<tokio::sync::watch::Sender<()>>,
+    pub passing: tokio::sync::broadcast::Sender<events::Passing>,
     pub media: Arc<media::MediaStore>,
+    /// How large a file may be that a member sends.
+    pub max_file_bytes: u64,
     /// Strictly `false` in production; enabled only in explicit local-mock tests.
     pub allow_loopback_outbound: bool,
 }
@@ -203,9 +206,10 @@ impl AppState {
             Ok((org_id, org_name, plain_bootstrap))
         })?;
 
+        let max_file_bytes = media::largest_file(std::env::var("POD_ORG_MAX_FILE_MIB").ok())?;
         let media = match data_dir {
-            Some(dir) => media::MediaStore::open(dir)?,
-            None => media::MediaStore::temporary(),
+            Some(dir) => media::MediaStore::open(dir, max_file_bytes)?,
+            None => media::MediaStore::temporary(max_file_bytes),
         };
         let http_client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
@@ -229,7 +233,9 @@ impl AppState {
             edge_work: Arc::new(tokio::sync::Notify::new()),
             room_events: Arc::new(RoomEventHub::new()),
             org_events: Arc::default(),
+            passing: tokio::sync::broadcast::Sender::new(256),
             media: Arc::new(media),
+            max_file_bytes,
             allow_loopback_outbound: false,
         };
 

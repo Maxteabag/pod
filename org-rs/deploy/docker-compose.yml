@@ -16,6 +16,8 @@ services:
       POD_ORG_PUBLIC_URL: ${POD_ORG_PUBLIC_URL:-}
       # "true": you run it for yourself, and not a company for its people.
       POD_ORG_PERSONAL: ${POD_ORG_PERSONAL:-}
+      # How large a file may be, in MiB. Empty: 1024.
+      POD_ORG_MAX_FILE_MIB: ${POD_ORG_MAX_FILE_MIB:-}
       # Empty: a phone whose app is closed hears of no message and rings for no call.
       POD_ORG_PUSH: ${POD_ORG_PUSH:-}
       RUST_LOG: ${RUST_LOG:-info}

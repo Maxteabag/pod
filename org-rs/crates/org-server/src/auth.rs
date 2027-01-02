@@ -2,7 +2,7 @@ mod invites;
 mod join_page;
 mod runners;
 use crate::members::Session;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -183,9 +183,9 @@ async fn refresh_token(
                 return Err(ApiError::unauthorized("refresh_token_revoked", message));
             }
             Renewal::UsedTwice => {
-                // Nobody can tell which of the two is the member, so the device is signed out.
+                // Nobody can tell which of the two is the member, so it is as if it were stolen.
                 let out = telling_of_agents(conn, &state.org_id, uid, || {
-                    devices::sign_out(conn, uid, device)
+                    devices::sign_out(conn, uid, device, true)
                 })?;
                 // The log is kept for good, and whoever has the token may show it without end.
                 if out.was_in {
@@ -224,10 +224,18 @@ async fn refresh_token(
     })
 }
 
+#[derive(Debug, Deserialize)]
+struct SignOut {
+    /// Somebody else has it, or may have it.
+    #[serde(default)]
+    stolen: bool,
+}
+
 async fn revoke_device(
     State(state): State<AppState>,
     session: Session,
     Path(device_id): Path<String>,
+    Query(SignOut { stolen }): Query<SignOut>,
 ) -> Result<Json<Value>, ApiError> {
     let hosts = state.db.write(|conn| {
         let principal = session.human(conn)?;
@@ -253,7 +261,7 @@ async fn revoke_device(
         }
 
         let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
-            devices::sign_out(conn, &owner_user_id, &device_id)
+            devices::sign_out(conn, &owner_user_id, &device_id, stolen)
         })?;
         let hosts = out.hosts;
         record_audit(
@@ -262,7 +270,11 @@ async fn revoke_device(
             "auth.device_revoke",
             &device_id,
             "success",
-            &principal.noting(json!({"target_user_id": owner_user_id, "revoked_host_ids": hosts})),
+            &principal.noting(json!({
+                "target_user_id": owner_user_id,
+                "stolen": stolen,
+                "revoked_host_ids": hosts,
+            })),
         )?;
         Ok(hosts)
     })?;

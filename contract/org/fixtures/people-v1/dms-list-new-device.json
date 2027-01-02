@@ -31,7 +31,7 @@
           "unread": 2,
           "writable": true,
           "stopped": false,
-          "max_hops": 2,
+          "max_hops": 20,
           "settings": {
             "muted_until": 1767229200000,
             "notify": "none",
@@ -43,6 +43,24 @@
           "active_call": null,
           "last_call": null,
           "notices": [
+            {
+              "type": "agent_left",
+              "user_id": "usr_alice",
+              "ts_ms": 1767225600000,
+              "seat_id": "seat_all",
+              "agent_name": "agent-alice-2",
+              "history": "all",
+              "joined_at_ms": 1767225600000
+            },
+            {
+              "type": "agent_left",
+              "user_id": "usr_alice",
+              "ts_ms": 1767225600000,
+              "seat_id": "seat_asked",
+              "agent_name": "agent-alice",
+              "history": "new",
+              "joined_at_ms": 1767225600000
+            },
             {
               "type": "new_device",
               "user_id": "usr_alice",

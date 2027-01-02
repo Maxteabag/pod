@@ -393,12 +393,64 @@ async fn either_of_the_two_or_the_host_itself_sends_an_agent_away() {
             (&gone["state"], &gone["removed_by"]),
             (&json!("removed"), &json!(who.id))
         );
-        assert_eq!(remove(&two, who, &seat).await.is(200), gone);
+        // After that nothing changes. Its Host learns that it is over, and not which of the two
+        // ended it, or when.
+        let mut over = gone.clone();
+        merge(&mut over, json!({"removed_at":null,"removed_by":null}));
+        for (who, told) in [(alice, &gone), (bob, &gone), (&host, &over)] {
+            assert_eq!(remove(&two, who, &seat).await.is(200), *told);
+        }
         org.read(&two.path("/history"), &host)
             .await
             .refused(403, "room_forbidden");
     }
     assert_eq!(agents(&two, bob).await.len(), 1);
+}
+
+/// Whoever reads the conversation later sees who was in it, from when until when.
+#[tokio::test]
+async fn an_agent_that_has_left_is_a_line_in_the_conversation() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    two.say(bob, "the first line").await;
+    let host = org.host(alice).await;
+    let invited = two.seat(alice, &host, "agent-alice", "all").await;
+    let asks = async |name: &str| {
+        let wish = json!({"agent_name":name,"history":"new"});
+        ask(&two, &host, wish).await.is(201)
+    };
+    let (asked, never) = (asks("agent-two").await, asks("agent-three").await);
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let yes = json!({"answer":"yes"});
+    let answered = answer(&two, alice, &asked, yes).await.is(200);
+    assert!(answered["joined_at"].as_i64() > asked["created_at"].as_i64());
+    assert_eq!(asked["joined_at"], Value::Null);
+
+    // It was in the conversation at no time, and only alice knows that it asked.
+    remove(&two, &host, &never).await.is(200);
+    let mut lines = Vec::new();
+    for (who, seat) in [(bob, &invited), (alice, &answered)] {
+        let gone = remove(&two, who, seat).await.is(200);
+        let line = json!({"type":"agent_left","user_id":alice.id,"seat_id":seat["seat_id"],
+            "agent_name":seat["agent_name"],"history":seat["history"],
+            "joined_at_ms":seat["joined_at"],"ts_ms":gone["removed_at"]});
+        lines.push(line);
+        for who in [alice, bob] {
+            assert_eq!(two.listed(who).await["notices"], json!(lines));
+        }
+    }
+    // Whoever leaves the organization takes their agents along.
+    two.seat(alice, &host, "agent-alice", "all").await;
+    org.sql(&format!(
+        "UPDATE users SET active = 0 WHERE id = '{}'",
+        alice.id
+    ));
+    let listed = two.listed(bob).await;
+    let names = listed["notices"].as_array().unwrap().iter();
+    let names: Vec<_> = names.map(|line| text(&line["agent_name"])).collect();
+    assert_eq!(names, ["agent-alice", "agent-two", "agent-alice"]);
 }
 
 /// Otherwise the owner would go on being asked by an agent that does not want to come any more.
@@ -425,6 +477,113 @@ async fn a_host_takes_back_what_its_agent_asked_for() {
     history.refused(403, "room_forbidden");
     // It may ask again.
     ask(&two, &host, json!({})).await.is(201);
+}
+
+async fn state(two: &Two, who: &Person, seat: &Value) -> Reply {
+    let path = two.path(&format!("/agents/{}", text(&seat["seat_id"])));
+    two.org.read(&path, who).await
+}
+
+/// Nothing lets it into the conversation, so otherwise it would go on waiting.
+#[tokio::test]
+async fn a_host_hears_what_became_of_its_request_and_nobody_else_does() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &two;
+    two.say(bob, "hello").await;
+    let (host, other) = (org.host(alice).await, org.host(alice).await);
+    let his = org.host(bob).await;
+    let runner = org.runner(carol, "runner", &[]).await;
+    let mut heard = org.listen(EVENTS, &host, "").await;
+    let mut streams = Vec::new();
+    for who in [&other, bob, &his, carol] {
+        streams.push(org.listen(EVENTS, who, "").await);
+    }
+    let mut hers = org.listen(EVENTS, alice, "").await;
+    for (word, state_is) in [("no", "declined"), ("gone", "removed")] {
+        let asked = ask(&two, &host, json!({})).await.is(201);
+        match word {
+            "no" => answer(&two, alice, &asked, json!({"answer":"no"})).await,
+            _ => remove(&two, alice, &asked).await,
+        }
+        .is(200);
+        let told = heard.next("dm_updated").await.data;
+        let org_id = &told["org_id"];
+        let only = json!({"org_id":org_id,"room_id":two.room,"change":"agents"});
+        assert_eq!(told, only);
+        let stands = json!({"seat_id":asked["seat_id"],"room_id":two.room,
+            "agent_name":"agent-alice","state":state_is});
+        assert_eq!(state(&two, &host, &asked).await.is(200), stands);
+        let history = org.read(&two.path("/history"), &host).await;
+        history.refused(403, "room_forbidden");
+        // Once for the question and once for the answer, and not what the Host is told.
+        for _ in 0..2 {
+            assert_eq!(hers.next("dm_updated").await.data["change"], "agents");
+        }
+        for who in [alice, &other, bob, &his, carol, &runner] {
+            let refused = state(&two, who, &asked).await;
+            refused.refused(404, "seat_not_found");
+        }
+    }
+    // All of them hear this, and heard of nothing before it.
+    let shared = json!({"title":"Plan","content":"x","scope":"org"});
+    org.post("/v1/artifacts", carol, shared).await.is(201);
+    for stream in streams.iter_mut().chain([&mut hers, &mut heard]) {
+        stream.next("artifact_created").await;
+    }
+}
+
+#[tokio::test]
+async fn a_host_hears_a_yes_and_that_its_agent_was_sent_away() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    let asked = ask(&two, &host, json!({})).await.is(201);
+    let now = state(&two, &host, &asked).await.is(200);
+    assert_eq!(now["state"], "requested");
+    let mut heard = org.listen(EVENTS, &host, "").await;
+    let yes = json!({"answer":"yes"});
+    answer(&two, alice, &asked, yes).await.is(200);
+    assert_eq!(heard.next("dm_updated").await.data["change"], "agents");
+    let now = state(&two, &host, &asked).await.is(200);
+    assert_eq!(now["state"], "active");
+    remove(&two, bob, &asked).await.is(200);
+    assert_eq!(heard.next("dm_updated").await.data["change"], "agents");
+    let now = state(&two, &host, &asked).await.is(200);
+    assert_eq!(now["state"], "removed");
+}
+
+/// Nobody could say yes to it any more, and its Host would ask for ever.
+#[tokio::test]
+async fn a_request_is_over_when_the_other_person_leaves() {
+    let disk = Disk::new();
+    let org = disk.open();
+    let two = Two::of(org.clone()).await;
+    let Two {
+        carol, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    let asked = ask(&two, &host, json!({})).await.is(201);
+    let mut heard = org.listen(EVENTS, &host, "").await;
+    org.offboard(carol, bob).await;
+    assert_eq!(heard.next("dm_updated").await.data["change"], "agents");
+    let gone = state(&two, &host, &asked).await.is(200);
+    assert_eq!(gone["state"], "removed");
+    let late = answer(&two, alice, &asked, json!({"answer":"yes"})).await;
+    late.refused(409, "seat_answered");
+    // So it is with one that an older server left waiting, as soon as this one starts.
+    org.sql("UPDATE room_agents SET state = 'requested', removed_at = NULL");
+    let org = disk.open();
+    let two = Two { org, ..two };
+    let gone = state(&two, &host, &asked).await.is(200);
+    assert_eq!(gone["state"], "removed");
 }
 
 #[tokio::test]

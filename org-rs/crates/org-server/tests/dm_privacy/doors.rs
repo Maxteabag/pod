@@ -83,6 +83,7 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         plan,
         notes,
         file,
+        upload,
         seat,
         asked,
         call,
@@ -120,13 +121,15 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
     let messages = "/v1/rooms/{id}/messages";
     let events = "/v1/rooms/{id}/events";
     let path = |rest: &str| format!("/v1/rooms/{room}{rest}");
-    let mut upload = Door::new(
-        "POST",
-        "/v1/media",
-        format!("/v1/media?room_id={room}"),
-        [201; 3],
-    );
-    upload.body = Body::File("more marigold\n");
+    let sent = |door| Door {
+        body: Body::File("more marigold\n"),
+        ..door
+    };
+    let pieces = |method, more: &str, opens| {
+        let path = format!("/v1/media/uploads/{upload}{more}");
+        let door = Door::new(method, "/v1/media/uploads/{id}", path, opens);
+        door.says(&["room_forbidden", "upload_not_found"])
+    };
     vec![
         history("", [200; 3]).shows(),
         history("?after_seq=0", [200; 3]).shows(),
@@ -210,7 +213,23 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         )
         .says(&["media_forbidden"])
         .shows(),
-        upload,
+        sent(Door::new(
+            "POST",
+            "/v1/media",
+            format!("/v1/media?room_id={room}"),
+            [201; 3],
+        )),
+        Door::new(
+            "POST",
+            "/v1/media/uploads",
+            "/v1/media/uploads".to_string(),
+            [201; 3],
+        )
+        .json(json!({"room_id":room,"content_type":"text/plain","bytes":9,
+            "client_upload_id":"another"})),
+        pieces("GET", "", [200, 404, 404]),
+        sent(pieces("PUT", "?from=0", [200, 404, 404])),
+        pieces("DELETE", "", [204, 404, 404]),
         Door::new(
             "GET",
             "/v1/dms/search",
@@ -281,6 +300,22 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             [200, 404, 403],
         )
         .json(json!({"answer":"yes"})),
+        // That an agent is at work is for its own Host to say.
+        Door::new(
+            "POST",
+            "/v1/rooms/{id}/agents/{seat}/working",
+            path(&format!("/agents/{seat}/working")),
+            [403, 403, 204],
+        )
+        .json(json!({"working":true})),
+        // What became of its request is for that Host alone.
+        Door::new(
+            "GET",
+            "/v1/rooms/{id}/agents/{seat}",
+            path(&format!("/agents/{seat}")),
+            [404, 404, 200],
+        )
+        .says(&["seat_not_found"]),
         Door::new(
             "DELETE",
             "/v1/rooms/{id}/agents/{seat}",

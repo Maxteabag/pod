@@ -37,6 +37,8 @@ pub struct Scene {
     pub plan: String,
     pub notes: String,
     pub file: String,
+    /// A file that alice has only begun to send.
+    pub upload: String,
     pub seat: String,
     /// The seat that `agent-alice-2` of the same Host asks for.
     pub asked: String,
@@ -181,6 +183,9 @@ impl Cast {
         let file = org.ask("POST", &path, &alice);
         let file = file.header("content-type", "text/plain").send(FILE).await;
         let file = text(&file.is(201)["media_id"]);
+        let upload = json!({"room_id":room,"content_type":"text/plain","bytes":1000,
+            "client_upload_id":"marigold"});
+        let upload = org.post("/v1/media/uploads", &alice, upload).await;
         let scope = format!("room:{room}");
         let notes = json!({"title":"marigold.txt","summary":"seeds of marigold","media_id":file,
             "scope":scope,"source_room_id":room});
@@ -221,6 +226,7 @@ impl Cast {
             room,
             plan,
             file,
+            upload: text(&upload.is(201)["upload_id"]),
         };
         let said = json!({"body":"Here are the marigold seeds","artifacts":[scene.notes]});
         scene.post(&scene.alice, said).await;

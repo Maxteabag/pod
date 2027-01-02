@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/media/uploads/upl_interview"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "upload_not_found",
+      "message": "upload not found"
+    }
+  }
+}

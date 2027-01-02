@@ -24,6 +24,8 @@ mod revisions;
 mod rooms;
 #[path = "live_artifacts/sse.rs"]
 mod sse;
+#[path = "live_artifacts/uploads.rs"]
+mod uploads;
 
 const ARTIFACTS: &str = "/v1/artifacts";
 const EVENTS: &str = "/v1/events";
@@ -36,6 +38,7 @@ struct Org {
     app: Router,
 }
 
+#[derive(Clone)]
 struct Person {
     id: String,
     token: String,
@@ -274,7 +277,14 @@ impl Disk {
     }
 
     fn open(&self) -> Org {
-        Org::over(AppState::open(&self.0, Some("org-alpha"), None).unwrap().0)
+        self.open_with(|_| {})
+    }
+
+    /// With the server set up as its operator likes.
+    fn open_with(&self, set_up: impl FnOnce(&mut AppState)) -> Org {
+        let (mut state, _) = AppState::open(&self.0, Some("org-alpha"), None).unwrap();
+        set_up(&mut state);
+        Org::over(state)
     }
 
     /// Every file under the directory for media.

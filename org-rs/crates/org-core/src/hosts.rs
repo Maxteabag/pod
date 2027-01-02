@@ -7,11 +7,10 @@ use serde_json::{json, Value};
 
 /// A Host that is signed in for the member and that nobody shares with them: `t` is its token, `m`
 /// its row where the organization runs it, `h` what the member said of it, and `d` the device on
-/// which they approved it.
+/// which they approved it, whether or not that one is still signed in.
 const OWN: &str = "FROM tokens t LEFT JOIN managed_hosts m ON m.id = t.host_id
      LEFT JOIN member_hosts h ON h.host_id = t.host_id AND h.user_id = t.user_id
      LEFT JOIN devices d ON d.id = t.approved_by_device_id AND d.user_id = t.user_id
-         AND d.revoked = 0
      WHERE t.kind = 'host' AND t.user_id = ?1 AND t.revoked = 0 AND t.expires_at > ?2
        AND (m.id IS NULL OR (m.disabled = 0 AND m.user_id = t.user_id))";
 
@@ -21,11 +20,14 @@ struct OwnHost {
     is_managed: bool,
     /// From when on it may read what its owner reads, where it works for them in person.
     serves_from: Option<i64>,
+    /// The device on which it was approved, and what that one is called.
+    let_in_by: Option<(String, String)>,
 }
 
 impl OwnHost {
     const COLUMNS: &str = "t.host_id, coalesce(m.host_name, h.name), m.id IS NOT NULL,
-         h.for_owner, h.from_ms, d.kind, d.private_from_ms";
+         h.for_owner, h.from_ms, d.kind, d.private_from_ms,
+         iif(m.host_token_enc = '', NULL, d.id), d.name";
 
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         let is_managed = row.get(2)?;
@@ -40,11 +42,18 @@ impl OwnHost {
             None if is_managed => None,
             None => kind.reads_from(row.get(6)?),
         };
+        // That of an app is no approval of the Host.
+        let device: Option<String> = row.get(7)?;
+        let let_in_by = match device {
+            Some(id) => Some((id, row.get(8)?)),
+            None => None,
+        };
         Ok(Self {
             id: row.get(0)?,
             name: row.get(1)?,
             is_managed,
             serves_from,
+            let_in_by,
         })
     }
 
@@ -59,11 +68,13 @@ impl OwnHost {
     }
 
     fn described(&self) -> Value {
+        let let_in_by = self.let_in_by.as_ref();
         json!({
             "host_id": self.id,
             "name": self.name,
             "managed": self.is_managed,
             "for_owner": self.serves_from.is_some(),
+            "let_in_by": let_in_by.map(|(id, name)| json!({ "device_id": id, "name": name })),
         })
     }
 }
@@ -112,6 +123,61 @@ pub(crate) fn managed_since(conn: &Connection, user_id: &str) -> Result<Option<i
         )?
         .query_row([user_id], |row| row.get(0))?;
     Ok(since)
+}
+
+/// Whether anything of this member's direct messages is behind a Host that the organization runs
+/// for them: an agent of it is in one, or it works for them in person.
+pub fn reads_chats(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
+    let reads = conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM room_agents
+                            WHERE host_id = ?1 AND owner_user_id = ?2 AND state = 'active')
+                 OR EXISTS (SELECT 1 FROM member_hosts h
+                            JOIN managed_hosts m ON m.id = h.host_id AND m.user_id = h.user_id
+                            WHERE h.host_id = ?1 AND h.user_id = ?2 AND h.for_owner != 0)",
+        )?
+        .query_row([host_id, user_id], |row| row.get(0))?;
+    Ok(reads)
+}
+
+/// Whether a Host that the organization runs is this member's alone. Whoever uses it gets at what
+/// its agents read, and hears what becomes of what they ask for. Of one that several people share no
+/// agent is in a direct message, unless it was this member's before.
+pub fn is_private(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
+    let is_private = conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM managed_hosts WHERE id = ?1 AND user_id = ?2)
+                 OR EXISTS (SELECT 1 FROM room_agents WHERE host_id = ?1 AND owner_user_id = ?2
+                            AND state IN ('active', 'requested'))",
+        )?
+        .query_row([host_id, user_id], |row| row.get(0))?;
+    Ok(is_private)
+}
+
+/// Ends what devices that wait were given for such a Host by a version before this one. Where the
+/// Host has no key of its own each device got a token, and it was not always noted which. One that
+/// may have gone to a device that waits ends too. A key of its own is no token of this server:
+/// whoever got that one keeps it, until an administrator registers the Host with another.
+pub(crate) fn leave_all_waiting(conn: &Connection) -> Result<(), ApiError> {
+    let mut stmt = conn.prepare(
+        "SELECT t.token_hash, t.user_id, t.host_id FROM tokens t
+         JOIN managed_hosts m ON m.id = t.host_id
+         WHERE t.kind = 'host' AND t.revoked = 0 AND EXISTS (
+             SELECT 1 FROM devices d WHERE d.user_id = t.user_id AND d.private_from_ms IS NULL
+             AND (d.id = t.approved_by_device_id
+                  OR (t.approved_by_device_id IS NULL AND m.host_token_enc = ''
+                      AND d.created_at <= t.created_at)))",
+    )?;
+    let given = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    for (token, user, host) in given.collect::<Result<Vec<(String, String, String)>, _>>()? {
+        if is_private(conn, &user, &host)? {
+            conn.execute(
+                "UPDATE tokens SET revoked = 1 WHERE token_hash = ?1",
+                [token],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 pub fn list(conn: &Connection, user_id: &str) -> Result<Vec<Value>, ApiError> {

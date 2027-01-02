@@ -795,13 +795,14 @@ def phone_stands_still(case: Case) -> None:
     box = case.box
     call_id = talk(case, box.alice, box.bob)
     agree(case, call_id, box.alice, box.bob)
-    said = []
+    said, stood = [], []
     for line, ms in (("bob-01", 100), ("bob-03", 150), ("bob-06", 250)):
         done = box.bob.tell("speak", line=line)
         until(done["at"] + done["ms"] // 2)
-        box.bob.stand_still(ms)
+        stood.append(box.bob.stand_still(ms))
         until(done["at"] + done["ms"] + 2_000)
         said.append((line, done["at"]))
+    case.numbers["for how long it stood still, in ms"] = stood
     hang_up(case, box.alice, call_id, box.bob)
     is_right(case, text_of(case, call_id), said)
 

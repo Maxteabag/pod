@@ -20,6 +20,17 @@ pub const ARTIFACT_DELETED: &str = "artifact_deleted";
 /// Somebody may do more with an artifact than before, or less. `artifact_access.sql` writes it too.
 pub const ACCESS_CHANGED: &str = "artifact_access_changed";
 
+/// Something that holds for seconds, such as that an agent is at work. It is in no log: whoever is
+/// not listening when it is said hears nothing of it.
+#[derive(Debug, Clone)]
+pub struct Passing {
+    /// Whether they may read the room is asked when they are told.
+    pub room_id: String,
+    pub to: Vec<String>,
+    pub event_type: &'static str,
+    pub data: Value,
+}
+
 /// `room_id` is where the artifact came from. It need not be a room of this organization.
 pub fn record_artifact(
     conn: &Connection,

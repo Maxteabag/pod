@@ -71,13 +71,14 @@ removes internal groups and non-guest room memberships.
 ## Devices, Hosts and runners
 
 `DELETE /v1/devices/{id}` revokes a device of your own, or as an administrator
-anyone's. The Hosts it approved, and the managed Host credentials it asked for,
-end with it. `revoked_host_ids` in the response names them, and each has to be
-joined again. A Host approved before the device was recorded may have come from
-any of the member's devices, so it ends with the first one revoked. A refresh
-token that turns up a second time (`refresh_token_reused`) revokes its device in
-the same way, for somebody has a copy of it. `DELETE /v1/me/hosts/{id}` ends one
-Host of your own alone.
+anyone's. The Hosts it approved stay signed in. With `?stolen=true` they end
+with it, and so does the managed Host credential it asked for.
+`revoked_host_ids` in the response names them, and each has to be joined again.
+A Host approved before the device was recorded never goes along.
+`GET /v1/me/hosts` shows it with `"let_in_by":null`. A refresh token that turns
+up a second time (`refresh_token_reused`) revokes its device as a stolen one,
+for somebody has a copy of it. `DELETE /v1/me/hosts/{id}` ends one Host of your
+own alone.
 
 `POST /v1/runners` returns an `enrollment_token` and `expires_at` (Unix
 milliseconds). The token enrolls one runner within 24 hours, or within the
@@ -144,7 +145,10 @@ While the account is inactive, a still-unexpired device access token or
 Org Host token bound to it receives 403 on `POST /v1/me/host` and
 `GET /v1/bundle`, including cached requests. Invalid and expired credentials
 receive 401. Re-enabling requires a fresh sign-in. It never restores old
-tokens, memberships or suspended assignments.
+tokens, memberships or suspended assignments. The new device waits like any other
+that is signed in with an administrator's code. The member
+[starts fresh](../contract/org/SPEC.md#devices) on it before it gets a Host that
+runs for them alone.
 
 Open room and chat streams recheck access before delivering queued data.
 Live voice also checks access during connection setup and before forwarding

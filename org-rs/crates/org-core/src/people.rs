@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 pub const MEMBER_UPDATED: &str = "member_updated";
 
 const NAME_CHARS: usize = 80;
-const BIO_CHARS: usize = 280;
+pub const BIO_CHARS: usize = 2000;
 
 /// What is not seen, or turns around what is beside it. One name could pass for another by it.
 pub fn is_hidden(ch: char) -> bool {
@@ -47,7 +47,7 @@ pub fn chosen_bio(raw: &str) -> Result<String, ApiError> {
     if bio.chars().count() > BIO_CHARS || bio.contains(hidden) {
         return Err(ApiError::bad_request(
             "invalid_bio",
-            "a bio has at most 280 characters, and no hidden ones",
+            format!("a bio has at most {BIO_CHARS} characters, and no hidden ones"),
         ));
     }
     Ok(bio)

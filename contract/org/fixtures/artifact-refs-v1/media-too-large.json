@@ -6,13 +6,14 @@
     "headers": {
       "Content-Type": "audio/mpeg"
     },
-    "bytes": 78643201
+    "bytes": 1073741825
   },
   "response": {
     "status": 413,
     "body": {
       "error": "media_too_large",
-      "message": "a file has at most 78643200 bytes"
+      "message": "a file has at most 1073741824 bytes",
+      "max_bytes": 1073741824
     }
   }
 }

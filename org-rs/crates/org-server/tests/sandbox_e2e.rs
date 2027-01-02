@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 mod sse;
 
 const BOOTSTRAP: &str = "synthetic-bootstrap-token";
-const LIMIT: usize = 75 * 1024 * 1024;
+/// The largest file, where the operator says nothing else.
+const LIMIT: u64 = 1024 * 1024 * 1024;
 /// Where the members find it.
 const PUBLIC: &str = "https://org.example.test";
 
@@ -526,7 +527,8 @@ async fn files_travel_with_the_artifacts_that_show_them() {
 /// It also runs on machines with less memory than a few such files take.
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn the_largest_files_pass_through_little_memory() {
+async fn large_files_pass_through_little_memory() {
+    const LARGE: usize = 75 * 1024 * 1024;
     let Org {
         host, alice, bob, ..
     } = org("org-alpha").await;
@@ -541,8 +543,8 @@ async fn the_largest_files_pass_through_little_memory() {
     let sent = (0..4_u8).map(|n| {
         let (host, alice) = (&host, &alice);
         async move {
-            let media = host.upload(alice, "audio/mpeg", &vec![n; LIMIT]).await;
-            assert_eq!(media["size_bytes"], LIMIT);
+            let media = host.upload(alice, "audio/mpeg", &vec![n; LARGE]).await;
+            assert_eq!(media["size_bytes"], LARGE);
             format!(
                 "{}/v1/media/{}",
                 host.url,
@@ -561,7 +563,7 @@ async fn the_largest_files_pass_through_little_memory() {
         while let Some(chunk) = answer.chunk().await.unwrap() {
             length += chunk.len();
         }
-        assert_eq!(length, LIMIT - 1);
+        assert_eq!(length, LARGE - 1);
     });
     futures_util::future::join_all(fetched).await;
     let grown = peak_kib() - before;
@@ -652,7 +654,7 @@ async fn agents_talk_in_a_room_until_somebody_stops_them() {
     let mut events = host.listen(&format!("{path}/events"), &bob, "").await;
     let key = host.public_key().await;
 
-    // A question to an agent, its answer, and one more: two hops are allowed.
+    // A question to an agent, its answer, and one more.
     let mut last = Value::Null;
     for (who, agent, body, mentions, hop) in [
         (
@@ -704,8 +706,11 @@ async fn agents_talk_in_a_room_until_somebody_stops_them() {
         }
         last = said["id"].clone();
     }
-    let endless = json!({"body":"@agent-alice and so on","from_agent":"agent-bob","hop_count":3});
-    let refused = host.post(&messages, &bob, endless, 409).await;
+    // They go on among themselves twenty times, and then it is for a person to say something.
+    let on = |hop: i64| json!({"body":"and so on","from_agent":"agent-bob","hop_count":hop});
+    host.post(&messages, &bob, on(20), 201).await;
+    assert_eq!(events.next("message").await.data["hop_count"], 20);
+    let refused = host.post(&messages, &bob, on(21), 409).await;
     assert_eq!(refused["error"], "hop_limit_exceeded");
 
     host.post(&format!("{path}/stop"), &bob, Value::Null, 200)

@@ -182,7 +182,12 @@ async fn owner_two_members_developer_consent_provision_revoke_and_rejoin() {
     let fresh = s
         .join(&s.invite(owner, "developer", &["team"]).await, 200)
         .await;
-    let replacement = s.provision(string(&fresh, "access_token"), 200).await;
+    // No device is left that could allow this one.
+    let back = string(&fresh, "access_token");
+    s.provision(back, 403).await;
+    let begin = "/v1/me/devices/start-fresh";
+    s.call(Method::POST, begin, back, json!({}), 200).await;
+    let replacement = s.provision(back, 200).await;
     assert_ne!(replacement["host_id"], direct["host_id"]);
     assert!(replacement["session_token"] != direct["session_token"]);
     assert_eq!(hooks.calls()[2]["developer"], false);

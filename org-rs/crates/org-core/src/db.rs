@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     name TEXT NOT NULL,
     kind TEXT NOT NULL,
     group_slug TEXT,
-    max_hops INTEGER NOT NULL DEFAULT 2,
+    max_hops INTEGER NOT NULL DEFAULT 20,
     stopped INTEGER NOT NULL DEFAULT 0,
     created_by TEXT,
     created_at INTEGER NOT NULL
@@ -419,7 +419,7 @@ fn prepare(conn: &Connection) -> Result<(), ApiError> {
     crate::group_slug::migrate(conn)
 }
 
-fn add_columns(conn: &Connection, alters: &[&str]) -> Result<(), ApiError> {
+pub(crate) fn add_columns(conn: &Connection, alters: &[&str]) -> Result<(), ApiError> {
     for sql in alters {
         match conn.execute(sql, []) {
             Ok(_) => {}
@@ -543,6 +543,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         &[
             // When set, only this member hears it.
             "ALTER TABLE org_events ADD COLUMN audience_user_id TEXT",
+            // When set, only this Host of theirs does.
+            "ALTER TABLE org_events ADD COLUMN audience_host_id TEXT",
             // Who may read a room only from some moment on does not hear what was before.
             "ALTER TABLE org_events ADD COLUMN at_ms INTEGER",
             // What it is taken for, beside the type of its text. NULL: nobody said.
@@ -574,12 +576,12 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(include_str!("settings.sql"))?;
     tx.execute_batch(include_str!("push.sql"))?;
     crate::rooms::migrate(&tx)?;
-    // What a line in a direct message says beside whom it is about.
-    add_columns(&tx, &["ALTER TABLE dm_notices ADD COLUMN said_json TEXT"])?;
     tx.execute_batch(include_str!("subscriptions.sql"))?;
     tx.execute_batch(include_str!("calls.sql"))?;
     // The agent of the caller that asked an app of theirs to call.
     add_columns(&tx, &["ALTER TABLE calls ADD COLUMN started_by_agent TEXT"])?;
+    crate::hosts::leave_all_waiting(&tx)?;
+    crate::rooms::end_requests(&tx)?;
     tx.commit()?;
     Ok(())
 }

@@ -1,0 +1,19 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/media/uploads",
+    "body": {
+      "content_type": "audio/mpeg",
+      "bytes": 7001,
+      "client_upload_id": "interview.mp3"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "client_upload_id_used",
+      "message": "this client_upload_id was used for another file"
+    }
+  }
+}

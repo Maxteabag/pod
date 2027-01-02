@@ -79,10 +79,16 @@ async fn an_organization_from_before_keeps_everything_however_often_it_is_opened
     let pair = room(&disk.open(), "Pair in a group");
     let scope = format!("scope='room:{pair}'");
     let source = format!("source_room_id='{pair}'");
-    // A direct message belongs to no group, and what was made in one is seen there alone.
+    // A direct message belongs to no group, and what was made in one is seen there alone. Agents may
+    // answer each other more often than was usual.
     let kept = kept.into_iter().map(|row| match row.split(':').next() {
-        Some("rooms") if row.contains("kind='dm'") => {
-            row.replace("group_slug='engineering'", "group_slug=NULL")
+        Some("rooms") => {
+            let row = row.replace("max_hops=2", "max_hops=20");
+            if row.contains("kind='dm'") {
+                row.replace("group_slug='engineering'", "group_slug=NULL")
+            } else {
+                row
+            }
         }
         Some("artifacts") if row.contains(&source) => row.replace("scope='org'", &scope),
         _ => row,
@@ -97,6 +103,22 @@ async fn an_organization_from_before_keeps_everything_however_often_it_is_opened
         let lost: Vec<_> = kept.difference(&now.unwrap()).cloned().collect();
         assert!(lost.is_empty(), "opened {time} times: {lost:#?}");
     }
+}
+
+#[tokio::test]
+async fn a_room_keeps_the_number_of_answers_that_somebody_chose_for_it() {
+    let disk = before();
+    let org = disk.open();
+    let alice = signed_in(&org, "alice");
+    let quiet = json!({"name":"Quiet","max_hops":2});
+    let quiet = org.post("/v1/rooms", &alice, quiet).await.is(201)["room_id"].clone();
+    drop(org);
+    let org = disk.open();
+    let told = org.look(&format!(
+        "SELECT max_hops FROM rooms WHERE id = '{}'",
+        people::text(&quiet)
+    ));
+    assert_eq!(told, 2);
 }
 
 #[tokio::test]

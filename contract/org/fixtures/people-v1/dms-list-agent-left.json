@@ -1,0 +1,79 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "dms": [
+        {
+          "room_id": "room_alice_bob",
+          "kind": "dm",
+          "org_id": "org_alpha",
+          "peer": {
+            "user_id": "usr_alice",
+            "kind": "human",
+            "display_name": "alice",
+            "avatar_url": null,
+            "status": "active"
+          },
+          "last_message": {
+            "seq": 3,
+            "from_user_id": "usr_alice",
+            "from_agent": "agent-alice",
+            "written_by_agent": null,
+            "preview": "The migration test is green",
+            "ts_ms": 1767225600000
+          },
+          "last_read_seq": 1,
+          "unread": 2,
+          "writable": true,
+          "stopped": false,
+          "max_hops": 20,
+          "settings": {
+            "muted_until": 1767229200000,
+            "notify": "none",
+            "calls": "silent",
+            "transcribe": "always"
+          },
+          "agents": [
+            {
+              "seat_id": "seat_asked",
+              "room_id": "room_alice_bob",
+              "owner_user_id": "usr_alice",
+              "owner_display_name": "alice",
+              "host_id": "hst_alice",
+              "host_managed": false,
+              "agent_name": "agent-alice",
+              "history": "new",
+              "from_seq": 2,
+              "from_ms": 1767225600000,
+              "state": "active",
+              "created_at": 1767225600000,
+              "joined_at": 1767225600000,
+              "removed_at": null,
+              "removed_by": null
+            }
+          ],
+          "agents_of": [],
+          "active_call": null,
+          "last_call": null,
+          "notices": [
+            {
+              "type": "agent_left",
+              "user_id": "usr_alice",
+              "ts_ms": 1767225600000,
+              "seat_id": "seat_all",
+              "agent_name": "agent-alice-2",
+              "history": "all",
+              "joined_at_ms": 1767225600000
+            }
+          ],
+          "last_activity_ms": 1767225600000
+        }
+      ]
+    }
+  }
+}
