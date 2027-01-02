@@ -146,6 +146,29 @@ pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool
     Ok(json!({"commands":commands}))
 }
 
+fn composer_text(action: &str, params: &Value) -> bool {
+    matches!(action, "composer.set" | "composer.append" | "composer.send")
+        && params["text"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
+}
+
+fn active_chat(app: &App, state: &Value) -> Option<String> {
+    let route = state["active_route"]
+        .as_str()
+        .and_then(|s| s.trim_start_matches('/').strip_prefix("chats/"));
+    [
+        state["active_chat"].as_str(),
+        route,
+        state["ui"]["active_chat"].as_str(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|name| !name.trim().is_empty())
+    .find_map(|s| app.anyone(s.trim()))
+    .map(|m| m.record.agent_id.clone())
+}
+
 pub(super) async fn receipt(
     app: App,
     id: String,
@@ -200,6 +223,17 @@ pub(super) async fn receipt(
                 .is_some_and(|key| !key.is_empty() && !crate::edge::paired_by_the_user(&app, key));
             current.sign_in = sign_in;
             rows.push(row(DEVICES, &entry.device, &current)?);
+        }
+        // chat.open and a composer command can be queued before the app
+        // reports either. Prefer the chat it actually used. Never rearm a
+        // draft that was already sent during the command.
+        if entry.source.is_some()
+            && (entry.draft || entry.agent_id.is_none())
+            && composer_text(cmd["action"].as_str().unwrap_or_default(), &cmd["params"])
+            && let Some(chat) = active_chat(&app, &body["state"])
+        {
+            entry.agent_id = Some(chat);
+            entry.draft = true;
         }
         entry.pending = false;
         for k in ["status", "result", "error"] {
@@ -290,26 +324,15 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             && sign_in
                 .as_deref()
                 .is_some_and(|id| attribution::connected(&app, id));
-        let draft = matches!(
-            request.action.as_str(),
-            "composer.set" | "composer.append" | "composer.send"
-        ) && params["text"]
-            .as_str()
-            .is_some_and(|s| !s.trim().is_empty());
-        let state = &target["state"];
-        let chat = match request.action.as_str() {
-            "agent.prompt" => params["session"].as_str(),
-            _ if draft => state["active_chat"].as_str().or_else(|| {
-                state["active_route"]
-                    .as_str()?
-                    .trim_start_matches('/')
-                    .strip_prefix("chats/")
-            }),
+        let draft = composer_text(&request.action, &params);
+        let agent_id = match request.action.as_str() {
+            "agent.prompt" => params["session"]
+                .as_str()
+                .and_then(|s| app.anyone(s.trim()))
+                .map(|m| m.record.agent_id.clone()),
+            _ if draft => active_chat(&app, &target["state"]),
             _ => None,
         };
-        let agent_id = chat
-            .and_then(|s| app.anyone(s.trim()))
-            .map(|m| m.record.agent_id.clone());
         let recipient = sign_in.clone().filter(|_| {
             (request.source.is_none() || delivered) && (!connection || registration.reported)
         });

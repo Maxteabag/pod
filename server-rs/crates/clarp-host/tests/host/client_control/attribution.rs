@@ -366,3 +366,70 @@ fn older_devices_receive_navigation_but_configuration_waits_for_a_report() {
     let inspection = host.get(&format!("{COMMANDS}/{id}"));
     assert!(!inspection.to_string().contains("example-only"));
 }
+
+#[test]
+fn a_composer_receipt_names_the_chat_opened_immediately_before_it() {
+    use super::super::agent_capabilities::scene;
+    for (previous, action) in [
+        (true, "composer.set"),
+        (false, "composer.append"),
+        (false, "composer.send"),
+    ] {
+        let place = Place::new(&format!("draft-receipt-{action}"));
+        let at = scene(&place);
+        let (key, _) = pair(&at.host, "Phone", "full");
+        let a = at.host.new_agent("Aster");
+        let b = at.host.new_agent("Birch");
+        let mut report = state(APP, "ios", "plain");
+        report["supported_actions"] = json!(["chat.open", action]);
+        if previous {
+            report["active_chat"] = json!(a);
+        }
+        assert_eq!(
+            at.host
+                .ask_as(&key, "POST", "/client-control/state", Some(&report))
+                .0,
+            200
+        );
+        let issue = |name: &str, params: Value| {
+            let sent = at.done(
+                "POST",
+                COMMANDS,
+                &json!({"target":APP,"action":name,"params":params}),
+            );
+            sent["commands"][0]["command_id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let open = issue("chat.open", json!({"session":b}));
+        let edit = issue(action, json!({"text":"Travel plans"}));
+        fetch_pending(&at.host, &key);
+        if previous {
+            report["active_chat"] = json!(b);
+        } else {
+            report["active_route"] = json!(format!("chats/{b}"));
+        }
+        for id in [open, edit] {
+            let ack = json!({"device_id":APP,"status":"applied","state":report});
+            assert_eq!(
+                at.host
+                    .ask_as(
+                        &key,
+                        "POST",
+                        &format!("{COMMANDS}/{id}/receipt"),
+                        Some(&ack)
+                    )
+                    .0,
+                200
+            );
+        }
+        assert_eq!(
+            send_as_phone(&at.host, &key, &a, "a", "Travel plans")["origin"],
+            "user"
+        );
+        let from = send_as_phone(&at.host, &key, &b, "b", "Travel plans");
+        assert_eq!(from["origin"], "agent", "{from}");
+        assert_eq!(from["sender_session"], at.open);
+    }
+}
