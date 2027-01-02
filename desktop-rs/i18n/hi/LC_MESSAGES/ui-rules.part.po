@@ -1615,6 +1615,10 @@ msgstr "आवाज़ चल रही है, {} बाकी"
 msgid "Waiting for its turn"
 msgstr "अपनी बारी का इंतज़ार"
 
+#. Goals, {0} is the agent that waived a condition, {1} is the reason
+msgid "Waived by {0}: {1}"
+msgstr "{0} ने शर्त हटाई: {1}"
+
 #. Goals, a criterion the user dropped; {} is the reason
 msgid "Waived: {}"
 msgstr "छोड़ा गया: {}"
