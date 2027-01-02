@@ -5,7 +5,7 @@
     "path": "/v1/rooms/room_alice_bob/messages",
     "headers": {
       "Pod-By-Agent": "agent-alice",
-      "Pod-Turn": "owner"
+      "Pod-Turn": "other"
     },
     "body": {
       "body": "I am late, please begin",
@@ -18,7 +18,7 @@
       "error": "agents_may_not",
       "message": "its owner does not leave this to their agents",
       "act": "write",
-      "setting": "never"
+      "setting": "asked"
     }
   }
 }

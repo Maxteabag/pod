@@ -34,11 +34,11 @@
         "agents_read_chats": "invited",
         "before_sharing": "clean",
         "agents_may": {
-          "seat": "asked",
-          "call": "asked",
-          "share": "asked",
-          "write": "never",
-          "decide": "never"
+          "seat": "always",
+          "call": "always",
+          "share": "always",
+          "write": "asked",
+          "decide": "always"
         }
       }
     }

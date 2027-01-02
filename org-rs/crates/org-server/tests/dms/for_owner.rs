@@ -5,6 +5,8 @@ use org_core::{canonical_json_bytes, OrgSigningKey};
 
 const ASKED: &str = "owner";
 const UNASKED: &str = "other";
+/// Somebody else wrote what made it do this.
+const FOR_SOMEBODY_ELSE: &str = "person";
 
 async fn decide(org: &Org, who: &Person, settings: Value) {
     let decided = org.ask("PATCH", "/v1/me/settings", who).json(settings);
@@ -57,12 +59,17 @@ async fn an_agent_lets_agents_in_where_its_owner_leaves_that_to_it() {
             .json(seat.clone())
     };
 
-    // At first it does what it was asked for, and nothing by itself.
-    may_not(&invite(UNASKED).await, "seat", "asked");
+    // At first it does so by itself, but not because somebody else wants it to, or where nobody
+    // says what made it do so. alice says yes to that herself.
+    may_not(&invite(FOR_SOMEBODY_ELSE).await, "seat", "always");
+    let unsaid = org
+        .ask("POST", &seats, &host)
+        .header("pod-by-agent", "agent-alice");
+    may_not(&unsaid.json(seat.clone()).await, "seat", "always");
     org.post(&seats, &host, seat.clone())
         .await
         .refused(403, "room_forbidden");
-    let sits = invite(ASKED).await.is(201);
+    let sits = invite(UNASKED).await.is(201);
     assert_eq!(
         (&sits["state"], &sits["history"]),
         (&json!("active"), &json!("all"))
@@ -72,8 +79,9 @@ async fn an_agent_lets_agents_in_where_its_owner_leaves_that_to_it() {
     let gone = two.for_alice("DELETE", &path, &host, ASKED).send("").await;
     assert_eq!(gone.is(200)["state"], "removed");
 
-    leaves(org, alice, "seat", "always").await;
-    invite(UNASKED).await.is(201);
+    leaves(org, alice, "seat", "asked").await;
+    may_not(&invite(UNASKED).await, "seat", "asked");
+    invite(ASKED).await.is(201);
     leaves(org, alice, "seat", "never").await;
     may_not(&invite(ASKED).await, "seat", "never");
     // What agents may do is for their own owner to say. bob sends this one away all the same.
@@ -87,9 +95,9 @@ async fn an_agent_lets_agents_in_where_its_owner_leaves_that_to_it() {
                FROM audit_log WHERE action LIKE 'room.agent%'";
     let written = org.look(log);
     let by = |action: &str, turn: &str| json!([action, "agent-alice", turn, host.device]);
-    assert_eq!(written[0], by("room.agent_invite", ASKED));
+    assert_eq!(written[0], by("room.agent_invite", UNASKED));
     assert_eq!(written[1], by("room.agent_remove", ASKED));
-    assert_eq!(written[2], by("room.agent_invite", UNASKED));
+    assert_eq!(written[2], by("room.agent_invite", ASKED));
     assert_eq!(written[3][1], Value::Null, "bob did that himself");
 }
 
@@ -188,6 +196,7 @@ async fn an_agent_writes_in_the_name_of_its_owner_if_they_want_that() {
         org, alice, bob, ..
     } = &two;
     let host = org.host(alice).await;
+    leaves(org, alice, "write", "never").await;
     for from in [&host, alice] {
         may_not(&two.writes(from, ASKED, json!({})).await, "write", "never");
     }
@@ -220,6 +229,10 @@ async fn an_agent_writes_in_the_name_of_its_owner_if_they_want_that() {
     }
     leaves(org, alice, "write", "always").await;
     two.writes(&host, UNASKED, json!({})).await.is(201);
+    for from in [&host, alice] {
+        let written = two.writes(from, FOR_SOMEBODY_ELSE, json!({})).await;
+        may_not(&written, "write", "always");
+    }
     two.say(alice, "I wrote this").await;
     let last = &two.listed(bob).await["last_message"];
     assert_eq!(last["written_by_agent"], Value::Null);
@@ -322,6 +335,7 @@ async fn an_agent_shares_from_a_chat_where_its_owner_leaves_that_to_it() {
     leaves(org, alice, "share", "never").await;
     may_not(&share(ASKED).await, "share", "never");
     leaves(org, alice, "share", "always").await;
+    may_not(&share(FOR_SOMEBODY_ELSE).await, "share", "always");
     let copy = share(UNASKED).await.is(201);
     assert_eq!(
         (&copy["owner_user_id"], &copy["updated_by_agent"]),

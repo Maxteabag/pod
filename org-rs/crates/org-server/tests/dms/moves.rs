@@ -316,11 +316,11 @@ async fn both_see_when_an_agent_goes_on_from_a_computer_of_the_organization() {
     for who in [alice, bob] {
         assert_eq!(two.listed(who).await["notices"], json!(lines));
     }
-    // Otherwise it asks: where she did not say so, and on a Host that does not work for her in
+    // Otherwise it asks: where somebody else wanted it, and on a Host that does not work for her in
     // person.
     let host = format!("/v1/me/hosts/{}", own.device);
     for (name, turn, in_person) in [
-        ("agent-two", "other", true),
+        ("agent-two", "person", true),
         ("agent-three", "owner", false),
     ] {
         let word = json!({"for_owner":in_person});

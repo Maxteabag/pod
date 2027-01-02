@@ -5,7 +5,7 @@
     "path": "/v1/me/settings",
     "body": {
       "agents_may": {
-        "write": "asked"
+        "write": "always"
       }
     }
   },
@@ -17,11 +17,11 @@
         "agents_read_chats": "invited",
         "before_sharing": "clean",
         "agents_may": {
-          "seat": "asked",
-          "call": "asked",
-          "share": "asked",
-          "write": "asked",
-          "decide": "never"
+          "seat": "always",
+          "call": "always",
+          "share": "always",
+          "write": "always",
+          "decide": "always"
         }
       }
     }

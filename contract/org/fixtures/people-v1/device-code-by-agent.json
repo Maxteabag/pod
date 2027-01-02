@@ -5,7 +5,7 @@
     "path": "/v1/me/devices/codes",
     "headers": {
       "Pod-By-Agent": "agent-alice",
-      "Pod-Turn": "owner"
+      "Pod-Turn": "person"
     },
     "body": {}
   },
@@ -13,9 +13,9 @@
     "status": 403,
     "body": {
       "error": "agents_may_not",
-      "message": "its owner does not leave this to their agents",
+      "message": "somebody else's words led to this; its owner has to say yes",
       "act": "decide",
-      "setting": "never"
+      "setting": "always"
     }
   }
 }

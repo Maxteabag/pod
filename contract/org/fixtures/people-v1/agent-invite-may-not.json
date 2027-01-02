@@ -5,7 +5,7 @@
     "path": "/v1/rooms/room_alice_bob/agents",
     "headers": {
       "Pod-By-Agent": "agent-alice",
-      "Pod-Turn": "other"
+      "Pod-Turn": "person"
     },
     "body": {
       "host_id": "hst_alice",
@@ -16,9 +16,9 @@
     "status": 403,
     "body": {
       "error": "agents_may_not",
-      "message": "its owner does not leave this to their agents",
+      "message": "somebody else's words led to this; its owner has to say yes",
       "act": "seat",
-      "setting": "asked"
+      "setting": "always"
     }
   }
 }

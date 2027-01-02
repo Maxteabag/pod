@@ -1,4 +1,4 @@
-//! What a member decides for themselves. Everybody starts with the careful word of each setting.
+//! What a member decides for themselves. Everybody starts with the first word of each setting.
 //! Another one is theirs to choose, on an app that may read their direct messages, and nobody
 //! chooses it for them.
 use crate::{hosts, now_ms, ApiError, Principal};
@@ -33,15 +33,15 @@ pub const BEFORE_SHARING: Setting = Setting {
 
 /// What the member leaves to their agents: to let an agent into a direct message of theirs, or take
 /// one out.
-pub const SEAT: Setting = Setting::of_act("seat", &["asked", "never", "always"]);
+pub const SEAT: Setting = Setting::of_act("seat", &["always", "asked", "never"]);
 /// To ring somebody. Their app and their Host go by this one, and the server does not see it.
-pub const CALL: Setting = Setting::of_act("call", &["asked", "never", "always"]);
+pub const CALL: Setting = Setting::of_act("call", &["always", "asked", "never"]);
 /// To share something from a direct message with others.
-pub const SHARE: Setting = Setting::of_act("share", &["asked", "never", "always"]);
+pub const SHARE: Setting = Setting::of_act("share", &["always", "asked", "never"]);
 /// To write a message in their name.
-pub const WRITE: Setting = Setting::of_act("write", &["never", "asked", "always"]);
-/// To change in their app what only they decide. The app goes by this one.
-pub const DECIDE: Setting = Setting::of_act("decide", &["never", "asked", "always"]);
+pub const WRITE: Setting = Setting::of_act("write", &["asked", "never", "always"]);
+/// To use their app and change there what only they decide. The app goes by this one.
+pub const DECIDE: Setting = Setting::of_act("decide", &["always", "asked", "never"]);
 
 pub const ACTS: [&Setting; 5] = [&SEAT, &CALL, &SHARE, &WRITE, &DECIDE];
 
@@ -53,8 +53,9 @@ struct Decided {
 }
 
 impl Setting {
-    /// Whether an agent may do this for the member: never, when they ask it to, or always. The word
-    /// that stands first is as careful as it can be without being of no use.
+    /// Whether an agent may do this for the member: never, when they ask it to, or also by itself.
+    /// Agents can do everything from the start, and only what goes out under the member's own name
+    /// waits until they ask for it.
     const fn of_act(name: &'static str, words: &'static [&'static str]) -> Self {
         Self { name, words }
     }

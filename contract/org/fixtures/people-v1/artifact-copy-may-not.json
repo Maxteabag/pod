@@ -5,7 +5,7 @@
     "path": "/v1/artifacts/art_notes/copies",
     "headers": {
       "Pod-By-Agent": "agent-alice",
-      "Pod-Turn": "other"
+      "Pod-Turn": "person"
     },
     "body": {
       "scope": "org"
@@ -15,9 +15,9 @@
     "status": 403,
     "body": {
       "error": "agents_may_not",
-      "message": "its owner does not leave this to their agents",
+      "message": "somebody else's words led to this; its owner has to say yes",
       "act": "share",
-      "setting": "asked"
+      "setting": "always"
     }
   }
 }

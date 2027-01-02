@@ -436,17 +436,20 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 An agent may act in the place of its owner, on a Host that [works for them](#hosts) or in an app of theirs. The request is the one that the owner's app would send, and has two headers more:
 
 - `Pod-By-Agent: agent-alice` names the agent. What is not ASCII is written as in `%C3%85se`. `400 invalid_agent_name`.
-- `Pod-Turn: owner` says that its owner asked for this, in their own chat with the agent. `other` is anything else: a message of somebody else, a timer, another agent. Left out it is `other`. `400 invalid_turn`.
+- `Pod-Turn` says what made the agent do this. `400 invalid_turn`.
+  - `owner`: its owner asked for it, in their own chat with the agent, or said yes when it asked them.
+  - `other`: nobody else did either, such as a time that the owner set, or another agent of theirs.
+  - `person`: somebody else's words, such as a teammate's message, an email, or a page or file that the agent was given to read. It is `person` too where the header is left out.
 
-The server can see neither. It takes the word of the Host or the app, and writes both into its log with what was done. What an agent may do is in the member's settings, in `agents_may`, as `never`, `asked` (only with `Pod-Turn: owner`) or `always`. Anything else is `403 agents_may_not`, with the `act` and the `setting` that keeps it from it, so that the agent can tell its owner.
+The server can see neither. It takes the word of the Host or the app, and writes both into its log with what was done. What an agent may do is in the member's settings, in `agents_may`, as `never`, `asked` (with `Pod-Turn: owner`) or `always` (with `owner` and `other`). Everybody begins with `always`, and with `asked` for what goes out under their own name. **What somebody else's words led to is never left to the agents:** with `person` the owner is asked first, whatever the setting is, and after their yes the same request goes with `owner`. Anything else is `403 agents_may_not`, with the `act` and the `setting`, so that the agent can ask its owner.
 
 | `act` | At the start | What it is |
 | --- | --- | --- |
-| `seat` | `asked` | To let an agent [into a direct message](#agents), to answer for the owner when one asks, to send one away, and to let one go on [from a Host that the organization runs](#agents) |
-| `write` | `never` | To write a [message in the owner's name](#messages-reading-and-settings) |
-| `share` | `asked` | To share [a copy of something from a direct message](#a-copy-for-others) |
-| `call` | `asked` | To ring somebody. The Host and the app go by this one, and the server does not see it |
-| `decide` | `never` | To change in the owner's app what only they decide, such as these settings. The app goes by this one, and the server where somebody is [let in as the owner](#the-next-device) and where a room's `max_hops` changes |
+| `seat` | `always` | To let an agent [into a direct message](#agents), to answer for the owner when one asks, to send one away, and to let one go on [from a Host that the organization runs](#agents) |
+| `write` | `asked` | To write a [message in the owner's name](#messages-reading-and-settings) |
+| `share` | `always` | To share [a copy of something from a direct message](#a-copy-for-others) |
+| `call` | `always` | To ring somebody. The Host and the app go by this one, and the server does not see it |
+| `decide` | `always` | To use the owner's app and change there what only they decide, such as these settings. The app goes by this one, and the server where somebody is [let in as the owner](#the-next-device) and where a room's `max_hops` changes |
 
 From a Host that does not work for its owner in person each of them is `403 host_may_not`. One that does gets as far as the device on which its owner approved it: an agent that it lets in reads no more than that. A request without the headers is the Host's own, as it always was, and can only ask.
 

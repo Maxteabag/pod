@@ -1,25 +1,56 @@
 //! What an agent does in the place of its owner: on a Host that works for them, or in an app of
-//! theirs. Which agent it is, and whether its owner asked it to, stands in the headers of the
-//! request. The server can see neither. It takes the word of the Host or the app, goes by what the
-//! owner leaves to their agents, and writes down who it was.
+//! theirs. Which agent it is, and what made it do so, stands in the headers of the request. The
+//! server can see neither. It takes the word of the Host or the app, goes by what the owner leaves
+//! to their agents, and writes down who it was.
 use crate::devices::DeviceKind;
 use crate::people::agent_name;
 use crate::settings::Setting;
 use crate::{hosts, ApiError, Principal};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
 const BY_AGENT: &str = "pod-by-agent";
 const TURN: &str = "pod-turn";
 
+/// What made an agent do something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// Its owner asked for it in their own chat with it, or said yes when it asked them.
+    Owner,
+    /// Nobody else did either: a time that its owner set, or another agent of theirs.
+    Other,
+    /// Somebody else's words, or nobody says what it was.
+    Person,
+}
+
+impl Turn {
+    fn of(headers: &HeaderMap) -> Result<Self, ApiError> {
+        match headers.get(TURN).map(HeaderValue::as_bytes) {
+            Some(b"owner") => Ok(Self::Owner),
+            Some(b"other") => Ok(Self::Other),
+            Some(b"person") | None => Ok(Self::Person),
+            Some(_) => Err(ApiError::bad_request(
+                "invalid_turn",
+                "Pod-Turn is 'owner', 'other' or 'person'",
+            )),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Other => "other",
+            Self::Person => "person",
+        }
+    }
+}
+
 /// The agent that makes a request.
 #[derive(Debug, Clone)]
 pub struct ByAgent {
     pub name: String,
-    /// Whether its owner asked for this, in their own chat with it. Anything else is not that: a
-    /// message of somebody else, a timer, another agent.
-    pub was_asked: bool,
+    pub turn: Turn,
     /// The Host that it runs on. `None`: it uses an app of its owner.
     pub host_id: Option<String>,
 }
@@ -51,35 +82,26 @@ impl ByAgent {
         let Some(name) = headers.get(BY_AGENT) else {
             return Ok(None);
         };
-        let was_asked = match headers.get(TURN).map(|turn| turn.as_bytes()) {
-            Some(b"owner") => true,
-            Some(b"other") | None => false,
-            Some(_) => {
-                return Err(ApiError::bad_request(
-                    "invalid_turn",
-                    "Pod-Turn is 'owner' or 'other'",
-                ))
-            }
-        };
         Ok(Some(Self {
+            turn: Turn::of(headers)?,
             name: agent_name(&unescaped(name.as_bytes()))?,
-            was_asked,
             host_id: None,
         }))
     }
 }
 
-/// Refuses what the owner does not leave to their agents, or only if they ask for it.
+/// Refuses what the owner does not leave to their agents, or only if they ask for it. Where
+/// somebody else's words led to it, the owner says yes to it themselves, whatever they leave to
+/// their agents otherwise.
 pub fn allow(conn: &Connection, who: &Principal, act: &Setting) -> Result<(), ApiError> {
     let word = act.word(conn, &who.user_id)?;
-    let was_asked = who.by.as_ref().is_some_and(|by| by.was_asked);
-    if word == "always" || (word == "asked" && was_asked) {
-        return Ok(());
-    }
-    let refusal = ApiError::forbidden(
-        "agents_may_not",
-        "its owner does not leave this to their agents",
-    );
+    let turn = who.by.as_ref().map_or(Turn::Person, |by| by.turn);
+    let why = match (word.as_str(), turn) {
+        ("always", Turn::Owner | Turn::Other) | ("asked", Turn::Owner) => return Ok(()),
+        ("always", Turn::Person) => "somebody else's words led to this; its owner has to say yes",
+        _ => "its owner does not leave this to their agents",
+    };
+    let refusal = ApiError::forbidden("agents_may_not", why);
     Err(refusal.with("act", act.name()).with("setting", word))
 }
 
@@ -123,7 +145,7 @@ impl Principal {
     pub fn noting(&self, mut said: Value) -> Value {
         if let Some(by) = &self.by {
             said["by_agent"] = json!(by.name);
-            said["turn"] = json!(if by.was_asked { "owner" } else { "other" });
+            said["turn"] = json!(by.turn.as_str());
             said["host_id"] = json!(by.host_id);
         }
         said
@@ -146,7 +168,7 @@ mod tests {
             let mut headers = HeaderMap::new();
             headers.insert(BY_AGENT, sent.parse().unwrap());
             let by = ByAgent::of(&headers).unwrap().unwrap();
-            assert_eq!((&*by.name, by.was_asked), (name, false));
+            assert_eq!((&*by.name, by.turn), (name, Turn::Person));
         }
     }
 }

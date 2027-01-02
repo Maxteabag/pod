@@ -5,7 +5,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use org_core::acts::{self, ByAgent};
+use org_core::acts::{self, ByAgent, Turn};
 use org_core::artifacts::sharing;
 use org_core::auth::Session;
 use org_core::events::record_room_notice;
@@ -328,7 +328,7 @@ impl PostMessageRequest {
         let host_id = who.host_id.clone();
         who.by = Some(ByAgent {
             name,
-            was_asked: who.by.as_ref().is_some_and(|by| by.was_asked),
+            turn: who.by.as_ref().map_or(Turn::Person, |by| by.turn),
             host_id,
         });
         if let Some(owner) = acts::owner(conn, &who, &WRITE)? {

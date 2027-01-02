@@ -221,12 +221,14 @@ async fn nobody_lets_in_a_device_for_a_member_but_they_themselves() {
         ask.header("pod-by-agent", "agent-alice")
             .header("pod-turn", "owner")
     };
+    by_agent(&alice).json(json!({})).await.is(201);
+    let keeps = json!({"agents_may":{"decide":"never"},"new_devices":"open"});
+    settings::decide(&org, &alice, keeps).await.is(200);
     let refused = by_agent(&alice).json(json!({})).await;
     refused.refused(403, "agents_may_not");
     assert_eq!(refused.json()["act"], "decide");
-    let leaves = json!({"agents_may":{"decide":"always"},"new_devices":"open"});
+    let leaves = json!({"agents_may":{"decide":"always"}});
     settings::decide(&org, &alice, leaves).await.is(200);
-    by_agent(&alice).json(json!({})).await.is(201);
     // Whatever she leaves to others, nothing that works at her computer turns into her: with a
     // code of its own it would let itself in as an app of hers.
     let computer = org.again(&carol, "alice", "alice computer", "host").await;

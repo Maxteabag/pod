@@ -257,17 +257,14 @@ async fn either_of_the_two_says_how_long_agents_go_on_and_both_see_who_did() {
     refused.refused(409, "hop_limit_exceeded");
     // What is so already needs no line.
     allow_hops(org, room, alice, 1).await.is(200);
-    // An agent in her app does it only where she leaves to it what she decides herself.
-    let by_agent = async || {
-        let ask = org.ask("PATCH", &two.path(""), alice);
-        let ask = ask.header("pod-by-agent", "agent-alice-2");
+    // An agent in her app does it where she leaves to it what she decides herself, and not because
+    // somebody else wants it to.
+    let by_agent = async |turn| {
+        let ask = two.for_alice("PATCH", &two.path(""), alice, turn);
         ask.json(json!({"max_hops":30})).await
     };
-    by_agent().await.refused(403, "agents_may_not");
-    let leaves = json!({"agents_may":{"decide":"always"}});
-    let decided = org.ask("PATCH", "/v1/me/settings", alice).json(leaves);
-    decided.await.is(200);
-    by_agent().await.is(200);
+    by_agent("person").await.refused(403, "agents_may_not");
+    by_agent("other").await.is(200);
     two.post(&host, agent(30)).await.is(201);
     for who in [alice, bob] {
         let listed = two.listed(who).await;
@@ -284,7 +281,7 @@ async fn either_of_the_two_says_how_long_agents_go_on_and_both_see_who_did() {
             })
             .collect();
         let by_bob = json!(["max_hops", bob.id, null, 1]);
-        let for_alice = json!(["max_hops", alice.id, "agent-alice-2", 30]);
+        let for_alice = json!(["max_hops", alice.id, "agent-alice", 30]);
         assert_eq!(lines, [by_bob, for_alice]);
     }
     let wrong = allow_hops(org, room, alice, -1).await;
