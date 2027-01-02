@@ -48,6 +48,11 @@ impl LeftOut {
         }
     }
 
+    /// Who asks, as the privacy guard resolved the request.
+    pub(crate) fn reader(&self) -> &Reader {
+        &self.reader
+    }
+
     /// Whether there is an agent this reader may not read.
     pub(crate) fn anything(&self) -> bool {
         self.withheld.is_some()

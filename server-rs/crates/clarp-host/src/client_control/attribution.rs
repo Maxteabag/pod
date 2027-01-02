@@ -117,6 +117,7 @@ pub(super) fn connected(app: &App, id: &str) -> bool {
 #[derive(Default)]
 pub(super) struct Control {
     pub all: bool,
+    pub marked_only: bool,
     pub key: Option<String>,
     pub commands: Vec<(Option<String>, Sender, Option<String>)>,
     /// The agent that has the app do this, where it is known which one that is.
@@ -243,6 +244,28 @@ pub(crate) fn who_acts(app: &App, reader: &Reader) -> Reader {
     seat.map_or(Reader::Unknown, |m| Reader::agent(&m.record))
 }
 
+/// Who drives the app when an agent controls it: that exact agent when every active app-wide
+/// command belongs to one known agent, and otherwise `Reader::Unknown`.
+pub(crate) fn driving_reader(app: &App) -> Option<Reader> {
+    if !controlled() {
+        return None;
+    }
+    let id = ACTIVE
+        .try_with(|v| {
+            if v.marked_only {
+                return None;
+            }
+            let mut ids = v.commands.iter().map(|(_, s, _)| s.agent_id.as_str());
+            let first = ids.next().filter(|id| !id.is_empty())?;
+            ids.all(|other| other == first).then(|| first.to_owned())
+        })
+        .ok()
+        .flatten();
+    let directory = app.fleet.directory();
+    let issuer = id.as_deref().and_then(|id| directory.by_id(id));
+    Some(issuer.map_or(Reader::Unknown, |m| Reader::agent(&m.record)))
+}
+
 /// What asks is called on a card where an app says only that an agent uses it: the card stands in
 /// the chat of one that knows nothing of it.
 pub(crate) fn nameless() -> Option<&'static str> {
@@ -261,10 +284,11 @@ pub(crate) async fn scope_request(
     let marked = headers.contains_key("x-pod-agent-action");
     let path = request.uri().path();
     let mut state = Control::default();
-    if !matches!(
+    if (!matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD
-    ) && (!path.starts_with("/client-control/") || path == "/client-control/commands")
+    ) || path == "/hotseat/desk")
+        && (!path.starts_with("/client-control/") || path == "/client-control/commands")
         && let Some(id) = sign_in(principal, headers)
     {
         state = match queue::controls(app, &id, path).await {
@@ -280,6 +304,7 @@ pub(crate) async fn scope_request(
             }
         };
     }
+    state.marked_only = marked && !state.all;
     state.all |= marked;
     ACTIVE.scope(state.named(app), next.run(request)).await
 }

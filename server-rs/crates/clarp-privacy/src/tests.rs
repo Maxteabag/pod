@@ -178,6 +178,7 @@ fn route_classes_are_unique_and_fail_closed_on_unknown_routes() {
 fn lists_of_the_whole_host_leave_out_rows_instead_of_refusing() {
     for route in [
         "/dashboards",
+        "/hotseat/desk",
         "/widgets/{id}",
         "/past-sessions",
         "/vocab/runs",
