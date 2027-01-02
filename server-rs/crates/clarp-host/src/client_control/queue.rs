@@ -212,12 +212,14 @@ pub(super) async fn receipt(
         {
             return Err(bad("invalid_receipt"));
         }
-        let mut cmd = public(record(&app, &id).await?);
+        // Decide from the pending command before removing its private fields.
+        // Only the public view is returned or saved as the terminal row.
+        let mut cmd = record(&app, &id).await?;
         if !entry.pending {
             if cmd["status"] != body["status"] {
                 return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
             }
-            return Ok(json!({"ok":true,"command":cmd}));
+            return Ok(json!({"ok":true,"command":public(cmd)}));
         }
         if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
             return Err(bad("invalid_device_state"));

@@ -316,16 +316,26 @@ fn an_agent_can_pair_a_phone_again_only_after_its_previous_owner_pairing_is_gone
             )
             .0
     };
+    // An empty sign-in identifies the computer itself, not a revoked device.
+    let desktop = state("computer", "desktop", "plain");
+    at.host.post("/client-control/state", desktop.clone());
+    assert_eq!(
+        at.host
+            .ask_as(&a, "POST", "/client-control/state", Some(&desktop))
+            .0,
+        403
+    );
     assert_eq!(report(&a), 200);
     assert_eq!(report(&b), 200);
     let (key, id) = pair(&at.host, "Phone", "full");
     assert_eq!(report(&key), 200);
     assert_eq!(report(&b), 403);
+    // The command is already waiting when the old user pairing is revoked.
+    let change=at.host.post(COMMANDS,json!({"target":APP,"action":"host.edit","params":{"host_id":"test","token":"fixture-only"}}));
+    let held = change["commands"][0]["command_id"].as_str().unwrap();
     assert_eq!(at.tool(&place, &["pod-admin", "pair", "revoke", &id]).0, 0);
     assert_eq!(report(&b), 200);
     let cmd = dispatch(&at.host, &at.tools, "nav.open", &at.open);
-    let change=at.host.post(COMMANDS,json!({"target":APP,"action":"host.edit","params":{"host_id":"test","token":"fixture-only"}}));
-    let held = change["commands"][0]["command_id"].as_str().unwrap();
     let (status, waiting) = at.host.ask_as(&b, "GET", PENDING, None);
     assert_eq!(status, 200);
     assert_eq!(waiting["commands"].as_array().unwrap().len(), 1);
@@ -523,4 +533,24 @@ fn an_unacknowledged_prompt_after_a_wake_only_affects_its_own_chat() {
     };
     assert_eq!(check(&here, "One answer"), 403);
     assert_eq!(check(&there, "Another answer"), 200);
+}
+
+#[test]
+fn a_limited_device_still_gets_the_lockdown_answer_for_an_ordinary_message() {
+    let place = Place::new("lockdown-limited-send");
+    let host = place.start_with_token(OWNER);
+    let chat = host.new_agent("Aster");
+    let (key, _) = pair(&host, "Watch", "limited");
+    host.post(
+        "/lockdown/start",
+        json!({"duration_seconds":1800,"label":"Focus"}),
+    );
+    let (status, reply) = host.ask_as(
+        &key,
+        "POST",
+        "/send",
+        Some(&json!({"session":chat,"client_msg_id":"watch","text":"Hello"})),
+    );
+    assert_eq!(status, 423, "{reply}");
+    assert_eq!(reply["error"], "lockdown_active");
 }
