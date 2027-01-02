@@ -597,11 +597,11 @@ fn a_key_has_the_chats_that_its_agent_may_not_read_and_another_command_has_not()
     let mut events = stream(&host, &key);
     let mut told = |turn: &str, action: &str, params: Value| {
         let asks = json!({"target": APP, "action": action, "params": params});
-        has_it_do(&host, turn, &asks);
-        event(&mut events)
+        let answer = has_it_do(&host, turn, &asks);
+        (event(&mut events), answer)
     };
 
-    let press = told(
+    let (press, answer) = told(
         &ben_turn,
         "keyboard.perform",
         json!({"id": "composer.send"}),
@@ -609,6 +609,14 @@ fn a_key_has_the_chats_that_its_agent_may_not_read_and_another_command_has_not()
     assert_eq!(press["withheld"], json!([ada]));
     // It is not over when a page is: a key waits for the app as it always did.
     assert_eq!(press["expires_at_ms"], Value::Null);
-    let asks = told(&ben_turn, "state.refresh", json!({}));
+    // The app that fetches it later is told too. Who asked is not, now or afterwards.
+    let (_, waits) = host.ask_as(&key, "GET", PENDING, None);
+    assert_eq!(waits["commands"][0]["withheld"], json!([ada]), "{waits}");
+    let as_ben = [("X-Clarp-Turn", ben_turn.as_str())];
+    let (_, kept) = read_as(&host, &as_ben, "/client-control/history");
+    assert_eq!(kept["commands"][0]["action"], "keyboard.perform", "{kept}");
+    assert!(!answer.to_string().contains(&ada), "{answer}");
+    assert!(!kept.to_string().contains(&ada), "{kept}");
+    let (asks, _) = told(&ben_turn, "state.refresh", json!({}));
     assert_eq!(asks["withheld"], Value::Null);
 }
