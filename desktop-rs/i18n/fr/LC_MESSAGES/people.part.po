@@ -1326,6 +1326,12 @@ msgstr "Ceci n’est plus partagé avec vous."
 msgid "This isn’t there any more."
 msgstr "Ceci n’existe plus."
 
+#. Organization, an agent tried to join or to set up an organization that would take it for the person
+msgid ""
+"This organization can’t tell you and your agents apart yet. Do this yourself."
+msgstr ""
+"Cette organisation ne peut pas encore vous distinguer de vos agents. Faites-le vous-même."
+
 #. a teammate's chat, a message could not be sent because the person has left
 msgid "This person has left the organization."
 msgstr "Cette personne a quitté l’organisation."
@@ -1701,11 +1707,11 @@ msgid ""
 msgstr ""
 "Vous gardez votre copie. Les autres perdent l’accès maintenant. Ce qui a déjà été enregistré ou lu ne peut pas être repris."
 
-#. sharing an artifact, before you stop while its organization is out of reach: what happens to your copy and to what others have
+#. sharing an artifact, before you stop while something is in the way, such as no connection: what happens to your copy and to what others have
 msgid ""
-"Your copy stays with you. Others lose access once your organization can be reached. What they already saved or read can’t be taken back."
+"Your copy stays with you. Others lose access once this has reached your organization. What they already saved or read can’t be taken back."
 msgstr ""
-"Vous gardez votre copie. Les autres perdront l’accès dès que votre organisation sera joignable. Ce qui a déjà été enregistré ou lu ne peut pas être repris."
+"Vous gardez votre copie. Les autres perdront l’accès dès que votre organisation en aura été informée. Ce qui a déjà été enregistré ou lu ne peut pas être repris."
 
 #. Account page, section title (noun, plural): where you are signed in to this organization, and your computers that run agents there
 msgid "Your devices"

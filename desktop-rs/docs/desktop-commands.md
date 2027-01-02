@@ -50,9 +50,11 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
   which says where the link leads. `ui.org.submit_join` is the button that joins.
   Where calls become text in that organization, the first press only shows what a
   yes means, and the second one agrees. An agent shows the member the `agreement`
-  of `organization_page`, and presses again in the turn that their yes begins. Who
-  joined before is asked once, which `ui.org.answer_about_calls` answers with
-  `true` or `false`.
+  of `organization_page`, and presses again in the turn that their yes begins. The
+  organization hears which agent did it. Where it goes by no such word, or the
+  computer does not say which agent asks, only the member can join. Who joined
+  before is asked once, which `ui.org.answer_about_calls` answers with `true` or
+  `false`.
 - `org.share_artifact` with `org_id`, `title` and `content` shares a document.
   `scope` is `org` (the default), `private` or `group:<slug>`, `content_type`
   is `text/markdown` unless given, and `summary` is optional. The organization
@@ -75,16 +77,18 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
   organization can be told that an agent does it, it is sent, and the message says
   which agent wrote it. `sent` in the receipt's `result` says which of the two it
   was.
-- `org.call.start` with `org_id`, `user_id` and `video` calls a teammate.
-  `org.call.answer` with `camera` takes the call of whoever rings first,
-  `org.call.decline` declines it, and `org.call.end` hangs up.
-  `org.call.consent` with the `answer` `yes` or `no` says whether the call is
+- `org.call.start` with `org_id`, `user_id` and `video` calls a teammate, and
+  `org.call.answer` with `camera` takes the call of whoever rings first. From an
+  agent they fail, unless the member lets their agents make and take calls for
+  them. A call to somebody new begins a chat, so it goes by whether they may use
+  this app too.
+- `org.call.decline` declines the call of whoever rings first, and `org.call.end`
+  hangs up. Every agent can do that.
+- `org.call.consent` with the `answer` `yes` or `no` says whether the call is
   transcribed, and with `withdraw` turns that off for the rest of it. A call asks
   for a `yes` only where the member wants to be asked in each call. Without a
-  question it fails. All of these exist for the person's own keys and for checks.
-  From an agent they fail, unless the member lets their agents make and take calls
-  for them. `org.call.consent` goes by whether they may use this app, and a `yes`
-  waits for the member's own word.
+  question it fails. From an agent a `yes` goes by whether they may use this app
+  and waits for the member's own word. Every agent can say `no` and `withdraw`.
 
 Whatever changes something in an organization, or sends something there, is for
 the person at this computer. They write to a teammate, call one or take their
@@ -109,8 +113,9 @@ messages, let agents into chats, share, make and take calls, and use this app.
 Each is never, when the member asks, or always (`ui.computers.answer`). To share
 is to let somebody open an artifact, or a copy of one from a chat. To only take
 something back goes by using this app, like every other change of an artifact.
-To take a call is whatever is done with it, also its microphone and camera, and
-deleting what was recorded or written down of it. Where one of them is allowed,
+To take a call is also to open its microphone or its camera, and to delete what was
+recorded or written down of it. What closes a call, or keeps it from being written
+down, needs no leave, and names no agent there. Where one of them is allowed,
 the command does what it says, and the organization hears which agent did it. A
 command says itself who it is from, on a Host with `client_control_by_agent`:
 `by_agent` is the agent's name, and `turn` says whose words led to it.
