@@ -1,6 +1,7 @@
 #!/bin/sh
 exec python3 - <<'PY'
 import json, os, sqlite3
+from datetime import datetime
 from pathlib import Path
 
 data = json.loads(Path("input.json").read_text())
@@ -75,7 +76,7 @@ top["eyebrow"] = " · ".join(f"{title} {len(blocks[key]) // 2}" for key, title i
 # The Host supplies measurements only to the local generator. Keep counts
 # out of the model prompt and never open a database for writing.
 start = data["now_ms"] - hours * 3600000
-runs = old = None
+runs = old = changed = None
 missing = 0
 if os.environ.get("CLARP_DATA_DIR"):
     path = Path(os.environ["CLARP_DATA_DIR"]) / "modules.db"
@@ -85,6 +86,10 @@ if os.environ.get("CLARP_DATA_DIR"):
             runs, missing, old = db.execute(
                 "SELECT count(*), count(*)-count(tokens), sum(tokens) FROM janitor_runs WHERE at_ms BETWEEN ? AND ?",
                 (start, data["now_ms"])).fetchone()
+            marker = db.execute(
+                "SELECT since_ms FROM usage_changes WHERE name = 'acp_totals'").fetchone()
+            if marker and isinstance(marker[0], int) and 0 < marker[0] <= data["now_ms"]:
+                changed = datetime.fromtimestamp(marker[0]/1000).astimezone().strftime("%Y-%m-%d %H:%M %Z")
         finally:
             db.close()
     except sqlite3.Error:
@@ -139,6 +144,9 @@ if reason:
     stats.append({"type":"card","title":"No comparison yet","body":reason})
 if routine:
     stats.append({"type":"card","title":"Filtered Routine Noise","body":" · ".join(routine[:3])})
+if changed:
+    stats.append({"type":"card","title":"How tokens are counted",
+                  "body":f"Since {changed}, Antigravity’s output includes thinking only once. Earlier counts are unchanged."})
 sections.append({"title":"Bitter Lesson Telemetry",
                  "subtitle":"Old janitors · 61,959 lines (historical estimate)", "blocks":stats})
 spec = {"header": {"title": "Pulse", "subtitle": stamp},
