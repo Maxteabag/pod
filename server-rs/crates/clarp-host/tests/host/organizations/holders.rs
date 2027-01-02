@@ -122,7 +122,15 @@ fn a_look_that_was_cut_short_goes_on_and_an_unreadable_log_is_looked_at_again() 
     let so_far = json!({ "agents": [], "looked_at": [done] });
     std::fs::write(both.alice.holders(), so_far.to_string()).unwrap();
     let log = both.alice.agent_folder(&unreadable).join("log.db");
-    let kept = std::fs::read(&log).unwrap();
+    // What was written last may still lie beside it, and a log is read from there as well.
+    let beside = both.alice.beside_log(&unreadable).into_iter();
+    let kept = beside.map(|(file, _)| file).chain([log.clone()]);
+    let kept: Vec<_> = kept
+        .map(|file| (std::fs::read(&file).unwrap(), file))
+        .collect();
+    for (_, file) in &kept {
+        std::fs::remove_file(file).unwrap();
+    }
     std::fs::write(&log, "not a log").unwrap();
 
     both.alice.starts();
@@ -132,7 +140,9 @@ fn a_look_that_was_cut_short_goes_on_and_an_unreadable_log_is_looked_at_again() 
     assert!(!both.alice.looked_at(&unreadable), "{known}");
 
     both.alice.shuts_down();
-    std::fs::write(&log, kept).unwrap();
+    for (bytes, file) in kept {
+        std::fs::write(file, bytes).unwrap();
+    }
     both.alice.starts();
     wait_for("the other one", || both.alice.looked_at(&unreadable));
     let mut all = [left, unreadable];
