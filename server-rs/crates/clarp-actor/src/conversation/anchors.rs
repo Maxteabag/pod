@@ -49,6 +49,7 @@ pub(super) struct TurnAnchors {
     /// message read into the turn carries it as `read_into` (issue 845).
     pub(super) turn_id: Option<String>,
     pub(super) prompt: Option<(Seq, i64)>,
+    pub(super) dashboard_origin: Option<clarp_kernel::turn::Origin>,
     pub(super) joined_prompts: Vec<(Seq, i64)>,
 }
 
@@ -74,6 +75,26 @@ pub(super) fn original_question(
         (message.origin.is_users_words() && message.sender.is_none())
             .then_some((item.seq, message.sent_at_ms.unwrap_or(item.ts_ms))),
     )
+}
+
+pub(super) fn dashboard_origin(
+    m: &clarp_kernel::conversation::Message,
+) -> Option<clarp_kernel::turn::Origin> {
+    use clarp_kernel::turn::{GOAL_WAKE, Origin, message_automation_kind};
+    if m.unminted && m.origin.is_users_words() {
+        return None;
+    }
+    let admit = match &m.origin {
+        Origin::Agent { .. } => true, // The Host checks the actual parent.
+        _ if m.sender.is_some() => false,
+        Origin::Trigger { name } if name == "automation" => {
+            message_automation_kind(name, &m.id) == GOAL_WAKE
+                || m.id.starts_with("u-schedule-")
+                || m.id.starts_with("u-clarp-admin-")
+        }
+        origin => origin.is_user_send() || matches!(origin, Origin::NativeGoal),
+    };
+    admit.then(|| m.origin.clone())
 }
 
 fn source_position(
@@ -268,6 +289,7 @@ impl Walk {
             && self.decided.turn_id.is_none()
         {
             self.decided.prompt = source_position(log, item, message)?;
+            self.decided.dashboard_origin = dashboard_origin(message);
             self.decided.turn_id =
                 Some(crate::shown_name(message.trace_id.as_deref(), &message.id));
         }

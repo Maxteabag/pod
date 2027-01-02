@@ -1,5 +1,6 @@
-//! One owner catalogue for compiled functions and data-only local installations.
+//! One owner catalogue for compiled functions and local installations.
 pub(crate) mod contacts;
+pub(crate) mod dashboard;
 pub(super) mod options;
 pub(crate) mod package;
 mod store;
@@ -140,12 +141,22 @@ async fn one(owner: Owner, Path(id): Path<String>) -> Reply {
 #[serde(untagged, deny_unknown_fields)]
 enum Upload {
     Folder { files: package::Files },
+    Own { own_folder: String },
     Archive { archive: String },
 }
 async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
+    let own_root = app.config.data_dir.join("own-plugins");
     let b = tokio::task::spawn_blocking(move || {
         let files = match input {
             Upload::Folder { files } => files,
+            Upload::Own { own_folder } => {
+                if !clarp_dashboards::valid_id(&own_folder) || own_root.is_symlink() {
+                    return Err(bad("Invalid local dashboard folder"));
+                }
+                let files = package::folder(&own_root.join(own_folder))
+                    .map_err(|_| bad("Cannot read your local dashboard folder"))?;
+                return Bundle::inspect(files, true);
+            }
             Upload::Archive { archive } => package::unzip(&archive)?,
         };
         Bundle::parse(files)
@@ -153,7 +164,52 @@ async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
     .await
     .map_err(store::disk)??;
     let result = access(&app, move |app, db| {
-        store::preview(db, b, app.clock.now_ms())
+        let replacements = b
+            .package
+            .dashboards
+            .iter()
+            .filter_map(|page| {
+                clarp_dashboards::find_one(&app.config.data_dir.join("dashboards"), &page.id)
+                    .map(|old| clarp_dashboards::payload::summary(&old))
+            })
+            .collect::<Vec<_>>();
+        let mut selected = load(db, &b.package.id)?;
+        let preview_choice = if let Some(page) = b.package.dashboards.first() {
+            if selected.revision == 0 {
+                dashboard::initial(app, &mut selected, page);
+            }
+            let current = crate::features::janitor_defaults::resolve(
+                app,
+                crate::features::janitor_defaults::Tier::Deep,
+                &selected.backend,
+                &selected.model,
+                &selected.effort,
+            );
+            Some(current)
+        } else {
+            None
+        };
+        let mut out = store::preview(db, b, app.clock.now_ms())?;
+        if let Some(choice) = preview_choice {
+            if let Some(lines) = out["disclosures"].as_array_mut() {
+                lines.push(json!(format!(
+                    "Selected reader: {} · {} · {}",
+                    choice.backend, choice.model, choice.effort
+                )));
+            }
+            out["selected_reader"] = json!(choice);
+        }
+        for old in &replacements {
+            if let Some(lines) = out["disclosures"].as_array_mut() {
+                lines.push(json!(format!(
+                    "Replaces {} ({}) after the first valid page.",
+                    old["title"].as_str().unwrap_or_default(),
+                    old["id"].as_str().unwrap_or_default()
+                )));
+            }
+        }
+        out["replaces"] = json!(replacements);
+        Ok(out)
     })
     .await?;
     app.schedules.plugin_wake.notify_one();
@@ -177,7 +233,7 @@ async fn change(
 ) -> Reply {
     if !matches!(
         action.as_str(),
-        "enable" | "disable" | "update" | "rollback"
+        "enable" | "disable" | "update" | "rollback" | "rebuild"
     ) {
         return Err(missing());
     }
@@ -194,7 +250,7 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
             Ok(bundle(db, &digest)?.files)
         })
         .await?;
-        tokio::task::spawn_blocking(move || Bundle::parse(files))
+        tokio::task::spawn_blocking(move || Bundle::inspect(files, true))
             .await
             .map_err(store::disk)??;
     }
@@ -207,21 +263,33 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
         let mut s = load(db, &key)?;
         check_revision(&s, &body)?;
         let b = bundle(db, &s.digest)?;
+        if action == "rebuild" {
+            if !s.enabled || b.package.dashboards.is_empty() {
+                return Err(bad("Enable this dashboard before rebuilding it"));
+            }
+            s.draft = None;
+            s.memory.rebuild = true;
+            s.next_ms = app.clock.now_ms();
+            save(db, &key, &mut s)?;
+            return Ok(s.describe(&b));
+        }
         let enabled = action == "enable";
         if enabled && !s.enabled {
             options::check_runtime(app, &s, &b)?;
             let now = app.clock.now_ms();
             if s.memory.imported {
                 s.memory.finish_import(now);
-            } else {
+            } else if b.package.dashboards.is_empty() {
                 s.since = now;
                 s.memory.baseline(app, &s.options, now);
             }
-            s.next_ms = app.clock.now_ms().saturating_add(if s.memory.imported {
-                0
-            } else {
-                s.interval(&b) as i64 * 1000
-            });
+            s.next_ms = app.clock.now_ms().saturating_add(
+                if s.memory.imported || !b.package.dashboards.is_empty() {
+                    0
+                } else {
+                    s.interval(&b) as i64 * 1000
+                },
+            );
         }
         if !enabled && s.enabled {
             // Stopping during the first imported review must not leave a
@@ -275,6 +343,15 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
         if previous.get("excluded_chats") != s.options.get("excluded_chats") {
             s.memory.readmitted(app, &previous, &s.options);
             s.memory.narrow(app, &s.options);
+            if !b.package.dashboards.is_empty() {
+                s.draft = None;
+                s.memory.rebuild = true;
+            }
+            if let Some(page) = &mut s.page {
+                page.visible = false;
+                // Keep local time selection and hidden references. The
+                // previous briefing is no longer served after a scope change.
+            }
         }
         if body.get("interval_seconds").is_some() {
             s.next_ms = app
@@ -296,11 +373,33 @@ struct Removal {
 }
 async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Removal>) -> Reply {
     let _guard = app.schedules.plugin_gate.lock().await;
-    let (result, session) = access(&app, move |_, db| {
-        let session = load(db, &id)?.contact;
-        Ok((store::remove(db, &id, q.keep_data, q.revision)?, session))
+    let (mut result, session, page, dashboard_id) = access(&app, move |_, db| {
+        let state = load(db, &id)?;
+        let dashboard = bundle(db, &state.digest)
+            .ok()
+            .and_then(|b| b.package.dashboards.first().map(|p| p.id.clone()))
+            .or_else(|| state.page.as_ref().map(|p| p.id.clone()));
+        let value = store::remove(db, &id, q.keep_data, q.revision)?;
+        Ok((value, state.contact, state.page, dashboard))
     })
     .await?;
+    if let Some(id) = dashboard_id {
+        dashboard::release(&app, &id);
+    }
+    if let Some(page) = page
+        && page.previous_timer
+    {
+        let restored =
+            tokio::task::spawn_blocking(move || crate::pulse_lab::restore_timer(&page.id))
+                .await
+                .unwrap_or(false);
+        result["timer_restored"] = json!(restored);
+        if !restored {
+            result["warning"] = json!(
+                "The old dashboard is back, but its refresh timer did not start. Check Pulse settings."
+            );
+        }
+    }
     if let Some(m) = app.anyone(&session)
         && m.record.is_janitor
         && m.record.agent_id == session.trim_start_matches("plugin-")

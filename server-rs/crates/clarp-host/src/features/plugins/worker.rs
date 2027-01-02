@@ -35,13 +35,39 @@ pub(crate) struct Wake {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Unreviewed {
+    #[serde(default)]
+    last_ms: Option<i64>,
+    #[serde(default)]
+    git: BTreeMap<String, i64>,
     cursors: BTreeMap<String, u64>,
     pieces: BTreeMap<String, (u64, usize)>,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Memory {
     cursors: BTreeMap<String, u64>,
-    notebook: String,
+    pub(super) notebook: String,
+    #[serde(default, skip_serializing_if = "dashboard::Review::empty")]
+    pub(super) review: dashboard::Review,
+    #[serde(default)]
+    pub(super) times: BTreeMap<String, i64>,
+    #[serde(default)]
+    pub(super) shortened: bool,
+    #[serde(default)]
+    pub(super) rebuild: bool,
+    #[serde(default)]
+    pub(super) reached: Option<i64>,
+    #[serde(default)]
+    built_ms: Option<i64>,
+    #[serde(default)]
+    heads: Option<BTreeMap<String, u64>>,
+    #[serde(default)]
+    pub(super) skipped_through: Option<i64>,
+    #[serde(skip)]
+    batch_end: Option<i64>,
+    #[serde(default)]
+    reopened: BTreeMap<String, i64>,
+    #[serde(default)]
+    git: BTreeMap<String, i64>,
     #[serde(default)]
     withheld_notebooks: Vec<String>,
     sources: BTreeMap<String, Source>,
@@ -101,6 +127,17 @@ fn chats(app: &App, options: &BTreeMap<String, Value>) -> Vec<Arc<Member>> {
         .collect()
 }
 impl Memory {
+    pub(super) fn links(&self, app: &App) -> BTreeMap<String, String> {
+        let directory = app.fleet.directory();
+        self.sources
+            .iter()
+            .filter(|(_, s)| !s.message.is_empty())
+            .filter_map(|(k, s)| {
+                let m = directory.member_by_id(&s.agent)?;
+                Some((k.clone(), m.record.session.clone()))
+            })
+            .collect()
+    }
     pub(super) fn list(&self) -> Value {
         let mut rows = Vec::new();
         for (key, w) in &self.wakes {
@@ -151,6 +188,8 @@ impl Memory {
             }
             let conversation = &m.record.conversation_id;
             let head = m.agent.view().status.head_revision;
+            self.reopened
+                .insert(m.record.agent_id.clone(), app.clock.now_ms());
             self.cursors.insert(conversation.clone(), head);
             self.read_after
                 .insert(conversation.clone(), (head, app.clock.now_ms()));
@@ -293,14 +332,15 @@ fn quiet(app: &App, ms: i64) -> bool {
         .map(|at| settings.quiet_at(at.to_zoned(jiff::tz::TimeZone::system()).hour() as u8))
         .unwrap_or(true)
 }
-fn allowed(app: &App, s: &Installed) -> bool {
+pub(super) fn allowed(app: &App, s: &Installed) -> bool {
     app.governing(None).unready().is_none()
-        && s.memory.sources.values().all(|source| {
+        && s.memory.sources.iter().all(|(key, source)| {
             app.fleet
                 .directory()
                 .member_by_id(&source.agent)
                 .is_none_or(|m| {
                     retained(m, &s.options)
+                        && (s.memory.times.is_empty() || history::visible(app, m, s, key))
                         && app
                             .lockdown
                             .blocked_for_session(app.clock.now_ms(), &m.record.session)
@@ -572,7 +612,14 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
     // The reader keeps the references it still needs verbatim. Keep the
     // provenance of each conversation while dropping superseded references.
     let mut provenance = BTreeMap::new();
-    for source in s.memory.sources.values() {
+    for (key, source) in &s.memory.sources {
+        if let Some(&at) = s.memory.times.get(key) {
+            s.memory
+                .times
+                .entry(format!("origin-{}", source.conversation))
+                .and_modify(|t| *t = (*t).max(at))
+                .or_insert(at);
+        }
         provenance.insert(
             format!("origin-{}", source.conversation),
             Source {
@@ -593,13 +640,25 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
                     .any(|w| w.source.message == source.message && w.source.agent == source.agent))
     });
     s.memory.sources.extend(provenance);
+    s.memory
+        .times
+        .retain(|key, _| s.memory.sources.contains_key(key));
     s.memory.notebook = plan.notebook;
     s.memory.imported = false;
 
     Ok(())
 }
-async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
-    let messages = collect(app, s).await?;
+async fn review_once(
+    app: &App,
+    s: &mut Installed,
+    b: &Bundle,
+    window: Option<history::Window>,
+) -> Result<()> {
+    let rolling = !b.package.dashboards.is_empty();
+    let (messages, commits) = match window {
+        Some(window) => (window.messages, window.commits),
+        None => (collect(app, s).await?, Vec::new()),
+    };
     if let Some(legacy) = s.memory.legacy.as_object_mut() {
         legacy.retain(|_, v| {
             v["at"]
@@ -608,7 +667,7 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
                 .is_some_and(|ms| ms > app.clock.now_ms())
         });
     }
-    if messages.is_empty() && !s.memory.imported && !s.memory.retry_refusals {
+    if !rolling && messages.is_empty() && !s.memory.imported && !s.memory.retry_refusals {
         s.memory.idle = true;
         return Ok(());
     }
@@ -621,7 +680,11 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         .map_err(|_| bad("The selected model has no compatible reader"))?;
     let key = b.package.id.clone();
     let current = access(app, move |_, db| load(db, &key)).await?;
-    if !current.enabled || current.revision != s.revision || !reader.is_bare() || !allowed(app, s) {
+    if !current.enabled
+        || current.revision != s.revision
+        || !(reader.is_bare() || rolling && runtime.backend == "agy-acp")
+        || !allowed(app, s)
+    {
         return Err(bad("The reader lacks isolation or chat access changed"));
     }
     let hours = proactive::Settings::of(&app.fleet.directory());
@@ -644,13 +707,22 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         })
         .map(|(k, v)| (k, json!({"at":v["at"],"chat":v["to"],"note":v["text"]})))
         .collect();
-    let input = json!({
+    let mut input = json!({
         "now":proactive::local_now(app).to_string(), "web":b.package.access.web,
         "quiet_start":hours.quiet_start, "quiet_end":hours.quiet_end, "settings":settings,
         "messages":messages, "notebook":s.memory.notebook,
         "pending":pending.as_array().into_iter().flatten().filter(|v|v["held"]!=true).collect::<Vec<_>>(),
         "closed":s.memory.closed, "legacy":legacy,"refusals":s.memory.refusals
     });
+    if rolling {
+        input["commits"] = json!(commits);
+        input["history_shortened"] = json!(s.memory.shortened);
+        input["history_since_ms"] = json!(s.since);
+        input["more_activity"] = json!(s.memory.more);
+    }
+    if let Some(page) = &s.page {
+        input["dashboard_state"] = page.state_since(s.since);
+    }
     let reading = clarp_backend::Reading {
         instructions: format!("{}\n{BOUNDARY}", s.instructions(b)),
         asked: String::new(),
@@ -663,5 +735,6 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
 }
 
 mod dispatch;
+mod history;
 mod pages;
 pub(crate) use dispatch::{due, start};

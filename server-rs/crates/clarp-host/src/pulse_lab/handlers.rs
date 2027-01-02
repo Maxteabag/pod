@@ -12,7 +12,8 @@ fn worker_error(_: tokio::task::JoinError) -> ApiError {
 pub(super) async fn get_pulse_lab(
     State(app): State<App>,
 ) -> Result<Json<PulseLabResponse>, ApiError> {
-    tokio::task::spawn_blocking(move || {
+    let host = app.clone();
+    let mut response = tokio::task::spawn_blocking(move || {
         Json(build_snapshot(
             &app.config.data_dir,
             app.clock.now_ms(),
@@ -20,18 +21,32 @@ pub(super) async fn get_pulse_lab(
         ))
     })
     .await
-    .map_err(worker_error)
+    .map_err(worker_error)?;
+    installed::overlay(&host, &mut response.0).await?;
+    Ok(response)
 }
 
 pub(super) async fn patch_pulse_lab(
     State(app): State<App>,
+    principal: Option<axum::Extension<crate::edge::Principal>>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<PatchPulseLabRequest>,
 ) -> Result<Json<PulseLabResponse>, ApiError> {
-    tokio::task::spawn_blocking(move || {
-        apply_patch(&app.config.data_dir, app.clock.now_ms(), req, true).map(Json)
-    })
-    .await
-    .map_err(worker_error)?
+    let _guard = app.schedules.plugin_gate.lock().await;
+    let mut req = req;
+    let had_updates = req.tier.is_some() || !req.tiers.is_empty();
+    let owner = principal
+        .is_some_and(|axum::Extension(who)| crate::features::plugins::owner(&app, &who, &headers));
+    installed::patch(&app, &mut req, owner).await?;
+    if !had_updates || req.tier.is_some() || !req.tiers.is_empty() {
+        let host = app.clone();
+        tokio::task::spawn_blocking(move || {
+            apply_patch(&host.config.data_dir, host.clock.now_ms(), req, true)
+        })
+        .await
+        .map_err(worker_error)??;
+    }
+    get_pulse_lab(State(app.clone())).await
 }
 
 pub(super) async fn refresh_pulse_lab_tier(
@@ -45,6 +60,17 @@ pub(super) async fn refresh_pulse_lab_tier(
         ));
     };
     let id = spec.dashboard_id;
+    if crate::features::plugins::dashboard::managed(&app)
+        .await?
+        .iter()
+        .any(|p| p.id == id)
+    {
+        let _guard = app.schedules.plugin_gate.lock().await;
+        crate::features::plugins::dashboard::configure(&app, id, None).await?;
+        return Ok(Json(
+            json!({"ok":true,"tier":spec.id,"dashboard_id":id,"status":"queued"}),
+        ));
+    }
     let data_dir = app.config.data_dir.clone();
     let mut child = tokio::task::spawn_blocking(move || {
         let root = data_dir.join("dashboards");

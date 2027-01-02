@@ -987,3 +987,8 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 
 #[path = "plugins_review.rs"]
 mod review;
+
+#[path = "owner_briefing.rs"]
+mod briefing;
+#[path = "owner_dashboard.rs"]
+mod dashboard;

@@ -49,6 +49,7 @@ pub struct Desk {
     /// When the next message is to be sent again (`crate::turn_retry`).
     pub(crate) retries: crate::turn_retry::Next,
     /// One-shot prompts can involve peer I/O and must not stall cron or retries.
+    pub(crate) dashboard_draw: tokio::sync::Mutex<()>,
     pub(crate) plugin_wake: tokio::sync::Notify,
     pub(crate) plugin_gate: tokio::sync::Mutex<()>,
     pub(crate) prompt_wake: tokio::sync::Notify,

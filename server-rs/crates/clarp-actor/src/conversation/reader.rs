@@ -397,9 +397,12 @@ impl<'a> Reader<'a> {
             turn_number: item.turn.or(entry.turn()),
             ..Versioned::of(entry, item.seq * REVISION_STEP, item.ts_ms)
         };
-        if which == Which::Review {
+        if matches!(which, Which::Review | Which::Dashboard) {
             match &row.entry {
                 Entry::Message(message) => {
+                    if which == Which::Dashboard && !message.origin.is_front_desk() {
+                        row.dashboard_origin = super::anchors::dashboard_origin(message);
+                    }
                     row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)))
                 }
                 Entry::Reply(_) => self.review_answer(&mut row, item)?,

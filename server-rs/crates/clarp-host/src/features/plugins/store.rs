@@ -17,6 +17,10 @@ pub(super) struct Installed {
     pub prompt_base: Option<String>,
     pub options: BTreeMap<String, Value>,
     pub memory: worker::Memory,
+    #[serde(default)]
+    pub page: Option<dashboard::Published>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<worker::Memory>,
     pub next_ms: i64,
     pub since: i64,
     pub runs: Vec<Value>,
@@ -66,7 +70,7 @@ impl Installed {
                 "version":p.version, "revision":self.revision, "digest":self.digest,
                 "previous_digest":self.previous, "access":p.access, "enabled":self.enabled,
                 "default_enabled":false, "restart_required":false, "desired_enabled":self.enabled,
-                "held_notebooks":self.memory.held_count(),"pending_count":self.memory.wakes.len(), "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":[]
+                "held_notebooks":self.memory.held_count(),"pending_count":self.memory.wakes.len(), "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":p.dashboards,"published_at_ms":self.page.as_ref().map(|p|p.at)
             }),
             FunctionOrigin::Plugin,
         )
@@ -218,12 +222,47 @@ pub(super) fn switch(
     if id.is_some_and(|id| key != id) {
         return Err(conflict());
     }
+    if let Some(page) = b.package.dashboards.first() {
+        if body["own_dashboard"] != true {
+            return Err(bad("Confirm your own dashboard and its local access"));
+        }
+        for (other, state) in all(db)? {
+            if &other != key
+                && !state.digest.is_empty()
+                && let Ok(package) = bundle(db, &state.digest)
+                && package.package.dashboards.iter().any(|d| d.id == page.id)
+            {
+                return Err(conflict());
+            }
+        }
+    }
+    if !s.digest.is_empty() {
+        let old = bundle(db, &s.digest)?;
+        if old.package.access.background() != b.package.access.background()
+            || old.package.dashboards != b.package.dashboards
+        {
+            s.memory.rebuild = true;
+            if let Some(page) = &mut s.page {
+                page.visible = false;
+            }
+        }
+        if old.package.dashboards.first().map(|p| &p.id)
+            != b.package.dashboards.first().map(|p| &p.id)
+        {
+            return Err(conflict());
+        }
+    }
     match action {
         "install" if s.digest.is_empty() => {
             if s.revision != 0 && body["reuse_data"] != true {
                 return Err(conflict());
             }
             s.enabled = false;
+            if s.revision == 0
+                && let Some(page) = b.package.dashboards.first()
+            {
+                dashboard::initial(app, &mut s, page);
+            }
             if s.contact.is_empty() {
                 s.contact = format!("plugin-{}", crate::ids::hex(8))
             }
@@ -249,7 +288,13 @@ pub(super) fn switch(
     if !s.installed_digests.contains(&b.digest) {
         s.installed_digests.push(b.digest.clone());
     }
+    if s.draft.take().is_some() {
+        s.memory.rebuild = true;
+    }
     s.digest = b.digest.clone();
+    if s.enabled && !b.package.dashboards.is_empty() {
+        s.next_ms = app.clock.now_ms();
+    }
     save(db, key, &mut s)?;
     let verb = match action {
         "install" => "Installed",
@@ -290,6 +335,9 @@ pub(super) fn remove(db: &Connection, id: &str, keep: bool, revision: u64) -> Re
         s.digest.clear();
         s.previous = None;
         s.memory.wakes.clear();
+        s.memory.rebuild = s.page.is_some();
+        s.draft = None;
+        s.page = None;
         save(db, id, &mut s)?;
     } else {
         db.execute("DELETE FROM installs WHERE id=?", [id])

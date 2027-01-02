@@ -141,6 +141,14 @@ pub(super) fn patch(state: &mut Installed, b: &Bundle, body: &Value) -> Result<(
                     _ if text.is_empty()
                         || crate::proactive::PROVIDERS.contains(&text.as_str()) =>
                     {
+                        if state.backend != text && !b.package.dashboards.is_empty() {
+                            if !map.contains_key("model") {
+                                state.model.clear();
+                            }
+                            if !map.contains_key("effort") {
+                                state.effort.clear();
+                            }
+                        }
                         state.backend = text
                     }
                     _ => return Err(bad("unknown_backend")),
@@ -212,7 +220,7 @@ pub(super) fn check_runtime(app: &App, s: &Installed, b: &Bundle) -> Result<()> 
     let r = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
     let compatible = clarp_backend::by_id(&r.backend).is_some_and(|tool| {
         let reading = clarp_backend::Reading::default();
-        tool.reads_bare()
+        (tool.reads_bare() || (!b.package.dashboards.is_empty() && r.backend == "agy-acp"))
             && if b.package.access.web {
                 tool.reads_web(&reading).is_some()
             } else {
@@ -220,6 +228,11 @@ pub(super) fn check_runtime(app: &App, s: &Installed, b: &Bundle) -> Result<()> 
             }
     });
     if !compatible {
+        if !b.package.dashboards.is_empty() {
+            return Err(bad(
+                "Select a dashboard subscription reader. The current selection cannot be used.",
+            ));
+        }
         return Err(bad(
             "Choose a Deep model that supports this access. Claude and Codex currently do.",
         ));

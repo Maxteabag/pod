@@ -57,6 +57,8 @@ pub enum Which {
     WithoutAutomatedOrCoordination,
     /// As above, with the immutable prompt boundary for privacy checks.
     Review,
+    /// Include local scheduled and helper work, with the same source metadata.
+    Dashboard,
     /// The app's /log read. Its submitted answers are shown on their form cards.
     Chat {
         include_automated: bool,
@@ -272,6 +274,9 @@ pub struct Versioned {
     /// Prompts read into the turn before this reply, with original send times.
     #[serde(skip)]
     pub joined_prompts: Vec<(u64, i64)>,
+    /// The initiating message's verified kind, including for later replies.
+    #[serde(skip)]
+    pub dashboard_origin: Option<clarp_kernel::turn::Origin>,
     pub revision: u64,
     pub ts_ms: i64,
     /// Still being written: it will change again, and what stores it will have the same id.
@@ -342,6 +347,7 @@ impl Versioned {
         Self {
             prompt: None,
             joined_prompts: Vec::new(),
+            dashboard_origin: None,
             turn_number: entry.turn(),
             entry,
             revision,

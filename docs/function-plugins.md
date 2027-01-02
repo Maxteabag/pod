@@ -7,7 +7,87 @@ all files and instructions, added access and differences. The digest covers
 sorted file paths and original bytes, each prefixed by a big-endian u64 length.
 The same files in a folder or ZIP have the same digest. Only the manifest,
 a Markdown prompt and ordinary PNG, JPEG or WebP assets are supported.
-No code, command, remote source or automatic update is installed.
+These uploads cannot contain code or commands. There is no remote install or automatic update.
+
+## Dashboards made by your own agents
+
+The [Pulse example](../plugins/pulse/pod-plugin.toml) adds one native dashboard to
+an interval janitor. Keep the three files from plugins/pulse in the private
+`own-plugins/pulse` folder under the Host data directory. Keep this location
+for your own work. Only the owner can request a preview by local folder name,
+with `pod-admin plugin preview-own pulse` or POST /plugins/preview carrying
+`{"own_folder":"pulse"}`. Inspect the generator along with the instructions
+and manifest. The reviewed script runs with the same local rights as your
+dashboard commands. It can read files and use your accounts. Confirm with
+`install DIGEST REVISION --own-dashboard` or `own_dashboard: true` in the
+install request. Updates and rollbacks require the same confirmation.
+The file upload and ZIP forms reject script packages.
+
+Pulse builds its first briefing from up to 72 hours of eligible personal chats,
+including the period before activation. The separate background_work permission
+includes helpers, schedules and goals. Only a local owner dashboard can request it.
+Previewing an update that adds it shows it under new access. A helper inherits
+the privacy and exclusion boundaries of all its parents. Recently archived
+helpers can still contribute work done while eligible.
+Git history belongs to the working directory. Commits on HEAD and the locally
+available origin/main may include work from other people or excluded agents
+sharing that repository. Pod makes no remote Git fetch. The default subscription
+reader is Antigravity ACP with Gemini 4 Neon and medium effort. An existing saved
+Pulse choice takes precedence. The preview names the provider, model and effort.
+You can also choose Claude or Codex. Antigravity may use
+its built-in search. No paid API key is needed. This option is only for the
+owner’s local dashboard. Follow-up keeps its existing access controls.
+
+Each refresh updates the saved briefing with new activity. The first review
+and the daily rebuild use the whole window. The Host reads oldest first in
+parts of up to 165,000 bytes, with up to 360 characters per owner message and
+280 per other message or commit. It saves each finished part as a private draft,
+then continues immediately. The build stops at the positions it recorded
+when it started. Activity during a build goes into the next refresh.
+Only the completed briefing replaces the page.
+A restart resumes the draft. A failed call or render leaves the last successful
+positions intact. After two invalid plans the Host skips the first failed batch
+and records that it was never reviewed. The next page shows the time of
+the last skipped item until a full build covers the gap or it expires. Hidden references stay hidden until
+they leave the window, even when a later review omits them.
+To replace a mistaken briefing the
+owner can use `pod-admin plugin rebuild ID REVISION` or POST /plugins/{id}/rebuild
+with the current revision. The old page remains until the rebuild succeeds
+unless its access has changed. The 24 and 72 hour views
+share one briefing with a summary, counts, urgency and Needs you, Moving,
+Shipped and Personal sections. An open page reloads the saved view every minute.
+The last section compares the reported input and output tokens of published
+Pulse reviews with the totals recorded by module janitors during the same
+selected window. Redrawing a page records no extra usage. The page sums reported counts,
+labels missing counts on each side and shows when Pulse began recording.
+Missing janitor counts make the ratio a lower bound. Missing Pulse counts
+hide the ratio. A separate card explains missing comparisons, including
+the first partial window. No janitor runs means zero tokens. Runs without
+any known count show unavailable. The historical code estimate is fixed. The owner’s
+generator queries only the count and token sum from janitor_runs in read-only
+mode. It gives no database records to the model. Sessions count contributing
+conversations in the window. Compaction is the ratio of original message
+characters to the review input JSON characters when that ratio is at least one. No phrase or agent-name
+rules silence ticks. The model can describe routine activity in referenced
+notebook items. Up to three visible examples appear under Filtered Routine Noise.
+Only the owner can change the installed schedule, model or enabled state. Use the time buttons without another model call.
+The 15 minute schedule and manual refresh run even when no new message has
+arrived. The janitor prepares a briefing in its private notebook. A generator receives
+input.json with the notebook, reference-to-session map, previous state, page
+token and optional action and payload. It writes JSON with spec and state. The
+Host checks the native layout and keeps the result with the review. A failed
+generation leaves the previous page available. Opening the page only reads
+the saved result. Refresh requests a review. Hide reruns the generator with
+the page token and the chosen item. The next briefing receives the hidden
+references. The first valid page takes over the pulse-briefing ID. If an old
+Pulse timer was active, Pod retires it after recording the candidate and
+checks that it runs again on removal. The removal result warns if it cannot
+confirm the timer is active. After takeover a pause or restricted access shows
+a placeholder. The old dashboard files stay in place until removal exposes
+them again. Change the model and schedule in Functions or Pulse settings.
+
+Before downgrading to a Host without this support, remove the dashboard plugin
+and confirm the previous timer runs. A downgrade alone leaves its timer off.
 
 Use `install DIGEST REVISION` to accept the preview. Installation starts off.
 Use `list`, `show ID`, `source DIGEST`, `enable ID REVISION` or

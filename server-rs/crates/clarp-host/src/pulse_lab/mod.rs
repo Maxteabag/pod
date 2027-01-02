@@ -741,6 +741,8 @@ pub fn apply_patch(
     Ok(build_snapshot(data_dir, now_ms, control_systemd))
 }
 
+mod installed;
+pub(crate) use installed::{owns_timer, preference, restore_timer, retire_timer};
 mod handlers;
 use handlers::{get_pulse_lab, patch_pulse_lab, refresh_pulse_lab_tier};
 

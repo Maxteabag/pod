@@ -1,0 +1,35 @@
+schema = 1
+id = "pod.pulse"
+name = "Pulse"
+version = "1.0.0"
+description = "A short briefing on recent work."
+icon = "flask"
+
+[access]
+read = ["personal_chat_messages", "background_work"]
+
+[[janitors]]
+id = "brief"
+hook = "interval"
+interval_seconds = 900
+default_tier = "deep"
+prompt_file = "brief.md"
+
+[[janitors.options]]
+key = "excluded_chats"
+label = "Excluded chats"
+description = "Keep these conversations out of the briefing."
+type = "chat_exclusions"
+default = []
+
+[[dashboards]]
+id = "pulse-briefing"
+kind = "native"
+generator = "page.sh"
+refresh = "on_publish"
+actions = ["hide", "window"]
+history_hours = 72
+git_commits = true
+default_backend = "agy-acp"
+default_model = "gemini-4-neon"
+default_effort = "medium"
