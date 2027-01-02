@@ -96,14 +96,26 @@ pub(super) async fn move_app(app: &App, device: &str, key: String, state: Row) -
     index.commit(app, vec![state]).await
 }
 
+fn private_fields(action: &str) -> &'static [&'static str] {
+    match action {
+        "org.join" => &["link", "code"],
+        name if name.starts_with("host.") => &["token", "pairing_code"],
+        _ => &[],
+    }
+}
+
+// The receiving device gets the original until it sends a receipt. The
+// persisted terminal row, inspection and any waiter use the same view.
 fn public(mut command: Value) -> Value {
-    if command["action"]
-        .as_str()
-        .is_some_and(|s| s.starts_with("host."))
-        && let Some(params) = command["params"].as_object_mut()
-    {
-        params.remove("token");
-        params.remove("pairing_code");
+    let keys = private_fields(command["action"].as_str().unwrap_or_default());
+    if !keys.is_empty() {
+        for field in ["params", "result"] {
+            if let Some(fields) = command.get_mut(field).and_then(Value::as_object_mut) {
+                for &key in keys {
+                    fields.remove(key);
+                }
+            }
+        }
     }
     command
 }
@@ -240,6 +252,7 @@ pub(super) async fn receipt(
             cmd[k] = body[k].clone();
         }
         cmd["applied_at_ms"] = json!(app.clock.now_ms());
+        let cmd = public(cmd);
         rows.push(row(COMMANDS, &id, &cmd)?);
         index.commit(&app, rows).await?;
         if let Some(tx) = waiters.remove(&id) {
@@ -316,7 +329,7 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             "result":null,"error":null,"applied_at_ms":null});
         let registration = super::device(&app, device).await?;
         let sign_in = registration.sign_in;
-        let connection = matches!(request.action.as_str(), "host.add" | "host.edit");
+        let connection = !private_fields(&request.action).is_empty();
         // Before an upgraded app reports its key, ordinary owner actions
         // keep the old live path. Credentials wait for authenticated fetch.
         let legacy = request.source.is_none() && sign_in.is_none() && !connection;
@@ -440,7 +453,9 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
         .filter(|e| e.pending && e.device == device_id)
     {
         let cmd = record(app, &e.id).await?;
-        if !device.reported && matches!(cmd["action"].as_str(), Some("host.add" | "host.edit")) {
+        if !device.reported
+            && !private_fields(cmd["action"].as_str().unwrap_or_default()).is_empty()
+        {
             continue;
         }
         if e.source.is_some() {
