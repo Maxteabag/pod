@@ -71,6 +71,7 @@ async fn commits(
                     continue;
                 };
                 if at < start
+                    || s.memory.reached.is_some_and(|until| at > until)
                     || periods.iter().any(|w| w.blocks(&r.session, at))
                     || !seen.insert(sha.to_owned())
                 {
@@ -240,6 +241,7 @@ impl Recent {
             {
                 continue;
             }
+            s.memory.batch_end = s.memory.batch_end.max(Some(at));
             s.memory.shortened |= row.value["shortened"] == true;
             s.memory.times.insert(key.clone(), at);
             s.memory.sources.insert(key.clone(), row.source);
@@ -274,6 +276,8 @@ fn prepare(app: &App, s: &mut Installed, now: i64) -> bool {
         memory.sources.clear();
         memory.times.clear();
         memory.git.clear();
+        memory.heads = None;
+        memory.skipped_through = None;
         memory.built_ms = Some(now);
         memory.unreviewed = None;
         memory.reached = Some(now);
@@ -282,7 +286,7 @@ fn prepare(app: &App, s: &mut Installed, now: i64) -> bool {
     }
     let directory = app.fleet.directory();
     memory.git.retain(|_, at| *at >= s.since);
-    memory.reached = Some(now);
+    memory.skipped_through = memory.skipped_through.filter(|at| *at >= s.since);
     if !resume {
         memory.shortened = false;
     }
@@ -349,9 +353,6 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
     }
     s.since = now.saturating_sub(i64::from(page.history_hours) * 3_600_000);
     let incremental = prepare(app, s, now);
-    // This is the state before the next model call. It is the recovery
-    // point if the reader repeatedly returns an invalid answer.
-    s.draft = Some(s.memory.clone());
     let mut recent = Recent::default();
     let background = b.package.access.background();
     let which = if background {
@@ -359,7 +360,27 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
     } else {
         Which::Review
     };
-    let readers = members(app, s, background);
+    let mut readers = members(app, s, background);
+    // Freeze the endpoint once per build. Activity during inference belongs
+    // to the next refresh, even when this review takes several parts.
+    if let Some(heads) = &s.memory.heads {
+        readers.retain(|(m, _)| heads.contains_key(&m.record.conversation_id));
+    } else {
+        s.memory.heads = Some(
+            readers
+                .iter()
+                .map(|(m, _)| {
+                    (
+                        m.record.conversation_id.clone(),
+                        m.agent.view().status.head_revision,
+                    )
+                })
+                .collect(),
+        );
+        s.memory.reached = Some(now);
+    }
+    // Keep the exact starting point if this batch needs a second attempt.
+    s.draft = Some(s.memory.clone());
     if page.git_commits {
         commits(app, s, &readers, &mut recent).await?;
     }
@@ -392,16 +413,23 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
             .copied()
             .unwrap_or_default()
             .max(floor);
-        if incremental && member.agent.view().status.head_revision <= cursor {
+        let head = s
+            .memory
+            .heads
+            .as_ref()
+            .and_then(|h| h.get(&r.conversation_id))
+            .copied()
+            .ok_or_else(conflict)?;
+        if head <= cursor {
             continue;
         }
-        let mut slice = if incremental {
+        let forward = incremental && cursor > 0;
+        let mut slice = if forward {
             member.agent.after(cursor, 256, which).await
         } else {
             member.agent.tail(256, which).await
         }
         .map_err(store::disk)?;
-        let head = slice.head_revision;
         let mut position = cursor;
         loop {
             for row in &slice.entries {
@@ -446,7 +474,7 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
             if !slice.has_more {
                 break;
             }
-            if incremental {
+            if forward {
                 if slice.latest_revision >= head || recent.deferred.contains_key(&r.conversation_id)
                 {
                     break;
@@ -481,24 +509,5 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
         s.memory.cursors.insert(r.conversation_id.clone(), head);
     }
     let window = recent.finish(s);
-    review_once(app, s, b, Some(window)).await?;
-    // A long build can span activity that was not in its first snapshot.
-    // Catch it before publishing the completed briefing.
-    if !s.memory.more
-        && (!incremental
-            || s.page
-                .as_ref()
-                .is_none_or(|p| s.memory.built_ms.is_some_and(|at| at > p.at)))
-    {
-        s.memory.more = members(app, s, background).iter().any(|(member, _)| {
-            let through = s
-                .memory
-                .cursors
-                .get(&member.record.conversation_id)
-                .copied()
-                .unwrap_or_default();
-            member.agent.view().status.head_revision > through
-        });
-    }
-    Ok(())
+    review_once(app, s, b, Some(window)).await
 }

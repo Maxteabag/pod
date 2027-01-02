@@ -58,6 +58,8 @@ if data.get("reached"):
     stamp = f"Last {hours} hours · Through {data['reached']}"
     if made != data["reached"]:
         stamp += " · Prepared " + made
+if data.get("skipped_through"):
+    stamp += f" · Some messages through {data['skipped_through']} were not reviewed"
 if data.get("shortened"):
     stamp += " · Some messages shortened"
 top = {"type": "hero", "title": "10-Second Briefing",

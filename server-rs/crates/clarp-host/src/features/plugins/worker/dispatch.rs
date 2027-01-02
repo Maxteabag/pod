@@ -148,6 +148,7 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
             }
             Ok(()) if allowed(app, &s) => {
                 stored.draft=None;
+                s.memory.heads=None;
                 let idle = s.memory.idle;
                 if stored.page.as_ref().is_none_or(|p| p.switching)
                     && let Some(page) = &mut s.page
@@ -186,11 +187,13 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
                     prior.cursors=first.cursors;
                     prior.pieces=first.pieces;
                     prior.git=first.git;
+                    if !more {prior.heads=None;}
+                    prior.skipped_through=prior.skipped_through.max(first.last_ms);
                     prior.retry_refusals=false;
                     prior.imported=false;
                     "Reader returned no plan twice. These messages were not reviewed. Previous notes and reminders were kept."
                 }else{
-                    prior.unreviewed=Some(Unreviewed{cursors:s.memory.cursors,pieces:s.memory.pieces,git:s.memory.git});
+                    prior.unreviewed=Some(Unreviewed{last_ms:s.memory.batch_end,cursors:s.memory.cursors,pieces:s.memory.pieces,git:s.memory.git});
                     "Reader returned no plan. Messages will be reviewed again."
                 }
             }

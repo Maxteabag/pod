@@ -94,6 +94,7 @@ pub(super) async fn render(
     let input = json!({
         "notebook":s.memory.notebook,
         "now_ms":app.clock.now_ms(),"times":times,"generated_at":local(at),"reached":s.memory.reached.map(local),"shortened":s.memory.shortened,
+        "skipped_through":s.memory.skipped_through.map(local),
         "sources":s.memory.links(app),
         "state":previous.map(|p|p.state_since(since)).unwrap_or_else(||json!({})),
         "action":action.map(|a|&a.action),

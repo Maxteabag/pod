@@ -143,3 +143,122 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     );
     assert!(!host.get(path)["spec"].to_string().contains("Rehearsal"));
 }
+
+#[test]
+fn pulse_publishes_while_chats_move_and_marks_an_unreviewed_interval_until_rebuilt() {
+    let place = Place::new("pulse-moving");
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,pathlib,sys,time
+root=pathlib.Path(__file__).parent
+data=json.load(sys.stdin)
+with (root/'calls').open('a') as log:
+    log.write(json.dumps([m["text"] for m in data["messages"]])+"\n")
+if (root/'hold').exists():
+    (root/'reading').touch()
+    while (root/'hold').exists(): time.sleep(.02)
+plan={} if (root/'invalid').exists() else {"notebook":"[]","schedule":[],"cancel":[]}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ("HOME", place.root.to_str().unwrap()),
+        ],
+    );
+    let folder = place.root.join("data/own-plugins/studio");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, text) in [
+        (
+            "page.sh",
+            include_str!("../../../../../plugins/pulse/page.sh"),
+        ),
+        (
+            "brief.md",
+            include_str!("../../../../../plugins/pulse/brief.md"),
+        ),
+        (
+            "pod-plugin.toml",
+            include_str!("../../../../../plugins/pulse/pod-plugin.toml"),
+        ),
+    ] {
+        std::fs::write(folder.join(name), text).unwrap();
+    }
+    let session = host.new_agent("Studio");
+    let say = |text: &str| {
+        host.send(&session, text, text);
+        wait_for("event recorded", || {
+            host.state(&session) == "done" && json!(host.turns(&session)).to_string().contains(text)
+        });
+    };
+    say("first-item");
+    let hold = place.root.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    let p = host.post("/plugins/preview", json!({"own_folder":"studio"}));
+    let made = host.post(
+        "/plugins/install",
+        json!({"digest":p["digest"],"revision":0,"own_dashboard":true}),
+    );
+    let (code, changed) = host.ask(
+        "PATCH",
+        "/plugins/pod.pulse/settings",
+        Some(&json!({"backend":"codex","revision":made["revision"]})),
+    );
+    assert_eq!(code, 200);
+    host.post(
+        "/plugins/pod.pulse/enable",
+        json!({"revision":changed["revision"]}),
+    );
+    let status = || host.get("/functions/pod.pulse");
+    let calls = || std::fs::read_to_string(place.root.join("calls")).unwrap();
+    let page = || host.get("/dashboards/pulse-briefing")["spec"].to_string();
+    wait_for("first call", || place.root.join("reading").exists());
+    say("during-review");
+    std::fs::remove_file(hold).unwrap();
+    wait_for("published even though the journal moved", || {
+        status()["janitors"][0]["run_log"][0]["outcome"] == "reviewed"
+    });
+    assert_eq!(calls().lines().count(), 1);
+    let refresh = || {
+        let rev = status()["revision"].as_u64().unwrap();
+        host.post("/pulse-lab/pulse/refresh", json!({}));
+        wait_for("review ended", || {
+            status()["revision"].as_u64().unwrap() > rev + 1
+        });
+    };
+    refresh();
+    assert!(calls().lines().last().unwrap().contains("during-review"));
+    say("unreadable-batch");
+    let invalid = place.root.join("invalid");
+    std::fs::write(&invalid, "").unwrap();
+    refresh();
+    refresh();
+    assert!(
+        status()["janitors"][0]["run_log"][0]["outcome"]
+            .as_str()
+            .unwrap()
+            .contains("twice")
+    );
+    std::fs::remove_file(invalid).unwrap();
+    say("next-batch");
+    refresh();
+    let observed = calls();
+    let last = observed.lines().last().unwrap();
+    assert!(last.contains("next-batch"));
+    assert!(!last.contains("unreadable-batch"));
+    assert!(page().contains("were not reviewed"));
+    host.post(
+        "/plugins/pod.pulse/rebuild",
+        json!({"revision":status()["revision"]}),
+    );
+    wait_for("rebuild replaces gap", || {
+        !page().contains("were not reviewed")
+    });
+    assert!(calls().lines().last().unwrap().contains("unreadable-batch"));
+}

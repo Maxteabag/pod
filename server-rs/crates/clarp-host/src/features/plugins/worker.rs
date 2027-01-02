@@ -36,6 +36,8 @@ pub(crate) struct Wake {
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Unreviewed {
     #[serde(default)]
+    last_ms: Option<i64>,
+    #[serde(default)]
     git: BTreeMap<String, i64>,
     cursors: BTreeMap<String, u64>,
     pieces: BTreeMap<String, (u64, usize)>,
@@ -54,6 +56,12 @@ pub(super) struct Memory {
     pub(super) reached: Option<i64>,
     #[serde(default)]
     built_ms: Option<i64>,
+    #[serde(default)]
+    heads: Option<BTreeMap<String, u64>>,
+    #[serde(default)]
+    pub(super) skipped_through: Option<i64>,
+    #[serde(skip)]
+    batch_end: Option<i64>,
     #[serde(default)]
     reopened: BTreeMap<String, i64>,
     #[serde(default)]
