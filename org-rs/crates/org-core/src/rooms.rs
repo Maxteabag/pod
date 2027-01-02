@@ -351,7 +351,18 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
             "ALTER TABLE dm_notices ADD COLUMN said_json TEXT",
             // When the agent was let in. NULL: not yet, or before this was written down.
             "ALTER TABLE room_agents ADD COLUMN joined_at INTEGER",
+            // Since when the agent is on its way to the Host that has its place now. NULL: it is there.
+            "ALTER TABLE room_agents ADD COLUMN moving_since INTEGER",
+            // The seat that the agent asked for when this one ended by its going on elsewhere.
+            "ALTER TABLE room_agents ADD COLUMN moved_to TEXT",
+            // 1: an artifact has shown it, now or once. NULL: it was sent before this was written
+            // down.
+            "ALTER TABLE room_media ADD COLUMN shown INTEGER",
         ],
+    )?;
+    conn.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS room_media_shown AFTER INSERT ON artifact_room_media
+         BEGIN UPDATE room_media SET shown = 1 WHERE id = NEW.media_id; END;",
     )?;
     if get_meta_conn(conn, PAIRED)?.is_none() {
         conn.execute_batch(

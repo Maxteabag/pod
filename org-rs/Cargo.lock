@@ -950,9 +950,11 @@ dependencies = [
 name = "org-core"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "axum",
  "base64 0.22.1",
  "clarp-protocol",
+ "futures-util",
  "http",
  "http-body-util",
  "hyper",

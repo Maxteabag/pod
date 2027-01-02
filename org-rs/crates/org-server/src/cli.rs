@@ -2,6 +2,7 @@
 //! conversations, follow redirects or put a bearer in the process arguments.
 mod commands;
 use org_core::ApiError;
+use org_server::sharing::not_clean;
 use reqwest::{Client, Method, Url};
 use serde_json::{json, Value};
 use std::net::IpAddr;
@@ -23,11 +24,14 @@ pod-org-host front-desk ask DESK --question TEXT [--read-only|--escalate]
 pod-org-host front-desk status DESK APPROVAL_ID
 pod-org-host front-desk approve|reject APPROVAL_ID
 Use - for FILE or TEXT to read stdin. SCOPE is personal, group:<slug> or org.
+What looks like a key, a path or somebody's data is refused, unless before_sharing is keep in your settings.
 Questions requesting judgment go to the designated owner unless --read-only is set.";
 
 enum Command {
     Local(Value),
     Request(Method, String, Option<Value>),
+    /// The scanner found something in what would be sent to this path.
+    Unclean(String, Value),
 }
 
 pub fn handles(args: &[String]) -> bool {
@@ -55,6 +59,7 @@ pub async fn run(args: &[String]) -> ExitCode {
     let result = match commands::parse(&words) {
         Ok(Command::Local(data)) => Ok(data),
         Ok(Command::Request(method, path, body)) => send(method, &path, body).await,
+        Ok(Command::Unclean(path, body)) => send_as_it_is(&path, body).await,
         Err(err) => Err(err),
     };
     match result {
@@ -120,6 +125,19 @@ fn destination(base: &str, path: &str) -> Result<Url, ApiError> {
         return Err(invalid());
     }
     Url::parse(&format!("{}{path}", url.as_str().trim_end_matches('/'))).map_err(|_| invalid())
+}
+
+/// Sends it if the member wants nothing taken out of what they share. Only the organization knows
+/// that: where there is none to ask, it stays here.
+async fn send_as_it_is(path: &str, body: Value) -> Result<Value, ApiError> {
+    let is_set = |name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty());
+    if is_set("POD_ORG_URL") && is_set("POD_ORG_TOKEN") {
+        let me = send(Method::GET, "/v1/me", None).await?;
+        if me["settings"]["before_sharing"] == "keep" {
+            return send(Method::POST, path, Some(body)).await;
+        }
+    }
+    Err(not_clean())
 }
 
 async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {

@@ -1,5 +1,6 @@
 //! Who the members are to each other: a name, a few words and a picture. They choose these
 //! themselves; what the organization decides of them, their role and their groups, is beside it.
+use crate::search::Sought;
 use crate::{ApiError, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
@@ -156,15 +157,14 @@ impl Profile {
     }
 }
 
-/// The active members after `after`, a name and an ID, whose name has `q` in it. Guests are not
-/// among them.
+/// The active members after `after`, a name and an ID, and of those who have this in their name if
+/// there is something. Guests are not among them.
 pub fn page(
     conn: &Connection,
-    q: Option<&str>,
+    sought: Option<&Sought>,
     after: Option<&(String, String)>,
     limit: usize,
 ) -> Result<Vec<Profile>, ApiError> {
-    let q = q.map(str::to_lowercase);
     let (name, id) = after.map(|(name, id)| (name.as_str(), id.as_str())).unzip();
     let sql = format!(
         "SELECT {COLUMNS} FROM users u
@@ -178,8 +178,7 @@ pub fn page(
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let profile = Profile::from_row(row)?;
-        let named = |q: &String| profile.display_name.to_lowercase().contains(q);
-        if q.as_ref().is_none_or(named) {
+        if sought.is_none_or(|sought| sought.is_in(&[&profile.display_name])) {
             found.push(profile);
         }
         if found.len() == limit {

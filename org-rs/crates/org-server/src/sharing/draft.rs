@@ -1,4 +1,4 @@
-use super::{check_scope, check_text, valid_slug};
+use super::{check_scope, is_clean, valid_slug};
 use org_core::ApiError;
 use serde::{Deserialize, Serialize};
 
@@ -55,15 +55,6 @@ impl Draft {
         {
             return Err(invalid());
         }
-        for field in [
-            &self.name,
-            &self.description,
-            &self.content,
-            &self.scope,
-            &self.version,
-        ] {
-            check_text(field)?;
-        }
         if self.content.trim_start().starts_with("---") {
             self.read_header()?;
         } else {
@@ -81,6 +72,26 @@ impl Draft {
             return Err(invalid());
         }
         Ok(self)
+    }
+
+    pub(super) fn texts(&self) -> [&str; 5] {
+        [
+            &self.name,
+            &self.description,
+            &self.content,
+            &self.scope,
+            &self.version,
+        ]
+    }
+
+    /// Whether the scanner finds nothing in any part of it, once it is prepared.
+    pub fn is_clean(&self) -> Result<bool, ApiError> {
+        for text in self.texts() {
+            if !is_clean(text)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     // Only scalar name/description metadata is supported. Extra YAML could
@@ -124,7 +135,6 @@ impl Draft {
         {
             return Err(invalid());
         }
-        check_text(&desc)?;
         self.description = desc;
         Ok(())
     }

@@ -2,13 +2,14 @@
 use crate::dms;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{patch, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::events::record_room_notice;
+use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
 use org_core::rooms::{self, last_seq, room_access, Kind, Since};
-use org_core::{now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent};
+use org_core::settings::DECIDE;
+use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -16,6 +17,7 @@ use serde_json::{json, Value};
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/rooms", post(create_room).get(list_rooms))
+        .route("/v1/rooms/{id}", patch(change_room))
         .route("/v1/rooms/{id}/stop", post(stop_room))
         .route("/v1/rooms/{id}/resume", post(resume_room))
 }
@@ -52,6 +54,19 @@ struct RoomSummary {
     max_hops: i64,
     stopped: bool,
     created_at: i64,
+    /// The lines in it that are no messages. A direct message has its own in the list of these.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notices: Option<Vec<Value>>,
+}
+
+fn check_max_hops(max_hops: i64) -> Result<(), ApiError> {
+    if max_hops < 0 {
+        return Err(ApiError::bad_request(
+            "invalid_max_hops",
+            "max_hops must be non-negative",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_room(principal: &Principal, req: &CreateRoomRequest) -> Result<(), ApiError> {
@@ -73,13 +88,7 @@ fn validate_room(principal: &Principal, req: &CreateRoomRequest) -> Result<(), A
             "kind must be 'group' or 'dm'",
         ));
     }
-    if req.max_hops < 0 {
-        return Err(ApiError::bad_request(
-            "invalid_max_hops",
-            "max_hops must be non-negative",
-        ));
-    }
-    Ok(())
+    check_max_hops(req.max_hops)
 }
 
 /// The other person that somebody names who asks for a room between two.
@@ -128,8 +137,13 @@ fn load_summary(
                 max_hops: row.get(4)?,
                 stopped: row.get(5)?,
                 created_at: row.get(6)?,
+                notices: None,
             })
         })?;
+    if room.kind == Kind::Group.as_str() {
+        let notices = dms::notices(conn, room_id, &who.user_id, Since::START, &[])?;
+        room.notices = Some(notices);
+    }
     // Between two people the room has no name of its own. It is called what the other one is.
     if let Some(peer) = rooms::peer(conn, room_id, &who.user_id)? {
         if let Some(profile) = Profile::load(conn, &peer.user_id)? {
@@ -173,6 +187,7 @@ async fn create_room(
             max_hops: req.max_hops,
             stopped: false,
             created_at: now_ms(),
+            notices: Some(Vec::new()),
         };
         conn.execute(
             "INSERT INTO rooms (id, name, kind, group_slug, max_hops, stopped, created_by, created_at)
@@ -273,27 +288,123 @@ async fn list_rooms(
     Ok(Json(json!({ "rooms": rooms })))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoomPatch {
+    max_hops: i64,
+}
+
+/// How often agents answer each other before a person has to say something. Whoever is in the room
+/// decides that, as they may stop it, and everybody in it sees who did.
+async fn change_room(
+    State(state): State<AppState>,
+    session: Session,
+    Path(room_id): Path<String>,
+    Json(RoomPatch { max_hops }): Json<RoomPatch>,
+) -> Result<Json<RoomSummary>, ApiError> {
+    check_max_hops(max_hops)?;
+    let room = session.write(&state.db, |conn, principal| {
+        let access = room_access(conn, &principal, &room_id)?;
+        // For how long agents go on by themselves is for a person to say.
+        let who = match access.kind {
+            Kind::Dm => Session::require_person(principal)?,
+            Kind::Group => Session::require_app(principal)?,
+        };
+        if who.by.is_some() {
+            acts::allow(conn, &who, &DECIDE)?;
+        }
+        if access.max_hops != max_hops {
+            set_max_hops(conn, &who, &room_id, max_hops)?;
+            match access.kind {
+                Kind::Dm => record_dm_updated(conn, &state.org_id, &room_id, "max_hops", None)?,
+                Kind::Group => {
+                    let (org, at) = (&state.org_id, now_ms());
+                    record_room_notice(conn, org, &room_id, "max_hops", None, at, None)?;
+                }
+            }
+        }
+        load_summary(conn, &who, &room_id)
+    })?;
+    state.org_events.send_replace(());
+    Ok(Json(room))
+}
+
+fn set_max_hops(
+    conn: &Connection,
+    who: &Principal,
+    room_id: &str,
+    max_hops: i64,
+) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE rooms SET max_hops = ?2 WHERE id = ?1",
+        params![room_id, max_hops],
+    )?;
+    let by_agent = who.by.as_ref().map(|by| &by.name);
+    let said = json!({"by_agent": by_agent, "max_hops": max_hops});
+    let line = ("max_hops", now_ms());
+    dms::add_line(conn, room_id, &who.user_id, line, &said)?;
+    record_audit(
+        conn,
+        Some(&who.user_id),
+        "room.max_hops",
+        &format!("room:{room_id}"),
+        "allowed",
+        &who.noting(json!({"room_id": room_id, "max_hops": max_hops})),
+    )?;
+    Ok(())
+}
+
 async fn stop_room(
     State(state): State<AppState>,
     session: Session,
     Path(room_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let now = now_ms();
-    let (last_seq, stopped_by) = session.write(&state.db, |conn, principal| {
-        room_access(conn, &principal, &room_id)?.require_write()?;
-        set_stopped(conn, &state, &principal, &room_id, true, now)?;
-        Ok((last_seq(conn, &room_id)?, principal.user_id))
-    })?;
+    stop_or_resume(&state, &session, &room_id, true)
+}
 
+async fn resume_room(
+    State(state): State<AppState>,
+    session: Session,
+    Path(room_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    stop_or_resume(&state, &session, &room_id, false)
+}
+
+/// Stops the agents in a room or lets them go on, and says so to those who listen there.
+fn stop_or_resume(
+    state: &AppState,
+    session: &Session,
+    room_id: &str,
+    stopped: bool,
+) -> Result<Json<Value>, ApiError> {
+    let now = now_ms();
+    let (seq, by) = session.write(&state.db, |conn, principal| {
+        let access = room_access(conn, &principal, room_id)?;
+        let principal = match access.kind {
+            _ if stopped => {
+                access.require_write()?;
+                principal
+            }
+            // An agent that was stopped does not let itself go on.
+            Kind::Dm => Session::require_person(principal)?,
+            Kind::Group => principal,
+        };
+        set_stopped(conn, state, &principal, room_id, stopped, now)?;
+        Ok((last_seq(conn, room_id)?, principal.user_id))
+    })?;
+    let event_type = match stopped {
+        true => "room-stopped",
+        false => "room-resumed",
+    };
     state.room_events.publish(
-        &room_id,
+        room_id,
         RoomSseEvent {
-            event_type: "room-stopped".to_string(),
-            id: last_seq.to_string(),
+            event_type: event_type.to_string(),
+            id: seq.to_string(),
             data: json!({
                 "room_id": room_id,
-                "stopped": true,
-                "stopped_by": stopped_by,
+                "stopped": stopped,
+                "stopped_by": by,
                 "ts_ms": now,
             }),
         },
@@ -303,30 +414,7 @@ async fn stop_room(
     Ok(Json(json!({
         "ok": true,
         "room_id": room_id,
-        "stopped": true,
-    })))
-}
-
-async fn resume_room(
-    State(state): State<AppState>,
-    session: Session,
-    Path(room_id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    session.write(&state.db, |conn, principal| {
-        let access = room_access(conn, &principal, &room_id)?;
-        // An agent that was stopped does not let itself go on.
-        let principal = match access.kind {
-            Kind::Dm => Session::require_person(principal)?,
-            Kind::Group => principal,
-        };
-        set_stopped(conn, &state, &principal, &room_id, false, now_ms())
-    })?;
-    state.org_events.send_replace(());
-
-    Ok(Json(json!({
-        "ok": true,
-        "room_id": room_id,
-        "stopped": false,
+        "stopped": stopped,
     })))
 }
 

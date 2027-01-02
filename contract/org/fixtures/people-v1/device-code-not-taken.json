@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/codes/dvc_alice/answer",
+    "body": {
+      "let_in": true
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "code_not_taken",
+      "message": "no device has asked with this code yet"
+    }
+  }
+}

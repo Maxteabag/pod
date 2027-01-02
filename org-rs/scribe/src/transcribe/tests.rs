@@ -15,6 +15,12 @@ const LINES: &str = concat!(
     "/../../contract/org/fixtures/calls-v1/speech"
 );
 
+/// A made-up voice, as this transcriber recorded it from a phone that stood still.
+const STOOD_STILL: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/src/transcribe/stood-still.flac"
+);
+
 fn line(name: &str) -> Vec<i16> {
     read_flac(&Path::new(LINES).join(format!("{name}.flac"))).unwrap()
 }
@@ -295,6 +301,39 @@ async fn whoever_was_cut_off_is_named_with_the_time() {
     ]);
     assert_eq!(handed_in["away"], away);
     assert_eq!(who_and_when(&handed_in["segments"]).len(), 1);
+}
+
+/// A phone stood still in the middle of a sentence. The engine is asked for what was said before
+/// that and for what was said after it, and never for the scraps in between.
+#[tokio::test]
+async fn a_sentence_is_cut_where_nothing_was_heard() {
+    let audio = Audio::new();
+    let time = (5_000, 40_000);
+    audio.holds("usr_bob", time, &[(11_000, "bob-02")]);
+    let hers = audio.call().join("usr_alice.10000.run_one.flac");
+    std::fs::copy(STOOD_STILL, hers).unwrap();
+    let away = Span {
+        start_ms: 12_645,
+        end_ms: 13_496,
+    };
+    note_away(&audio.call(), "usr_alice", "run_one", away).unwrap();
+    let both = Both::default();
+    both.transcribes(&audio, &[time]).await.unwrap();
+    let (_, handed_in) = &both.told()[0];
+    let missed = json!([{"speaker":"usr_alice","start_ms":12_645,"end_ms":13_496}]);
+    assert_eq!(handed_in["away"], missed);
+    let said = handed_in["segments"].as_array().unwrap().iter();
+    let (hers, his): (Vec<_>, Vec<_>) = said.partition(|said| said["speaker"] == "usr_alice");
+    let times: Vec<_> = hers
+        .iter()
+        .map(|said| [&said["start_ms"], &said["end_ms"]].map(|ms| ms.as_i64().unwrap()))
+        .collect();
+    // All that was heard of her is in one of the two.
+    let [[10_000, 12_645], [13_496, 15_600..=15_900]] = times[..] else {
+        panic!("{times:?}");
+    };
+    // Nothing was missing of him.
+    assert_eq!(his.len(), 1);
 }
 
 #[tokio::test]

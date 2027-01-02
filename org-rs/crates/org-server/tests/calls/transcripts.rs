@@ -125,7 +125,7 @@ async fn a_transcript_says_who_said_what_and_when() {
         "**alice** 00:03  Shall we ship on Friday?  ",
         "**bob** 00:07  Yes, if the marigold test is green.  ",
         "_Transcription paused 04:10–04:32_  ",
-        "_bob was cut off 05:01–05:09_  ",
+        "_bob was not heard 05:01–05:09_  ",
         "",
     ];
     assert_eq!(artifact["content"], lines.join("\n"));

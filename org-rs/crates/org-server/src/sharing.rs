@@ -8,11 +8,12 @@ mod subscriptions;
 use axum::extract::{FromRequest, Request};
 use axum::http::header;
 use axum::{Json, Router};
-use org_core::{ApiError, AppState, Principal};
+use org_core::{settings, ApiError, AppState, OrgPolicy, Principal};
+use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 
 pub use draft::{Draft, MAX_CONTENT};
-pub use gate::{check_text, redact_text};
+pub use gate::{is_clean, not_clean, redact_text};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -53,6 +54,33 @@ fn member(p: Principal) -> Result<Principal, ApiError> {
         ));
     }
     Ok(p)
+}
+
+/// The scanner found something in these texts. It stays there if their author wants that.
+fn author_keeps(conn: &Connection, author: &Principal, texts: &[&str]) -> Result<(), ApiError> {
+    if !settings::shares_as_it_is(conn, &author.user_id)? {
+        return Err(not_clean());
+    }
+    left_to_author(conn, texts)
+}
+
+/// Whoever decides about a text has to see all of it, and contact details are the organization's
+/// to leave to its members. Neither is for its author to decide.
+fn left_to_author(conn: &Connection, texts: &[&str]) -> Result<(), ApiError> {
+    let refused = |why: &str| Err(ApiError::bad_request("redaction_required", why));
+    let policy = OrgPolicy::stored(conn)?;
+    let strict = policy.contact_details() != OrgPolicy::OWNER_DECIDES;
+    for text in texts {
+        if org_agents::has_hidden_characters(text) {
+            return refused("remove the characters that nobody can see");
+        }
+        if strict && org_agents::has_contact_details(text) {
+            return refused(
+                "this organization takes email addresses and phone numbers out of what is shared",
+            );
+        }
+    }
+    Ok(())
 }
 
 pub fn valid_slug(name: &str) -> bool {

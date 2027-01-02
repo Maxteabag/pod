@@ -6,7 +6,7 @@ fn stored(id: &str) -> String {
 }
 
 impl Org {
-    async fn fetch(&self, id: &str, who: &Person) -> Reply {
+    pub(super) async fn fetch(&self, id: &str, who: &Person) -> Reply {
         let head = request("GET", &stored(id), who);
         self.ask(head.body(Body::empty()).unwrap()).await
     }
@@ -316,6 +316,60 @@ async fn a_file_follows_the_artifacts_that_show_it() {
         org.fetch(unknown, &alice)
             .await
             .refused(404, "media_not_found");
+    }
+}
+
+/// Somebody sends a file, deletes the artifact that showed it before, and then publishes the new
+/// one. What they deleted takes along what was sent for it, and nothing that was sent since.
+#[tokio::test]
+async fn a_file_that_is_sent_again_outlives_the_artifact_that_showed_it() {
+    let org = Org::memory();
+    let alice = org.member("alice");
+    let file = org.uploaded(&alice, "a picture").await;
+    let with_file = || json!({"title":"Plan","media_id":file,"scope":"org"});
+    let old = org.call("POST", ARTIFACTS, &alice, with_file(), 201).await;
+    assert_eq!(org.uploaded(&alice, "a picture").await, file);
+    let delete = async |artifact: &Value| {
+        org.call("DELETE", &path_of(artifact), &alice, Value::Null, 200)
+            .await
+    };
+    delete(&old).await;
+    assert_eq!(org.fetch(&file, &alice).await.status, 200);
+
+    let new = org.call("POST", ARTIFACTS, &alice, with_file(), 201).await;
+    delete(&new).await;
+    assert_eq!(org.fetch(&file, &alice).await.status, 404);
+}
+
+/// Whoever got no answer sends the file and the artifact once more. The artifact shows the file
+/// already, so nothing would come later that shows what was sent again.
+#[tokio::test]
+async fn a_file_that_is_sent_again_for_nothing_new_goes_with_its_artifact() {
+    let disk = Disk::new();
+    let org = disk.open();
+    let alice = org.member("alice");
+    let goes_with = async |artifact: &Value| {
+        let path = path_of(artifact);
+        org.call("DELETE", &path, &alice, Value::Null, 200).await;
+        assert_eq!((disk.files().len(), org.count("media_uploads")), (0, 0));
+    };
+
+    let file = org.uploaded(&alice, "a picture").await;
+    let plan = json!({"title":"Plan","scope":"org","media_id":file,"client_artifact_id":"plan-1"});
+    let made = org.call("POST", ARTIFACTS, &alice, plan.clone(), 201).await;
+    org.uploaded(&alice, "a picture").await;
+    org.call("POST", ARTIFACTS, &alice, plan, 200).await;
+    goes_with(&made).await;
+
+    for (on_conflict, status) in [(json!("merge"), 200), (Value::Null, 409)] {
+        let made = org.publish(&alice, json!({})).await;
+        let file = org.uploaded(&alice, "a picture").await;
+        let change = json!({"media_id":file,"expected_revision":1,"on_conflict":on_conflict});
+        let path = path_of(&made);
+        org.call("PUT", &path, &alice, change.clone(), 200).await;
+        org.uploaded(&alice, "a picture").await;
+        org.call("PUT", &path, &alice, change, status).await;
+        goes_with(&made).await;
     }
 }
 

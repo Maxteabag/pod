@@ -1,6 +1,7 @@
 //! The agents in a direct message. A person lets one in, in an app of their own or by an agent to
 //! whom they leave that. The server cannot tell what a Host's owner clicked from what one of its
 //! agents did, so a Host that says nothing of an agent can only ask.
+use crate::dms;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -21,6 +22,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/v1/rooms/{id}/agents/request", post(request_route))
         .route("/v1/rooms/{id}/agents/{seat}/answer", post(answer))
         .route("/v1/rooms/{id}/agents/{seat}/working", post(working))
+        .route("/v1/rooms/{id}/agents/{seat}/move", post(move_to))
         .route("/v1/rooms/{id}/agents/{seat}", get(look).delete(remove))
 }
 
@@ -40,6 +42,8 @@ pub(crate) struct Seat {
     state: String,
     created_at: i64,
     joined_at: Option<i64>,
+    /// Since when the agent is on its way to this Host. `None`: it is there.
+    moving_since: Option<i64>,
     removed_at: Option<i64>,
     removed_by: Option<String>,
 }
@@ -48,7 +52,8 @@ pub(crate) struct Seat {
 const COLUMNS: &str = "s.id, s.room_id, s.owner_user_id,
     (SELECT display_name FROM users WHERE id = s.owner_user_id), s.host_id,
     EXISTS (SELECT 1 FROM managed_hosts WHERE id = s.host_id), s.agent_name, s.history,
-    s.from_seq, s.from_ms, s.state, s.created_at, s.joined_at, s.removed_at, s.removed_by";
+    s.from_seq, s.from_ms, s.state, s.created_at, s.joined_at, s.moving_since, s.removed_at,
+    s.removed_by";
 
 impl Seat {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -66,13 +71,24 @@ impl Seat {
             state: row.get(10)?,
             created_at: row.get(11)?,
             joined_at: row.get(12)?,
-            removed_at: row.get(13)?,
-            removed_by: row.get(14)?,
+            moving_since: row.get(13)?,
+            removed_at: row.get(14)?,
+            removed_by: row.get(15)?,
         })
     }
 
     fn load(conn: &Connection, room_id: &str, id: &str) -> Result<Option<Self>, ApiError> {
         let sql = format!("SELECT {COLUMNS} FROM room_agents s WHERE s.id = ?1 AND s.room_id = ?2");
+        let mut stmt = conn.prepare_cached(&sql)?;
+        Ok(stmt.query_row([id, room_id], Self::from_row).optional()?)
+    }
+
+    /// The seat that the agent asked for when it went on elsewhere and this one ended.
+    fn asked_instead(conn: &Connection, room_id: &str, id: &str) -> Result<Option<Self>, ApiError> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM room_agents s
+             WHERE s.id = (SELECT moved_to FROM room_agents WHERE id = ?1) AND s.room_id = ?2"
+        );
         let mut stmt = conn.prepare_cached(&sql)?;
         Ok(stmt.query_row([id, room_id], Self::from_row).optional()?)
     }
@@ -102,6 +118,31 @@ impl Seat {
         self.state == "active"
     }
 
+    fn is_over(&self) -> bool {
+        !self.is_active() && !self.is_requested()
+    }
+
+    /// Whether whoever asks is the Host of this agent.
+    fn is_of(&self, who: &Principal) -> bool {
+        who.host_id.as_ref() == Some(&self.host_id)
+            && !who.is_runner
+            && self.owner_user_id == who.user_id
+    }
+
+    /// What its Host learns of a seat that is over: that it is, and not who ended it or when.
+    fn for_its_host(self) -> Self {
+        Self {
+            removed_at: None,
+            removed_by: None,
+            ..self
+        }
+    }
+
+    /// Who hears of a change. Of a request nobody knows but its owner.
+    fn audience(&self) -> Option<&str> {
+        self.is_requested().then_some(&*self.owner_user_id)
+    }
+
     pub(crate) fn described(&self) -> Value {
         json!({
             "seat_id": self.id,
@@ -117,6 +158,7 @@ impl Seat {
             "state": self.state,
             "created_at": self.created_at,
             "joined_at": self.joined_at,
+            "moving_since": self.moving_since,
             "removed_at": self.removed_at,
             "removed_by": self.removed_by,
         })
@@ -338,6 +380,14 @@ fn insert(
     Ok(id)
 }
 
+fn end(conn: &Connection, seat_id: &str, by: &str) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE room_agents SET state = 'removed', removed_at = ?2, removed_by = ?3 WHERE id = ?1",
+        params![seat_id, now_ms(), by],
+    )?;
+    Ok(())
+}
+
 /// Whoever decides about the agents in this room: one of the two in an app of theirs, or an agent of
 /// one to whom they leave it.
 fn decides(
@@ -507,13 +557,8 @@ async fn look(
 ) -> Result<Json<Value>, ApiError> {
     let seat = session.read(&state.db, |conn, who| {
         rooms::kind_of(conn, &room_id)?.ok_or_else(rooms::not_found)?;
-        let its_own = |seat: &Seat| {
-            who.host_id.as_ref() == Some(&seat.host_id)
-                && !who.is_runner
-                && seat.owner_user_id == who.user_id
-        };
-        let seat = Seat::load(conn, &room_id, &seat_id)?.filter(its_own);
-        seat.ok_or_else(not_found)
+        let seat = Seat::load(conn, &room_id, &seat_id)?;
+        seat.filter(|seat| seat.is_of(&who)).ok_or_else(not_found)
     })?;
     Ok(Json(json!({
         "seat_id": seat.id,
@@ -626,6 +671,134 @@ async fn working(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize)]
+struct Move {
+    /// The Host from which the agent goes on.
+    host_id: String,
+}
+
+/// An agent goes on from another Host of its owner, and its place goes along. The one that has the
+/// place says so, or else the owner, for it may be gone for good. The other one says so once the
+/// agent is there.
+async fn move_to(
+    State(state): State<AppState>,
+    session: Session,
+    Path((room_id, seat_id)): Path<(String, String)>,
+    Json(Move { host_id }): Json<Move>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let (asks, seat) = session.write(&state.db, |conn, who| {
+        rooms::kind_of(conn, &room_id)?.ok_or_else(rooms::not_found)?;
+        // The answer that named the other seat may have been lost, and then its Host only knows the
+        // one that ended.
+        let instead = Seat::asked_instead(conn, &room_id, &seat_id)?;
+        let found = match instead.filter(|seat| seat.is_of(&who)) {
+            Some(seat) if seat.is_over() => return Ok((false, seat.for_its_host())),
+            Some(seat) => Some(seat),
+            None => Seat::load(conn, &room_id, &seat_id)?,
+        };
+        let is_hosts_own = found.as_ref().is_some_and(|seat| seat.is_of(&who));
+        let who = match is_hosts_own {
+            true => who,
+            // Another Host does not learn whether there is such an agent.
+            false if who.host_id.is_some() && who.by.is_none() => return Err(not_found()),
+            false => decides(conn, who, &room_id)?.0,
+        };
+        let goes_on = |seat: &Seat| seat.owner_user_id == who.user_id && !seat.is_over();
+        let seat = found.filter(goes_on).ok_or_else(not_found)?;
+        let (asks, id) = if seat.host_id != host_id {
+            hand_over(conn, &who, &seat, &host_id)?
+        } else if is_hosts_own && seat.moving_since.is_some() {
+            conn.execute(
+                "UPDATE room_agents SET moving_since = NULL WHERE id = ?1",
+                [&seat.id],
+            )?;
+            (false, seat.id.clone())
+        } else {
+            return Ok((false, seat));
+        };
+        record_dm_updated(conn, &state.org_id, &room_id, "agents", seat.audience())?;
+        let seat = Seat::load(conn, &room_id, &id)?.ok_or_else(not_found)?;
+        Ok((asks, seat))
+    })?;
+    state.org_events.send_replace(());
+    let status = match asks {
+        true => StatusCode::ACCEPTED,
+        false => StatusCode::OK,
+    };
+    Ok((status, Json(seat.described())))
+}
+
+/// Gives the place of an agent to this Host of its owner.
+///
+/// The administrators of the organization can read what an agent reads on a Host that they run. That
+/// is for the owner to open, and a Host cannot tell whether they want it. So where only the Host
+/// says so, the place ends, and the agent asks for one from there: `true`, and the ID of that one.
+fn hand_over(
+    conn: &Connection,
+    who: &Principal,
+    seat: &Seat,
+    host_id: &str,
+) -> Result<(bool, String), ApiError> {
+    let (room_id, owner) = (&seat.room_id, &seat.owner_user_id);
+    if !hosts::is_own(conn, owner, host_id)? {
+        return Err(hosts::not_found());
+    }
+    if Seat::current(conn, room_id, host_id, &seat.agent_name)?.is_some() {
+        return Err(ApiError::conflict(
+            "seat_exists",
+            "an agent of this name sits there from that Host, or asks to",
+        ));
+    }
+    let now = now_ms();
+    let is_managed = hosts::is_managed(conn, host_id)?;
+    let changes_readers = seat.is_active() && is_managed != seat.host_managed;
+    let asks = changes_readers
+        && is_managed
+        && who.host_id.is_some()
+        && !acts::is_for_owner(conn, who, &SEAT)?;
+    let id = if asks {
+        rooms::require_open(conn, room_id, owner)?;
+        end(conn, &seat.id, owner)?;
+        let start = Start::now(conn, room_id, History::parse(&seat.history)?)?;
+        let agent = &seat.agent_name;
+        let id = insert(conn, room_id, owner, host_id, agent, "requested", &start)?;
+        conn.execute(
+            "UPDATE room_agents SET moved_to = ?2 WHERE id = ?1",
+            [&seat.id, &id],
+        )?;
+        id
+    } else {
+        if changes_readers {
+            let said = json!({
+                "seat_id": seat.id,
+                "agent_name": seat.agent_name,
+                "host_managed": is_managed,
+            });
+            dms::add_line(conn, room_id, owner, ("agent_moved", now), &said)?;
+        }
+        seat.id.clone()
+    };
+    conn.execute(
+        "UPDATE room_agents SET host_id = ?2, moving_since = ?3 WHERE id = ?1",
+        params![id, host_id, now],
+    )?;
+    let said = json!({
+        "seat_id": id,
+        "from_host_id": seat.host_id,
+        "to_host_id": host_id,
+        "asks": asks,
+    });
+    record_audit(
+        conn,
+        Some(&who.user_id),
+        "room.agent_move",
+        &format!("room:{room_id}"),
+        "success",
+        &who.noting(said),
+    )?;
+    Ok((asks, id))
+}
+
 /// Either of the two sends an agent away, and so does the Host that it is of.
 async fn remove(
     State(state): State<AppState>,
@@ -634,14 +807,9 @@ async fn remove(
 ) -> Result<Json<Value>, ApiError> {
     let seat = session.write(&state.db, |conn, who| {
         let found = Seat::load(conn, &room_id, &seat_id)?;
-        let of =
-            |host: &String, seat: &Seat| seat.host_id == *host && seat.owner_user_id == who.user_id;
         // A Host takes back what its agent asked for, although nothing has let it in yet. What is
         // not its own is for its owner to decide.
-        let is_hosts_own = match (&who.host_id, &found) {
-            (Some(host), Some(seat)) => of(host, seat),
-            _ => false,
-        };
+        let is_hosts_own = found.as_ref().is_some_and(|seat| seat.is_of(&who));
         let who = match is_hosts_own {
             true => who,
             false => acts::owner(conn, &who, &SEAT)?.unwrap_or(who),
@@ -649,21 +817,16 @@ async fn remove(
         if !is_hosts_own && room_access(conn, &who, &room_id)?.kind != Kind::Dm {
             return Err(dm_required());
         }
-        let own = |seat: &Seat| match &who.host_id {
-            Some(host) => seat.host_id == *host && seat.owner_user_id == who.user_id,
+        let own = |seat: &Seat| match who.host_id {
+            Some(_) => seat.is_of(&who),
             None => seat.owner_user_id == who.user_id,
         };
         // Of a request nobody knows but its owner.
         let seen = |seat: &Seat| own(seat) || (who.host_id.is_none() && !seat.is_requested());
         let seat = found.filter(seen).ok_or_else(not_found)?;
-        if !seat.is_active() && !seat.is_requested() {
-            // A Host learns that it is over, and not who ended it or when.
+        if seat.is_over() {
             return Ok(match who.host_id {
-                Some(_) => Seat {
-                    removed_at: None,
-                    removed_by: None,
-                    ..seat
-                },
+                Some(_) => seat.for_its_host(),
                 None => seat,
             });
         }
@@ -671,15 +834,10 @@ async fn remove(
             Some(_) => who,
             None => Session::require_person(who)?,
         };
-        conn.execute(
-            "UPDATE room_agents SET state = 'removed', removed_at = ?2, removed_by = ?3
-             WHERE id = ?1",
-            params![seat.id, now_ms(), who.user_id],
-        )?;
-        let audience = seat.is_requested().then_some(who.user_id.as_str());
+        end(conn, &seat.id, &who.user_id)?;
+        record_dm_updated(conn, &state.org_id, &room_id, "agents", seat.audience())?;
         let seat = Seat::load(conn, &room_id, &seat.id)?.ok_or_else(not_found)?;
         seat.log(conn, &who, "room.agent_remove")?;
-        record_dm_updated(conn, &state.org_id, &room_id, "agents", audience)?;
         Ok(seat)
     })?;
     state.org_events.send_replace(());

@@ -37,6 +37,18 @@ pub fn largest_file(said: Option<String>) -> Result<u64, ApiError> {
         .ok_or_else(|| ApiError::internal("POD_ORG_MAX_FILE_MIB is a number of MiB, such as 1024"))
 }
 
+/// Whether files go that nothing shows, as `POD_ORG_UNSHOWN_FILES` says it. They stay where it says
+/// nothing.
+pub fn deletes_unshown(said: Option<String>) -> Result<bool, ApiError> {
+    match said.unwrap_or_default().trim() {
+        "" | "keep" => Ok(false),
+        "delete" => Ok(true),
+        _ => Err(ApiError::internal(
+            "POD_ORG_UNSHOWN_FILES is keep or delete",
+        )),
+    }
+}
+
 /// What has arrived of a file, as far as this server has seen it: the hash and the length.
 type Seen = (Context, u64);
 
@@ -120,8 +132,8 @@ impl MediaStore {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Fails where the disk has no room for the rest of a file that comes in pieces. It has that
-    /// room from now on, for as long as something comes of it within every hour. Nothing else makes
+    /// Fails where the disk has no room for the rest of a file that comes in pieces. A new one has
+    /// that room from now on for some minutes, and with each piece for an hour. Nothing else makes
     /// the file that they go into: whoever asks this has the writer reserved, and has seen that it
     /// is still wanted.
     pub fn expect(&self, id: &str, bytes: u64) -> io::Result<()> {
@@ -371,6 +383,18 @@ mod tests {
         assert_eq!(largest_file(None).unwrap(), 1024 * MIB);
         for wrong in ["1 GiB", "0", "-1", "1.5", "99999999999999"] {
             assert!(most(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn files_go_only_where_the_operator_says_so() {
+        let goes = |said: &str| deletes_unshown(Some(said.to_string()));
+        for (said, expected) in [("", false), ("keep", false), (" delete ", true)] {
+            assert_eq!(goes(said).unwrap(), expected, "{said}");
+        }
+        assert!(!deletes_unshown(None).unwrap());
+        for wrong in ["true", "Delete", "7"] {
+            assert!(goes(wrong).is_err(), "{wrong}");
         }
     }
 }

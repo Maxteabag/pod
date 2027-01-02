@@ -1,7 +1,7 @@
 //! During a call: joins it, hears the microphones of the two people and nothing else, and writes
 //! down what they say for as long as the organization server keeps saying that it may.
 use crate::goodbye::leave;
-use crate::presence::Presence;
+use crate::presence::{Played, Presence};
 use crate::recording::{self, dir_of, is_plain, Recorder, NOBODY};
 use crate::server::{Failure, Job, Server, Span, Speaker};
 use crate::{two_connections, RATE};
@@ -19,8 +19,8 @@ use tokio::time::{interval, sleep, MissedTickBehavior};
 
 /// Sound that waits to be written down, in pieces of ten milliseconds.
 const WAITING: usize = 500;
-/// How often it looks whether anything comes from somebody.
-const LOOK: Duration = Duration::from_millis(500);
+/// How often it looks whether somebody is heard.
+const LOOK: Duration = Duration::from_millis(100);
 /// How long it waits for the first sound of somebody. If they were cut off just then, the other one
 /// is to be recorded all the same.
 const FIRST_SOUND: Duration = Duration::from_secs(3);
@@ -102,10 +102,10 @@ struct Sound {
     until: Instant,
 }
 
-/// How much came from one of the speakers so far, in packets. `None`: they are muted.
+/// How much was played of one of the speakers so far. `None`: they are muted.
 struct Count {
     who: usize,
-    packets: Option<u64>,
+    played: Option<Played>,
     at: Instant,
 }
 
@@ -124,9 +124,9 @@ impl Drop for Ear {
     }
 }
 
-/// Passes on how much came from a microphone. The library makes silence of what does not arrive,
-/// so the sound does not say it. Whether somebody is muted it keeps with the publication: the track
-/// says for ever what was so when it came.
+/// Passes on how much was played of a microphone. The library fills the time in which nothing
+/// arrives, and the sound does not say it. Whether somebody is muted it keeps with the publication:
+/// the track says for ever what was so when it came.
 fn count(
     publication: &RemoteTrackPublication,
     track: &RemoteAudioTrack,
@@ -142,13 +142,16 @@ fn count(
             let Ok(stats) = track.get_stats().await else {
                 continue;
             };
-            let packets = stats.iter().find_map(|one| match one {
-                RtcStats::InboundRtp(one) => Some(one.received.packets_received),
+            let played = stats.iter().find_map(|one| match one {
+                RtcStats::InboundRtp(one) => Some(Played {
+                    all: one.inbound.total_samples_received,
+                    made_up: one.inbound.concealed_samples,
+                }),
                 _ => None,
             });
             let count = Count {
                 who,
-                packets: packets.filter(|_| !publication.is_muted()),
+                played: played.filter(|_| !publication.is_muted()),
                 at: Instant::now(),
             };
             if to.send(count).await.is_err() {
@@ -184,7 +187,7 @@ struct Notes<'a> {
     server: &'a Server,
     job: &'a Job,
     dir: PathBuf,
-    /// Of each speaker, what they say and whether anything comes from them.
+    /// Of each speaker, what they say and whether they are heard.
     people: Vec<(Recorder, Presence)>,
     began: bool,
     /// Since when there is no microphone to record.
@@ -274,12 +277,12 @@ impl<'a> Notes<'a> {
     }
 
     /// `None`: nothing is to come from this person now.
-    fn count(&mut self, who: usize, packets: Option<u64>, at: Instant) -> Result<(), String> {
+    fn count(&mut self, who: usize, played: Option<Played>, at: Instant) -> Result<(), String> {
         let Some(at_ms) = self.server.time_at(at) else {
             return Ok(());
         };
         let (_, presence) = &mut self.people[who];
-        match presence.look(packets, at_ms) {
+        match presence.look(played, at_ms) {
             Some(time) if self.began => self.note_away(&self.job.speakers[who].user_id, time),
             _ => Ok(()),
         }
@@ -492,7 +495,7 @@ async fn record(
                 let now = *orders.borrow();
                 notes.hear(&sound, held, now)?;
             }
-            Some(Count { who, packets, at }) = counts.recv() => notes.count(who, packets, at)?,
+            Some(Count { who, played, at }) = counts.recv() => notes.count(who, played, at)?,
             _ = closing.wait_for(|closing| *closing) => break false,
         }
     };

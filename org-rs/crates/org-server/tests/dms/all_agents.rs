@@ -481,6 +481,16 @@ async fn a_member_signs_out_one_of_their_hosts() {
     gone.refused(401, "token_revoked_or_expired");
     org.get(ME, &other).await;
     out(alice).await.refused(404, "host_not_found");
+
+    // A computer that joined by itself is a device too, and could approve itself again with that.
+    let computer = org.again(carol, "alice", "alice computer", "host").await;
+    let host = org.host(&computer).await;
+    let path = format!("{HOSTS}/{}", host.device);
+    org.ask("DELETE", &path, alice).send("").await.is(204);
+    for who in [&host, &computer] {
+        let gone = org.read(ME, who).await;
+        gone.refused(401, "token_revoked_or_expired");
+    }
 }
 
 /// Its administrators can read what it reads. That is for its member to allow, and for both people

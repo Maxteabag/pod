@@ -1,8 +1,8 @@
-use super::Command::{self, Local, Request};
+use super::Command::{self, Local, Request, Unclean};
 use org_core::{desk_cards, ApiError};
-use org_server::sharing::{check_text, redact_text, valid_slug, Draft, MAX_CONTENT};
+use org_server::sharing::{is_clean, redact_text, valid_slug, Draft, MAX_CONTENT};
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{self, Read};
 
@@ -109,6 +109,13 @@ pub(super) fn parse(args: &[&str]) -> Result<Command, ApiError> {
     }
 }
 
+fn post(path: String, body: Value, clean: bool) -> Command {
+    match clean {
+        true => Request(Method::POST, path, Some(body)),
+        false => Unclean(path, body),
+    }
+}
+
 fn propose(mut flags: &[&str]) -> Result<Command, ApiError> {
     let (mut scope, mut name, mut file, mut description, mut version) =
         (None, None, None, None, None);
@@ -151,11 +158,8 @@ fn propose(mut flags: &[&str]) -> Result<Command, ApiError> {
         content: read(file.ok_or_else(usage)?)?,
     }
     .prepare()?;
-    Ok(Request(
-        Method::POST,
-        QUEUE.into(),
-        Some(serde_json::to_value(draft)?),
-    ))
+    let clean = draft.is_clean()?;
+    Ok(post(QUEUE.into(), serde_json::to_value(draft)?, clean))
 }
 
 fn register(desk: &str, mut flags: &[&str]) -> Result<Command, ApiError> {
@@ -210,11 +214,11 @@ fn ask(desk: &str, mut flags: &[&str]) -> Result<Command, ApiError> {
         text => text.to_string(),
     };
     let question = text.trim();
-    check_text(question)?;
-    Ok(Request(
-        Method::POST,
+    let body = json!({"question":question,"escalate":escalate});
+    Ok(post(
         format!("{DESKS}/{desk}/ask"),
-        Some(json!({"question":question,"escalate":escalate})),
+        body,
+        is_clean(question)?,
     ))
 }
 

@@ -102,9 +102,12 @@ async fn who_has_not_seen_it_or_was_here_before_joins_and_has_agreed_to_nothing(
         joins(&org, &carol, &format!("person-{n}"), json!({}), said).await;
         assert_eq!(answers(&org), 0, "{said}");
     }
-    // A guest calls nobody.
+    // A guest calls nobody, and there is nothing to ask them.
     let guest = json!({"role":"external_guest"});
-    joins(&org, &carol, "guest", guest, &shown()).await;
+    let guest = joins(&org, &carol, "guest", guest, &shown()).await;
+    let asked = org.get(STANDING, &guest).await;
+    let said = json!([asked["answer"], asked["available"], asked["reason"]]);
+    assert_eq!(said, json!([null, false, "not_for_guests"]));
     // The code went to an administrator, who may not answer for her.
     let alice = org.join(&carol, "alice", json!({})).await;
     joins(&org, &carol, "alice", json!({}), &shown()).await;

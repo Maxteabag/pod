@@ -19,6 +19,8 @@ async fn both_see_that_an_agent_is_at_work() {
     let host = org.host(alice).await;
     let seat = two.seat(alice, &host, "agent-alice", "new").await;
     let waiting = org.again(carol, "alice", "alice tablet", "app").await;
+    // Before anybody writes, bob does not know of the conversation.
+    two.say(alice, "hello").await;
     let (mut hers, mut his) = (
         org.listen(EVENTS, alice, "").await.opened().await,
         org.listen(EVENTS, bob, "").await.opened().await,

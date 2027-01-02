@@ -47,7 +47,7 @@ async fn the_members_are_listed_by_name_in_pages() {
     let found = org.get(&format!("{MEMBERS}?q=BO"), &carol).await;
     assert_eq!(names(&found).len(), 2);
     // A search is for a name as it is written, and not for an address.
-    for q in ["%25", "_", "example", "guest", "gone"] {
+    for q in ["%25", "_", "example", "guest", "gone", "bob%20erin"] {
         let found = org.get(&format!("{MEMBERS}?q={q}"), &carol).await;
         assert_eq!(names(&found), Vec::<String>::new(), "{q}");
     }

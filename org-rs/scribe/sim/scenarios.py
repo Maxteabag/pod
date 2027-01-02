@@ -630,7 +630,9 @@ def missed_over_a_restart(case: Case) -> None:
     """Nobody answers, and the organization server is restarted while it rings."""
     def restart() -> None:
         time.sleep(5)
-        docker("restart", "--time", "5", case.box.service("pod-org-host"))
+        # As an operator does it, with the time that its container gives it. It takes 5 s of that. Were Docker
+        # to end it just when it ends by itself, it might take the new one for the old one, and its network away.
+        docker("restart", case.box.service("pod-org-host"))
         case.box.until_there(30)
     nobody_answers(case, restart)
 
@@ -805,6 +807,43 @@ def phone_stands_still(case: Case) -> None:
     case.numbers["for how long it stood still, in ms"] = stood
     hang_up(case, box.alice, call_id, box.bob)
     is_right(case, text_of(case, call_id), said)
+
+
+@scenario(25)
+def phone_stands_still_for_long(case: Case) -> None:
+    """alice's phone stands still for a second and a half while she says something. The text has what
+    she said before that and after it, and in between it says that she was not heard. No words are
+    made up for it, and what bob says is not touched."""
+    box = case.box
+    call_id = talk(case, box.alice, box.bob)
+    agree(case, call_id, box.alice, box.bob)
+    done = box.alice.tell("speak", line="alice-05")
+    until(done["at"] + 1_500)
+    began = now()
+    stood = box.alice.stand_still(1_500)
+    case.numbers["for how long it stood still, in ms"] = stood
+    until(done["at"] + done["ms"] + stood + 2_000)
+    bobs = say(box.bob, "bob-back")
+    hang_up(case, box.alice, call_id, box.bob)
+    text = text_of(case, call_id)
+    is_right(case, {**text, "segments": [part for part in text["segments"] if part["speaker"] == box.bob.user_id]}, [bobs])
+    case.same("what the text says of the time in between", [["connection_lost", box.alice.user_id]],
+              [[gap["reason"], gap["speaker"]] for gap in text["gaps"]])
+    gap = text["gaps"][0]
+    case.within("from when, ms after it stood still", 500, text["started_at"] + gap["start_ms"] - began, -300)
+    case.within("for how long, in ms", stood + 300, gap["end_ms"] - gap["start_ms"], stood - 300)
+    hers = [part for part in text["segments"] if part["speaker"] == box.alice.user_id]
+    case.numbers["what the text has of her"] = hers
+    case.same("nothing is in the text that nobody said", [], [part for part in hers if not words(part["text"])])
+    before = [part["text"] for part in hers if part["start_ms"] <= gap["start_ms"]]
+    after = [part["text"] for part in hers if part["start_ms"] > gap["start_ms"]]
+    if not box.is_real:
+        line = words(LINES["alice-05"]["text"])
+        first, rest = words(" ".join(before)), words(" ".join(after))
+        case.same("she said this before it", line[:len(first)], first)
+        case.same("and this after it", line[len(line) - len(rest):], rest)
+        case.same("and something of both is there", [True, True], [len(first) >= 2, len(rest) >= 2])
+        case.same("no word of hers is there twice", True, len(first) + len(rest) <= len(line))
 
 
 @scenario(45)

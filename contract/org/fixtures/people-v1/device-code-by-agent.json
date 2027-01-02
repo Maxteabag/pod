@@ -1,0 +1,21 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/codes",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "owner"
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "agents_may_not",
+      "message": "its owner does not leave this to their agents",
+      "act": "decide",
+      "setting": "never"
+    }
+  }
+}

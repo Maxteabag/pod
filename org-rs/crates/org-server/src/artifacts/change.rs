@@ -9,16 +9,25 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use org_core::artifacts;
+use org_core::aside::Aside;
 use org_core::auth::Session;
 use org_core::events::ARTIFACT_UPDATED;
+use org_core::turns::Turns;
 use org_core::{now_ms, ApiError, AppState, Principal};
-use org_merge::Version;
+use org_merge::{Merged, Version};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
-#[derive(Debug, Deserialize)]
+/// Two texts of many lines take many times their length while they are put together.
+static MERGES: Aside = Aside::new("merges");
+
+/// Who may change which artifact now. Whoever puts something together with what is there has the turn
+/// until that is stored. So nobody else is first again and again while it goes on.
+static CHANGES: Turns = Turns::new();
+
+#[derive(Debug, Clone, Deserialize)]
 pub(super) struct UpdateRequest {
     title: Option<String>,
     summary: Option<String>,
@@ -63,6 +72,13 @@ impl UpdateRequest {
             && self.payload.is_none()
             && self.artifact_kind.is_none()
             && self.version_label.is_none()
+    }
+
+    /// The files that it names itself. Its writer answers for these, and for no others.
+    fn names(&self) -> BTreeSet<String> {
+        let file = self.media_id.as_ref().and_then(Option::as_deref);
+        let payload = self.payload.as_ref().and_then(Option::as_ref);
+        files::named_by(file, self.content.as_deref(), payload)
     }
 
     fn checked(
@@ -144,25 +160,6 @@ impl Change {
             next.content_type.clone_from(&file.content_type);
         }
         Ok(next)
-    }
-
-    /// The files that it names itself. Its writer answers for these, and for no others.
-    fn names(&self) -> BTreeSet<String> {
-        files::named(&Version {
-            kind: None,
-            title: String::new(),
-            summary: String::new(),
-            version_label: None,
-            content_type: String::new(),
-            content: self.content.clone().unwrap_or_default(),
-            file: self
-                .file
-                .iter()
-                .flatten()
-                .map(|file| file.id.clone())
-                .next(),
-            payload: self.payload.clone().unwrap_or_default(),
-        })
     }
 }
 
@@ -311,6 +308,37 @@ fn store(
     Ok(next)
 }
 
+/// Two versions that were made from the same one.
+struct Both {
+    base: Version,
+    mine: Version,
+    theirs: Version,
+    /// The revision that `theirs` is.
+    revision: u64,
+}
+
+/// What came of the two, or what stood in the way of it, and which revision the second one was.
+type Together = (u64, Result<Merged, Vec<&'static str>>);
+
+impl Both {
+    fn put_together(self) -> Together {
+        let made = match org_merge::versions(&self.base, &self.mine, &self.theirs) {
+            Ok(made) if !fields::fits(&made.version.payload) => Err(vec!["payload"]),
+            // Nobody could send all of it again to change something in it.
+            Ok(made) if made.version.content.len() > MAX_REQUEST_BYTES => Err(vec!["content"]),
+            made => made,
+        };
+        (self.revision, made)
+    }
+}
+
+/// How far a change has come.
+enum Step {
+    Over(Result<Stored, Stale>),
+    /// Nothing is stored before these are put together.
+    Apart(Box<Both>),
+}
+
 /// Tells those who listen, once it is final.
 fn publish(state: &AppState, stored: Result<Stored, Stale>) -> Response {
     match stored {
@@ -325,92 +353,160 @@ fn publish(state: &AppState, stored: Result<Stored, Stale>) -> Response {
     }
 }
 
+/// A change as it was asked for.
+struct Update {
+    state: AppState,
+    session: Session,
+    id: String,
+    headers: HeaderMap,
+    req: UpdateRequest,
+}
+
+impl Update {
+    fn step(&self, together: Option<Together>) -> Result<Step, ApiError> {
+        let (org_id, req) = (&self.state.org_id, self.req.clone());
+        self.session.write(&self.state.db, |conn, who| {
+            step(conn, &who, org_id, &self.id, &self.headers, req, together)
+        })
+    }
+
+    /// Stores it, put together with what is there, and tells those who listen: whoever sent it may
+    /// have gone by then. Others read and write while that is done.
+    fn merge(&self) -> Result<Response, ApiError> {
+        let mut together = None;
+        loop {
+            match self.step(together)? {
+                Step::Over(stored) => return Ok(publish(&self.state, stored)),
+                Step::Apart(both) => together = Some(both.put_together()),
+            }
+        }
+    }
+}
+
 pub(super) async fn update(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<String>,
     headers: HeaderMap,
-    Body(mut req): Body<UpdateRequest>,
+    Body(req): Body<UpdateRequest>,
 ) -> Result<Response, ApiError> {
-    let org_id = &state.org_id;
-    let stored = session.write(&state.db, |conn, who| {
-        let now = to_change(conn, &who, &id)?;
-        let room = now.room(conn)?;
-        if req.scope.as_ref().is_some_and(|scope| *scope != now.scope) {
-            if room.is_some() {
-                return Err(artifacts::dm_scope_fixed());
-            }
-            return Err(ApiError::bad_request(
-                "scope_fixed",
-                "who an artifact is for is changed with PUT /v1/artifacts/{id}/sharing",
-            ));
+    let turn = CHANGES.wait(&id).await;
+    let update = Update {
+        state,
+        session,
+        id,
+        headers,
+        req,
+    };
+    match update.step(None)? {
+        Step::Over(stored) => Ok(publish(&update.state, stored)),
+        Step::Apart(both) => {
+            // They are read again then. Whoever waits keeps none of them in the memory, and nobody
+            // from changing the artifact.
+            drop((both, turn));
+            let (session, db) = (&update.session, &update.state.db);
+            let whose = session.read(db, |_, who| Ok(who.whose()))?;
+            let mine = MERGES.turn(&whose).await;
+            let turn = CHANGES.wait(&update.id).await;
+            let merge = move || {
+                let _turn = turn;
+                update.merge()
+            };
+            mine.run(merge).await?
         }
-        if req.changes_nothing() {
-            return Err(ApiError::bad_request(
-                "empty_update",
-                "name at least one of title, summary, content, content_type, media_id, payload, \
-                 artifact_kind and version_label",
-            ));
-        }
-        let merges = match req.on_conflict.as_deref() {
-            None => false,
-            Some("merge") => true,
-            Some(_) => {
-                return Err(ApiError::bad_request(
-                    "invalid_on_conflict",
-                    "on_conflict is merge, or left out",
-                ))
-            }
-        };
-        let seen = seen_revision(&headers, req.expected_revision)?;
-        if seen != now.revision && !merges {
-            return Ok(Err(Stale::at(&now, Vec::new())));
-        }
-        let agent = fields::agent(&who, req.updated_by_agent.take(), None)?;
-        let change = req.checked(conn, &who, room)?;
+    }
+}
 
-        // What the answer says of how the two came together.
-        let mut merged = None;
-        let version = if seen == now.revision {
-            change.applied_to(&now.version)?
-        } else {
-            let Some(base) = now.at(conn, seen)? else {
-                return Ok(Err(Stale::at(&now, Vec::new())));
-            };
-            let mine = change.applied_to(&base.version)?;
-            let made = match org_merge::versions(&base.version, &mine, &now.version) {
-                Ok(made) if !fields::fits(&made.version.payload) => Err(vec!["payload"]),
-                // Nobody could send all of it again to change something in it.
-                Ok(made) if made.version.content.len() > MAX_REQUEST_BYTES => Err(vec!["content"]),
-                made => made,
-            };
-            match made {
-                Ok(made) => {
-                    merged = Some(match made.replaced {
-                        true => ("replaced_revision", json!(now.revision)),
-                        false => ("merged_from", json!([seen, now.revision])),
-                    });
-                    made.version
-                }
-                Err(conflicts) => return Ok(Err(Stale::at(&now, conflicts))),
+/// Stores the change, or says what has to be put together first. `together` is what came of that
+/// the last time.
+fn step(
+    conn: &Connection,
+    who: &Principal,
+    org_id: &str,
+    id: &str,
+    headers: &HeaderMap,
+    mut req: UpdateRequest,
+    together: Option<Together>,
+) -> Result<Step, ApiError> {
+    let now = to_change(conn, who, id)?;
+    let mut shown = req.names();
+    files::shown_before(conn, id, who, shown.clone())?;
+    let room = now.room(conn)?;
+    if req.scope.as_ref().is_some_and(|scope| *scope != now.scope) {
+        if room.is_some() {
+            return Err(artifacts::dm_scope_fixed());
+        }
+        return Err(ApiError::bad_request(
+            "scope_fixed",
+            "who an artifact is for is changed with PUT /v1/artifacts/{id}/sharing",
+        ));
+    }
+    if req.changes_nothing() {
+        return Err(ApiError::bad_request(
+            "empty_update",
+            "name at least one of title, summary, content, content_type, media_id, payload, \
+             artifact_kind and version_label",
+        ));
+    }
+    let merges = match req.on_conflict.as_deref() {
+        None => false,
+        Some("merge") => true,
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "invalid_on_conflict",
+                "on_conflict is merge, or left out",
+            ))
+        }
+    };
+    let seen = seen_revision(headers, req.expected_revision)?;
+    if seen != now.revision && !merges {
+        return Ok(Step::Over(Err(Stale::at(&now, Vec::new()))));
+    }
+    let agent = fields::agent(who, req.updated_by_agent.take(), None)?;
+    let change = req.checked(conn, who, room)?;
+
+    // What the answer says of how the two came together.
+    let mut merged = None;
+    let version = if seen == now.revision {
+        change.applied_to(&now.version)?
+    } else {
+        match together.filter(|(revision, _)| *revision == now.revision) {
+            Some((_, Ok(made))) => {
+                merged = Some(match made.replaced {
+                    true => ("replaced_revision", json!(now.revision)),
+                    false => ("merged_from", json!([seen, now.revision])),
+                });
+                made.version
             }
-        };
-        let mut room = None;
-        // Whoever says again what somebody else has said already makes no version of their own.
-        if merged.is_none() || version != now.version {
-            let mut shown = change.names();
-            let next = store(conn, &who, org_id, now, version, agent, None)?;
-            shown.retain(|file| files::named(&next.version).contains(file));
-            files::show(conn, &next, &who, shown)?;
-            room = next.source_room_id;
+            Some((_, Err(conflicts))) => {
+                return Ok(Step::Over(Err(Stale::at(&now, conflicts))));
+            }
+            None => {
+                let Some(base) = now.at(conn, seen)? else {
+                    return Ok(Step::Over(Err(Stale::at(&now, Vec::new()))));
+                };
+                return Ok(Step::Apart(Box::new(Both {
+                    mine: change.applied_to(&base.version)?,
+                    base: base.version,
+                    theirs: now.version,
+                    revision: now.revision,
+                })));
+            }
         }
-        let (etag, mut whole) = told(conn, &who, org_id, &id)?;
-        if let Some((name, value)) = merged {
-            whole[name] = value;
-        }
-        Ok(Ok((etag, whole, room)))
-    })?;
-    Ok(publish(&state, stored))
+    };
+    let mut room = None;
+    // Whoever says again what somebody else has said already makes no version of their own.
+    if merged.is_none() || version != now.version {
+        let next = store(conn, who, org_id, now, version, agent, None)?;
+        shown.retain(|file| files::named(&next.version).contains(file));
+        files::show(conn, &next, who, shown)?;
+        room = next.source_room_id;
+    }
+    let (etag, mut whole) = told(conn, who, org_id, id)?;
+    if let Some((name, value)) = merged {
+        whole[name] = value;
+    }
+    Ok(Step::Over(Ok((etag, whole, room))))
 }
 
 #[derive(Debug, Deserialize)]
@@ -430,6 +526,7 @@ pub(super) async fn restore(
     Body(req): Body<RestoreRequest>,
 ) -> Result<Response, ApiError> {
     let org_id = &state.org_id;
+    let _turn = CHANGES.wait(&id).await;
     let stored = session.write(&state.db, |conn, who| {
         let now = to_change(conn, &who, &id)?;
         let agent = fields::agent(&who, req.updated_by_agent, None)?;

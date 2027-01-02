@@ -15,7 +15,9 @@
           "current": true,
           "approved": true,
           "private_from_ms": 0,
-          "created_at": 1767225600000
+          "created_at": 1767225600000,
+          "let_in_by": null,
+          "approved_by": null
         },
         {
           "device_id": "dev_alice_desktop",
@@ -24,7 +26,9 @@
           "current": false,
           "approved": false,
           "private_from_ms": null,
-          "created_at": 1767225600000
+          "created_at": 1767225600000,
+          "let_in_by": null,
+          "approved_by": null
         }
       ]
     }

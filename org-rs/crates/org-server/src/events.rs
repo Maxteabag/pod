@@ -9,9 +9,12 @@ use axum::Router;
 use futures_util::stream::{self, Stream};
 use org_core::artifacts::Access;
 use org_core::auth::Session;
-use org_core::events::{last_place, Passing, ACCESS_CHANGED, ARTIFACT_DELETED, ME_UPDATED};
+use org_core::events::{
+    last_place, Passing, ACCESS_CHANGED, ARTIFACT_DELETED, DM_UPDATED, ME_UPDATED,
+};
 use org_core::people::MEMBER_UPDATED;
 use org_core::{artifacts, rooms, ApiError, AppState, Principal};
+use org_rooms::is_shown;
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -101,9 +104,12 @@ impl Logged {
         }
         match &self.room_id {
             Some(room) => {
-                let entered = rooms::entered(conn, reader, room)?;
+                let Some(access) = rooms::entered(conn, reader, room)? else {
+                    return Ok(false);
+                };
                 let at = self.at_ms.unwrap_or(0);
-                Ok(entered.is_some_and(|room| room.since.admits(self.message_seq, at)))
+                Ok(access.since.admits(self.message_seq, at)
+                    && (self.event_type != DM_UPDATED || is_shown(conn, reader, room, &access)?))
             }
             // Of a type that this server does not know, nobody can say whom it is for.
             None => Ok(self.event_type == MEMBER_UPDATED && !reader.is_external_guest()),
@@ -184,13 +190,17 @@ struct Feed {
 }
 
 impl Feed {
-    /// Whether this is for somebody themselves, who reads the room. `None`: the stream is over.
+    /// Whether this is for somebody themselves, who knows the room. `None`: the stream is over.
     fn hears(&self, passing: &Passing) -> Option<bool> {
         if self.only.is_some() || !passing.to.contains(&self.reader) {
             return Some(false);
         }
         let hears = self.session.read(&self.state.db, |conn, reader| {
-            Ok(reader.is_person() && rooms::entered(conn, &reader, &passing.room_id)?.is_some())
+            let room = &passing.room_id;
+            Ok(match rooms::entered(conn, &reader, room)? {
+                Some(access) => reader.is_person() && is_shown(conn, &reader, room, &access)?,
+                None => false,
+            })
         });
         hears.ok()
     }
@@ -226,7 +236,7 @@ impl Feed {
                 }
                 Next::PassedOver(place) => {
                     self.place = place;
-                    tokio::task::yield_now().await;
+                    self.state.db.others_first().await;
                 }
                 Next::Nothing => {
                     let waits = timeout(IDLE_RECHECK, async {

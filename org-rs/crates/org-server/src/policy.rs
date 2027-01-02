@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 pub(crate) use effective::{etag_matches, resolve_modules, scope_applies_to_principal};
+use org_core::devices::has_provider;
 use org_core::{
     bump_policy_revision_conn, classification_rank, current_policy_revision_conn, get_meta_conn,
     now_ms, record_audit, set_meta_conn, ApiError, AppState, GroupPolicy, OrgPolicy, Principal,
@@ -209,13 +210,6 @@ fn parse_stored<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, ApiError
     serde_json::from_str(raw).map_err(|_| ApiError::internal("stored policy cannot be read"))
 }
 
-/// The organization's own policy as it is stored.
-fn org_policy(conn: &Connection) -> Result<OrgPolicy, ApiError> {
-    let stored = get_meta_conn(conn, "org_policy")?;
-    let policy = stored.map(|raw| parse_stored(&raw)).transpose()?;
-    Ok(policy.unwrap_or_default())
-}
-
 /// Stores it for everybody and writes down who changed it, where somebody did. Returns its new
 /// revision.
 fn store_org_policy(
@@ -238,6 +232,7 @@ fn store_org_policy(
             "call_transcription": policy.call_transcription,
             "contact_details": policy.contact_details(),
             "personal_agent_read": policy.personal_agent_read(),
+            "device_codes": policy.device_codes(has_provider(conn)?),
             "rules_count": policy.rules.len(),
         }),
     )?;
@@ -249,8 +244,12 @@ fn store_org_policy(
 /// stays.
 pub fn leave_to_members(state: &AppState) -> Result<(), ApiError> {
     state.db.write(|conn| {
-        let mut policy = org_policy(conn)?;
-        let rules = [&mut policy.contact_details, &mut policy.personal_agent_read];
+        let mut policy = OrgPolicy::stored(conn)?;
+        let rules = [
+            &mut policy.contact_details,
+            &mut policy.personal_agent_read,
+            &mut policy.device_codes,
+        ];
         if rules.iter().all(|rule| rule.is_some()) {
             return Ok(());
         }
@@ -269,7 +268,7 @@ async fn get_org_policy(
 ) -> Result<Response, ApiError> {
     let (policy, revision, tag) = session.read(&state.db, |conn, _| {
         session.admin(conn)?;
-        let policy = org_policy(conn)?;
+        let policy = OrgPolicy::stored(conn)?;
         let (_, tag) = org_core::control::revision(conn)?;
         Ok((policy, current_policy_revision_conn(conn)?, tag))
     })?;
@@ -356,6 +355,7 @@ async fn put_org_policy(
             &policy.personal_agent_read,
             OrgPolicy::NEVER,
         ),
+        ("device_codes", &policy.device_codes, OrgPolicy::NEVER),
     ] {
         let known = [strict, OrgPolicy::OWNER_DECIDES];
         if !said.as_deref().is_none_or(|said| known.contains(&said)) {
@@ -368,8 +368,12 @@ async fn put_org_policy(
 
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
-        let previous = org_policy(conn)?;
-        let left = |policy: &OrgPolicy| (policy.contact_details(), policy.personal_agent_read());
+        let previous = OrgPolicy::stored(conn)?;
+        let has_provider = has_provider(conn)?;
+        let left = |policy: &OrgPolicy| {
+            let hosts = (policy.contact_details(), policy.personal_agent_read());
+            (hosts, policy.device_codes(has_provider))
+        };
         let left_before = left(&previous);
         // A console that does not know of something leaves it out, and does not mean to change it.
         policy.modules = policy.modules.take().or(previous.modules);
@@ -379,6 +383,8 @@ async fn put_org_policy(
         policy.contact_details = kept.or(previous.contact_details);
         let kept = policy.personal_agent_read.take();
         policy.personal_agent_read = kept.or(previous.personal_agent_read);
+        let kept = policy.device_codes.take();
+        policy.device_codes = kept.or(previous.device_codes);
         if left(&policy) != left_before {
             // Neither an administrator nor an agent opens the organization's own words to more.
             Session::require_app(principal.clone())?;

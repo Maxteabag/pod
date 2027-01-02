@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/codes",
+    "body": {}
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "code_id": "dvc_alice",
+      "code": "K7QF-2MXP",
+      "url": "pod://org-device?org_id=org_alpha&code=K7QF-2MXP&url=https%3A%2F%2Forg-alpha.example.test",
+      "expires_in": 300
+    }
+  }
+}

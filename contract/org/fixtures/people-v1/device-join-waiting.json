@@ -1,0 +1,16 @@
+{
+  "as": "nobody",
+  "request": {
+    "method": "POST",
+    "path": "/v1/auth/device/join/poll",
+    "body": {
+      "wait_token": "pod_rt_alice_waits"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "status": "waiting"
+    }
+  }
+}

@@ -128,6 +128,7 @@ pub async fn two_change_it_at_once(wire: &mut Wire) {
         &[
             "artifact-merge-replaced",
             "artifact-create-for-group",
+            "artifact-create-again",
             "artifact-update-text",
             "artifact-merge",
             "artifact-merge-conflict",

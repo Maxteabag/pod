@@ -1,0 +1,15 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/resume"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "room_id": "room_alice_bob",
+      "stopped": false
+    }
+  }
+}

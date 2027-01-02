@@ -2,7 +2,7 @@
 //! whatever becomes of the connection that brought it.
 use super::{
     authorize_upload, content_type, declared_length, empty, incomplete, keep, load, media_type,
-    too_large,
+    too_large, KEPT_MS,
 };
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
@@ -17,12 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io;
-use std::time::Duration;
 use tokio::task::{spawn_blocking, JoinError};
-
-/// An upload that nobody gets on with goes after seven days. A whole one is known for as long:
-/// whoever sent it may not have heard yet that it is whole.
-const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -30,20 +25,10 @@ pub(super) fn router() -> Router<AppState> {
         .route("/v1/media/uploads/{id}", get(show).put(add).delete(give_up))
 }
 
-/// Looks every hour for uploads that nobody gets on with.
-pub async fn run(state: AppState) {
-    let mut hour = tokio::time::interval(Duration::from_secs(3600));
-    loop {
-        hour.tick().await;
-        if let Err(err) = clear(&state) {
-            eprintln!("could not clear old uploads: {err}");
-        }
-    }
-}
-
-/// The files go before their rows. A row without one begins anew, but nothing would ever lead to a
-/// file without its row.
-fn clear(state: &AppState) -> Result<(), ApiError> {
+/// Ends those that nobody gets on with. A whole one is known for as long: whoever sent it may not
+/// have heard yet that it is whole. The files go before their rows. A row without one begins anew,
+/// but nothing would ever lead to a file without its row.
+pub(super) fn clear(state: &AppState) -> Result<(), ApiError> {
     let since = now_ms() - KEPT_MS;
     state.db.write(|conn| {
         let mut old = conn.prepare("SELECT id FROM file_uploads WHERE touched_at < ?1")?;

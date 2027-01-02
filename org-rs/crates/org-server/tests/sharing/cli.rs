@@ -72,6 +72,42 @@ async fn cli_redacts_locally_and_refuses_before_any_network_access() {
     assert_eq!(no["error"], "consent_required");
 }
 
+/// It looks at them on the member's own computer, and only the organization knows their word.
+#[tokio::test]
+async fn the_command_sends_a_draft_and_a_question_as_they_are_if_the_member_wants_that() {
+    let s = Server::memory().await;
+    let (uid, curator) = s.person("curator", "ops", true);
+    let (_, member) = s.person("member", "ops", false);
+    let source = s
+        .publication(&curator, "group:ops", "Check the build.")
+        .await;
+    let desk = json!({
+        "desk_id":"help","group_slug":"ops","owner_user_id":uid,"artifact_ids":[source]
+    });
+    s.post("/v1/front-desk", &curator, desk, 201).await;
+    let draft = [
+        "skill-draft",
+        "--scope",
+        "group:ops",
+        "--name",
+        "check",
+        "--file",
+        "-",
+        "--consent",
+    ];
+    let ask = ["front-desk", "ask", "help", "--escalate", "--question", "-"];
+    for command in [&draft[..], &ask] {
+        let refused = cli(&s.base, &member, command, WITH_KEY, false).await;
+        assert_eq!(refused["error"], "redaction_required");
+    }
+    s.before_sharing(&member, "keep").await;
+    let sent = cli(&s.base, &member, &draft, WITH_KEY, true).await;
+    assert_eq!(sent["checked"], false);
+    let asked = cli(&s.base, &member, &ask, WITH_KEY, true).await;
+    let card = &asked["escalation"]["decision_card"];
+    assert_eq!(card["question"], WITH_KEY);
+}
+
 #[tokio::test]
 async fn installed_command_submits_lists_reviews_and_controls_the_member_bundle() {
     let s = Server::memory().await;

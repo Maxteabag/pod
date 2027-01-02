@@ -282,7 +282,7 @@ const LINES: i64 = 200;
 
 /// What the server has to say in the room: about the other person, what one of the two shared out of
 /// it, and whose agents all read it.
-fn notices(
+pub(crate) fn notices(
     conn: &Connection,
     room_id: &str,
     reader: &str,
@@ -291,7 +291,7 @@ fn notices(
 ) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
         "SELECT type, user_id, ts_ms, said_json FROM dm_notices
-         WHERE room_id = ?1 AND (user_id != ?2 OR type IN ('shared', 'agent_left')) AND ts_ms >= ?3
+         WHERE room_id = ?1 AND (user_id != ?2 OR type != 'new_device') AND ts_ms >= ?3
          ORDER BY ts_ms DESC, rowid DESC LIMIT ?4",
     )?;
     let notices = stmt.query_map(params![room_id, reader, since.ms, LINES], |row| {
@@ -322,29 +322,14 @@ fn notices(
     Ok(notices)
 }
 
-/// Whether this one of the two knows of the room: that there is one which the other opened, and
-/// where nobody has written or called yet, is not for them to know.
-fn is_known(conn: &Connection, room_id: &str, user_id: &str) -> Result<bool, ApiError> {
-    Ok(Prefs::load(conn, room_id, user_id)?.opened_at.is_some()
-        || latest(conn, room_id, Since::START)?.is_some()
-        || org_calls::last_at(conn, user_id, false, room_id, Since::START)?.is_some())
-}
-
-/// The direct messages of this member, each with the other person in it and whether that one knows
-/// of it.
-fn with_others(conn: &Connection, user_id: &str) -> Result<Vec<(String, String, bool)>, ApiError> {
+/// The direct messages of this member, each with the other person in it.
+fn with_others(conn: &Connection, user_id: &str) -> Result<Vec<(String, String)>, ApiError> {
     let mut stmt = conn.prepare_cached(
         "SELECT room_id, CASE ?1 WHEN user_a THEN user_b ELSE user_a END FROM dm_pairs
          WHERE ?1 IN (user_a, user_b)",
     )?;
     let pairs = stmt.query_map([user_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    let pairs = pairs.collect::<Result<Vec<(String, String)>, _>>()?;
-    let mut found = Vec::new();
-    for (room_id, peer) in pairs {
-        let known = is_known(conn, &room_id, &peer)?;
-        found.push((room_id, peer, known));
-    }
-    Ok(found)
+    Ok(pairs.collect::<Result<_, _>>()?)
 }
 
 /// Somebody goes on as this member on a device that none of theirs vouched for. Those they talk to
@@ -355,15 +340,29 @@ pub fn tell_of_new_device(
     who: &Principal,
 ) -> Result<(), ApiError> {
     let now = now_ms();
-    for (room_id, peer, known) in with_others(conn, &who.user_id)? {
+    for (room_id, peer) in with_others(conn, &who.user_id)? {
         conn.execute(
             "INSERT INTO dm_notices (room_id, user_id, type, ts_ms) VALUES (?1, ?2, 'new_device', ?3)",
             params![room_id, who.user_id, now],
         )?;
-        if known {
-            record_dm_updated(conn, org_id, &room_id, "device", Some(&peer))?;
-        }
+        record_dm_updated(conn, org_id, &room_id, "device", Some(&peer))?;
     }
+    Ok(())
+}
+
+/// Adds a line that is no message: what one of those in the room did there, and when.
+pub(crate) fn add_line(
+    conn: &Connection,
+    room_id: &str,
+    user_id: &str,
+    (kind, at_ms): (&str, i64),
+    said: &Value,
+) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT INTO dm_notices (room_id, user_id, type, ts_ms, said_json)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![room_id, user_id, kind, at_ms, said.to_string()],
+    )?;
     Ok(())
 }
 
@@ -376,17 +375,8 @@ pub fn tell_of_copy(
     at_ms: i64,
     said: &Value,
 ) -> Result<(), ApiError> {
-    conn.execute(
-        "INSERT INTO dm_notices (room_id, user_id, type, ts_ms, said_json)
-         VALUES (?1, ?2, 'shared', ?3, ?4)",
-        params![room_id, by_user_id, at_ms, said.to_string()],
-    )?;
-    let known = match rooms::peer(conn, room_id, by_user_id)? {
-        Some(peer) => is_known(conn, room_id, &peer.user_id)?,
-        None => false,
-    };
-    let audience = (!known).then_some(by_user_id);
-    record_dm_updated(conn, org_id, room_id, "shared", audience)
+    add_line(conn, room_id, by_user_id, ("shared", at_ms), said)?;
+    record_dm_updated(conn, org_id, room_id, "shared", None)
 }
 
 /// Does what this member decides. Where other agents of theirs read all of their direct messages
@@ -400,9 +390,8 @@ pub fn telling_of_agents<T>(
     let before = settings::open_to_agents(conn, user_id)?;
     let decided = decide()?;
     if settings::open_to_agents(conn, user_id)? != before {
-        for (room_id, _, known) in with_others(conn, user_id)? {
-            let audience = (!known).then_some(user_id);
-            record_dm_updated(conn, org_id, &room_id, "agents", audience)?;
+        for (room_id, _) in with_others(conn, user_id)? {
+            record_dm_updated(conn, org_id, &room_id, "agents", None)?;
         }
     }
     Ok(decided)
@@ -461,7 +450,7 @@ fn described(
 /// Whether the caller's list has the room: once somebody wrote in it or called the other, or where
 /// they opened it themselves. That somebody else opened it is not for them to know, nor for a Host
 /// that reads all of theirs. A device that began anew lists what happened since.
-pub(crate) fn is_shown(
+pub fn is_shown(
     conn: &Connection,
     who: &Principal,
     room_id: &str,

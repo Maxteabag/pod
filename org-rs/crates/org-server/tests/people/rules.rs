@@ -84,3 +84,49 @@ async fn whoever_saves_the_policy_changes_neither_without_the_owner() {
     let open = "owner_decides";
     assert_eq!(written, json!(["scrub", open, open, open, "scrub"]));
 }
+
+/// Whether the server says that a member may let in a device by themselves.
+async fn names_codes(org: &Org) -> bool {
+    let card = org.get("/v1/peers/self/card", &Person::nobody()).await;
+    let named = card["capabilities"].as_array().unwrap();
+    named.contains(&json!("device_codes"))
+}
+
+/// A company that signs its people in at a provider counts on that one seeing each sign-in.
+#[tokio::test]
+async fn with_a_provider_an_administrator_lets_in_each_device_unless_the_owner_says_otherwise() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let erin = org.join(&carol, "erin", json!({"role":"org_admin"})).await;
+    let puts = |who: &Person, policy: Value| org.ask("PUT", POLICY, who).json(policy);
+    let code = || org.post(codes::CODES, &erin, json!({}));
+    assert!(names_codes(&org).await);
+    code().await.is(201);
+
+    let _idp = Idp::of(&org, &carol).await;
+    assert!(!names_codes(&org).await);
+    code().await.refused(403, "org_policy_forbids");
+    let open = json!({"device_codes":"owner_decides"});
+    puts(&erin, open.clone())
+        .await
+        .refused(403, "owner_required");
+    puts(&carol, json!({"device_codes":"always"}))
+        .await
+        .refused(400, "invalid_device_codes");
+    puts(&carol, open).await.is(200);
+    assert!(names_codes(&org).await);
+    let shown = code().await.is(201);
+    // Whoever does not know the rule saves the policy without it.
+    puts(&erin, json!({})).await.is(200);
+    assert!(names_codes(&org).await);
+
+    let asks = json!({"code":shown["code"],"device_name":"erin phone","device_kind":"app"});
+    let nobody = Person::nobody();
+    let asks = org.post("/v1/auth/device/join", &nobody, asks).await;
+    asks.is(202);
+    puts(&carol, json!({"device_codes":"never"})).await.is(200);
+    assert!(!names_codes(&org).await);
+    let answer = format!("{}/{}/answer", codes::CODES, text(&shown["code_id"]));
+    let yes = org.post(&answer, &erin, json!({"let_in":true})).await;
+    yes.refused(403, "org_policy_forbids");
+}

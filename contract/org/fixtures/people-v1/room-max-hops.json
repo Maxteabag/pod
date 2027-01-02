@@ -1,0 +1,22 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/rooms/room_alice_bob",
+    "body": {
+      "max_hops": 5
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "room_id": "room_alice_bob",
+      "name": "alice",
+      "kind": "dm",
+      "group_slug": null,
+      "max_hops": 5,
+      "stopped": false,
+      "created_at": 1767225600000
+    }
+  }
+}

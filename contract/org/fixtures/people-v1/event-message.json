@@ -1,0 +1,36 @@
+{
+  "to": [
+    "alice",
+    "bob"
+  ],
+  "stream": "/v1/rooms/room_alice_bob/events?knows=room-resumed",
+  "event": "message",
+  "data": {
+    "id": "msg_2",
+    "seq": 2,
+    "room_id": "room_alice_bob",
+    "from_user_id": "usr_alice",
+    "from_display_name": "alice",
+    "from_agent": null,
+    "trust_tier": "internal",
+    "body": "Here are the release notes",
+    "mentions": [],
+    "reply_to": null,
+    "hop_count": 0,
+    "artifacts": [
+      "art_notes"
+    ],
+    "ts_ms": 1767225600000,
+    "org_signature": "c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24=",
+    "files": [
+      {
+        "artifact_id": "art_notes",
+        "title": "Release notes",
+        "content_type": "text/plain",
+        "media_id": "med_notes",
+        "artifact_kind": null,
+        "revision": 1
+      }
+    ]
+  }
+}

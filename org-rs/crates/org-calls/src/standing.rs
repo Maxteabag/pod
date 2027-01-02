@@ -9,7 +9,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::calls::Locality;
-use org_core::{now_ms, ApiError, AppState, DeviceKind};
+use org_core::{now_ms, ApiError, AppState, DeviceKind, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -77,13 +77,17 @@ fn keep(
     Ok(())
 }
 
-fn described(conn: &Connection, state: &AppState, user_id: &str) -> Result<Value, ApiError> {
+fn described(conn: &Connection, state: &AppState, who: &Principal) -> Result<Value, ApiError> {
     let Offer {
         terms,
-        reason,
+        mut reason,
         locality,
-    } = store::offer(conn, state, &[user_id])?;
-    let latest = store::standing(conn, user_id)?;
+    } = store::offer(conn, state, &[&who.user_id])?;
+    // What the organization does with calls is of no matter to somebody who calls nobody.
+    if who.is_external_guest() {
+        reason = Some("not_for_guests");
+    }
+    let latest = store::standing(conn, &who.user_id)?;
     let text_version = latest
         .as_ref()
         .map_or(TEXT_VERSION, |latest| latest.text_version);
@@ -99,7 +103,7 @@ fn described(conn: &Connection, state: &AppState, user_id: &str) -> Result<Value
         "current_text_version": TEXT_VERSION,
         "locality": locality.map(Locality::as_str),
         "answered_at": counts.filter(|_| answer.is_some()).map(|latest| latest.answered_at),
-        "available": terms.is_some(),
+        "available": terms.is_some() && reason.is_none(),
         "reason": reason,
     }))
 }
@@ -107,7 +111,7 @@ fn described(conn: &Connection, state: &AppState, user_id: &str) -> Result<Value
 async fn read(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
     let said = session.read(&state.db, |conn, who| {
         let who = Session::require_person(who)?;
-        described(conn, &state, &who.user_id)
+        described(conn, &state, &who)
     })?;
     Ok(Json(said))
 }
@@ -137,7 +141,7 @@ async fn answer(
         let terms = current_terms(&state);
         keep(conn, &who.user_id, answer, req.text_version, terms)?;
         let errands = reconsider(conn, &state, &who.user_id)?;
-        Ok((described(conn, &state, &who.user_id)?, errands))
+        Ok((described(conn, &state, &who)?, errands))
     })?;
     state.org_events.send_replace(());
     errands.begin(&state);

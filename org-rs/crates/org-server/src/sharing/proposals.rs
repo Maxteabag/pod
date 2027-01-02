@@ -1,4 +1,4 @@
-use super::{belongs_to, member, Draft, Input};
+use super::{author_keeps, belongs_to, left_to_author, member, not_clean, Draft, Input};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -35,10 +35,12 @@ struct Proposal {
     reviewer_id: Option<String>,
     reviewed_at: Option<i64>,
     skill_id: Option<String>,
+    /// `false`: the scanner found something in it, and its author left it there on purpose.
+    checked: bool,
 }
 
 const SELECT: &str = "SELECT id,proposer_id,scope,name,version,description,content,sha256,
-    created_at,status,reviewer_id,reviewed_at,skill_id FROM skill_proposals";
+    created_at,status,reviewer_id,reviewed_at,skill_id,checked FROM skill_proposals";
 
 impl Proposal {
     fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -56,6 +58,7 @@ impl Proposal {
             reviewer_id: row.get(10)?,
             reviewed_at: row.get(11)?,
             skill_id: row.get(12)?,
+            checked: row.get(13)?,
         })
     }
 
@@ -72,7 +75,7 @@ impl Proposal {
         p.can_manage_scope(&self.scope) && (self.proposer_id != p.user_id || p.is_org_owner())
     }
 
-    fn revalidate(&self) -> Result<(), ApiError> {
+    fn revalidate(&self, conn: &Connection) -> Result<(), ApiError> {
         let candidate = Draft {
             consent: true,
             scope: self.scope.clone(),
@@ -82,6 +85,11 @@ impl Proposal {
             content: self.content.clone(),
         }
         .prepare()?;
+        if !self.checked {
+            left_to_author(conn, &candidate.texts())?;
+        } else if !candidate.is_clean()? {
+            return Err(not_clean());
+        }
         if candidate.content != self.content
             || candidate.description != self.description
             || sha256_hex(self.content.as_bytes()) != self.sha256
@@ -107,17 +115,21 @@ async fn propose(
     // Authenticate before scanning and again after taking the write lock.
     state.db.with_conn(|conn| member(session.human(conn)?))?;
     let draft = input.prepare()?;
+    let checked = draft.is_clean()?;
     let digest = sha256_hex(draft.content.as_bytes());
     state.db.write(|conn| {
         let p = member(session.human(conn)?)?;
         if draft.scope != "personal" && !belongs_to(&p, &draft.scope) {
             return Err(forbidden());
         }
+        if !checked {
+            author_keeps(conn, &p, &draft.texts())?;
+        }
         let id = format!("prop_{}", uuid::Uuid::new_v4().simple());
         let inserted = conn.execute(
             "INSERT INTO skill_proposals
-             (id,proposer_id,scope,name,version,description,content,sha256,created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+             (id,proposer_id,scope,name,version,description,content,sha256,created_at,checked)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
              ON CONFLICT(proposer_id,scope,name,version,sha256) WHERE status='pending' DO NOTHING",
             params![
                 id,
@@ -128,7 +140,8 @@ async fn propose(
                 draft.description,
                 draft.content,
                 digest,
-                now_ms()
+                now_ms(),
+                checked
             ],
         )?;
         if inserted != 1 {
@@ -143,7 +156,7 @@ async fn propose(
             "skill.propose",
             &id,
             "pending",
-            &json!({"scope":draft.scope}),
+            &json!({"scope":draft.scope,"checked":checked}),
         )?;
         Ok((StatusCode::CREATED, Json(Proposal::by_id(conn, &id)?)))
     })
@@ -281,7 +294,7 @@ fn publish(
     reviewer: &Principal,
     now: i64,
 ) -> Result<String, ApiError> {
-    draft.revalidate()?;
+    draft.revalidate(conn)?;
     // Personal skills are namespaced internally. No request can supply the
     // owner, and the public bundle exposes just "personal".
     let scope = if draft.scope == "personal" {

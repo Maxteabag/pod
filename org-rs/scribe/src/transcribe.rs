@@ -3,7 +3,7 @@
 use crate::engine::Engine;
 use crate::recording::{away, dir_of, forget, kept, missing, NOBODY};
 use crate::server::{Away, Failure, Heard, Job, Server, Span, Window};
-use crate::speech::{within, Clip, Cutter};
+use crate::speech::{within, without, Clip, Cutter};
 use crate::written::{write, written};
 use crate::PER_MS;
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ pub struct Spoken {
     pub kept: Vec<Span>,
     /// What there was, and cannot be read.
     pub lost: Vec<Span>,
-    /// When nothing came from them.
+    /// When they were not heard.
     pub away: Vec<Span>,
 }
 
@@ -39,7 +39,7 @@ pub fn spoken(dir: &Path, who: &str, windows: &[Window]) -> std::io::Result<Opti
         ..Spoken::default()
     };
     let mut broken = vec![false; files.len()];
-    for window in windows {
+    for window in without(&spoken.away, windows) {
         let mut cutter = Cutter::default();
         for (place, file) in files.iter().enumerate() {
             let is_before = file.start_ms + FILE_MS < window.start_ms;
@@ -52,7 +52,7 @@ pub fn spoken(dir: &Path, who: &str, windows: &[Window]) -> std::io::Result<Opti
                         start_ms: file.start_ms,
                         end_ms: file.start_ms + samples.len() as i64 / PER_MS,
                     });
-                    let (start_ms, samples) = within(file.start_ms, &samples, *window);
+                    let (start_ms, samples) = within(file.start_ms, &samples, window);
                     if !samples.is_empty() {
                         spoken.clips.extend(cutter.add(start_ms, samples));
                     }

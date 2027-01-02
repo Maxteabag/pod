@@ -1,4 +1,5 @@
 use super::*;
+use std::time::{Duration, Instant};
 
 /// A change sent with this `If-Match`, or without one where it is empty.
 fn put(who: &Person, artifact: &Value, if_match: &str, body: Value) -> Request<Body> {
@@ -50,6 +51,37 @@ async fn a_new_artifact_carries_its_whole_state() {
     listed.as_object_mut().unwrap().remove("content");
     let list = org.get(ARTIFACTS, &alice).await;
     assert_eq!(list, json!({"artifacts":[listed]}));
+}
+
+/// The answer may have been lost, and whoever sends it again wants no second one.
+#[tokio::test]
+async fn an_artifact_that_is_sent_twice_is_there_once() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let sends = async |who: &Person, name: &str, status: u16| {
+        let plan = json!({"title":"Plan","content":"one","scope":"org","client_artifact_id":name});
+        org.call("POST", ARTIFACTS, who, plan, status).await
+    };
+    let plan = sends(&alice, "plan-1", 201).await;
+    assert_eq!(sends(&alice, "plan-1", 200).await, plan);
+    let changed = json!({"content":"two","expected_revision":1});
+    org.call("PUT", &path_of(&plan), &alice, changed, 200).await;
+    assert_eq!(sends(&alice, "plan-1", 200).await["content"], "two");
+    // Another one of hers, and one of somebody else, who has names of their own.
+    sends(&alice, "plan-2", 201).await;
+    sends(&bob, "plan-1", 201).await;
+    for wrong in ["", &"x".repeat(65)] {
+        let refused = sends(&alice, wrong, 400).await;
+        assert_eq!(refused["error"], "invalid_client_artifact_id");
+    }
+    assert_eq!(org.count("artifacts"), 3);
+
+    // What she has deleted since does not come back.
+    org.call("DELETE", &path_of(&plan), &alice, Value::Null, 200)
+        .await;
+    let gone = sends(&alice, "plan-1", 404).await;
+    assert_eq!(gone["error"], "artifact_not_found");
+    assert_eq!(org.count("artifacts"), 2);
 }
 
 #[tokio::test]
@@ -262,6 +294,39 @@ async fn of_those_who_saw_the_same_revision_one_wins() {
     assert_eq!(left["content"], format!("by {}", winners[0]));
     assert_eq!(left["revision"], 2);
     assert_eq!(servers[0].count("artifact_revisions"), 2);
+}
+
+/// To put two long texts together takes a while. Nobody else has to wait for that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn others_go_on_while_two_long_texts_are_put_together() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let text = |first: &str, last: &str| format!("{first}\n{}{last}\n", "x\n".repeat(500_000));
+    let base = org
+        .publish(&alice, json!({"content":text("first", "last")}))
+        .await;
+    let theirs = json!({"content":text("first", "their last")});
+    org.change(&alice, &base, theirs).await;
+
+    let mine = json!({"content":text("my first", "last"),"expected_revision":1,
+        "on_conflict":"merge"});
+    let (at, path) = (org.clone(), path_of(&base));
+    let writes = tokio::spawn(async move {
+        let began = Instant::now();
+        let made = at.call("PUT", &path, &alice, mine, 200).await;
+        (made, began.elapsed())
+    });
+    let mut longest = Duration::ZERO;
+    while !writes.is_finished() {
+        let began = Instant::now();
+        org.get("/v1/me", &bob).await;
+        longest = longest.max(began.elapsed());
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let (made, took) = writes.await.unwrap();
+    assert_eq!(made["merged_from"], json!([1, 2]));
+    assert_eq!(made["content"], text("my first", "their last"));
+    assert!(longest * 2 < took, "{longest:?} of {took:?}");
 }
 
 #[tokio::test]

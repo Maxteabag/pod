@@ -212,6 +212,13 @@ pub fn random_user_code() -> String {
     String::from_utf8(chars).unwrap_or_else(|_| "ABCD-EFGH".to_string())
 }
 
+/// What two devices show at the same time, for somebody to compare.
+pub fn random_two_digits() -> String {
+    let mut buf = [0u8; 4];
+    let _ = SystemRandom::new().fill(&mut buf);
+    (10 + u32::from_be_bytes(buf) % 90).to_string()
+}
+
 pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

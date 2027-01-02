@@ -184,6 +184,42 @@ async fn a_copy_and_what_it_was_made_of_go_their_own_ways() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+/// Whoever did not hear that it was made asks again, also when what it was made of is gone by then.
+#[tokio::test]
+async fn a_copy_that_is_asked_for_twice_is_made_once() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    two.say(bob, "look at this").await;
+    let plan = two.shows(bob, json!({"content":"first"})).await;
+    let picture = async || {
+        let sent = org.ask("POST", "/v1/media", alice).send("mine").await;
+        format!("/v1/media/{}", text(&sent.is(201)["media_id"]))
+    };
+    let file = picture().await;
+    let wish = json!({"scope":"org","client_artifact_id":"copy-1","content":file});
+    let copy = two.copies(alice, &plan, wish.clone()).await.is(201);
+    org.ask("DELETE", &path(&plan), bob).send("").await.is(200);
+    assert_eq!(picture().await, file);
+    let again = two.copies(alice, &plan, wish).await.is(200);
+    assert_eq!(again, copy);
+    assert_eq!(two.told(alice).await.len(), 1);
+
+    // Her computer does not know the names that she gives in her app.
+    let host = org.host(alice).await;
+    let other = json!({"title":"Plan","content":"x","scope":"org","client_artifact_id":"copy-1"});
+    let other = org.post("/v1/artifacts", &host, other).await.is(201);
+    assert_ne!(other["id"], copy["id"]);
+
+    // What she sent again with it was for this copy, and goes with it.
+    org.ask("DELETE", &path(&copy), alice)
+        .send("")
+        .await
+        .is(200);
+    org.read(&file, alice).await.refused(404, "media_not_found");
+}
+
 #[tokio::test]
 async fn a_copy_has_what_whoever_shares_it_left_of_it() {
     let two = Two::new().await;

@@ -16,6 +16,7 @@ use socket2::SockRef;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::io::{self, ErrorKind, IoSlice};
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{ready, Context, Poll, Waker};
@@ -28,19 +29,37 @@ mod tests;
 
 /// Where nobody says how much memory there is, as on the smallest machine.
 const SMALLEST: usize = 1024 * 1024 * 1024;
+/// Nothing waits in the kernel any more.
+const ALL_TAKEN: u32 = 1;
+/// So much of an answer waits in the kernel at most, beside what is on its way. Within one machine
+/// it would take several times that, and it only asks for more once a third of it is gone: whoever
+/// takes a little at a time would seem to stand still. With much less than this, they would get
+/// little each time that a busy server comes back to them.
+const WAITS: u32 = 512 * 1024;
 
-/// A quarter of what the machine has, or of what its container may take.
+/// The least that the container of this server may take, or its service, or what that is in. `own`
+/// is how the kernel calls it.
+fn limit(own: &str, read: impl Fn(&Path) -> Option<String>) -> Option<usize> {
+    let all = Path::new("/sys/fs/cgroup");
+    let own = own.lines().find_map(|line| line.strip_prefix("0::/"));
+    let own = all.join(own.unwrap_or_default());
+    let places = own.ancestors().take_while(|place| place.starts_with(all));
+    let limits = places.filter_map(|place| read(&place.join("memory.max"))?.trim().parse().ok());
+    limits.min()
+}
+
+/// A quarter of what the machine has, or of what this server may take of it.
 pub fn most() -> usize {
-    let read = |path| std::fs::read_to_string(path).ok();
-    let container = read("/sys/fs/cgroup/memory.max").and_then(|text| text.trim().parse().ok());
-    let machine = read("/proc/meminfo").and_then(|text| {
+    let read = |path: &Path| std::fs::read_to_string(path).ok();
+    let own = read(Path::new("/proc/self/cgroup")).unwrap_or_default();
+    let machine = read(Path::new("/proc/meminfo")).and_then(|text| {
         let line = text
             .lines()
             .find_map(|line| line.strip_prefix("MemTotal:"))?;
         let kib: usize = line.trim().strip_suffix(" kB")?.parse().ok()?;
         Some(kib * 1024)
     });
-    [container, machine]
+    [limit(&own, read), machine]
         .into_iter()
         .flatten()
         .min()
@@ -279,15 +298,15 @@ struct Connection {
     /// What the kernel was given, until all of it is taken.
     given: usize,
     stands: bool,
-    /// What the kernel calls ready: that all is taken, or that there is room for more.
-    when_taken: bool,
+    /// The kernel is ready once less than this waits in it.
+    ready_below: u32,
 }
 
 impl Connection {
-    fn ready_when_taken(&mut self, taken: bool) -> io::Result<()> {
-        if std::mem::replace(&mut self.when_taken, taken) != taken {
+    fn ready_below(&mut self, bytes: u32) -> io::Result<()> {
+        if std::mem::replace(&mut self.ready_below, bytes) != bytes {
             #[cfg(target_os = "linux")]
-            SockRef::from(&*self.io).set_tcp_notsent_lowat(taken.into())?;
+            SockRef::from(&*self.io).set_tcp_notsent_lowat(bytes)?;
         }
         Ok(())
     }
@@ -333,7 +352,7 @@ impl Connection {
         cx: &mut Context<'_>,
         send: impl Fn(&TcpStream) -> io::Result<usize>,
     ) -> Poll<io::Result<usize>> {
-        self.ready_when_taken(false)?;
+        self.ready_below(WAITS)?;
         let sent = ready!(self.when_ready(cx, send))?;
         self.given += sent;
         Poll::Ready(Ok(sent))
@@ -394,7 +413,7 @@ impl AsyncWrite for Connection {
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         // The kernel has all of it now, and may have it for long yet.
         if self.given > 0 {
-            self.ready_when_taken(true)?;
+            self.ready_below(ALL_TAKEN)?;
             if is_ready(&self.io, PollFlags::OUT) {
                 self.given = 0;
                 self.gets_on();
@@ -408,7 +427,7 @@ impl AsyncWrite for Connection {
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         // Once it is closed the kernel goes on alone, and nobody could end that.
         if self.given > 0 {
-            self.ready_when_taken(true)?;
+            self.ready_below(ALL_TAKEN)?;
             ready!(self.when_ready(cx, is_taken))?;
         }
         Poll::Ready(shutdown(&self.io, Shutdown::Write).map_err(Into::into))
@@ -449,7 +468,7 @@ impl<L: Listener<Io = TcpStream>> Listener for Connections<L> {
             place,
             given: 0,
             stands: false,
-            when_taken: false,
+            ready_below: 0,
         };
         (connection, from)
     }

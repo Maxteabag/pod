@@ -87,10 +87,12 @@ fn remove(
     };
     let files = texts("SELECT media_id FROM artifact_media WHERE artifact_id = ?1")?;
     // Whoever wrote in it sent these files for it, and that gives them none of them back. Somebody
-    // else who sent the same bytes keeps what is theirs.
+    // else who sent the same bytes keeps what is theirs, and so does one who sent them once more
+    // and has not shown them yet.
     conn.execute(
         "DELETE FROM media_uploads
-         WHERE media_id IN (SELECT media_id FROM artifact_media WHERE artifact_id = ?1)
+         WHERE shown = 1
+           AND media_id IN (SELECT media_id FROM artifact_media WHERE artifact_id = ?1)
            AND user_id IN (SELECT owner_user_id FROM artifacts WHERE id = ?1
                            UNION SELECT updated_by FROM artifact_revisions WHERE artifact_id = ?1)",
         [id],

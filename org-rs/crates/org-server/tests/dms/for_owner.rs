@@ -17,7 +17,7 @@ async fn leaves(org: &Org, who: &Person, act: &str, word: &str) {
 
 impl Two {
     /// A request that agent-alice makes for its owner, who asked it to or did not.
-    fn for_alice(&self, method: &str, path: &str, from: &Person, turn: &str) -> Ask {
+    pub(super) fn for_alice(&self, method: &str, path: &str, from: &Person, turn: &str) -> Ask {
         let ask = self.org.ask(method, path, from);
         ask.header("pod-by-agent", "agent-alice")
             .header("pod-turn", turn)

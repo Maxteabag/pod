@@ -8,6 +8,7 @@
     "status": 200,
     "body": {
       "ok": true,
+      "revoked_device_ids": [],
       "revoked_host_ids": [
         "hst_alice"
       ]

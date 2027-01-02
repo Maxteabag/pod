@@ -72,6 +72,11 @@ pub async fn two_people_talk(wire: &mut Wire) {
         ],
     )
     .await;
+    wire.heard("event-message").await;
+    all(wire, &["room-stop"]).await;
+    wire.heard("event-room-stopped").await;
+    all(wire, &["room-resume"]).await;
+    wire.heard("event-room-resumed").await;
 
     let alice = wire.person("alice").clone();
     let host = wire.org.host(&alice).await;
@@ -169,6 +174,7 @@ pub async fn all_her_agents_read(wire: &mut Wire) {
             "dms-list-agents-read",
             "artifact-seat-required",
             "me-hosts",
+            "user-hosts",
             "me-host-patch",
             "me-host-not-found",
         ],
@@ -179,6 +185,9 @@ pub async fn all_her_agents_read(wire: &mut Wire) {
     let old = wire.org.host(&alice).await;
     wire.name("hst_alice_old", &old.device);
     wire.exchange("me-host-delete").await;
+    let other = wire.org.host(&alice).await;
+    wire.name("hst_alice_old", &other.device);
+    wire.exchange("user-host-delete").await;
     let invited = json!({"agents_read_chats":"invited"});
     let ask = wire.org.ask("PATCH", "/v1/me/settings", &alice);
     ask.json(invited).await.is(200);
@@ -247,10 +256,14 @@ pub async fn something_is_shared_from_it(wire: &mut Wire) {
             "artifact-copy-may-not",
             "artifact-copy-for-owner",
             "dms-list-shared",
+            "room-max-hops",
+            "room-max-hops-invalid",
+            "dms-list-max-hops",
         ],
     )
     .await;
     wire.heard("event-dm-updated-shared").await;
+    wire.heard("event-dm-updated-max-hops").await;
 }
 
 /// An agent of alice lets agents in and writes in her name, as far as she leaves that to them.
@@ -273,4 +286,55 @@ pub async fn an_agent_does_it_for_her(wire: &mut Wire) {
     let ask = wire.org.ask("PATCH", &path, &alice);
     ask.json(off).await.is(200);
     wire.exchange("host-may-not").await;
+}
+
+/// An agent of hers goes on from her next computer, and from one that the organization runs.
+pub async fn an_agent_goes_on_elsewhere(wire: &mut Wire) {
+    let (alice, old) = two_with_a_host(wire).await;
+    let new = wire.org.host(&alice).await;
+    wire.sign_in("alice-host-new", &new);
+    wire.name("hst_alice_new", &new.device);
+    let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
+        "host_url":"https://host.example.test","host_token":"test-owner-key"});
+    let made = wire
+        .org
+        .post("/v1/managed-hosts", wire.person("carol"), made);
+    made.await.is(201);
+    let given = json!({"host_id":"hst_managed"});
+    let given = wire.org.post("/v1/me/host/credential", &alice, given).await;
+    let managed = Person {
+        token: text(&given.is(201)["org_token"]),
+        ..alice.clone()
+    };
+    wire.name("hst_managed", "hst_managed");
+    wire.sign_in("alice-host-managed", &managed);
+    all(
+        wire,
+        &[
+            "message-post",
+            "agent-invite-for-owner",
+            "agent-move",
+            "agent-move-gone",
+            "agent-move-there",
+            "agent-move-by-owner",
+            "dms-list-agent-moved",
+        ],
+    )
+    .await;
+    // It comes back. Meanwhile she lets in one of its name from the first computer.
+    let agents = format!("/v1/rooms/{}/agents", wire.real("room_alice_bob"));
+    let moves = format!("{agents}/{}/move", wire.real("seat_for_owner"));
+    let back = json!({"host_id":new.device});
+    wire.org.post(&moves, &managed, back).await.is(200);
+    let other = json!({"host_id":old.device,"agent_name":"agent-alice"});
+    wire.org.post(&agents, &alice, other).await.is(201);
+    all(
+        wire,
+        &[
+            "agent-move-seat-exists",
+            "agent-move-asks",
+            "agent-move-answer-lost",
+        ],
+    )
+    .await;
 }

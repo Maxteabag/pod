@@ -1,4 +1,5 @@
 //! What is said in a room: to post a message, and to read them page by page.
+use crate::files::{self, File};
 use crate::seats;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -75,6 +76,10 @@ pub struct RoomMessage {
     pub artifacts: Vec<String>,
     pub ts_ms: i64,
     pub org_signature: String,
+    /// What those of its artifacts are that its reader may read, where that is a person. It is
+    /// neither stored nor signed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<File>,
 }
 
 /// The columns of a [`RoomMessage`].
@@ -101,6 +106,7 @@ impl RoomMessage {
             ts_ms: row.get(12)?,
             org_signature: row.get(13)?,
             written_by_agent: row.get(14)?,
+            files: Vec::new(),
         })
     }
 
@@ -400,18 +406,24 @@ async fn post_message(
     Path(room_id): Path<String>,
     Json(req): Json<PostMessageRequest>,
 ) -> Result<(StatusCode, Json<RoomMessage>), ApiError> {
-    let (message, is_new) = session.write(&state.db, |conn, who| {
-        let who = req.speaker(conn, who)?;
+    let (message, is_new) = session.write(&state.db, |conn, sender| {
+        let who = req.speaker(conn, sender.clone())?;
         let room = room_access(conn, &who, &room_id)?;
         req.check()?;
         if room.kind == Kind::Dm {
             check_voice(conn, &who, &room_id, req.from_agent.as_deref())?;
         }
-        if let Some(message) = req.sent_before(conn, &who, &room_id)? {
-            return Ok((message, false));
-        }
-        req.may_go(conn, &who, &room_id, &room)?;
-        Ok((post_new(conn, &state, who, room_id, &room, req)?, true))
+        let before = req.sent_before(conn, &who, &room_id)?;
+        let is_new = before.is_none();
+        let mut message = match before {
+            Some(message) => message,
+            None => {
+                req.may_go(conn, &who, &room_id, &room)?;
+                post_new(conn, &state, who, room_id, &room, req)?
+            }
+        };
+        files::tell(conn, &sender, std::slice::from_mut(&mut message))?;
+        Ok((message, is_new))
     })?;
     if !is_new {
         return Ok((StatusCode::OK, Json(message)));
@@ -422,7 +434,7 @@ async fn post_message(
         RoomSseEvent {
             event_type: "message".to_string(),
             id: message.seq.to_string(),
-            data: serde_json::to_value(&message)?,
+            data: Value::Null,
         },
     );
     state.org_events.send_replace(());
@@ -461,6 +473,7 @@ fn post_new(
         artifacts: req.artifacts,
         ts_ms: now_ms(),
         org_signature: String::new(),
+        files: Vec::new(),
     };
     conn.execute(
         "INSERT INTO room_messages (
@@ -599,7 +612,9 @@ async fn get_history(
     let page = session.read(&state.db, |conn, who| {
         let room = room_access(conn, &who, &room_id)?;
         let (part, from_the_end) = query.part()?;
-        page(conn, &room_id, room.since, part, most, from_the_end)
+        let mut page = page(conn, &room_id, room.since, part, most, from_the_end)?;
+        files::tell(conn, &who, &mut page.rows)?;
+        Ok(page)
     })?;
 
     Ok(Json(json!({

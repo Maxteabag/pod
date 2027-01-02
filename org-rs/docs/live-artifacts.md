@@ -48,6 +48,10 @@ or `gallery`, and has everything its viewer needs in `payload`, a JSON object of
 at most 1 MiB. The server keeps both as they are. `call_transcript` is for what
 the server itself wrote.
 
+With a `client_artifact_id`, a name that is new for each artifact, the same
+request can be sent again when its answer was lost. It gets 200 with the artifact
+that is there, and makes no second one.
+
 `PUT /v1/artifacts/{id}` takes any of `title`, `summary`, `content`,
 `content_type`, `media_id`, `payload`, `artifact_kind` and `version_label`. What
 is left out stays as it is. Say which revision the change was made from, with
@@ -221,6 +225,10 @@ shows it or did at an earlier revision. One that no artifact has ever shown is
 open to every member who has its ID. Everybody else gets 404 `media_not_found`,
 and cannot show it in an artifact either.
 
+Some servers delete a file that no artifact has ever shown, seven days after it
+was last sent and unless a message names it. Send it once more if you get 404
+for one of your own.
+
 ## Hear of it
 
 `GET /v1/events` is a stream of server-sent events about everything the caller
@@ -242,8 +250,9 @@ data: {"artifact_id":"art_example","org_id":"org_example","revision":2,...}
   artifact from now on, or that it is closed to them (`none`).
 - `artifact_deleted` tells everybody who could read it.
 - `room_notice` carries `org_id`, `room_id`, `notice`, `seq` and `ts_ms`. The
-  notice is `created`, `message`, `stopped` or `resumed`. With `message`, `seq`
-  is the number of the message, and otherwise `null`. Read the text in the room.
+  notice is `created`, `message`, `stopped`, `resumed` or `max_hops`. With
+  `message`, `seq` is the number of the message, and otherwise `null`. Read the
+  text in the room.
 - `dm_updated`, `member_updated` and `call_updated` are described in the
   [specification](../../contract/org/SPEC.md#direct-messages).
 
@@ -269,7 +278,9 @@ session it was opened with.
 `GET /v1/rooms/{id}/events` carries `artifact_updated` too, for artifacts whose
 `source_room_id` is that room and that the listener may read. The `id` there is
 still the number of the last message. The changes after that message are sent
-again on return, so compare `revision` here as well.
+again on return, so compare `revision` here as well. An app for Android asks for
+it with `?knows=artifact_updated`, because its first versions take it for a
+message.
 
 ## Where it is kept
 

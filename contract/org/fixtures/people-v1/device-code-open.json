@@ -1,0 +1,15 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/me/devices/codes/dvc_alice"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "status": "open",
+      "device_name": null,
+      "number": null
+    }
+  }
+}

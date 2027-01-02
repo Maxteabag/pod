@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
-use tokio::time::{interval, MissedTickBehavior};
+use tokio::time::{interval, sleep_until, Instant, MissedTickBehavior};
 
 /// How loud the tone is. Next to speech nobody notices it.
 const TONE: f32 = 0.01;
@@ -30,6 +30,9 @@ const THERE: f32 = 0.004;
 /// How much sound is looked at at once, in samples: a fifth of a second.
 const LOOK: usize = RATE as usize / 5;
 const TEN_MS: usize = RATE as usize / 100;
+/// So much of what a microphone hears waits for an app that stands still. Of a longer time the rest
+/// is lost.
+const WAITS: Duration = Duration::from_millis(200);
 
 /// What arrived of the other person since somebody asked last.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -135,7 +138,9 @@ impl Peer {
         let (room, events) = Room::connect(url, token, two_connections())
             .await
             .map_err(failed("the media server does not let it in"))?;
-        let source = NativeAudioSource::new(AudioSourceOptions::default(), RATE, 1, 100);
+        // With a queue of its own it would send silence for the time in which it stood still, and no
+        // microphone does that.
+        let source = NativeAudioSource::new(AudioSourceOptions::default(), RATE, 1, 0);
         let track = RtcAudioSource::Native(source.clone());
         let track = LocalAudioTrack::create_audio_track("microphone", track);
         let options = TrackPublishOptions {
@@ -157,7 +162,10 @@ impl Peer {
             .zip(noise)
             .map(|(tone, noise)| tone.saturating_add(noise));
         let speaking = tokio::spawn(async move {
+            let mut next = Instant::now();
             loop {
+                sleep_until(next).await;
+                next = (next + Duration::from_millis(10)).max(Instant::now() - WAITS);
                 let mut data = words.next();
                 for (sample, besides) in data.iter_mut().zip(&mut besides) {
                     *sample = sample.saturating_add(besides);
@@ -168,7 +176,6 @@ impl Peer {
                     num_channels: 1,
                     samples_per_channel: TEN_MS as u32,
                 };
-                // It returns when there is room for more, and that keeps the time.
                 if source.capture_frame(&frame).await.is_err() {
                     return;
                 }

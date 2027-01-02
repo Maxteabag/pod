@@ -1,5 +1,6 @@
 pub mod acts;
 pub mod artifacts;
+pub mod aside;
 pub mod audit;
 pub mod auth;
 pub mod calls;
@@ -22,7 +23,9 @@ pub mod push;
 pub mod remote;
 pub mod renewal;
 pub mod rooms;
+pub mod search;
 pub mod settings;
+pub mod turns;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{
@@ -31,8 +34,8 @@ pub use auth::{
     RUNNER_ENROLLMENT_TTL_MS, UNKNOWN_DEVICE,
 };
 pub use crypto::{
-    canonical_json_bytes, constant_time_eq, hex_encode, now_ms, random_token_hex, random_user_code,
-    sha256_hex, OrgSigningKey,
+    canonical_json_bytes, constant_time_eq, hex_encode, now_ms, random_token_hex,
+    random_two_digits, random_user_code, sha256_hex, OrgSigningKey,
 };
 pub use db::{
     bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn, set_meta_conn, Db,
@@ -106,6 +109,8 @@ pub struct AppState {
     pub media: Arc<media::MediaStore>,
     /// How large a file may be that a member sends.
     pub max_file_bytes: u64,
+    /// Whether files go that nothing has shown for seven days.
+    pub deletes_unshown: bool,
     /// Strictly `false` in production; enabled only in explicit local-mock tests.
     pub allow_loopback_outbound: bool,
 }
@@ -236,6 +241,7 @@ impl AppState {
             passing: tokio::sync::broadcast::Sender::new(256),
             media: Arc::new(media),
             max_file_bytes,
+            deletes_unshown: media::deletes_unshown(std::env::var("POD_ORG_UNSHOWN_FILES").ok())?,
             allow_loopback_outbound: false,
         };
 

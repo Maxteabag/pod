@@ -54,19 +54,26 @@ pub(super) fn check_payload(
 
 /// The IDs of the files that a version has or names, wherever in it they are.
 pub(super) fn named(version: &Version) -> BTreeSet<String> {
-    let Version {
-        content,
-        file,
-        payload,
-        ..
-    } = version;
-    let mut named: BTreeSet<_> = file.iter().cloned().collect();
+    named_by(
+        version.file.as_deref(),
+        Some(&version.content),
+        Some(&version.payload),
+    )
+}
+
+/// The IDs of this file and of those that the text and the payload name, where there is one.
+pub(super) fn named_by(
+    file: Option<&str>,
+    content: Option<&str>,
+    payload: Option<&Value>,
+) -> BTreeSet<String> {
+    let mut named: BTreeSet<_> = file.map(str::to_string).into_iter().collect();
     let mut look = |text: &str| {
         let files = media::named_in(text).into_iter();
         named.extend(files.map(str::to_string));
     };
-    look(content);
-    each_text(payload, &mut look);
+    look(content.unwrap_or_default());
+    each_text(payload.unwrap_or(&Value::Null), &mut look);
     named
 }
 
@@ -129,6 +136,33 @@ pub(super) fn show(
         };
         conn.prepare_cached(sql)?
             .execute([&file.id, &artifact.id])?;
+        // It may be from another one of those who write here.
+        conn.prepare_cached(
+            "UPDATE media_uploads SET shown = 1
+             WHERE media_id = ?1 AND user_id IN (SELECT ?2
+                 UNION SELECT owner_user_id FROM artifacts WHERE id = ?3
+                 UNION SELECT updated_by FROM artifact_revisions WHERE artifact_id = ?3)",
+        )?
+        .execute([&file.id, &writer.user_id, &artifact.id])?;
+    }
+    Ok(())
+}
+
+/// Somebody names these files who asks again for what was done before, or was not the first. They
+/// have sent them once more for that, and those that the artifact shows go with it all the same.
+pub(super) fn shown_before(
+    conn: &Connection,
+    artifact_id: &str,
+    who: &Principal,
+    files: BTreeSet<String>,
+) -> Result<(), ApiError> {
+    let mut stmt = conn.prepare_cached(
+        "UPDATE media_uploads SET shown = 1
+         WHERE media_id = ?1 AND user_id = ?2 AND media_id IN (
+             SELECT media_id FROM artifact_media WHERE artifact_id = ?3)",
+    )?;
+    for id in files {
+        stmt.execute([&*id, &who.user_id, artifact_id])?;
     }
     Ok(())
 }

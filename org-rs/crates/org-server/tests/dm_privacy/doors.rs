@@ -143,6 +143,7 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             .json(json!({"body":WORD,"from_agent":"agent-alice"})),
         in_room("PUT", "/v1/rooms/{id}/read", [200, 200, 403]).json(json!({"seq":1})),
         in_room("PATCH", "/v1/rooms/{id}/settings", [200, 200, 403]).json(json!({"notify":"none"})),
+        in_room("PATCH", "/v1/rooms/{id}", [200, 200, 403]).json(json!({"max_hops":5})),
         in_room("POST", "/v1/rooms/{id}/stop", [200; 3]),
         in_room("POST", "/v1/rooms/{id}/resume", [200, 200, 403]),
         in_room("GET", "/v1/rooms/{id}/agents", [200; 3]),
@@ -308,6 +309,15 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             [403, 403, 204],
         )
         .json(json!({"working":true})),
+        // Where an agent goes on is for its own Host to say, and for its owner.
+        Door::new(
+            "POST",
+            "/v1/rooms/{id}/agents/{seat}/move",
+            path(&format!("/agents/{seat}/move")),
+            [200, 404, 200],
+        )
+        .json(json!({"host_id":host}))
+        .says(&["room_forbidden", "seat_not_found"]),
         // What became of its request is for that Host alone.
         Door::new(
             "GET",

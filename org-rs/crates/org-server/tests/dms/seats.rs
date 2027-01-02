@@ -1,7 +1,7 @@
 use super::*;
 
 /// The Host of alice asks for its agent, and may say what that one wants to read.
-async fn ask(two: &Two, host: &Person, wish: Value) -> Reply {
+pub(super) async fn ask(two: &Two, host: &Person, wish: Value) -> Reply {
     let mut agent = json!({"agent_name":"agent-alice"});
     merge(&mut agent, wish);
     two.org
@@ -9,17 +9,17 @@ async fn ask(two: &Two, host: &Person, wish: Value) -> Reply {
         .await
 }
 
-async fn answer(two: &Two, who: &Person, seat: &Value, answer: Value) -> Reply {
+pub(super) async fn answer(two: &Two, who: &Person, seat: &Value, answer: Value) -> Reply {
     let path = two.path(&format!("/agents/{}/answer", text(&seat["seat_id"])));
     two.org.post(&path, who, answer).await
 }
 
-async fn remove(two: &Two, who: &Person, seat: &Value) -> Reply {
+pub(super) async fn remove(two: &Two, who: &Person, seat: &Value) -> Reply {
     let path = two.path(&format!("/agents/{}", text(&seat["seat_id"])));
     two.org.ask("DELETE", &path, who).send("").await
 }
 
-async fn agents(two: &Two, who: &Person) -> Vec<Value> {
+pub(super) async fn agents(two: &Two, who: &Person) -> Vec<Value> {
     let agents = two.org.get(&two.path("/agents"), who).await;
     let agents = agents["agents"].as_array().unwrap().iter();
     agents
@@ -479,7 +479,7 @@ async fn a_host_takes_back_what_its_agent_asked_for() {
     ask(&two, &host, json!({})).await.is(201);
 }
 
-async fn state(two: &Two, who: &Person, seat: &Value) -> Reply {
+pub(super) async fn state(two: &Two, who: &Person, seat: &Value) -> Reply {
     let path = two.path(&format!("/agents/{}", text(&seat["seat_id"])));
     two.org.read(&path, who).await
 }

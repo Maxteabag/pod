@@ -102,6 +102,36 @@ async fn the_other_one_hears_of_it_with_the_first_message() {
     );
 }
 
+/// That somebody opened one and wrote nothing is not for the other one to know, and so it is with
+/// the agents that they let in, and with their leaving.
+#[tokio::test]
+async fn nobody_hears_of_a_conversation_in_which_nobody_has_written() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &two;
+    let mut hears = org.listen(EVENTS, bob, "0").await.opened().await;
+    let host = org.host(alice).await;
+    let seat = two.seat(alice, &host, "agent-alice", "new").await;
+    let path = two.path(&format!("/agents/{}", text(&seat["seat_id"])));
+    let works = json!({"working":true});
+    let works = org.post(&format!("{path}/working"), &host, works).await;
+    works.is(204);
+    org.ask("DELETE", &path, alice).send("").await.is(200);
+    org.offboard(carol, alice).await;
+
+    let other = open(org, carol, bob).await.is(201);
+    let path = format!("/v1/rooms/{}/messages", text(&other["room_id"]));
+    let hello = json!({"body":"hello"});
+    org.post(&path, carol, hello).await.is(201);
+    let event = hears.next("room_notice").await;
+    assert_eq!(event.data["room_id"], other["room_id"]);
+}
+
 #[tokio::test]
 async fn an_older_app_opens_the_same_room_as_a_room() {
     let two = Two::new().await;
@@ -244,6 +274,7 @@ async fn whoever_is_no_member_any_more_is_in_no_direct_message() {
     let Two {
         org, alice, bob, ..
     } = &two;
+    two.say(alice, "hello").await;
     let people = "SELECT json_group_array(user_id) FROM (SELECT user_id FROM room_members
                                                          ORDER BY user_id)";
     let both = org.look(people);
@@ -263,6 +294,7 @@ async fn whoever_is_no_member_any_more_is_in_no_direct_message() {
         assert_eq!(org.look(people), both);
     }
     let mut hears = org.listen(EVENTS, bob, "0").await;
+    hears.next("room_notice").await;
     for _ in 0..2 {
         let event = hears.next("dm_updated").await;
         assert_eq!(

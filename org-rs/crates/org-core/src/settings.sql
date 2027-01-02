@@ -27,6 +27,24 @@ BEGIN
         'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'), 'change', 'devices'));
 END;
 
+-- A code that a device shows, so that its member lets in their next one. It is good for minutes, and
+-- what lets somebody in with it is not in here, only its hash.
+CREATE TABLE IF NOT EXISTS device_codes (
+    id TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL UNIQUE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    shown_by TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    -- What the device says of itself that asks with it, the number that it shows, and what it waits
+    -- with. NULL until one does.
+    device_name TEXT,
+    device_kind TEXT,
+    number TEXT,
+    wait_hash TEXT UNIQUE,
+    -- What the member says to that. NULL until they do.
+    let_in INTEGER
+);
+
 -- And so they hear that a Host was signed in as theirs, or out.
 CREATE TRIGGER IF NOT EXISTS host_came AFTER INSERT ON tokens
 WHEN NEW.kind = 'host' AND NEW.user_id IS NOT NULL

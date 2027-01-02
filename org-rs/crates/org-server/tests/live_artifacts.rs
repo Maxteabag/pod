@@ -24,6 +24,8 @@ mod revisions;
 mod rooms;
 #[path = "live_artifacts/sse.rs"]
 mod sse;
+#[path = "live_artifacts/unshown.rs"]
+mod unshown;
 #[path = "live_artifacts/uploads.rs"]
 mod uploads;
 
@@ -216,6 +218,10 @@ impl Org {
         if !place.is_empty() {
             head = head.header("last-event-id", place);
         }
+        self.stream(head).await
+    }
+
+    async fn stream(&self, head: Builder) -> Events {
         let response = self
             .app
             .clone()

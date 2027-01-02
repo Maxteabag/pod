@@ -1,6 +1,6 @@
 //! The Hosts of a member. One that works for them in person may do for its owner what they allow
 //! their agents: read their chats, or act in their name. Not every Host that they approved does.
-use crate::devices::DeviceKind;
+use crate::devices::{self, DeviceKind};
 use crate::{now_ms, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
@@ -67,15 +67,22 @@ impl OwnHost {
         Ok(found.optional()?)
     }
 
+    /// What an administrator is told of it.
     fn described(&self) -> Value {
         let let_in_by = self.let_in_by.as_ref();
         json!({
             "host_id": self.id,
             "name": self.name,
             "managed": self.is_managed,
-            "for_owner": self.serves_from.is_some(),
             "let_in_by": let_in_by.map(|(id, name)| json!({ "device_id": id, "name": name })),
         })
+    }
+
+    /// Whom it works for is what its member decides, and nobody else is told.
+    fn described_to_its_member(&self) -> Value {
+        let mut said = self.described();
+        said["for_owner"] = json!(self.serves_from.is_some());
+        said
     }
 }
 
@@ -86,6 +93,12 @@ pub fn not_found() -> ApiError {
 /// Whether this Host is the member's own and signed in. That of a group is not: others run it too.
 pub fn is_own(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
     Ok(OwnHost::load(conn, user_id, host_id)?.is_some())
+}
+
+/// Whether the organization runs this Host, so that its administrators can read what it reads.
+pub fn is_managed(conn: &Connection, host_id: &str) -> Result<bool, ApiError> {
+    let mut stmt = conn.prepare_cached("SELECT 1 FROM managed_hosts WHERE id = ?1")?;
+    Ok(stmt.exists([host_id])?)
 }
 
 /// Whether any token still signs this Host in for the member, whoever runs it.
@@ -180,15 +193,26 @@ pub(crate) fn leave_all_waiting(conn: &Connection) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Those of the member, as they see them.
 pub fn list(conn: &Connection, user_id: &str) -> Result<Vec<Value>, ApiError> {
+    let hosts = all(conn, user_id)?;
+    Ok(hosts.iter().map(OwnHost::described_to_its_member).collect())
+}
+
+/// The same, as an administrator sees them.
+pub fn list_for_administrator(conn: &Connection, user_id: &str) -> Result<Vec<Value>, ApiError> {
+    let hosts = all(conn, user_id)?;
+    Ok(hosts.iter().map(OwnHost::described).collect())
+}
+
+fn all(conn: &Connection, user_id: &str) -> Result<Vec<OwnHost>, ApiError> {
     let sql = format!(
         "SELECT {} {OWN} GROUP BY t.host_id ORDER BY min(t.created_at), t.host_id",
         OwnHost::COLUMNS
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     let hosts = stmt.query_map(params![user_id, now_ms()], OwnHost::from_row)?;
-    let hosts = hosts.collect::<Result<Vec<_>, _>>()?;
-    Ok(hosts.iter().map(OwnHost::described).collect())
+    Ok(hosts.collect::<Result<_, _>>()?)
 }
 
 /// Keeps what a Host called itself when its owner approved it.
@@ -207,16 +231,35 @@ pub(crate) fn forget(conn: &Connection, host_id: &str) -> Result<(), ApiError> {
 }
 
 /// Signs a Host of the member out.
-pub fn sign_out(conn: &Connection, user_id: &str, host_id: &str) -> Result<(), ApiError> {
+///
+/// A computer that joined by itself is a device too, on which it approved its Host. That one goes
+/// along, or the computer could do so again. The answer names it.
+pub fn sign_out(
+    conn: &Connection,
+    user_id: &str,
+    host_id: &str,
+) -> Result<Option<String>, ApiError> {
     if !is_own(conn, user_id, host_id)? {
         return Err(not_found());
+    }
+    let computer: Option<String> = conn
+        .prepare_cached(
+            "SELECT d.id FROM tokens t JOIN devices d ON d.id = t.approved_by_device_id
+             WHERE t.kind = 'host' AND t.host_id = ?1 AND t.user_id = ?2 AND t.revoked = 0
+               AND d.user_id = ?2 AND d.kind = 'host' AND d.revoked = 0",
+        )?
+        .query_row([host_id, user_id], |row| row.get(0))
+        .optional()?;
+    if let Some(computer) = &computer {
+        devices::sign_out(conn, user_id, computer)?;
     }
     conn.execute(
         "UPDATE tokens SET revoked = 1
          WHERE kind = 'host' AND host_id = ?1 AND user_id = ?2 AND revoked = 0",
         [host_id, user_id],
     )?;
-    forget(conn, host_id)
+    forget(conn, host_id)?;
+    Ok(computer)
 }
 
 /// Says whether this Host works for its owner in person from now on. One that does reads what the
@@ -245,5 +288,5 @@ pub fn employ(
         ],
     )?;
     let host = OwnHost::load(conn, &person.user_id, host_id)?.ok_or_else(not_found)?;
-    Ok(host.described())
+    Ok(host.described_to_its_member())
 }

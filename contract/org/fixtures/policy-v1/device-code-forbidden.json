@@ -1,0 +1,15 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/codes",
+    "body": {}
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "org_policy_forbids",
+      "message": "the organization has an administrator let in each device"
+    }
+  }
+}

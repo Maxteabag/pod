@@ -98,6 +98,29 @@ async fn a_refresh_token_ends_with_the_first_use_of_what_came_for_it() {
     }
 }
 
+/// The phone may have been given away by then. What was approved on it ends all the same.
+#[tokio::test]
+async fn a_copy_that_shows_up_late_is_written_down_with_what_it_ends() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let desktop = org.second(&carol, &alice, "alice").await;
+    let phone = with(&alice, &org.renew(&alice, "app").await.is(200));
+    let host = org.host(&phone).await;
+    let revoke = format!("/v1/devices/{}", alice.device);
+    org.ask("DELETE", &revoke, &desktop).send("").await.is(200);
+    org.get(ME, &host).await;
+    for _ in 0..2 {
+        let copied = org.renew(&alice, "app").await;
+        copied.refused(401, "refresh_token_reused");
+    }
+    let ended = org.look(
+        "SELECT json_group_array(json_extract(metadata_json, '$.revoked_host_ids[0]'))
+         FROM audit_log WHERE action = 'auth.refresh_reuse'",
+    );
+    assert_eq!(ended, json!([host.device]));
+}
+
 #[tokio::test]
 async fn nothing_is_given_again_to_a_device_that_is_signed_out_or_whose_time_is_over() {
     let org = Org::memory();

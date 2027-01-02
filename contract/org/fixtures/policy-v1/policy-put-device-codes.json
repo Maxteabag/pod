@@ -1,0 +1,27 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/policies/org",
+    "body": {
+      "device_codes": "never"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "policy_revision": 4,
+      "policy": {
+        "rules": [],
+        "denied_tools": [],
+        "denied_domains": [],
+        "data_classification": "internal",
+        "require_local_stt": false,
+        "contact_details": "owner_decides",
+        "personal_agent_read": "owner_decides",
+        "device_codes": "never"
+      }
+    }
+  }
+}

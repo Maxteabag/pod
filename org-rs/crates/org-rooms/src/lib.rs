@@ -2,12 +2,13 @@
 //! enter one is decided in `org_core::rooms`, for every route in here.
 mod dms;
 mod events;
+mod files;
 mod messages;
 mod rooms;
 mod search;
 mod seats;
 
-pub use dms::{news, tell_of_copy, tell_of_new_device, telling_of_agents, wants_news};
+pub use dms::{is_shown, news, tell_of_copy, tell_of_new_device, telling_of_agents, wants_news};
 pub use events::artifact_changed;
 pub use messages::{last_said, RoomMessage};
 pub use rooms::{all, listed};
@@ -16,7 +17,7 @@ use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use org_core::people::BIO_CHARS;
-use org_core::{ApiError, AppState};
+use org_core::{devices, ApiError, AppState};
 use serde_json::{json, Value};
 
 pub fn router() -> Router<AppState> {
@@ -47,6 +48,7 @@ async fn get_peer_card(
         "artifact_revisions",
         "artifact_refs",
         "artifact_copies",
+        "client_artifact_id",
         "media",
         "media_uploads",
         "org_events",
@@ -54,12 +56,19 @@ async fn get_peer_card(
         "pull",
         "signed_bundles",
         "member_profiles",
+        "member_hosts",
         "stolen_devices",
         "direct_messages",
         "agent_working",
+        "room_max_hops",
         "room_scope",
         "seat_requests",
+        "seat_moves",
     ];
+    // What the owner of the organization may have closed.
+    if state.db.with_conn(devices::are_let_in_by_members)? {
+        capabilities.push("device_codes");
+    }
     // What the operator has to set up first.
     if state.push.is_some() {
         capabilities.push("org_push");

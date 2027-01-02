@@ -242,12 +242,17 @@ fn page(
         if *reason == PAUSED && end_ms - start_ms < 1_000 {
             continue;
         }
-        let span = format!("{}–{}", clock(*start_ms), clock(*end_ms));
+        let (from, until) = (clock(*start_ms), clock(*end_ms));
+        let span = if from == until {
+            from
+        } else {
+            format!("{from}–{until}")
+        };
         all.push((
             *start_ms,
             match (*reason, speaker) {
                 (PAUSED, _) => format!("_Transcription paused {span}_"),
-                (CUT_OFF, Some(who)) => format!("_{} was cut off {span}_", named(who)),
+                (CUT_OFF, Some(who)) => format!("_{} was not heard {span}_", named(who)),
                 (LOST, _) => format!("_What was said {span} is missing_"),
                 _ => format!("_Transcription was interrupted {span}_"),
             },

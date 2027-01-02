@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/codes/dvc_alice/answer",
+    "body": {
+      "let_in": false
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "code_answered",
+      "message": "another answer was given before"
+    }
+  }
+}

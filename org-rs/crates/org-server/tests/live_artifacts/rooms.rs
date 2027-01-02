@@ -1,5 +1,8 @@
 //! A room's own stream. Its `id` stays the place among the room's messages.
 use super::*;
+use futures_util::FutureExt;
+use std::time::Duration;
+use tokio::time::{sleep, timeout};
 
 fn stream_of(room: &str) -> String {
     format!("/v1/rooms/{room}/events")
@@ -34,6 +37,77 @@ async fn a_change_to_what_was_made_in_a_room_is_told_there() {
         })
     );
     assert_eq!(events.next("message").await.id, later.to_string());
+}
+
+/// An app can take an event that it does not know for another one: the first ones for Android show
+/// a change as a message without words. Those for the iPhone and the desktop do not say what they
+/// know, and get it all the same.
+#[tokio::test]
+async fn an_app_is_told_of_what_it_knows() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    let plan = org.publish(&alice, json!({"source_room_id":room})).await;
+    org.change(&alice, &plan, json!({"content":"two"})).await;
+    org.say(&alice, &room, "here is the plan").await;
+    let open = |app: &str, knows: &str| {
+        let head = request("GET", &(stream_of(&room) + knows), &bob);
+        let head = head.header("user-agent", app).header("last-event-id", "0");
+        org.stream(head)
+    };
+    let android = "okhttp/5.5.1";
+    let mut first = open(android, "").await;
+    let mut others = [
+        open(android, "?knows=not-yet-made,artifact_updated").await,
+        open("ClarpNative/1 CFNetwork/3860.100.1 Darwin/25.0.0", "").await,
+        open("ClarpNativeDesktop/0.1", "").await,
+    ];
+
+    first.next("message").await;
+    for events in &mut others {
+        let missed = events.next("artifact_updated").await;
+        assert_eq!(missed.data["revision"], 2);
+        events.next("message").await;
+    }
+    org.change(&alice, &plan, json!({"content":"three"})).await;
+    let stop = format!("/v1/rooms/{room}/stop");
+    org.call("POST", &stop, &alice, Value::Null, 200).await;
+    first.next("room-stopped").await;
+    for events in &mut others {
+        let live = events.next("artifact_updated").await;
+        assert_eq!(live.data["revision"], 3);
+        events.next("room-stopped").await;
+    }
+}
+
+/// What is put together with another change is stored also when whoever sent it hangs up meanwhile.
+#[tokio::test]
+async fn a_change_is_told_there_after_its_sender_has_gone() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    let plan = json!({"content":"one\n\ntwo\n","source_room_id":room});
+    let plan = org.publish(&alice, plan).await;
+    org.change(&alice, &plan, json!({"content":"one\n\n2\n"}))
+        .await;
+    let mut events = org.listen(&stream_of(&room), &bob, "").await;
+    assert!(events.event().now_or_never().is_none(), "nothing yet");
+
+    let mine = json!({"content":"1\n\ntwo\n","expected_revision":1,"on_conflict":"merge"});
+    let change = with_json(request("PUT", &path_of(&plan), &alice), mine.to_string());
+    let mut change = Box::pin(org.ask(change));
+    // That gets it under way, and nobody asks for the answer any more.
+    let _ = (&mut change).now_or_never();
+    let stored = async {
+        while org.get(&path_of(&plan), &bob).await["revision"] != 3 {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), stored).await.unwrap();
+    drop(change);
+
+    let event = events.next("artifact_updated").await;
+    assert_eq!(event.data["revision"], 3);
 }
 
 #[tokio::test]

@@ -6,7 +6,7 @@ use crate::devices::DeviceKind;
 use crate::people::agent_name;
 use crate::settings::Setting;
 use crate::{hosts, ApiError, Principal};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -106,6 +106,16 @@ pub fn owner(
         private_from_ms: Some(from),
         ..who.clone()
     }))
+}
+
+/// Whether an agent of this Host does this for its owner, who leaves it to their agents. Otherwise
+/// it is only the Host that does it.
+pub fn is_for_owner(conn: &Connection, who: &Principal, act: &Setting) -> Result<bool, ApiError> {
+    match owner(conn, who, act) {
+        Ok(owner) => Ok(owner.is_some()),
+        Err(refusal) if refusal.status == StatusCode::FORBIDDEN => Ok(false),
+        Err(err) => Err(err),
+    }
 }
 
 impl Principal {

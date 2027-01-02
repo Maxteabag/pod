@@ -1,0 +1,19 @@
+{
+  "as": "nobody",
+  "request": {
+    "method": "POST",
+    "path": "/v1/auth/device/join",
+    "body": {
+      "code": "T4WD-H9RC",
+      "device_name": "Alice's iPhone",
+      "device_kind": "app"
+    }
+  },
+  "response": {
+    "status": 410,
+    "body": {
+      "error": "code_expired",
+      "message": "this code is over"
+    }
+  }
+}

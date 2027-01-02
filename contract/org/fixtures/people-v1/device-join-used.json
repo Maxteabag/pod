@@ -1,0 +1,19 @@
+{
+  "as": "nobody",
+  "request": {
+    "method": "POST",
+    "path": "/v1/auth/device/join",
+    "body": {
+      "code": "K7QF-2MXP",
+      "device_name": "bob phone",
+      "device_kind": "app"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "code_used",
+      "message": "another device has asked with this code"
+    }
+  }
+}
