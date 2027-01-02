@@ -165,6 +165,7 @@ fn write(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String
         people_view::settle(app, window);
         return if sent { Ok(()) } else { Err("nothing can be sent to this teammate now".into()) };
     }
+    control::routes::clear(app, window);
     people_view::open(app, window, &chat);
     app.add_to_draft(&chat, text);
     Ok(())

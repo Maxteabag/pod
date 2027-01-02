@@ -367,9 +367,6 @@ impl LiveView {
         };
         self.turn = next.cloned();
         self.conversation = snapshot.get("conv").and_then(Value::as_str).unwrap_or_default().to_owned();
-        if !same {
-            self.filed.ran = filed::over(next).is_empty();
-        }
         self.veil.follow(self.turn.as_ref());
         self.main_turn = snapshot
             .get("main_turn")
@@ -462,7 +459,6 @@ impl LiveView {
             items_cleared |=
                 apply_op_in_place(&mut self.activity, &mut self.turn, &mut self.items, op);
             if name == "turn" {
-                self.filed.ran = true;
                 if let Some(conversation) = op.get("conv").or_else(|| event.get("conv")).and_then(Value::as_str) {
                     self.conversation = conversation.to_owned();
                 }

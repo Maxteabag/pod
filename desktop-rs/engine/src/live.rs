@@ -542,7 +542,6 @@ impl Engine {
             if effects.contains(&FETCH_LIVE) {
                 self.get_live(session);
             }
-            self.ask_for_a_late_reply(session);
         }
         // Following the panes, an answer not before the chat's boundary is
         // read from it on, whatever older reads are still on their way.
@@ -559,16 +558,6 @@ impl Engine {
         let Some(view) = self.live.views.get_mut(session) else { return };
         if view.log_read(chat.conversation_id(), chat.latest_revision()) {
             self.changes.push(Change::Live(session.to_owned()));
-        }
-    }
-
-    /// Reads `/log` once more where only that tells whether the reply of a
-    /// turn that was over when the chat opened is still to come.
-    pub(crate) fn ask_for_a_late_reply(&mut self, session: &str) {
-        let Some(view) = self.live.views.get(session).filter(|_| !self.log_in_flight.contains(session)) else { return };
-        let Some(chat) = self.conversations.get(session).filter(|chat| chat.latest_revision() > 0) else { return };
-        if view.wants_log(|row| chat.index_of(row).is_some()) {
-            self.request_delta(session);
         }
     }
 

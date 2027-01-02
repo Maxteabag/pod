@@ -325,22 +325,16 @@ fn the_first_page_of_a_long_chat_is_enough_to_know_it() {
     assert!(chat.has_more() && chat.rows().len() == 100, "older rows are left: {}", chat.rows().len());
 }
 
-/// A Host before contract 369: one more read of `/log`, which begins when
-/// the turn is known to be over.
+/// A Host before contract 369 names none, and the row may be on its way.
 #[test]
-fn an_older_host_is_asked_once_more_for_a_reply_without_a_row() {
+fn a_reply_without_a_row_stays_where_the_host_names_no_revision() {
     let host = Host::start("live-left-out-older");
     check_in(&host, None);
     let mut d = Driver::new(&host.base);
     d.connect();
     d.engine.select(&Session::new("rachel"));
-    d.until("the log was read after the turn", is_filed);
-    d.settle(std::time::Duration::from_millis(400));
-    let paths: Vec<Value> = host.log().into_iter().map(|request| request["path"].clone()).collect();
-    let (live, log) = (paths.iter().position(|path| path == "/live"), paths.iter().rposition(|path| path == "/log"));
-    assert!(live < log, "{paths:?}");
-    let reads = host.requests("GET", "/log").len();
-    host.control("/__control/live-event", json!({"session": "rachel", "event": {"ops": [{"op": "status", "activity": {"state": "idle"}}]}}));
-    d.settle(std::time::Duration::from_millis(300));
-    assert_eq!(host.requests("GET", "/log").len(), reads, "once");
+    d.until("the turn and the log", |e| e.live_view("rachel").is_some_and(|v| v.item("check-said").is_some()) && e.conversation("rachel").is_some_and(|c| c.latest_revision() > 0));
+    host.control("/__control/upsert", json!({"session": "rachel", "turns": [{"id": "u-9", "role": "user", "text": "Still green?"}]}));
+    d.until("the log goes on", |e| e.conversation("rachel").is_some_and(|c| c.index_of("u-9").is_some()));
+    assert!(!is_filed(&d.engine));
 }

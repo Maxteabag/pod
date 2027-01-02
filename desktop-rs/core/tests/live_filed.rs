@@ -99,29 +99,21 @@ fn a_reply_kept_beside_the_next_turn_waits_for_its_row_and_no_longer() {
 }
 
 #[test]
-fn a_host_that_names_no_revision_is_asked_once_more_when_the_chat_opens() {
-    let mut view = LiveView::new();
-    view.log_asked();
-    view.apply_snapshot(&turn("check", "completed", None));
-    assert!(!view.log_read(CHAT, 9));
-    assert_eq!(shown(&view, &said()), ALL, "that read began before the turn was known to be over");
-    assert!(!view.wants_log(|id| id == "row-said"), "its reply is there");
-    assert!(view.wants_log(|_| false));
-    view.log_asked();
-    assert!(!view.wants_log(|_| false), "once");
-    assert!(view.log_read(CHAT, 9));
-    assert!(shown(&view, &said()).is_empty());
-    assert!(!view.wants_log(|_| false));
-}
-
-#[test]
-fn a_turn_that_ran_here_keeps_its_reply_where_no_revision_is_named() {
+fn a_turn_that_ends_while_the_chat_is_open_names_its_revision_then() {
     let mut view = LiveView::new();
     view.apply_snapshot(&turn("check", "running", None));
-    let over = json!({"epoch": "e", "lseq": 2, "ops": [{"op": "turn", "conv": CHAT, "turn": {"turn_id": "check", "status": "completed"}}]});
+    view.log_read(CHAT, 9);
+    assert!(shown(&view, &said()).contains(&"live:check-said".to_owned()), "it still runs");
+    let over = json!({"epoch": "e", "lseq": 2, "ops": [{"op": "turn", "conv": CHAT, "turn": {"turn_id": "check", "status": "completed", "head_revision": 9}}]});
     view.apply_event(&object(over));
-    assert!(!view.wants_log(|_| false));
-    view.log_asked();
-    assert!(!view.log_read(CHAT, 9));
+    assert!(shown(&view, &said()).is_empty(), "the transcript was there before");
+}
+
+/// Such a Host may say that a turn is over before its rows are in `/log`.
+#[test]
+fn a_reply_stays_where_the_host_names_no_revision() {
+    let mut view = LiveView::new();
+    view.apply_snapshot(&turn("check", "completed", None));
+    assert!(!view.log_read(CHAT, 9) && !view.log_read(CHAT, 40));
     assert_eq!(shown(&view, &said()), ALL);
 }

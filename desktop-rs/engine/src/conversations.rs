@@ -577,7 +577,6 @@ impl Engine {
             }
         }
         self.continue_pending_log_request(session);
-        self.ask_for_a_late_reply(session);
         self.viewport_log_settled(session);
         self.catch_up_log(session, answered);
         self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);
