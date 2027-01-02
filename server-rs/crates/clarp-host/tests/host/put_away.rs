@@ -97,12 +97,10 @@ fn what_an_agent_asked_is_withdrawn_only_where_its_owner_puts_it_away() {
     for (session, id) in [(helper, by_helper), (other.as_str(), by_other)] {
         let yes = json!({ "choice": "accepted", "expected_revision": 1 });
         host.post(&format!("/decisions/{id}/resolve"), yes);
+        let answer = format!("u-decision-{id}");
         wait_for("it to read the answer and to go on", || {
             let turns = host.turns(session);
-            let read = turns.iter().position(|row| {
-                let text = row["text"].as_str().unwrap_or_default();
-                row["role"] == "user" && text.contains("accepted")
-            });
+            let read = turns.iter().position(|row| row["id"] == answer.as_str());
             read.is_some_and(|read| turns[read..].iter().any(|row| row["role"] == "assistant"))
         });
         assert_eq!(withdrawn(&host, session), 0);
