@@ -403,6 +403,10 @@ pub(crate) fn wire(window: &AppWindow) {
     }));
     bridge.bind_answer(|yes| crate::with_window(|app, window| {
         let next = with(|open| open.answers(yes)).flatten();
+        if !yes {
+            // Whom they typed just before it asked is looked for now.
+            look_again(app);
+        }
         go_on(app, window, next);
     }));
 }

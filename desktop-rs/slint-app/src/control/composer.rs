@@ -5,7 +5,7 @@ use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::Act;
 use slint::SharedString;
 
-use crate::{App, AppWindow};
+use crate::{App, AppWindow, people_view};
 
 /// The pane written in.
 pub(super) fn pane(app: &App) -> SharedString {
@@ -42,7 +42,7 @@ pub(super) fn send(app: &App, w: &AppWindow, text: Option<&str>) -> Result<(), S
     }
     // An agent may write a draft. What it sends to a teammate says who wrote
     // it, and only goes where the person lets it.
-    if chat(app).is_some_and(|chat| !super::may_in(app, &chat, Act::Write)) {
+    if chat(app).is_some_and(|chat| !people_view::may_reach(app, &chat, Act::Write)) {
         return Err("only the person at this computer can send to a teammate".into());
     }
     w.invoke_send(pane(app), words.into(), false);

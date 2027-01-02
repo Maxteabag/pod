@@ -5,6 +5,7 @@
 use clarp_engine::people::Link;
 use slint::ComponentHandle;
 
+use super::calls_real::after;
 use super::history::{choose, line, lists, makers, publish, versions};
 use super::page::{choose_row, focused, on_list, tab_to};
 use super::things::{card, drawn_card, file, is_beside, is_open, made, reach};
@@ -325,6 +326,17 @@ fn for_everybody(out: &str) -> Vec<Stage> {
             check(roles == ["Can view", "Can edit"] && sheet(window).get_audience_role() == 0, &format!("they can view it unless the person says more: {roles:?}"));
             shot(&out, "sharing-everybody");
         }),
+        when("a name is typed, and Stop sharing is pressed at once", |_, _| true, |_, window| {
+            sheet(window).invoke_look_for("dav".into());
+            sheet(window).invoke_stop_sharing();
+        }),
+        when("the question stands longer than typing waits", after(Duration::from_millis(600)), |_, window| {
+            check(!sheet(window).get_question().is_empty() && sheet(window).get_typed() == "dav", &format!("the name stays: {:?}", sheet(window).get_typed()));
+            check(!places::heard("alpha", "dav"), "and nobody is asked for it");
+            sheet(window).invoke_answer(false);
+        }),
+        when("the no looks for it", |_, window| sheet(window).get_question().is_empty() && places::heard("alpha", "dav"), |_, _| press(Key::Escape)),
+        when("Escape takes the name back", |_, window| is_up(window) && sheet(window).get_typed().is_empty(), |_, _| {}),
         when("Tab goes to what ends it all", tab_to(on("share-stop")), |_, _| press(Key::Return)),
         when("Ctrl+Return is no answer to the question", |_, window| !sheet(window).get_question().is_empty(), |_, window| {
             ctrl(Key::Return);

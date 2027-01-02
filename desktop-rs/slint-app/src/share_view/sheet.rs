@@ -100,7 +100,8 @@ pub(super) struct Open {
     counted: bool,
     /// The organization whose people are looked for.
     looks_in: Option<OrgKey>,
-    /// It was asked. It is not while it is away.
+    /// It was asked. It is not while it is away, and while the person is asked
+    /// something.
     looked: bool,
     /// Since when the person waits.
     since: Instant,
@@ -376,8 +377,8 @@ impl Open {
     }
 
     /// Whom the person looks for, and the one organization to ask. There is
-    /// none before it is known where the artifact goes, and while that one is
-    /// away.
+    /// none before it is known where the artifact goes, while that one is
+    /// away, and while the sheet asks the person something.
     pub(super) fn looks_for(&mut self, people: &People) -> Option<(OrgKey, String)> {
         let org = self.org()?.clone();
         if self.looks_in.as_ref().is_some_and(|before| *before != org) {
@@ -385,7 +386,7 @@ impl Open {
             // ones before is not for them to read.
             self.types("");
         }
-        self.looked = people.organization(&org).is_some_and(|org| org.link == Link::Connected);
+        self.looked = !self.asks && people.organization(&org).is_some_and(|org| org.link == Link::Connected);
         self.looks_in = Some(org.clone());
         self.looked.then(|| (org, self.typed.trim().to_owned()))
     }

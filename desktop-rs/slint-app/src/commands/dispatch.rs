@@ -550,8 +550,11 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             let target = crate::platform::audio::with(|audio| audio.recording().then(|| audio.recording_target())).flatten();
             // The person speaks to a teammate. Whoever ends that sends it.
             let to = app.teammate(target.as_deref().unwrap_or(&chat));
-            let act = if target.is_some() { Act::Write } else { Act::Decide };
-            if to.is_some_and(|to| !crate::control::may_in(app, &to, act)) {
+            let may = |to: &ChatKey| match target {
+                Some(_) => crate::people_view::may_reach(app, to, Act::Write),
+                None => crate::control::may_in(app, to, Act::Decide),
+            };
+            if to.is_some_and(|to| !may(&to)) {
                 return false;
             }
             if target.is_some() || (one && !crate::launch_view::is_instant_open()) {

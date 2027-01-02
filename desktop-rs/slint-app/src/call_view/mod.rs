@@ -184,7 +184,7 @@ pub(crate) fn start(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, video: bo
     if rings {
         return answer(app, window, chat, video);
     }
-    if !control::may_in(app, chat, Act::Call) {
+    if !people_view::may_reach(app, chat, Act::Call) {
         return;
     }
     if is_talking() || control::talks_with_agents() {

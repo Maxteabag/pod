@@ -103,9 +103,9 @@ fn presses(page: &str, changing: &[&str]) {
     check(missing.is_empty(), &format!("{page}: each of them asks first who presses it: {missing:?}"));
 }
 
-/// What is written to bob is taken away again.
+/// What is written in the chat that is open is taken away again.
 fn empty(app: &Rc<App>) {
-    let chat = crate::control::composer_chat(app).expect("the chat with bob");
+    let chat = crate::control::composer_chat(app).expect("the chat with a teammate");
     app.engine.borrow_mut().set_draft(&chat, "");
     app.replace_draft(&chat, "", None);
 }
@@ -170,7 +170,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         org_does("alpha", "own", json!({}));
     })];
     steps.extend(go("bob", "org-alpha", || Side::Person.chat()));
-    for part in [theirs(), closed(), opens(out), writes(out), reaches(), dictates(), ends(), devices(out), only_begins(), nameless(), unheard()] {
+    for part in [theirs(), closed(), opens(out), writes(out), begins(), reaches(), dictates(), ends(), devices(out), only_begins(), nameless(), unheard()] {
         steps.extend(part);
     }
     steps
@@ -316,6 +316,32 @@ fn writes(out: &str) -> Vec<Stage> {
         }),
         when("the profile is closed", |_, window| window.get_overlay().is_empty(), |_, _| ctrl("7")),
     ]
+}
+
+/// To write to somebody new begins a chat with them. That takes more than the
+/// leave to write.
+fn begins() -> Vec<Stage> {
+    let mut steps = vec![
+        when("the member goes back to their chats", |_, window| window.get_surface() == "organization" && window.get_overlay().is_empty(), |_, _| ctrl("1")),
+        when("the keyboard is with bob", |_, window| window.get_surface() == "chats" && report().composer_focused, |_, _| {}),
+    ];
+    steps.extend(go("carol", "org-alpha", || person("org-alpha", "carol")));
+    steps.push(when("an agent writes to carol, to whom the member never did", |_, _| report().composer_focused, |app, _| {
+        let done = agent(Turn::Other, "composer.set", json!({"text": "Good morning"}));
+        check(done.is_ok() && view().draft == "Good morning", &format!("it may prepare the message: {done:?} {:?}", view().draft));
+        for params in [json!({}), json!({"text": "Good morning"})] {
+            let done = agent(Turn::Owner, "composer.send", params);
+            check(is_refused(&done) && !has_to_ask(&done), &format!("and not begin the chat: {done:?}"));
+        }
+        let (name, calls) = (app.name_for(&person("org-alpha", "carol")), crate::e2e::calls::stage().engines());
+        let done = agent(Turn::Owner, "ui.stage.stage_action", json!({"arg0": "call", "arg1": name}));
+        check(is_refused(&done) && !has_to_ask(&done) && crate::e2e::calls::stage().engines() == calls, &format!("nor by calling carol: {done:?}"));
+        check(view().draft == "Good morning" && posted("alpha", "/v1/dms").is_empty(), &format!("the words wait for the member: {:?}", view().draft));
+        empty(app);
+    }));
+    steps.extend(go("bob", "org-alpha", || Side::Person.chat()));
+    steps.push(when("the page with what agents may do comes next", |_, _| report().composer_focused, |_, _| ctrl("7")));
+    steps
 }
 
 /// An agent uses the app as the member does.

@@ -116,11 +116,13 @@ is to let somebody open an artifact, or a copy of one from a chat. To only take
 something back goes by using this app, like every other change of an artifact.
 To take a call is also to open its microphone or its camera, and to delete what was
 recorded or written down of it. To end a dictation to a teammate sends it, so it
-goes by whether they may send messages. What closes a call, or keeps it from being written
-down, needs no leave, and names no agent there. Where one of them is allowed,
-the command does what it says, and the organization hears which agent did it. A
-command says itself who it is from, on a Host with `client_control_by_agent`:
-`by_agent` is the agent's name, and `turn` says whose words led to it.
+goes by whether they may send messages. The first message to somebody new begins
+a chat, so it goes by whether they may use this app too. What closes a call, or
+keeps it from being written down, needs no leave, and names no agent there.
+Where one of them is allowed, the command does what it says, and the organization
+hears which agent did it. A command says itself who it is from, on a Host with
+`client_control_by_agent`: `by_agent` is the agent's name, and `turn` says whose
+words led to it.
 
 - `owner`: the member asked for it in their own chat with that agent, or said yes
   on a card.

@@ -302,6 +302,29 @@ fn a_reply_that_the_log_leaves_out_is_known_by_the_revision_that_closed_its_turn
     d.until("the log is past it", is_filed);
 }
 
+/// What a first page leaves unread is older than all of it.
+#[test]
+fn the_first_page_of_a_long_chat_is_enough_to_know_it() {
+    let host = Host::start("live-left-out-long");
+    let rows: Vec<_> = (0..250).map(|at| json!({"id": format!("row-{at}"), "role": "user", "text": format!("Count {at}")})).collect();
+    host.control("/__control/turns", json!({"session": "rachel", "turns": rows}));
+    let newest = |e: &clarp_engine::Engine| e.conversation("rachel").filter(|c| c.rows().last().is_some_and(|row| row.id == "row-249")).map(|c| c.latest_revision());
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select(&Session::new("rachel"));
+    d.until("the newest page", |e| newest(e).is_some());
+    let head = newest(&d.engine).unwrap();
+    drop(d);
+
+    check_in(&host, Some(head));
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select(&Session::new("rachel"));
+    d.until("the log is past it", is_filed);
+    let chat = d.engine.conversation("rachel").unwrap();
+    assert!(chat.has_more() && chat.rows().len() == 100, "older rows are left: {}", chat.rows().len());
+}
+
 /// A Host before contract 369: one more read of `/log`, which begins when
 /// the turn is known to be over.
 #[test]

@@ -120,8 +120,8 @@ fn teammate(app: &App, params: &Value) -> Result<ChatKey, String> {
 /// member, or by an agent that uses this app for them.
 fn met(app: &App, params: &Value) -> Result<ChatKey, String> {
     let chat = teammate(app, params)?;
-    let known = app.people.borrow().person(&chat).is_some_and(|person| person.chat.is_some());
-    if known || control::may_in(app, &chat, Act::Decide) { Ok(chat) } else { Err("there is no chat with this teammate yet".into()) }
+    let begins = !people_view::has_met(app, &chat);
+    if begins && !control::may_in(app, &chat, Act::Decide) { Err("there is no chat with this teammate yet".into()) } else { Ok(chat) }
 }
 
 /// The chat of whoever rings first.

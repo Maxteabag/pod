@@ -28,7 +28,7 @@ use clarp_core::people::Attachment as Waiting;
 use clarp_engine::people::{NewFile, People, PeopleChange};
 use slint::SharedString;
 
-use crate::{App, AppWindow, Attachment, org_view, view};
+use crate::{App, AppWindow, Attachment, control, org_view, view};
 
 pub(crate) use list::{Teammates, visited};
 pub(crate) use notify::{clicked as notice_clicked, tell};
@@ -171,6 +171,19 @@ pub(crate) fn put_in_front(app: &Rc<App>, chat: &ChatKey) {
     crate::app::events::pump_pending(app);
 }
 
+/// Whether there is a chat with them. Until something is sent to somebody
+/// there is none.
+pub(crate) fn has_met(app: &App, chat: &ChatKey) -> bool {
+    app.people.borrow().person(chat).is_some_and(|person| person.chat.is_some())
+}
+
+/// Whether whoever acts now may send something in `chat` ([`Act::Write`]), or
+/// call there ([`Act::Call`]). What comes first with a teammate also begins
+/// the chat, and that is a decision like others.
+pub(crate) fn may_reach(app: &App, chat: &ChatKey, act: Act) -> bool {
+    control::may_in(app, chat, act) && (has_met(app, chat) || control::may_in(app, chat, Act::Decide))
+}
+
 /// Sends what is written in `pane` to the teammate whose chat it shows. None
 /// when it shows none. Nothing in the answer means that the words stay where
 /// they are, otherwise it is the message's row.
@@ -178,7 +191,7 @@ pub(crate) fn send(app: &Rc<App>, window: &AppWindow, pane: &str, text: &str) ->
     let chat = with(app, pane)?;
     // Whoever drives this window may write a draft. What they send says who
     // wrote it, and only goes where the person lets them.
-    if !crate::control::may_in(app, &chat, Act::Write) || !app.people.borrow_mut().send_draft(&chat, text) {
+    if !may_reach(app, &chat, Act::Write) || !app.people.borrow_mut().send_draft(&chat, text) {
         return Some(SharedString::new());
     }
     list::visited(app, &chat);
@@ -194,7 +207,7 @@ pub(crate) fn send(app: &Rc<App>, window: &AppWindow, pane: &str, text: &str) ->
 
 /// A message that was refused goes once more. It speaks for the person.
 pub(crate) fn send_again(app: &Rc<App>, window: &AppWindow, pane: &str, row: &str) {
-    if let Some(chat) = with(app, pane).filter(|chat| crate::control::may_in(app, chat, Act::Write)) {
+    if let Some(chat) = with(app, pane).filter(|chat| may_reach(app, chat, Act::Write)) {
         app.people.borrow_mut().retry(&chat, row);
         settle(app, window);
     }
@@ -202,7 +215,7 @@ pub(crate) fn send_again(app: &Rc<App>, window: &AppWindow, pane: &str, row: &st
 
 /// Words that did not arrive are gone with this.
 pub(crate) fn remove_unsent(app: &Rc<App>, window: &AppWindow, pane: &str, row: &str) {
-    if let Some(chat) = with(app, pane).filter(|chat| crate::control::may_in(app, chat, Act::Decide)) {
+    if let Some(chat) = with(app, pane).filter(|chat| control::may_in(app, chat, Act::Decide)) {
         app.people.borrow_mut().discard(&chat, row);
         settle(app, window);
     }

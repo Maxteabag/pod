@@ -126,7 +126,7 @@ pub(crate) fn retry_latest(app: &App, chat: &ChatKey) -> bool {
     let row = app.people.borrow().conversation(chat).and_then(|conversation| {
         conversation.rows().iter().rev().find(|message| message.role == "user" && message.delivery_failed).map(|message| message.id.clone())
     });
-    let Some(row) = row.filter(|_| control::may_in(app, chat, Act::Write)) else { return false };
+    let Some(row) = row.filter(|_| super::may_reach(app, chat, Act::Write)) else { return false };
     app.people.borrow_mut().retry(chat, &row);
     true
 }

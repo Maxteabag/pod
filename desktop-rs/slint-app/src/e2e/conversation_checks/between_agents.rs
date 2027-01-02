@@ -70,7 +70,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                 return false;
             }
             let found = app.engine.borrow().conversation(CHAT).is_some_and(|chat| chat.index_of("far-a-300").is_some());
-            check(!found && between_agents() == 0, "this view does not draw it, so the conversation is back");
+            check(found && between_agents() == 0, "it was read, and this view does not draw it, so the conversation is back");
             let pages = older_pages();
             check(pages.iter().filter(|view| view.is_empty()).count() >= 2, &format!("the chat was read whole for it: {pages:?}"));
             app.engine.borrow_mut().set_chat_view(CHAT, chat_view::SESSION);

@@ -537,6 +537,7 @@ impl Engine {
         {
             self.clear_error();
         }
+        // Where a first page has more, that is older than all of it.
         let to_its_end = kind != LoadKind::Delta || !json::boolean(object, "has_more");
         // A chat that has to be read anew is being read already.
         if kind != LoadKind::Older && to_its_end && !self.log_in_flight.contains(session) {
