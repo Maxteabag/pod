@@ -608,7 +608,7 @@ fn it_can_be_stopped_while_its_organization_is_away() {
     assert_eq!((page.stop.as_str(), page.question.as_str()), ("Stop sharing", ""));
     assert!(page.people.is_empty() && page.audiences.is_empty() && page.done.is_empty() && !page.can_add, "nothing else is made up");
     let page = Seen { asks: true, ..unknown }.page();
-    let question = "Your copy stays with you. Others lose access once your organization can be reached. What they already saved or read can’t be taken back.";
+    let question = "Your copy stays with you. Others lose access once this has reached your organization. What they already saved or read can’t be taken back.";
     assert_eq!((page.stop.as_str(), page.question.as_str()), ("Stop sharing", question));
 }
 
@@ -683,9 +683,11 @@ fn to_stop_asks_once() {
     assert_eq!(seen(Some(&shared)).page().question, "");
     let page = Seen { asks: true, ..seen(Some(&shared)) }.page();
     assert_eq!(page.question, "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back.");
-    // Nobody is promised what has to wait.
-    let away = Seen { asks: true, problem: Some(&SharingProblem::Unreachable), ..seen(Some(&shared)) }.page();
-    assert_eq!(away.question, "Your copy stays with you. Others lose access once your organization can be reached. What they already saved or read can’t be taken back.");
+    // Nobody is promised what has to wait, whatever it waits for.
+    for problem in [SharingProblem::Unreachable, SharingProblem::Outdated, SharingProblem::Away] {
+        let later = Seen { asks: true, problem: Some(&problem), ..seen(Some(&shared)) }.page();
+        assert_eq!(later.question, "Your copy stays with you. Others lose access once this has reached your organization. What they already saved or read can’t be taken back.");
+    }
 }
 
 /// What went wrong stands beside what the person chose, which is still there.

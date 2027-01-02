@@ -329,6 +329,13 @@ fn for_everybody(out: &str) -> Vec<Stage> {
         when("Ctrl+Return is no answer to the question", |_, window| !sheet(window).get_question().is_empty(), |_, window| {
             ctrl(Key::Return);
             check(is_up(window) && !sheet(window).get_busy() && !sheet(window).get_question().is_empty(), "it stays, and nothing is sent");
+            let chosen = || (people(window), sheet(window).get_audience(), sheet(window).get_audience_role(), sheet(window).get_typed());
+            let before = chosen();
+            sheet(window).invoke_choose_audience(0);
+            sheet(window).invoke_choose_audience_role(1);
+            sheet(window).invoke_choose_role(1, 1);
+            sheet(window).invoke_look_for("ca".into());
+            check(chosen() == before, &format!("and nothing behind it changes: {before:?} {:?}", chosen()));
             press(Key::Escape);
         }),
         when("Escape is a no, and the keyboard is where it was", |_, window| {
@@ -393,7 +400,7 @@ fn taken_back(out: &str) -> Vec<Stage> {
             check(people(window).len() == 3 && sheet(window).get_again(), &format!("what was known stays: {:?}", people(window)));
         }),
         when("Tab goes to Stop sharing", tab_to(on("share-stop")), |_, _| press(Key::Return)),
-        when("the person is asked once", move |_, window| question(window).starts_with("Your copy stays with you. Others lose access once your organization can be reached."), move |_, _| {
+        when("the person is asked once", move |_, window| question(window).starts_with("Your copy stays with you. Others lose access once this has reached your organization."), move |_, _| {
             shot(&asks, "sharing-question");
             press(Key::Return);
         }),

@@ -287,8 +287,8 @@ impl Seen<'_> {
         match reach {
             // i18n: sharing an artifact whose owner has left, before an administrator takes the last access away
             Reach::Less => tr!("Nobody can open it then, and you can’t either. What they already saved or read can’t be taken back."),
-            // i18n: sharing an artifact, before you stop while its organization is out of reach: what happens to your copy and to what others have
-            _ if self.problem == Some(&SharingProblem::Unreachable) => tr!("Your copy stays with you. Others lose access once your organization can be reached. What they already saved or read can’t be taken back."),
+            // i18n: sharing an artifact, before you stop while something is in the way, such as no connection: what happens to your copy and to what others have
+            _ if self.problem.is_some() => tr!("Your copy stays with you. Others lose access once this has reached your organization. What they already saved or read can’t be taken back."),
             // i18n: sharing an artifact, before you stop: what happens to your copy and to what others have
             _ => tr!("Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."),
         }

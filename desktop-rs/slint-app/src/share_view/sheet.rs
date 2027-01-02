@@ -348,10 +348,10 @@ impl Open {
 
     // ---- what the person does
 
-    /// Nothing is chosen while something is being done, and nothing that is
-    /// would last while it is being taken back.
+    /// Nothing is chosen while something is being done or asked, and nothing
+    /// that is would last while it is being taken back.
     fn is_free(&self) -> bool {
-        self.readers.sheet().is_some_and(|known| !known.busy && !known.ends)
+        !self.asks && self.readers.sheet().is_some_and(|known| !known.busy && !known.ends)
     }
 
     fn free(&mut self) -> Option<&mut Sheet> {
@@ -456,10 +456,8 @@ impl Open {
         typed
     }
 
-    /// While it is asked whether to stop, nothing else that was chosen is
-    /// done.
     pub(super) fn done(&self) -> Option<Next> {
-        self.sheet.as_ref().filter(|_| self.is_free() && !self.asks)?.done()
+        self.sheet.as_ref().filter(|_| self.is_free())?.done()
     }
 
     pub(super) fn stop(&self) -> Option<Next> {

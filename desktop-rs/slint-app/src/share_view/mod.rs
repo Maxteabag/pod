@@ -334,6 +334,16 @@ fn act(run: impl FnOnce(&App, &mut Open)) {
     });
 }
 
+/// The same for what the person does on the sheet itself, which holds still
+/// while it asks them something.
+fn act_on(run: impl FnOnce(&App, &mut Open)) {
+    act(|app, open| {
+        if !open.asks {
+            run(app, open);
+        }
+    });
+}
+
 /// Who can read it is for the person to say, or for whom they let do it. To
 /// take it back from somebody is no sharing, but a decision like others.
 fn go_on(app: &App, window: &AppWindow, next: Option<Next>) {
@@ -363,26 +373,26 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_open(|name| crate::with_window(|app, window| open(app, window, &name)));
     bridge.bind_follow(|name| crate::with_window(|app, window| follow(app, window, &name)));
     bridge.bind_close(|| crate::with_window(|app, window| close(app, window)));
-    bridge.bind_choose_place(|index| act(|_, open| open.goes_to(at(index))));
+    bridge.bind_choose_place(|index| act_on(|_, open| open.goes_to(at(index))));
     bridge.bind_look_for(|text| {
-        act(|_, open| open.types(&text));
+        act_on(|_, open| open.types(&text));
         look_later();
     });
-    bridge.bind_look_further(|| act(|app, open| {
+    bridge.bind_look_further(|| act_on(|app, open| {
         let mut people = app.people.borrow_mut();
         if open.org().is_some_and(|org| people.found().only.as_ref() == Some(org)) {
             people.look_further();
         }
     }));
-    bridge.bind_move(|by| act(|_, open| open.moves(by)));
+    bridge.bind_move(|by| act_on(|_, open| open.moves(by)));
     bridge.bind_add(|index| {
-        act(|app, open| open.adds(app, at(index)));
+        act_on(|app, open| open.adds(app, at(index)));
         crate::with_window(|app, _| look_again(app));
     });
-    bridge.bind_choose_role(|person, choice| act(|_, open| open.chooses_for(at(person), at(choice))));
-    bridge.bind_choose_audience(|index| act(|app, open| open.opens_to(app, at(index))));
-    bridge.bind_choose_audience_role(|index| act(|_, open| open.lets_them(at(index))));
-    bridge.bind_again_please(|| act(|app, open| open.asks_again(app)));
+    bridge.bind_choose_role(|person, choice| act_on(|_, open| open.chooses_for(at(person), at(choice))));
+    bridge.bind_choose_audience(|index| act_on(|app, open| open.opens_to(app, at(index))));
+    bridge.bind_choose_audience_role(|index| act_on(|_, open| open.lets_them(at(index))));
+    bridge.bind_again_please(|| act_on(|app, open| open.asks_again(app)));
     bridge.bind_apply(|| crate::with_window(|app, window| {
         let next = with(|open| open.done()).flatten();
         go_on(app, window, next);

@@ -32,7 +32,7 @@ component Heading inherits Text {
 // the place now belongs to somebody else.
 component Choice inherits FollowSelect {
     callback chosen(int);
-    enabled: !ShareBridge.busy;
+    enabled: ShareBridge.choosing;
     selected => {
         let wanted = self.current-index;
         self.current-index = self.index;
@@ -129,7 +129,7 @@ component OfferRow inherits Rectangle {
         }
     }
     touch := TouchArea {
-        enabled: !ShareBridge.busy;
+        enabled: ShareBridge.choosing;
         mouse-cursor: pointer;
         clicked => { root.picked(); }
     }
@@ -234,7 +234,7 @@ export component ShareSheet inherits Modal {
                             input-id: "share-find";
                             search-icon: true;
                             clearable: true;
-                            enabled: !ShareBridge.busy;
+                            enabled: ShareBridge.choosing;
                             // i18n: sharing an artifact, the field where you look for somebody to share it with (verb phrase)
                             placeholder-text: @tr("Add people");
                             // i18n: sharing an artifact, accessibility label of the field where you look for somebody to share it with (verb phrase)
@@ -263,6 +263,7 @@ export component ShareSheet inherits Modal {
                         button-id: "share-again";
                         // i18n: sharing an artifact, button that asks once more who can read it (verb phrase)
                         text: @tr("Try again");
+                        enabled: ShareBridge.question == "";
                         clicked => { ShareBridge.again-please(); }
                     }
                 }
@@ -285,6 +286,7 @@ export component ShareSheet inherits Modal {
                         button-id: "share-more";
                         // i18n: sharing an artifact, button under the people that were found; there are more of them (verb phrase)
                         text: @tr("Show more people");
+                        enabled: ShareBridge.question == "";
                         clicked => { ShareBridge.look-further(); }
                     }
                 }
