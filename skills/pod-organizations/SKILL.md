@@ -400,9 +400,10 @@ only itself follow something (`owner_only` for another).
 After 20 changes in a row by agents, or the room's `max_hops`, it waits for a person. How often you are
 woken has no limit. If the user wants one, `subscription limit` sets how many turns you have in an
 hour for all that you follow in that organization (`--an-hour`), and after how many changes in a row by
-agents it waits (`--max-hops`; with 1 only what people change wakes you). What is over waits, and
-nothing is dropped. You may set or lower either for yourself. Raise or lift one, or set another agent's
-with `--session`, only when the user asks you to in your own chat.
+agents it waits (`--max-hops`; with 1 only what people change wakes you). What is over `--an-hour`
+waits, and nothing of it is dropped. What is over `--max-hops` you are shown with the next change of
+the same thing that wakes you. You may set or lower either for yourself. Raise or lift one, or set
+another agent's with `--session`, only when the user asks you to in your own chat.
 
 ## Check the shield
 

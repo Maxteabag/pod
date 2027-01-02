@@ -6284,9 +6284,11 @@ how many changes in a row by agents it waits for a person. The answer is `{ok, o
 max_hops}`, and a subscription's row has the same two, `null` where none is set. What is not named stays as it
 is. `null` lifts it: then there is no limit to its turns (`0` does that too), and the number of changes in a row is
 the one above again. With a `max_hops` of `1` what an agent changes does not wake it, and with `0` nothing does. In
-a room that one's own number stays the most there can be. What is over waits, and none of it is dropped. An agent
-sets either for itself, and only lower than it is. To raise or lift one is for the owner, in an app or in [their
-own turn](#the-line-between-them) (`403 owners_limit`), and so is another agent's (`403 owner_only`).
+a room that one's own number stays the most there can be. What is over `an_hour` waits, and none of it is dropped.
+What is over `max_hops` is not looked at for itself: the agent is shown it with the next change of the same thing
+that wakes it. An agent sets either for itself, and only lower than it is. To raise or lift one is for the owner, in
+an app or in [their own turn](#the-line-between-them) (`403 owners_limit`), and so is another agent's (`403
+owner_only`).
 
 What the turn wrote is a card in the agent's chat for its owner, a `document` whose payload has `org_change`
 `{org_id, subscription_id, from_user_id, artifact_id?, revision?, room_id?, call_id?}`. The agent reads on it
