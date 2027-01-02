@@ -12,11 +12,10 @@ impl GoalBook {
         data: &Value,
         world: &mut World<'_>,
     ) -> Result<Change, Refused> {
-        self.act_by(false, plan_id, revision, action, data, world)
+        self.act_by(None, plan_id, revision, action, data, world)
     }
 
-    /// What the user does to a goal, through an app. The user may do what the owner may, and
-    /// one thing the owner may not: set a criterion aside, or take that back.
+    /// An action taken by the user through an app.
     pub fn act_for_user(
         &self,
         plan_id: &str,
@@ -25,12 +24,59 @@ impl GoalBook {
         data: &Value,
         world: &mut World<'_>,
     ) -> Result<Change, Refused> {
-        self.act_by(true, plan_id, revision, action, data, world)
+        self.act_by(
+            Some(("user", "user")),
+            plan_id,
+            revision,
+            action,
+            data,
+            world,
+        )
     }
 
-    pub(super) fn act_by(
+    /// The Host has verified a personal agent acting in its own name.
+    /// The identity comes from the signed turn, never the action payload.
+    pub fn act_for_personal_agent(
         &self,
-        by_user: bool,
+        (agent_id, name): (&str, &str),
+        plan_id: &str,
+        revision: i64,
+        action: &str,
+        data: &Value,
+        world: &mut World<'_>,
+    ) -> Result<Change, Refused> {
+        self.act_by(
+            Some((&format!("agent:{agent_id}"), name)),
+            plan_id,
+            revision,
+            action,
+            data,
+            world,
+        )
+    }
+
+    /// The existing HTTP action for local scripts on personal Hosts.
+    pub fn act_for_script(
+        &self,
+        plan_id: &str,
+        revision: i64,
+        action: &str,
+        data: &Value,
+        world: &mut World<'_>,
+    ) -> Result<Change, Refused> {
+        self.act_by(
+            Some(("script", crate::conversation::SCRIPT_AUTHOR)),
+            plan_id,
+            revision,
+            action,
+            data,
+            world,
+        )
+    }
+
+    fn act_by(
+        &self,
+        waiver_actor: Option<(&str, &str)>,
         plan_id: &str,
         revision: i64,
         action: &str,
@@ -522,12 +568,11 @@ impl GoalBook {
             }
             // A criterion that will not be met as it was written can be set aside, with a
             // reason, so that the goal can end honestly instead of being cancelled. The
-            // waiver is shown, never hidden. Only the user sets one: an agent that could
-            // waive its own criteria could complete any goal without evidence.
+            // waiver is shown along with who requested it.
             "waive" | "unwaive" => {
-                if !by_user {
+                let Some((by, name)) = waiver_actor else {
                     return refuse("only the user can waive or restore a criterion");
-                }
+                };
                 let wanted = plain(data.get("criterion_id"));
                 let criterion = goal
                     .fields
@@ -546,9 +591,12 @@ impl GoalBook {
                     if reason.is_empty() {
                         return refuse("waiving a criterion requires a reason");
                     }
+                    if truthy(criterion.get("waived")) {
+                        return refuse("criterion is already waived");
+                    }
                     criterion.insert(
                         "waived".to_string(),
-                        json!({ "at": now, "reason": cut(&reason, 2000), "by": "user" }),
+                        json!({ "at": now, "reason": cut(&reason, 2000), "by": by, "by_name":name }),
                     );
                 } else {
                     if !truthy(criterion.get("waived")) {

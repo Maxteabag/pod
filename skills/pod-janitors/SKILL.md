@@ -31,7 +31,14 @@ A janitor runs on the default of its tier unless it was given a model of its own
   the chat agent's provider at its highest individual reasoning effort (up to `max` on Codex). The Deep backend remains
   `fallback_provider`. Changing the defaults leaves this mode in place.
 
-Read or change them on the local Host:
+With `personal_agent_commands` (contract 387), run `pod-admin janitor defaults`.
+To update a tier, pass just the fields to change, for example
+`pod-admin janitor defaults --json '{"fast":{"backend":"codex","model":null}}'`.
+Inspect the resolved model and fallbacks with `pod-admin janitor models SESSION`.
+Check the next two trigger times without saving a schedule with
+`pod-admin trigger preview "30 8 * * 1-5" Europe/London --count 2`.
+
+The corresponding Host requests are
 - `GET /janitors/defaults` → `{"fast": {"backend", "model", "effort"}, "deep": {...}, "deep_backends": [...]}`,
   and the Fast fields flat.
 - `PATCH /janitors/defaults` with `fast` and/or `deep`, each with any of `backend`,
@@ -174,6 +181,7 @@ an owner's own run always happens.
 Available `pod-admin intention` commands for agents and the Intentions Janitor:
 - `pod-admin intention list [--open-only] [--status S] [--owner O] [--kind task|question]`
 - `pod-admin intention get ID`
+- Use `pod-admin intention history --help` to see history options before reading a chat.
 - `pod-admin intention history SESSION [--all] [--search TERM] [--limit N] [--before MESSAGE_ID]` (uncapped full chat history with `--all` / `--search`, or paginated up to 500/page)
 - `pod-admin intention create --owner SESSION --title "…" [--kind task|question] [--summary "…"] [--prompt "…"] [--status S] [--answer "…"] [--evidence "…"]`
 - `pod-admin intention update ID [--title "…"] [--summary "…"] [--status S] [--kind K] [--owner O] [--answer "…"] [--note "…"]`

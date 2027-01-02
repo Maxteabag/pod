@@ -101,7 +101,9 @@ async fn resume(
         .member(&request.session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
     by.require_readable(&member.record)?;
-    let (_, state) = member.agent.resume(by.actor).await?;
+    let (_, state) = member.agent.resume(by.actor.clone()).await?;
+    by.record(&app, "queue resume", &member.record.agent_id, None)
+        .await;
     Ok(Json(json!({
         "session": member.record.session,
         "count": state.listed,
@@ -157,10 +159,15 @@ async fn take_back(
         return Err(not_waiting());
     };
     // It may have gone to run since it was looked for.
-    let (waited, _) = member.agent.withdraw(waiting.turn, by.actor).await?;
+    let (waited, _) = member
+        .agent
+        .withdraw(waiting.turn, by.actor.clone())
+        .await?;
     if !waited {
         return Err(not_waiting());
     }
+    by.record(&app, "queue withdraw", &member.record.agent_id, Some(&id))
+        .await;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -201,12 +208,34 @@ async fn reword(
         Some(true) => Some(app.mouth.can_speak(&member.record).await),
         asked => asked,
     };
+    // Never let an unidentified editor's words acquire the original author's identity.
+    let editor = if let Some(id) = by.agent_id() {
+        let sender = commands::sender_by_id(&app, id).ok_or_else(not_waiting)?;
+        let directory = app.fleet.directory();
+        let source = directory.by_id(&sender.agent_id).ok_or_else(not_waiting)?;
+        let recipient = crate::bound_privacy::Reader::agent(&member.record);
+        if !crate::bound_privacy::may_read(&recipient, &source.record) {
+            return Err(crate::bound_privacy::words_refused(&source.record.persona));
+        }
+        Some(sender)
+    } else if by.is_agent() {
+        Some(clarp_kernel::conversation::Sender {
+            name: clarp_kernel::conversation::SCRIPT_AUTHOR.into(),
+            ..Default::default()
+        })
+    } else {
+        None
+    };
     match member
         .agent
-        .reword(waiting.turn, text.to_string(), speak)
+        .reword(waiting.turn, text.to_string(), speak, editor)
         .await?
     {
-        Reworded::Done => Ok(Json(json!({ "ok": true }))),
+        Reworded::Done => {
+            by.record(&app, "queue edit", &member.record.agent_id, Some(&id))
+                .await;
+            Ok(Json(json!({ "ok": true })))
+        }
         Reworded::NotWaiting => Err(not_waiting()),
         Reworded::InConversation => Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -265,8 +294,14 @@ async fn send_by_hand(
         Some(true) => Some(app.mouth.can_speak(&member.record).await),
         asked => asked,
     };
-    match member.agent.send_now(waiting.turn, by.actor, speak).await? {
+    match member
+        .agent
+        .send_now(waiting.turn, by.actor.clone(), speak)
+        .await?
+    {
         ByHand::Sent => {
+            by.record(&app, "queue send", &member.record.agent_id, Some(&id))
+                .await;
             let answer = json!({
                 "ok": true,
                 "session": member.record.session,
@@ -333,6 +368,8 @@ async fn steer_waiting(
     }
     match member.agent.steer(waiting.turn).await? {
         Steered::Done => {
+            by.record(&app, "queue steer", &member.record.agent_id, Some(&id))
+                .await;
             let answer = json!({
                 "ok": true,
                 "session": member.record.session,
@@ -380,8 +417,14 @@ async fn take_over(
     {
         return Err(crate::lockdown::locked_api_error(&summary));
     }
-    match member.agent.take_over(waiting.turn, by.actor).await? {
+    match member
+        .agent
+        .take_over(waiting.turn, by.actor.clone())
+        .await?
+    {
         TakenOver::Done => {
+            by.record(&app, "queue take-over", &member.record.agent_id, Some(&id))
+                .await;
             let answer = json!({
                 "ok": true,
                 "session": member.record.session,

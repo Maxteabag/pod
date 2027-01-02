@@ -15,10 +15,14 @@ use crate::edge::{App, own_ask, path_segment};
 use crate::tools::{ToolAnswer, ToolCall};
 
 mod host;
+mod jobs;
 mod org;
+mod personal;
+mod queue;
 
 /// The commands of this file, as they are typed.
-const COMMANDS: [&str; 31] = [
+const COMMANDS: [&str; 32] = [
+    "agent warm",
     "agent branch",
     "agent rename",
     "agent tags",
@@ -53,7 +57,12 @@ const COMMANDS: [&str; 31] = [
 ];
 
 /// The commands that have commands of their own and none beside those of this file.
-const GROUPS: [&str; 11] = [
+const GROUPS: [&str; 16] = [
+    "settings",
+    "vocab",
+    "jobs",
+    "queue",
+    "accounts",
     "audio-central",
     "bridge",
     "chats",
@@ -72,6 +81,10 @@ fn commands() -> impl Iterator<Item = &'static str> {
     COMMANDS
         .into_iter()
         .chain(host::COMMANDS)
+        .chain(queue::COMMANDS)
+        .chain(personal::COMMANDS)
+        .chain(personal::VOCAB)
+        .chain(jobs::COMMANDS)
         .chain(org::COMMANDS)
 }
 
@@ -150,6 +163,9 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
         return Some(not_of(group, asked.map(String::as_str)));
     };
     let rest = &argv[command.split(' ').count()..];
+    if personal::COMMANDS.contains(&command) || personal::VOCAB.contains(&command) {
+        return Some(personal::run(app, call, owner_token, command, rest).await);
+    }
     let own = call.env.get(SESSION_ENV).map_or("", String::as_str).trim();
     let asked = if command == "persona edit" {
         persona_edit(app, call, owner_token, rest).await
@@ -169,7 +185,26 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
     if !(200..300).contains(&status) {
         return Some(refused_by_host(status, &answer));
     }
+    if jobs::COMMANDS.contains(&command) {
+        let by = match crate::bound_privacy::reader_of_call(app, call, owner_token).await {
+            Ok(by) => by,
+            Err(e) => return Some(ToolAnswer::said(4, e.message())),
+        };
+        return Some(match jobs::report(app, &by, command, answer) {
+            Ok(data) => shown(&data),
+            Err(why) => ToolAnswer::said(4, why),
+        });
+    }
     Some(match command {
+        "accounts status" => shown(&host::sign_ins(&answer)),
+        "accounts summary" => {
+            let (status, usage) =
+                own_ask(app, call, owner_token, Method::GET, "/backend-usage", None).await;
+            if !(200..300).contains(&status) {
+                return Some(refused_by_host(status, &usage));
+            }
+            shown(&json!({"sign_ins":host::sign_ins(&answer)["backends"],"usage":usage}))
+        }
         "persona list" => shown(&answer["personas"]),
         "coordination show" => shown(&coordination_of(&answer)),
         _ if org::fell_short(command, &answer) => ToolAnswer {
@@ -273,6 +308,12 @@ fn names(list: &str) -> Vec<&str> {
 
 /// What a command line asks. `own` is the caller's session, where it has one.
 fn asked(command: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, String> {
+    if jobs::COMMANDS.contains(&command) {
+        return jobs::asked(command, rest);
+    }
+    if queue::COMMANDS.contains(&command) {
+        return queue::asked(command, rest);
+    }
     if host::COMMANDS.contains(&command) {
         return host::asked(command, rest, own);
     }
@@ -287,6 +328,13 @@ fn asked(command: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, 
 
 fn agent(verb: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, String> {
     match verb {
+        "warm" => {
+            let parsed = parse(rest, &[], &[], &["session"])?;
+            Ok(Ask::post(
+                format!("/agents/{}/warm", path_segment(&parsed.positional[0])),
+                json!({}),
+            ))
+        }
         "branch" => {
             let valued = ["--message", "--name"];
             let parsed = parse(rest, &valued, &["--full-history"], &["[session]"])?;

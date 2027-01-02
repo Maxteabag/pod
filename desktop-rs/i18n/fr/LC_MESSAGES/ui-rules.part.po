@@ -1619,6 +1619,10 @@ msgstr "Lecture vocale, {} en attente"
 msgid "Waiting for its turn"
 msgstr "En attente de son tour"
 
+#. Goals, {0} is the agent that waived a condition, {1} is the reason
+msgid "Waived by {0}: {1}"
+msgstr "Condition levée par {0} : {1}"
+
 #. Goals, a criterion the user dropped; {} is the reason
 msgid "Waived: {}"
 msgstr "Abandonné : {}"

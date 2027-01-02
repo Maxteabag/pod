@@ -134,7 +134,7 @@ impl Actor {
         if agent.joins().contains_key(&turn) {
             return Ok((Steered::NotWaiting, Outputs::default()));
         }
-        if !waiting.origin.is_user_send() {
+        if !waiting.origin.is_user_send() && !waiting.edited_by_agent {
             return Ok((Steered::NotTheOwners, Outputs::default()));
         }
         // Only what was said to the agent joins a running turn: a message left for later

@@ -17,6 +17,9 @@ use crate::artifacts::decisions::WasAsked;
 use crate::journal::kind;
 use crate::turn::{Origin, Outcome, Settled};
 
+/// Display name for a local tool without an identified turn.
+pub const SCRIPT_AUTHOR: &str = "a script or tool without a turn";
+
 /// Who wrote a message that came from another agent.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Sender {
@@ -30,6 +33,15 @@ pub struct Sender {
 /// The mark the id of a message carries in a conversation, which the ids of what an agent
 /// says never begin with.
 pub const MARK: &str = "u-";
+
+/// The editor loads just the replacement. The label and original stay
+/// visible separately, including when the replacement spans several lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueEdit {
+    pub text: String,
+    pub original: String,
+    pub editor: String,
+}
 
 /// A message to the agent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +80,8 @@ pub struct Message {
     /// its origin says, and nothing is done on its word that only they can ask for.
     #[serde(default, skip_serializing_if = "is_false")]
     pub by_a_tool: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_edit: Option<Box<QueueEdit>>,
     /// The app said its user began to speak before hearing what this agent last said
     /// aloud: the agent's tool is told so with this message.
     #[serde(default, skip_serializing_if = "is_false")]

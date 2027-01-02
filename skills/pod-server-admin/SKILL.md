@@ -71,6 +71,21 @@ Codex and Grok, and the error card's Sign in button runs `claude auth login`,
 Host installed with `--accounts follow`, beside another Host that keeps the
 machine's tools, refuses.
 
+Use `pod-admin actions` (contract 387) to see the last 200 personal agent
+actions, newest first, with the executing session and time. The history
+omits message bodies, arguments and entries for inaccessible agents.
+
+## Accounts from the CLI
+
+With `personal_agent_commands` (contract 387) use `pod-admin accounts status`
+for sign-ins, `accounts usage` for limits and reset times, and `accounts desk`
+for saved account availability. `pod-admin accounts summary` reads sign-ins and
+usage together. `pod-admin accounts disable-switching` turns switching off without
+removing saved profiles. Use the user's choice of service and alias
+for `pod-admin accounts switch PROVIDER ALIAS`. To turn on automatic switching
+when the user asks, run `pod-admin accounts enable-switching` then inspect
+the desk again. A read-only Host cannot move a seat. Never print credentials.
+
 ## Where the installation lives
 
 - `~/.local/share/clarp-host/bin`: `clarp-host` and `clarp-shim` of the release
@@ -813,3 +828,17 @@ or app UI requirement. No live deployment is implied. See
 `server-rs/crates/pod-provider/README.md` for the operator configuration,
 billing adapters and Pod-only metered gateway. Never print credentials,
 checkpoint contents or gateway request and response bodies.
+
+### Individual managed skills (contract 387)
+
+Use `pod-admin skills list` and `pod-admin skills set SKILL_ID on|off`.
+Re-read the list after a change. A skill owned by a module follows its module.
+An installation with externally managed instructions may decline the change.
+
+For personal commands on Host 387, use the command in a verified personal
+turn on a personal Host. The command forwards the proof. The same app
+operation checks it and records the acting agent once. Use `pod-admin actions`
+to inspect the history. A script outside a turn may still use existing routes on a personal-only Host.
+History identifies it as “a script or tool without a turn”. On a Host with
+organization agents the same script needs the owner’s sign-in.
+Never copy an owner credential into an agent or its job.

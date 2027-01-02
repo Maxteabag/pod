@@ -314,7 +314,11 @@ impl Recorder {
             let mut item = NewItem::new(kind::MESSAGE, stored.ts_ms, stored.body).in_turn(turn.0);
             item.key = stored.key;
             let message_seq = first + batch.item(item) as Seq;
-            let anew = Command::Reword { turn, message_seq };
+            let anew = Command::Reword {
+                turn,
+                message_seq,
+                editor: None,
+            };
             batch.command(anew, now_ms).map_err(JournalError::Refused)?;
         }
         batch.commit()?;
@@ -440,6 +444,20 @@ impl Recorder {
         rewrite: impl FnOnce(&[u8]) -> Result<Vec<u8>, JournalError>,
         now_ms: i64,
     ) -> Result<Reworded, JournalError> {
+        self.reword_as(
+            turn,
+            |bytes| rewrite(bytes).map(|body| (body, None)),
+            now_ms,
+        )
+    }
+
+    /// Keep the edited message and its new author in the same journal batch.
+    pub fn reword_as(
+        &mut self,
+        turn: TurnId,
+        rewrite: impl FnOnce(&[u8]) -> Result<(Vec<u8>, Option<Origin>), JournalError>,
+        now_ms: i64,
+    ) -> Result<Reworded, JournalError> {
         if self.agent.joins().contains_key(&turn) {
             return Ok(Reworded::NotWaiting);
         }
@@ -468,7 +486,7 @@ impl Recorder {
         {
             return Ok(Reworded::InConversation);
         }
-        let body = rewrite(&stored.body)?;
+        let (body, editor) = rewrite(&stored.body)?;
         // This recorder is the log's one writer: the item it writes first is the next one.
         let anew = self.last_seq + 1;
         let mut batch = self.batch();
@@ -479,6 +497,7 @@ impl Recorder {
             .command(
                 Command::Reword {
                     turn,
+                    editor,
                     message_seq: anew,
                 },
                 now_ms,

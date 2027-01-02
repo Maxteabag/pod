@@ -372,7 +372,17 @@ impl GoalBook {
 
     fn finished(plan: &Plan, status: &str, reason: &str, now: i64) -> Change {
         let mut plan = plan.clone();
-        note(&mut plan, status, json!({ "reason": reason }), now);
+        let summary = plan
+            .goal
+            .as_ref()
+            .filter(|_| status == "completed")
+            .map(|goal| helpers::with_waivers(goal, reason));
+        note(
+            &mut plan,
+            status,
+            json!({ "reason": summary.as_deref().unwrap_or(reason) }),
+            now,
+        );
         if status == "completed" {
             // An override ends the clock without claiming a running step succeeded.
             freeze_running(&mut plan, now);

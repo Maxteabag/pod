@@ -127,3 +127,55 @@ fn an_answer_for_the_user_names_who_gives_it() {
     assert!(read(&["decision", "answer", "d1", "--accept"]).is_err());
     assert!(read(&["decision", "answer", "d1", "--revision", "2"]).is_err());
 }
+
+#[test]
+fn account_commands_use_the_desk_and_exclude_pending_login_material() {
+    let status = host::sign_ins(
+        &json!({"backends":[{"id":"codex","logged_in":true,"link":"omit"}],
+        "tasks":{"codex":{"code":"omit"}}}),
+    );
+    assert_eq!(
+        status,
+        json!({"backends":[{"id":"codex","logged_in":true}]})
+    );
+    assert_eq!(
+        read(&["accounts", "desk"]).unwrap(),
+        Ask::get("/hotseat/desk")
+    );
+    assert_eq!(
+        read(&["accounts", "usage"]).unwrap(),
+        Ask::get("/backend-usage")
+    );
+    assert_eq!(
+        read(&["accounts", "switch", "codex", "work"]).unwrap(),
+        Ask::post(
+            "/hotseat/switch",
+            json!({"provider":"codex","alias":"work"})
+        )
+    );
+    assert!(read(&["accounts", "switch", "codex"]).is_err());
+}
+
+#[test]
+fn queue_actions_use_item_ids_and_never_interpret_text_as_a_path() {
+    let edit = read(&["queue", "edit", "a/b", "--text", "?session=someone"]).unwrap();
+    assert_eq!(
+        edit,
+        Ask::with(
+            Method::PUT,
+            "/turn-queue/a%2Fb",
+            json!({"text":"?session=someone"})
+        )
+    );
+    for verb in ["send", "steer", "take-over"] {
+        assert_eq!(
+            read(&["queue", verb, "A?B"]).unwrap(),
+            Ask::post(format!("/turn-queue/A%3FB/{verb}"), json!({}))
+        );
+    }
+    assert_eq!(
+        read(&["queue", "resume", "test"]).unwrap(),
+        Ask::post("/turn-queue/resume", json!({"session":"test"}))
+    );
+    assert!(read(&["queue", "edit", "id"]).is_err());
+}

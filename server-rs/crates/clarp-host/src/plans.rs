@@ -3,8 +3,7 @@
 //! The rules are in [`clarp_kernel::goals`], and an agent keeps its plans with its own tool
 //! (`clarp-goal`, [`crate::goaltool`]). Here are the routes the apps have beside it, answered
 //! as the Python Host's are (`server/lib/routes/goals.py`): the plan a session works, its
-//! plans, a document of a goal, and what the user does to a goal. The user may do what the
-//! goal's owner may, and one thing more: set a criterion aside.
+//! plans, a document of a goal, and what the user or their personal agent does to it.
 //!
 //! What is read is read off the books the agents publish. What the user does is carried out
 //! on the thread of the agent that owns the plan, the way the agent's own tool is: one
@@ -45,6 +44,30 @@ fn owner(app: &App, plan_id: &str) -> Option<Arc<Member>> {
         .iter()
         .find(|member| member.record.agent_id == agent_id)
         .cloned()
+}
+
+/// Keep the tool and HTTP routes on the same attribution rule. Existing
+/// privacy and organization checks remain in force on both paths.
+pub(crate) fn verified_caller(
+    app: &App,
+    who: &Member,
+    target: Option<&Member>,
+) -> crate::agent::GoalCaller {
+    use crate::agent::GoalCaller;
+    let id = who.record.agent_id.clone();
+    if crate::controls::personal(app, &crate::bound_privacy::Reader::agent(&who.record))
+        && target.is_some_and(|member| {
+            member.record.org_id.is_none()
+                && crate::bound_privacy::may_read(
+                    &crate::bound_privacy::Reader::agent(&who.record),
+                    &member.record,
+                )
+        })
+    {
+        GoalCaller::Personal(id, who.record.persona.clone())
+    } else {
+        GoalCaller::Verified(id)
+    }
 }
 
 /// Narrow SOLID port inverting `/task-plan*` and `/goal-ledger*` from concrete agent actors,
@@ -159,32 +182,74 @@ impl PlansPort for App {
                     return Err(crate::bound_privacy::words_refused(&member.record.persona));
                 }
             }
-            let (ask, attribution) = match caller {
-                Some(who) => (
-                    Ask::Act {
-                        plan_id: plan_id.clone(),
-                        revision,
-                        action,
-                        data,
-                    },
-                    crate::agent::GoalCaller::Verified(who.record.agent_id.clone()),
-                ),
-                None => (
-                    Ask::UserAct {
-                        plan_id: plan_id.clone(),
-                        revision,
-                        action,
-                        data,
-                    },
-                    crate::agent::GoalCaller::Default,
-                ),
+            use crate::agent::GoalCaller;
+            let change = matches!(action.as_str(), "waive" | "unwaive");
+            let script = change && principal == Principal::Tools && caller.is_none();
+            let who = match &caller {
+                Some(who) => verified_caller(self, who, member.as_deref()),
+                None if script
+                    && crate::bound_privacy::local_script(self)
+                    && !crate::features::package_control::managed(self) =>
+                {
+                    GoalCaller::Script
+                }
+                None => GoalCaller::Default,
+            };
+            if change
+                && (principal == Principal::Tools || caller.is_some())
+                && (principal.device_id().is_some()
+                    || !matches!(who, GoalCaller::Personal(..) | GoalCaller::Script))
+            {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    crate::turn_identity::UNVERIFIED,
+                ));
+            }
+            let script_note = if script {
+                member.as_ref().map(|m| {
+                    (
+                        m.record.agent_id.clone(),
+                        if action == "waive" {
+                            "goal waive"
+                        } else {
+                            "goal unwaive"
+                        },
+                    )
+                })
+            } else {
+                None
+            };
+            let ask = if caller.is_some() || script {
+                Ask::Act {
+                    plan_id: plan_id.clone(),
+                    revision,
+                    action,
+                    data,
+                }
+            } else {
+                Ask::UserAct {
+                    plan_id: plan_id.clone(),
+                    revision,
+                    action,
+                    data,
+                }
             };
             let answered = match member {
-                Some(member) => member.agent.goal_as(ask, attribution).await?,
+                Some(member) => member.agent.goal_as(ask, who).await?,
                 None => goaltool::nobody(&ask, self.clock.now_ms()),
             };
             if answered.exit != 0 {
                 return Err(conflict(goaltool::refusal(&answered)));
+            }
+            if let Some((agent, verb)) = script_note {
+                crate::admin_tool::activity::item(
+                    self,
+                    &crate::bound_privacy::Reader::Unknown,
+                    verb,
+                    Some(&agent),
+                    Some(&plan_id),
+                )
+                .await;
             }
             let mut plan: Value =
                 serde_json::from_str(answered.stdout.trim()).unwrap_or(Value::Null);

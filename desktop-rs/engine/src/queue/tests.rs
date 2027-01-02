@@ -68,11 +68,16 @@ fn a_delayed_takeover_read_cannot_send_an_in_flight_edit() {
 #[test]
 fn a_failed_reload_keeps_the_last_acknowledged_text() {
     let mut e = editing();
+    e.queue.items[0]["edit_text"] = json!("replacement");
+    e.queue.items[0]["edit_note"] = json!("original");
+    assert_eq!(e.queued_text("q1"), "replacement");
     let tag = e.queue.action_sessions.keys().next().unwrap().clone();
     e.queue_json(&tag, &Object::new());
     let reload = format!("turn-queue:{}:rachel", e.queue.generation);
     e.queue_failure(&reload, "offline", 503);
     assert_eq!(e.turn_queue("rachel")[0]["text"], "saved");
+    assert_eq!(e.queued_text("q1"), "saved");
+    assert!(e.turn_queue("rachel")[0].get("edit_note").is_none());
     assert_eq!(e.turn_queue("rachel")[1]["text"], "other");
 }
 

@@ -41,10 +41,12 @@ pub(crate) async fn list(
         .anyone(&profile.session)
         .filter(|m| {
             bound_privacy::may_read(&by, &m.record)
-                && by.agent_id().is_none_or(|id| m.record.agent_id == id)
+                && (by == Reader::Owner
+                    || (crate::controls::personal(&app, &by) && m.record.org_id.is_none())
+                    || by.agent_id() == Some(m.record.agent_id.as_str()))
         })
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Unknown agent"))?;
-    manage::list(&app, by.agent_id(), Some(&member.record.session))
+    manage::list(&app, &by, Some(&member.record.session))
         .await
         .map(Json)
         .map_err(|why| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, why))
@@ -62,7 +64,7 @@ pub(crate) async fn cancel(
     Json(input): Json<Cancellation>,
 ) -> Result<Json<Value>, ApiError> {
     let by = reader(&app, &principal, &headers).await?;
-    let result = manage::remove(&app, by.agent_id(), &input.id).await;
+    let result = manage::remove(&app, &by, &input.id).await;
     match result.exit {
         0 => Ok(Json(json!({"removed":input.id}))),
         4 => Err(ApiError::new(StatusCode::CONFLICT, result.stderr.trim())),

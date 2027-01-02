@@ -41,6 +41,7 @@ pub struct Waiting {
     /// The user's own message waits while a turn runs that cannot take it, and goes to the
     /// tool with the user's other waiting messages, as one turn, when that turn is over.
     pub read_together: bool,
+    pub edit: Option<Box<clarp_kernel::conversation::QueueEdit>>,
 }
 
 impl Waiting {
@@ -67,6 +68,7 @@ impl Waiting {
                 .as_ref()
                 .map(|sender| sender.agent_id.clone()),
             read_together: false,
+            edit: message.queue_edit.clone(),
         }
     }
 }

@@ -77,6 +77,16 @@ pub fn queue_item(message: &Waiting, directory: &Directory) -> Value {
     item.insert("enqueued_at".into(), json!(message.accepted_at_ms));
     item.insert("synthesize_audio".into(), json!(message.speak));
     item.insert("read_together".into(), json!(message.read_together));
+    if let Some(edit) = &message.edit {
+        item.insert("edit_text".into(), json!(edit.text));
+        item.insert(
+            "edit_note".into(),
+            json!(format!(
+                "Reworded by {}. Original message (superseded):\n{}",
+                edit.editor, edit.original
+            )),
+        );
+    }
     item.extend(queue_provenance(
         &message.origin,
         message.sender_agent_id.as_deref(),

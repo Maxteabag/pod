@@ -662,3 +662,63 @@ esac
             .all(|action| action["provider"] != "claude")
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn personal_turn_can_enable_bundled_switching_without_owner_credentials() {
+    let place = Place::new("accounts-personal");
+    let seat = seat_tool(&place);
+    seats_said(&place);
+    let config = place.root.join("synthetic-codex");
+    for name in ["first", "second"] {
+        let dir = config.join("profiles").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("auth.json"), b"synthetic").unwrap();
+    }
+    let at = super::agent_capabilities::scene_started(
+        &place,
+        &[
+            "--accounts",
+            "none",
+            "--bundled-seats-tool",
+            seat.to_str().unwrap(),
+        ],
+        &[("CODEX_HOME", config.to_str().unwrap())],
+    );
+    let body = json!({"enabled":true});
+    assert_eq!(at.from("", "POST", "/hotseat/switching", &body).0, 403);
+    assert_eq!(
+        at.from("invalid", "POST", "/hotseat/switching", &body).0,
+        403
+    );
+    let desk = at.said(&place, &["pod-admin", "accounts", "desk"]);
+    assert_eq!(desk["switching"]["can_enable"], true);
+    assert_eq!(
+        at.said(&place, &["pod-admin", "accounts", "enable-switching"])["enabled"],
+        true
+    );
+    assert_eq!(at.host.get("/hotseat/desk")["switching"]["enabled"], true);
+    assert_eq!(
+        at.said(&place, &["pod-admin", "accounts", "disable-switching"])["enabled"],
+        false
+    );
+    let log = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(log["actions"][0]["action"], "accounts disable-switching");
+    assert_eq!(log["actions"][1]["action"], "accounts enable-switching");
+    assert_eq!(log["actions"][0]["session"], at.open);
+    assert!(!log.to_string().contains("synthetic"));
+    drop(at);
+    let again = place.start_in(
+        "owner",
+        &[
+            "--accounts",
+            "none",
+            "--bundled-seats-tool",
+            seat.to_str().unwrap(),
+        ],
+        &[("CODEX_HOME", config.to_str().unwrap())],
+    );
+    let desk = again.get("/hotseat/desk");
+    assert_eq!(desk["switching"]["enabled"], false);
+    assert_eq!(desk["switching"]["saved"]["codex"], 2);
+}

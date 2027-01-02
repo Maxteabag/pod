@@ -1,7 +1,8 @@
 //! Timers armed by an older Linux Host stay with systemd. Inspect only the
 //! timer and the exact argument vector, never a service's environment.
-//! Old senders were names, without a stable identity. Only the owner can
-//! read or stop these timers. A recycled name cannot inherit a reminder.
+//! Legacy senders were names, without a stable identity. Flag them as
+//! unverified and re-read the exact unit before cancelling it.
+use crate::bound_privacy::Reader;
 
 use serde_json::{Value, json};
 use std::path::Path;
@@ -72,7 +73,7 @@ fn prompt(start: &Value, tools: &Path, key: &str, due_ms: i64) -> Option<Value> 
     }
     Some(
         json!({"id":key, "due_ms":due_ms,"to":to,"preview":preview(text),
-        "from":sender,"origin":origin,"remote":remote,"legacy":true,"status":"pending","reason":null}),
+        "from":sender,"origin":origin,"remote":remote,"legacy":true,"sender_verified":false,"status":"pending","reason":null}),
     )
 }
 
@@ -140,21 +141,31 @@ async fn read(key: &str, due: i64) -> Result<Value, ()> {
     prompt(&start, &tools, key, due).ok_or(())
 }
 
-pub(super) async fn append(rows: &mut Vec<Value>) -> Option<&'static str> {
+pub(super) async fn append(app: &App, by: &Reader, rows: &mut Vec<Value>) -> Option<&'static str> {
     let Ok(found) = timers().await else {
         return Some(UNREAD);
     };
     let mut warning = None;
     for (key, due) in found {
         match read(&key, due).await {
-            Ok(row) => rows.push(row),
+            Ok(mut row) => {
+                if super::manage::legacy_allowed(app, by, &row) {
+                    // Unknown senders cannot establish who owns the words.
+                    if *by != Reader::Owner
+                        && row["from"].as_str().and_then(|s| app.anyone(s)).is_none()
+                    {
+                        row["preview"] = Value::Null;
+                    }
+                    rows.push(row);
+                }
+            }
             Err(()) => warning = Some(UNREAD),
         }
     }
     warning
 }
 
-pub(super) async fn cancel(app: &App, key: &str) -> ToolAnswer {
+pub(super) async fn cancel(app: &App, by: &Reader, key: &str) -> ToolAnswer {
     let missing = || ToolAnswer::said(4, "Scheduled prompt not found");
     if suffix(key).is_none() {
         return missing();
@@ -168,6 +179,9 @@ pub(super) async fn cancel(app: &App, key: &str) -> ToolAnswer {
     let Ok(row) = read(key, due).await else {
         return ToolAnswer::said(1, UNREAD);
     };
+    if !super::manage::legacy_allowed(app, by, &row) {
+        return missing();
+    }
     if app.clock.now_ms() >= due
         || command("systemctl", &["--user", "stop", &format!("{key}.timer")])
             .await
@@ -179,6 +193,7 @@ pub(super) async fn cancel(app: &App, key: &str) -> ToolAnswer {
             "Cancellation was not confirmed. Check whether the message was delivered.",
         );
     }
+    crate::admin_tool::activity::item(app, by, "prompt cancel legacy", None, Some(key)).await;
     if let Some(name) = row["from"].as_str() {
         super::changed(app, name);
     }

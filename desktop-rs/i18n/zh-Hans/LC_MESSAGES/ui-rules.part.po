@@ -1606,6 +1606,10 @@ msgstr "正在播放语音，{} 条等待中"
 msgid "Waiting for its turn"
 msgstr "等待轮到它"
 
+#. Goals, {0} is the agent that waived a condition, {1} is the reason
+msgid "Waived by {0}: {1}"
+msgstr "{0} 已豁免此条件：{1}"
+
 #. Goals, a criterion the user dropped; {} is the reason
 msgid "Waived: {}"
 msgstr "已豁免：{}"

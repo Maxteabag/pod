@@ -42,7 +42,11 @@ and macOS. Scheduling confirms storage. Check the recipient history for delivery
 Linux timers armed before upgrading still call the installed tool. Leave them
 in place and do not schedule a second copy.
 
-The owner can list and cancel earlier Linux timers too. Their IDs begin with
+With `personal_agent_commands` (contract 387), a verified personal agent
+can list and cancel other personal agents’ readable one-offs too. For old
+Linux timers and terminal prompts look at `sender_verified`. When false,
+a name does not prove who sent the message. Use the exact ID to cancel.
+Earlier Linux timers still run in place. Their IDs begin with
 `clarp-prompt-`. A name on an old timer does not prove which agent set it.
 If the listing includes a warning, check the old timers before replacing
 anything. A failed delivery stays listed with its recipient, a preview and

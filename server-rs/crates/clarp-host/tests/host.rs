@@ -2738,7 +2738,7 @@ fn the_apps_read_an_agents_plans_and_the_user_sets_a_criterion_aside() {
     assert_eq!(all["plans"].as_array().unwrap().len(), 1);
     assert_eq!(all["plans"][0]["plan_id"], plan_id.as_str());
 
-    // The user sets a criterion aside. The agent cannot: it could complete anything so.
+    // The app can waive a condition. A tool without a verified personal turn cannot.
     let waive = json!({ "criterion_id": "criterion-2", "reason": "Not needed after all" });
     let own = tool(
         &host,
@@ -22973,6 +22973,16 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
         hear("c-voice-three", "cartesia").text(),
         "made-up sound of a voice"
     );
+    let (code, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &["pod-admin", "voice", "preview", "cartesia", "c-voice-three"],
+    );
+    assert_eq!(code, 0, "{err}");
+    let audio: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(audio["content_type"], "audio/mpeg");
+    assert_eq!(audio["audio_base64"], "bWFkZS11cCBzb3VuZCBvZiBhIHZvaWNl");
     assert_eq!(
         asked.lock().unwrap().len(),
         2,

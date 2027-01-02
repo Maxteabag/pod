@@ -692,3 +692,22 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
         ),
     }
 }
+
+#[cfg(test)]
+#[test]
+fn intention_help_covers_the_features_own_commands() {
+    let help = include_str!("../../admin_usage.tsv");
+    let group = USAGE
+        .split_once('{')
+        .and_then(|(_, s)| s.split_once('}'))
+        .map(|(verbs, _)| verbs)
+        .unwrap_or_default();
+    assert!(!group.is_empty());
+    for verb in group.split(',') {
+        assert!(
+            help.lines()
+                .any(|line| line.starts_with(&format!("intention {verb}\t"))),
+            "missing intention {verb}"
+        );
+    }
+}

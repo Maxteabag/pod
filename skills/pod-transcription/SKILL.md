@@ -115,3 +115,17 @@ Credentials belong in adapter-owned configuration, never its manifest.
 
 Read [references/custom-adapter-protocol.md](references/custom-adapter-protocol.md)
 when authoring or diagnosing a custom adapter.
+
+## Dictation vocabulary (contract 387)
+
+Use `pod-admin vocab packs`, `terms PACK`, `profiles`, `profile PROFILE`
+and `assignments` to find existing IDs. Commands below use the same
+`pod-admin vocab` prefix. Packs and profiles can affect several chats.
+
+- Create a pack with `new-pack NAME`. Use `add PACK "Name" --json '{"say_as":"pronunciation"}'`, `edit TERM --json '{"text":"new name"}'` and `remove TERM`.
+- Use `edit-pack PACK --json '{"name":"Names"}'` or `drop-pack PACK`.
+- Use `new-profile NAME`, `attach PROFILE PACK [--position NUMBER]`,
+  `detach PROFILE PACK`, `workspace PROFILE on|off` or `drop-profile PROFILE`.
+- Use `assign SESSION PROFILE` and `unassign SESSION` for a chat. Verify with
+  `preview SESSION MODEL`. Inspect past results with `runs [SESSION] [--limit COUNT]`
+  and `run TRACE`. Keep private recordings and their vocabulary in their own chat.

@@ -1,5 +1,5 @@
 		usage: pod-admin [-h] {experience,browser-handoff,janitor,trigger,controller-action,intention,skills,front-desk,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,chats,coordination,decision,lockdown,modules,notifications,picture,playback-history,playback-report,artifact-export,audio-central,bridge,host-activity,proactive,recording,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait,org} ...
-janitor		usage: pod-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot} ...
+janitor		usage: pod-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot,defaults,models} ...
 janitor list		usage: pod-admin janitor list [-h]
 janitor templates		usage: pod-admin janitor templates [-h]
 janitor inspect		usage: pod-admin janitor inspect [-h] session
@@ -17,7 +17,7 @@ janitor run-context		usage: pod-admin janitor run-context [-h] run_id
 janitor review	--session --state-id --outcome --label --reason	usage: pod-admin janitor review [-h] --session TARGET_SESSION --state-id OBSERVED_STATE_ID --outcome {changed,same_task,insufficient_context,error} [--label LABEL] --reason REASON [--dry-run] run_id
 janitor outcome	--status --summary	usage: pod-admin janitor outcome [-h] --status {worked,idle,failed} --summary SUMMARY [--dry-run] run_id
 janitor migrate-pilot	--session --agent-id --pilot-dir --service --cron-id --backup --resume-backup	usage: pod-admin janitor migrate-pilot [-h] --session SESSION --agent-id AGENT_ID --pilot-dir PILOT_DIR --service SERVICE --cron-id CRON_ID [--backup BACKUP] [--resume-backup RESUME_BACKUP] [--apply | --dry-run]
-trigger		usage: pod-admin trigger [-h] {list} ...
+trigger		usage: pod-admin trigger [-h] {list,preview} ...
 trigger list		usage: pod-admin trigger list [-h]
 controller-action		usage: pod-admin controller-action [-h] {list,add,update,remove,map,unmap,run,audit} ...
 controller-action list		usage: pod-admin controller-action list [-h] [--json]
@@ -28,7 +28,7 @@ controller-action map	--device --button --gesture --action	usage: pod-admin cont
 controller-action unmap	--device --button --gesture	usage: pod-admin controller-action unmap [-h] [--device DEVICE] --button {primary,secondary} --gesture GESTURE
 controller-action run		usage: pod-admin controller-action run [-h] action_id
 controller-action audit	--limit	usage: pod-admin controller-action audit [-h] [--limit LIMIT]
-skills		usage: pod-admin skills [-h] {show,repair-links} ...
+skills		usage: pod-admin skills [-h] {show,repair-links,list,set} ...
 skills show		usage: pod-admin skills show NAME [--json]
 skills repair-links		usage: pod-admin skills repair-links [-h]
 transcription		usage: pod-admin transcription [-h] {agent,discover} ...
@@ -60,7 +60,7 @@ pair		usage: pod-admin pair [-h] {create,list,revoke} ...
 pair create	--url --name --scope --ttl	usage: pod-admin pair create [-h] [--url URL] [--relay] [--name NAME] [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]
 pair list		usage: pod-admin pair list [-h] [--all]
 pair revoke		usage: pod-admin pair revoke [-h] device_id
-voice		usage: pod-admin voice [-h] {migrate} ...
+voice		usage: pod-admin voice [-h] {migrate,list,providers,set,preview} ...
 voice migrate	--apply	usage: pod-admin voice migrate [-h] [--apply DIGEST] [--json]
 backup		usage: pod-admin backup [-h] {create,verify,restore} ...
 backup create	--out	usage: pod-admin backup create [-h] [--db-only] [path]
@@ -68,7 +68,7 @@ backup verify		usage: pod-admin backup verify [-h] path
 backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
 update		usage: pod-admin update [-h]
 rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
-agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tags,tools,transit} ...
+agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tags,tools,transit,warm,profile,personality,voice,heartbeat} ...
 agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
 agent create	--org --parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: pod-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--org ORG] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
 agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]
@@ -101,12 +101,12 @@ schedule add	--name -n --cron -c --prompt -p	usage: pod-admin schedule add [-h] 
 schedule toggle		usage: pod-admin schedule toggle [-h] [--enable] [--disable] schedule_id
 schedule remove		usage: pod-admin schedule remove [-h] schedule_id
 experience	--since	usage: pod-admin experience [-h] [--since SINCE] [--open] [--json]
-persona		usage: pod-admin persona [-h] {create,delete,edit,list} ...
+persona		usage: pod-admin persona [-h] {create,delete,edit,list,restore} ...
 persona create	--voice-id --personality --avatar-symbol	usage: pod-admin persona create [-h] [--voice-id VOICE_ID] [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] [--no-picture] name
 portrait		usage: pod-admin portrait [-h] {add,select} ...
 portrait add	--session --asset	usage: pod-admin portrait add [-h] --session SESSION --asset ASSET_ID
 portrait select	--session --portrait	usage: pod-admin portrait select [-h] --session SESSION --portrait PORTRAIT_ID
-intention		usage: pod-admin intention [-h] {list,get,triage,checkpoint,complete,merge,promote,delete,dismiss} ...
+intention		usage: pod-admin intention [-h] {list,get,history,create,update,triage,checkpoint,verify,answer,complete,merge,close,promote,delete,dismiss} ...
 intention list	--status --owner	usage: pod-admin intention list [-h] [--status STATUS] [--owner SESSION]
 intention get		usage: pod-admin intention get [-h] id
 intention triage	--owner --plan --title --summary --status --note	usage: pod-admin intention triage [-h] [--owner SESSION] [--plan PLAN_ID] [--title TITLE] [--summary SUMMARY] [--status STATUS] [--note NOTE] id
@@ -257,3 +257,70 @@ org artifact discard		usage: pod-admin org artifact discard [-h] artifact_id   (
 org shield		usage: pod-admin org shield [-h] {status,test} ...
 org shield status	--org	usage: pod-admin org shield status [-h] [--org ORG]
 org shield test	--org --session --cases	usage: pod-admin org shield test [-h] [--org ORG] [--live | --session SESSION] [--cases CASE,CASE]
+accounts		usage: pod-admin accounts [-h] {summary,status,usage,desk,enable-switching,disable-switching,switch} ...
+accounts status		usage: pod-admin accounts status [-h]
+accounts usage		usage: pod-admin accounts usage [-h]
+accounts desk		usage: pod-admin accounts desk [-h]
+accounts enable-switching		usage: pod-admin accounts enable-switching [-h]
+accounts switch		usage: pod-admin accounts switch [-h] PROVIDER ALIAS
+accounts summary		usage: pod-admin accounts summary [-h]
+accounts disable-switching		usage: pod-admin accounts disable-switching [-h]
+actions		usage: pod-admin actions [-h]
+queue		usage: pod-admin queue [-h] {list,edit,withdraw,send,steer,take-over,resume} ...
+queue list		usage: pod-admin queue list [-h] SESSION
+queue edit	--text	usage: pod-admin queue edit [-h] ID --text TEXT
+queue withdraw		usage: pod-admin queue withdraw [-h] ID
+queue send		usage: pod-admin queue send [-h] ID
+queue steer		usage: pod-admin queue steer [-h] ID
+queue take-over		usage: pod-admin queue take-over [-h] ID
+queue resume		usage: pod-admin queue resume [-h] SESSION
+jobs		usage: pod-admin jobs [-h] {list,show,timeline,log} ...
+jobs list	--ended-before	usage: pod-admin jobs list [-h] [--ended-before CURSOR]
+jobs show		usage: pod-admin jobs show [-h] ID
+jobs timeline		usage: pod-admin jobs timeline [-h] ID
+jobs log		usage: pod-admin jobs log [-h] ID
+agent warm		usage: pod-admin agent warm [-h] SESSION
+agent profile		usage: pod-admin agent profile [-h] SESSION
+agent personality		usage: pod-admin agent personality [-h] SESSION TEXT
+agent voice		usage: pod-admin agent voice [-h] SESSION PROVIDER VOICE_ID
+voice list		usage: pod-admin voice list [-h] [SESSION]
+voice providers		usage: pod-admin voice providers [-h]
+voice set		usage: pod-admin voice set [-h] PROVIDER FALLBACK
+voice preview		usage: pod-admin voice preview [-h] PROVIDER VOICE_ID
+vocab		usage: pod-admin vocab [-h] {packs,terms,profiles,profile,assignments,preview,runs,run,new-pack,edit-pack,drop-pack,add,edit,remove,new-profile,drop-profile,workspace,attach,detach,assign,unassign} ...
+vocab packs		usage: pod-admin vocab packs [-h]
+vocab terms		usage: pod-admin vocab terms [-h] PACK
+vocab profiles		usage: pod-admin vocab profiles [-h]
+vocab profile		usage: pod-admin vocab profile [-h] PROFILE
+vocab assignments		usage: pod-admin vocab assignments [-h]
+vocab preview		usage: pod-admin vocab preview [-h] SESSION MODEL
+vocab runs	--limit	usage: pod-admin vocab runs [-h] [SESSION] [--limit COUNT]
+vocab run		usage: pod-admin vocab run [-h] TRACE
+vocab new-pack	--json	usage: pod-admin vocab new-pack [-h] NAME [--json OPTIONS]
+vocab edit-pack	--json	usage: pod-admin vocab edit-pack [-h] PACK --json CHANGES
+vocab drop-pack		usage: pod-admin vocab drop-pack [-h] PACK
+vocab add	--json	usage: pod-admin vocab add [-h] PACK TEXT [--json OPTIONS]
+vocab edit	--json	usage: pod-admin vocab edit [-h] TERM --json CHANGES
+vocab remove		usage: pod-admin vocab remove [-h] TERM
+vocab new-profile	--json	usage: pod-admin vocab new-profile [-h] NAME [--json OPTIONS]
+vocab drop-profile		usage: pod-admin vocab drop-profile [-h] PROFILE
+vocab workspace		usage: pod-admin vocab workspace [-h] PROFILE {on,off}
+vocab attach	--position	usage: pod-admin vocab attach [-h] PROFILE PACK [--position NUMBER]
+vocab detach		usage: pod-admin vocab detach [-h] PROFILE PACK
+vocab assign		usage: pod-admin vocab assign [-h] SESSION PROFILE
+vocab unassign		usage: pod-admin vocab unassign [-h] SESSION
+settings		usage: pod-admin settings [-h] {send,heartbeat} ...
+settings send		usage: pod-admin settings send [-h] [{steer,after_turn,take_over}]
+settings heartbeat	--interval --backoff --cap --dormant	usage: pod-admin settings heartbeat [-h] [--interval SECONDS] [--backoff STRATEGY] [--cap SECONDS] [--dormant NOOPS]
+agent heartbeat		usage: pod-admin agent heartbeat [-h] SESSION [{on,off}]
+janitor defaults	--json	usage: pod-admin janitor defaults [-h] [--json PATCH]
+janitor models		usage: pod-admin janitor models [-h] SESSION
+trigger preview	--count	usage: pod-admin trigger preview [-h] CRON TIMEZONE [--count NUMBER]
+skills list		usage: pod-admin skills list [-h]
+skills set		usage: pod-admin skills set [-h] SKILL_ID {on,off}
+intention history	--limit --search --before	usage: pod-admin intention history [-h] SESSION [--all] [--limit N] [--search TERM] [--before MESSAGE_ID]
+intention create	--id --owner --plan --title --kind --summary --status --prompt --answer --answer-message-id --evidence --evidence-kind --evidence-label --evidence-target --note	usage: pod-admin intention create [-h] [--id ID] [--owner OWNER] [--plan PLAN] [--title TITLE] [--kind KIND] [--summary SUMMARY] [--status STATUS] [--prompt PROMPT] [--answer ANSWER] [--answer-message-id ANSWER_MESSAGE_ID] [--evidence EVIDENCE] [--evidence-kind EVIDENCE_KIND] [--evidence-label EVIDENCE_LABEL] [--evidence-target EVIDENCE_TARGET] [--note NOTE]
+intention update	--owner --plan --title --kind --answer --answer-message-id --summary --status --checkpoint --evidence --evidence-kind --evidence-label --evidence-target --note	usage: pod-admin intention update [-h] ID [--owner OWNER] [--plan PLAN] [--title TITLE] [--kind KIND] [--answer ANSWER] [--answer-message-id ANSWER_MESSAGE_ID] [--summary SUMMARY] [--status STATUS] [--checkpoint CHECKPOINT] [--evidence EVIDENCE] [--evidence-kind EVIDENCE_KIND] [--evidence-label EVIDENCE_LABEL] [--evidence-target EVIDENCE_TARGET] [--note NOTE]
+intention verify	--kind --title --summary --answer --answer-message-id --evidence --evidence-kind --evidence-label --evidence-target --checkpoint --note	usage: pod-admin intention verify [-h] ID [--kind KIND] [--title TITLE] [--summary SUMMARY] [--answer ANSWER] [--answer-message-id ANSWER_MESSAGE_ID] [--evidence EVIDENCE] [--evidence-kind EVIDENCE_KIND] [--evidence-label EVIDENCE_LABEL] [--evidence-target EVIDENCE_TARGET] [--checkpoint CHECKPOINT] [--note NOTE]
+intention answer	--answer --answer-message-id --title --summary --evidence --evidence-kind --evidence-label --evidence-target --note	usage: pod-admin intention answer [-h] ID --answer ANSWER [--answer-message-id ANSWER_MESSAGE_ID] [--title TITLE] [--summary SUMMARY] [--evidence EVIDENCE] [--evidence-kind EVIDENCE_KIND] [--evidence-label EVIDENCE_LABEL] [--evidence-target EVIDENCE_TARGET] [--note NOTE]
+intention close	--note --reason	usage: pod-admin intention close [-h] ID [--note NOTE] [--reason REASON]

@@ -183,7 +183,10 @@ impl Agent {
                 self.queue_revision += 1;
             }
             AgentEvent::Reworded {
-                turn, message_seq, ..
+                turn,
+                message_seq,
+                editor,
+                ..
             } => {
                 let waiting = self.mailbox.iter_mut().find(|queued| queued.id == *turn);
                 let Some(queued) = waiting else {
@@ -194,6 +197,12 @@ impl Agent {
                     });
                 };
                 queued.message_seq = *message_seq;
+                if let Some(author) = editor {
+                    queued.edited_by_agent = !author.is_user_send()
+                        && (queued.edited_by_agent || queued.origin.is_user_send());
+                    queued.origin.clone_from(author);
+                    queued.user_word = author.is_user_send();
+                }
                 // What waits changed: a client that orders queue news by the revision asks again.
                 self.queue_revision += 1;
             }

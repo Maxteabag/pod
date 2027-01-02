@@ -93,8 +93,9 @@ fn show(app: &App, window: &AppWindow) {
             .map(|item| {
                 let id = json::string(item, "queue_id");
                 let id = if id.is_empty() { json::string(item, "id") } else { id };
-                let text: SharedString = json::string(item, "text").into();
+                let text: SharedString = editable_words(item).into();
                 QueuedTurn {
+                    edit_note: json::string(item, "edit_note").into(),
                     saving: engine.queued_turn_saving(&s.queue_session, &id),
                     draft: s.queue_drafts.get(id.as_str()).cloned().unwrap_or_else(|| text.clone()),
                     id: id.into(),
@@ -121,6 +122,10 @@ fn show(app: &App, window: &AppWindow) {
         globals.set_queue_focus_id(SharedString::new());
         focus(window, "queue");
     }
+}
+
+fn editable_words(item: &json::Object) -> String {
+    item.get("edit_text").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| json::string(item, "text"))
 }
 
 /// When a message was queued, as the chat list writes times. The computer
@@ -400,4 +405,18 @@ pub fn wire(window: &AppWindow) {
         show(app, window);
     }));
     globals.bind_cancel(|| with_window(close));
+}
+
+#[cfg(test)]
+mod queue_edit_tests {
+    use super::editable_words;
+
+    #[test]
+    fn only_the_replacement_is_editable() {
+        let mut item = serde_json::Map::new();
+        item.insert("text".into(), "Original message (superseded): plain".into());
+        assert_eq!(editable_words(&item), "Original message (superseded): plain");
+        item.insert("edit_text".into(), "first line\nsecond line".into());
+        assert_eq!(editable_words(&item), "first line\nsecond line");
+    }
 }

@@ -2216,6 +2216,11 @@ and in the `detail` of the Stop's `agent-state` event. Show this line in place o
 `goals_paused`, `stop_actor`, `stop_actor_verified` and `stop_reason` stay for apps that act on
 them. A Host without the feature sends neither field.
 
+On a Host with `personal_agent_commands`, an item of `GET /turn-queue` edited by an agent or script
+includes `edit_text` for editing and undoing a deletion, and `edit_note` for read-only display beside
+it. The full `text` keeps the replacement, attribution and original together for display. Without
+these optional fields use `text` alone. A user edit removes both fields.
+
 Related: `GET /turn-queue?session=` lists queued turns; `POST /turn-queue/<id>/send`
 releases one. Each item is `{id, text, enqueued_at, synthesize_audio, client_msg_id,
 sent_at, kind}` (the last three from Host contract 115): `sent_at` is ISO,
@@ -6790,7 +6795,10 @@ Each row has a stable `id`, a UTC deadline in milliseconds (`due_ms`), nullable
 plus an ellipsis if cut, `status` (pending, sending or failed), and nullable
 `reason`. These are the sender's outgoing messages. A local wake without a
 sender appears under its recipient. The owner can inspect earlier Linux timers.
-A verified agent can read and cancel only messages it scheduled in its own turns.
+From contract 387 a personal agent can also manage other readable personal
+one-offs. Check `sender_verified` and identify the timer by ID. Older timers
+have no verified sender and may omit the preview. Organization agents still
+manage only their own one-offs.
 
 On iPhone, combine these with the profile's existing repeating schedules, sorted
 by the next due time, soonest first. Mark one-offs “Once”, show the recipient,

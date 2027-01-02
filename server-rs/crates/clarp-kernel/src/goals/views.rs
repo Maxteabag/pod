@@ -82,7 +82,7 @@ impl GoalBook {
             "goal": null,
             "history": plan.history,
             "legacy": plan.goal.is_none(),
-            "completion_verified": plan.goal.is_some() && plan.status == "completed",
+            "completion_verified": plan.status == "completed" && plan.goal.as_ref().is_some_and(|goal|helpers::waivers(goal).next().is_none()),
             "counts": counts,
             "items": items,
             "completed_count": done,

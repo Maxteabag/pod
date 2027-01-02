@@ -55,6 +55,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         text_chat,
         in_person,
         by_a_tool,
+        queue_edit: _,
         unheard,
         call,
         voice_call,

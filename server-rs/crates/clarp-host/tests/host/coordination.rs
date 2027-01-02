@@ -2098,18 +2098,20 @@ fn one_offs_are_separate_from_cron_and_follow_the_sender() {
     });
     let headers = [("X-Clarp-Turn", token.as_str())];
     let other = fetch(&host, &host.token, "GET", profile, &headers, b"");
-    assert_ne!(other.status, 200);
-    assert!(!String::from_utf8_lossy(&other.body).contains("💬"));
+    assert_eq!(other.status, 200);
+    let page: Value = serde_json::from_slice(&other.body).unwrap();
+    assert_eq!(page["prompts"][0]["id"], id);
+    assert_eq!(page["prompts"][0]["sender_verified"], false);
     let cancel = "/agent-schedules/one-offs/cancel";
     let request = json!({"id":id});
+    assert_eq!(asked(&host, cancel, &headers, &request).1["removed"], id);
     assert_ne!(asked(&host, cancel, &headers, &request).0, 200);
-    assert_eq!(host.post(cancel, request)["removed"], id);
     assert_eq!(host.get(profile)["prompts"], json!([]));
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_owner_can_see_and_stop_an_old_timer_without_rescheduling_it() {
+fn a_personal_agent_can_stop_an_old_timer_by_id_without_claiming_its_sender() {
     let place = Place::new("prompt-old");
     let unit = "clarp-prompt-0123456789ab";
     let root = place.root.to_str().unwrap();
@@ -2133,13 +2135,11 @@ esac
         ),
     );
     let path = format!("{root}:/usr/bin:/bin");
-    let host = place.start_without(
-        "fixture-owner-token",
-        &[],
+    let at = super::agent_capabilities::scene_with(
+        &place,
         &[("PATH", &path), ("CLARP_SHARE_DIR", root)],
-        &[],
     );
-    let run = |args: &[&str]| tool(&host, &place.root, None, args);
+    let run = |args: &[&str]| at.tool(&place, args);
     let list = || {
         let (exit, out, err) = run(&["pod-admin", "prompt", "--list"]);
         assert_eq!(exit, 0, "{err}");
@@ -2148,7 +2148,8 @@ esac
     let listed = list();
     assert_eq!(listed["prompts"][0]["id"], unit, "{listed}");
     assert_eq!(listed["prompts"][0]["legacy"], true);
-    assert_eq!(listed["prompts"][0]["preview"], "See you again");
+    assert_eq!(listed["prompts"][0]["sender_verified"], false);
+    assert!(listed["prompts"][0]["preview"].is_null());
     assert_eq!(listed["prompts"][0]["due_ms"], 4_102_444_800_000_i64);
     assert_ne!(
         run(&["pod-admin", "prompt", "--cancel", "clarp-prompt-*"]).0,
@@ -2332,4 +2333,91 @@ fn an_already_announced_retry_that_becomes_impossible_gets_a_final_notice() {
     assert_eq!(rows["prompts"][0]["id"], id);
     assert_eq!(rows["prompts"][0]["status"], "failed");
     assert_eq!(rows["prompts"][0]["reason"], "recipient no longer exists");
+}
+
+#[test]
+fn personal_agent_waives_and_restores_a_condition_under_its_own_identity() {
+    let place = Place::new("personal-goal-condition");
+    let (tokens, _, _) = stand_in(&place);
+    let host = start_host_as(&place, &[], "fixture-owner-token");
+    host.post(
+        "/agents",
+        json!({"name":"Maple","session":"maple","backend":"claude"}),
+    );
+    let id = ids_of(&host)["maple"].clone();
+    let plan = goal(
+        &host,
+        &place.root,
+        &[
+            "create",
+            "maple",
+            "ship",
+            "Ship",
+            "[]",
+            r#"{"outcome":"Ship","limits":"Local","criteria":["Export"]}"#,
+        ],
+    );
+    let key = plan["plan_id"].as_str().unwrap();
+    host.send("maple", "Drop the export.", "change-export");
+    let mut token = String::new();
+    wait_for("a signed personal turn", || {
+        token = std::fs::read_to_string(tokens.join("maple")).unwrap_or_default();
+        !token.is_empty()
+    });
+    let change = |rev: &str, body: &str| {
+        place
+            .host_command()
+            .args(["tool", "pod-goal", "act", key, rev, "waive", body])
+            .env("CLARP_HOST_ADDR", &host.address)
+            .env("CLARP_HOST_TOKEN", &host.token)
+            .env("CLARP_PROVIDER_TURN", &token)
+            .ended()
+    };
+    assert!(
+        !change("0", r#"{"criterion_id":"criterion-1"}"#)
+            .status
+            .success()
+    );
+    let data = r#"{"criterion_id":"criterion-1","reason":"No export","by":"user"}"#;
+    let result = change("0", data);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let saved: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let waiver = &saved["goal"]["criteria"][0]["waived"];
+    assert_eq!(waiver["by"], format!("agent:{id}"));
+    assert_eq!(waiver["reason"], "No export");
+    assert_eq!(waiver["by_name"], "Maple");
+    assert!(
+        !change("1", data).status.success(),
+        "a second waiver must not overwrite its author"
+    );
+    assert!(!change("0", data).status.success());
+    let (status, restored) = asked(
+        &host,
+        "/task-plan/action",
+        &[("X-Clarp-Turn", &token)],
+        &json!({
+            "plan_id":key, "revision":1,"action":"unwaive","data":{"criterion_id":"criterion-1"}
+        }),
+    );
+    assert_eq!(status, 200, "{restored}");
+    assert_eq!(restored["plan"]["revision"], 2);
+    assert!(restored["plan"]["goal"]["criteria"][0]["waived"].is_null());
+    assert!(change("2", data).status.success());
+    let closed = goal(&host, &place.root, &["complete", key, "3"]);
+    assert_eq!(closed["status"], "completed");
+    assert_eq!(closed["completion_verified"], false);
+    assert!(
+        closed["goal"]["continuation"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("waived by Maple: No export")
+    );
+    assert_eq!(
+        goal(&host, &place.root, &["get", key])["goal"]["criteria"][0]["waived"]["by_name"],
+        "Maple"
+    );
 }

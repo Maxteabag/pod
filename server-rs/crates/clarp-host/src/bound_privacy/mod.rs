@@ -220,10 +220,17 @@ fn across(message: String) -> crate::edge::ApiError {
     crate::edge::ApiError::custom(StatusCode::FORBIDDEN, message, body)
 }
 
+/// Existing calls from a script without turn proof are local to personal-only
+/// Hosts. Never use this exception to grant a new command.
+pub(crate) fn local_script(app: &App) -> bool {
+    !crossing::drawn(&app.fleet.directory())
+}
+
 mod crossing;
 mod guard;
 mod left_out;
 mod owners;
+mod personal;
 mod policy;
 #[cfg(test)]
 mod tests;
@@ -237,6 +244,16 @@ pub(crate) fn owners_tool(
     call: &crate::tools::ToolCall,
     reader: &Reader,
 ) -> Option<crate::tools::ToolAnswer> {
+    if matches!(call.tool.as_str(), "pod-admin" | "clarp-admin")
+        && matches!(call.argv.as_slice(),[group,verb,..] if group=="transcription" && verb=="settings")
+        && *reader != Reader::Owner
+        && crate::features::package_control::managed(app)
+    {
+        return Some(crate::tools::ToolAnswer::said(
+            TOOL_REFUSED,
+            "organization_managed",
+        ));
+    }
     owners::owners_tool(
         call,
         reader,

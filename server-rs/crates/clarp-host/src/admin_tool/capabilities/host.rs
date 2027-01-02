@@ -10,7 +10,14 @@ use crate::artifact_tool::{Parsed, parse};
 use crate::edge::path_segment;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 31] = [
+pub(super) const COMMANDS: [&str; 38] = [
+    "accounts usage",
+    "accounts status",
+    "accounts desk",
+    "accounts enable-switching",
+    "accounts disable-switching",
+    "accounts summary",
+    "accounts switch",
     "artifact-export",
     "audio-central status",
     "audio-central claim",
@@ -43,6 +50,29 @@ pub(super) const COMMANDS: [&str; 31] = [
     "playback-report",
     "proactive audit",
 ];
+
+/// A status report has no unfinished sign-in tasks, device codes or login links.
+pub(super) fn sign_ins(answer: &Value) -> Value {
+    let mut rows = Vec::new();
+    for row in answer["backends"].as_array().into_iter().flatten() {
+        let mut fields = Map::new();
+        for key in [
+            "id",
+            "name",
+            "installed",
+            "state",
+            "logged_in",
+            "can_login",
+            "can_logout",
+        ] {
+            if let Some(value) = row.get(key) {
+                fields.insert(key.to_owned(), value.clone());
+            }
+        }
+        rows.push(fields);
+    }
+    json!({"backends":rows})
+}
 
 /// What a command line of this file asks. `own` is the caller's session, where it has one.
 pub(super) fn asked(command: &str, rest: &[String], own: &str) -> Result<Ask, String> {
@@ -84,6 +114,7 @@ pub(super) fn asked(command: &str, rest: &[String], own: &str) -> Result<Ask, St
 /// The commands that are a route and at most its names.
 fn plain(command: &str, rest: &[String]) -> Result<Ask, String> {
     let wanted: &[&str] = match command {
+        "accounts switch" => &["provider", "alias"],
         "artifact-export" => &["artifact_id"],
         "audio-central claim" => &["claim_code", "central_url"],
         "modules enable" | "modules disable" => &["module_id"],
@@ -93,6 +124,15 @@ fn plain(command: &str, rest: &[String]) -> Result<Ask, String> {
     let given = parse(rest, &[], &[], wanted)?.positional;
     let segment = || path_segment(&given[0]);
     Ok(match command {
+        "accounts disable-switching" => Ask::post("/hotseat/switching", json!({"enabled":false})),
+        "accounts usage" => Ask::get("/backend-usage"),
+        "accounts status" | "accounts summary" => Ask::get("/backend-auth"),
+        "accounts desk" => Ask::get("/hotseat/desk"),
+        "accounts enable-switching" => Ask::post("/hotseat/switching", json!({"enabled":true})),
+        "accounts switch" => Ask::post(
+            "/hotseat/switch",
+            json!({"provider":given[0],"alias":given[1]}),
+        ),
         "artifact-export" => Ask::get(format!("/artifacts/{}/export", segment())),
         "audio-central status" => Ask::get("/audio-central/status"),
         "audio-central claim" => Ask::post(

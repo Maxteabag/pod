@@ -39,13 +39,15 @@ pub async fn guard(State(app): State<App>, request: Request, next: Next) -> Resp
             Ok(request) => request,
             Err(refused) => return *refused,
         };
-        if !writes_rows(&route) {
-            return next.run(request).await;
-        }
-        return match with_left_out(&app, request).await {
-            Ok((request, _)) => next.run(request).await,
-            Err(refused) => refused.into_response(),
+        let request = if writes_rows(&route) {
+            match with_left_out(&app, request).await {
+                Ok((request, _)) => request,
+                Err(refused) => return refused.into_response(),
+            }
+        } else {
+            request
         };
+        return super::personal::run(&app, &route, request, next).await;
     }
     let class = effective_class(&route);
     if class == NoWords {

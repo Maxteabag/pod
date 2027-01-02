@@ -201,6 +201,9 @@ pub fn goal(session: &str, name: &str, v: &Value) -> Option<Row> {
         checkpoint.push_str(&tr!("Next: {}", next));
     }
     let reason = match field(c, "reason") {
+        why if status == "Completed" && array(g, "criteria").any(|x| x["waived"].is_object()) => {
+            why.to_owned()
+        }
         why if status == "Blocked" && !why.is_empty() => {
             // i18n: Goals, why one cannot continue; {} is the agent's own words
             tr!("Blocked: {}", why)
@@ -241,8 +244,19 @@ pub fn goal(session: &str, name: &str, v: &Value) -> Option<Row> {
             .map(|x| {
                 let proof = field(x, "evidence");
                 let (marker, note) = if x["waived"].is_object() {
-                    // i18n: Goals, a criterion the user dropped; {} is the reason
-                    ("waived", tr!("Waived: {}", field(&x["waived"], "reason")))
+                    let waiver = &x["waived"];
+                    let why = field(waiver, "reason");
+                    let note = match field(waiver, "by_name") {
+                        "" | "user" => {
+                            // i18n: Goals, a criterion the user dropped; {} is the reason
+                            tr!("Waived: {}", why)
+                        }
+                        actor => {
+                            // i18n: Goals, {0} is the agent that waived a condition, {1} is the reason
+                            tr!("Waived by {0}: {1}", actor, why)
+                        }
+                    };
+                    ("waived", note)
                 } else if proof.is_empty() {
                     ("open", String::new())
                 } else {
@@ -546,6 +560,15 @@ mod tests {
         assert!(goal("a", "Ada", &json!({"plan_id":"legacy"})).is_none());
     }
     #[test]
+    fn a_completed_goal_names_the_agent_and_the_waived_condition() {
+        let v = json!({"plan_id":"p","status":"completed","goal":{
+            "criteria":[{"text":"Export","waived":{"by_name":"Maple","by":"agent:a","reason":"No export"}}],
+            "continuation":{"reason":"Completed with waivers."}}});
+        let row = goal("oak", "Oak", &v).unwrap();
+        assert_eq!(row.reason, "Completed with waivers.");
+        assert_eq!(row.first[0].1, "Waived by Maple: No export");
+    }
+    #[test]
     fn a_blocked_goal_says_why_first_and_apart_from_the_latest_step() {
         let v = json!({"plan_id":"p","status":"blocked","title":"Move","goal":{
             "checkpoint":{"at":2,"progress":"Both train times are confirmed."},
@@ -564,7 +587,10 @@ mod tests {
         let row = janitor(&v);
         assert_eq!(row.notable(), "Failed");
         assert_eq!(row.subtitle, "Every night at 03:00");
-        assert_eq!(row.reason, "The last run failed. The provider was overloaded.");
+        assert_eq!(
+            row.reason,
+            "The last run failed. The provider was overloaded."
+        );
         assert!(row.details.contains("0 3 * * *") && row.details.contains("429"));
         let mut paused = v.clone();
         paused["enabled"] = json!(false);

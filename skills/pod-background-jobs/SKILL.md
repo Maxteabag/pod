@@ -8,6 +8,14 @@ description: "Track background work that outlives a turn: watchers, detached wor
 A detached process needs a visible purpose, current status, inspectable output and
 a working cancel action. Service supervision alone does not provide this tracking.
 
+With `personal_agent_commands` (Host contract 387), a personal agent can
+use `pod-admin jobs list` to find active and recently ended jobs across
+readable chats. Use `jobs list --ended-before CURSOR` with `ended_next` for
+older results. With the returned `job_id`, use `pod-admin jobs show ID`,
+`pod-admin jobs timeline ID`, or `pod-admin jobs log ID` for the end of
+its output. Check availability and truncation. Keep private output out of
+unrelated chats. Use the generation-specific handle for a cancellation.
+
 Use the installed helper at
 `pod-agent-bg`.
 

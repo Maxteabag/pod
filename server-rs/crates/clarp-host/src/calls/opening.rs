@@ -500,6 +500,7 @@ impl Desk {
             text_chat: false,
             in_person: false,
             by_a_tool: false,
+            queue_edit: None,
             sent_at_ms: None,
             id: filed,
             marked,

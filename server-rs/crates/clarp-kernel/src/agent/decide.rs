@@ -172,13 +172,18 @@ impl Agent {
                 });
                 work.let_go_of_nothing(&by, now_ms);
             }
-            Command::Reword { turn, message_seq } => {
+            Command::Reword {
+                turn,
+                message_seq,
+                editor,
+            } => {
                 if work.agent.joins.contains_key(&turn)
                     || !work.agent.mailbox.iter().any(|queued| queued.id == turn)
                 {
                     return Err(Refusal::NotWaiting(turn));
                 }
                 work.record(AgentEvent::Reworded {
+                    editor,
                     turn,
                     message_seq,
                     at_ms: now_ms,
@@ -216,7 +221,7 @@ impl Agent {
                 if agent.import_held || offered {
                     return Err(Refusal::NotWaiting(turn));
                 }
-                if !queued.origin.is_user_send() {
+                if !queued.origin.is_user_send() && !queued.edited_by_agent {
                     return Err(Refusal::NotTheOwners(turn));
                 }
                 if agent.live.is_some() && !agent.live_cuttable() {

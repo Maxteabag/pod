@@ -514,7 +514,6 @@ fn the_persons_settings_remain_theirs_when_they_also_work_in_an_organization() {
         ("POST", "/call-thinking/settings"),
         ("POST", "/managed-skills"),
         ("POST", "/heartbeat/settings"),
-        ("POST", "/agent-heartbeat"),
         ("POST", "/send-settings"),
         ("POST", "/lane-settings"),
         ("POST", "/coordination-settings"),
@@ -685,4 +684,66 @@ fn the_same_command_from_a_personal_turn_an_organization_and_the_terminal() {
     terminal.arg("tool").args(pause).env("POD_CONFIG_DIR", dir);
     Came::of_ended(&terminal.ended()).done();
     assert_eq!(host.get(&settings)["janitor"]["enabled"], false);
+}
+
+#[test]
+fn each_organization_agent_still_controls_its_own_chat_and_a_script_cannot_claim_it() {
+    let (_alpha, _beta, mixed) = three_agents("personal-chat-controls");
+    let token = clarp_host::tool_token(OWNER);
+    let host = mixed.host();
+    for (route, body) in [
+        (
+            "/agent-heartbeat",
+            json!({"session":"agent-alice","heartbeat_enabled":false}),
+        ),
+        (
+            "/agent-profile",
+            json!({"session":"agent-alice","personality":"Speak plainly."}),
+        ),
+        (
+            "/agent-voice",
+            json!({"session":"agent-alice","voice_id":"voice-1"}),
+        ),
+    ] {
+        let asked = ("POST", route, &[][..], said(&body));
+        assert_eq!(mixed.asks("agent-alice", &asked).0, 200, "{route}");
+        assert_eq!(mixed.asks("agent-beta", &asked).0, 403, "{route}");
+        assert_eq!(
+            host.ask_as(&token, "POST", route, Some(&body)).0,
+            403,
+            "{route}"
+        );
+    }
+    let plan = goal(
+        host,
+        &mixed.place.root,
+        &[
+            "create",
+            "agent-own",
+            "pack",
+            "Pack",
+            "[]",
+            r#"{"outcome":"Pack","limits":"Local","criteria":["File"]}"#,
+        ],
+    );
+    let change = json!({"plan_id":plan["plan_id"],"revision":0,"action":"waive","data":{"criterion_id":"criterion-1","reason":"No need"}});
+    assert_eq!(
+        host.ask_as(&token, "POST", "/task-plan/action", Some(&change))
+            .0,
+        403
+    );
+    for (method, path) in [
+        ("POST", "/turn-queue/resume"),
+        ("DELETE", "/turn-queue/q"),
+        ("PUT", "/turn-queue/q"),
+        ("POST", "/turn-queue/q/send"),
+        ("POST", "/turn-queue/q/steer"),
+        ("POST", "/turn-queue/q/take-over"),
+    ] {
+        assert_eq!(
+            host.ask_as(&token, method, path, Some(&json!({}))).0,
+            403,
+            "{path}"
+        );
+    }
 }

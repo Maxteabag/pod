@@ -1647,6 +1647,10 @@ msgstr "Tale spilles av, {} venter"
 msgid "Waiting for its turn"
 msgstr "Venter i køen"
 
+#. Goals, {0} is the agent that waived a condition, {1} is the reason
+msgid "Waived by {0}: {1}"
+msgstr "Frafalt av {0}: {1}"
+
 #. Goals, a criterion the user dropped; {} is the reason
 msgid "Waived: {}"
 msgstr "Frafalt: {}"

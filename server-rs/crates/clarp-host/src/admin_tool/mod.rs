@@ -36,6 +36,7 @@
 //! Everything else `pod-admin` does belongs to the Python installation: asked for here, it
 //! says that it is not on this Host, and does nothing.
 
+pub(crate) mod activity;
 mod agent;
 mod browser_handoff;
 mod capabilities;
@@ -237,13 +238,15 @@ const OVERVIEW: &str = "usage: pod-admin COMMAND [ARGS...]   (pod-admin COMMAND 
 
 Getting started:
   doctor             check the Host and each agent CLI, and say what to run next (--fix: put right what Pod can)
-  agent              create, branch, list, rename, tag, mute, snooze and archive agents, and see their cost and
+  agent              create, branch, list, warm, rename, tag, mute, snooze and archive agents, and see their cost and
                      changes (agent create NAME --backend claude --cwd DIR)
   sessions           list the agents and what they are doing
   pair               connect a phone or another computer (pair create)
   url                print this Host's address
 
 Talking to agents:
+  jobs               list active and recent jobs, show one timeline or the end of its log
+  queue              list, edit, withdraw, send, steer or take over by queued message ID
   prompt             send or manage delayed messages (--to NAME --text TEXT, --list, --cancel ID)
   stop               stop an agent's running turn
   repair             restart an agent that is stuck
@@ -260,9 +263,10 @@ Agents and automation:
   intention          the user's intentions found in messages and recordings
   decision           snooze a question that waits for the user, or answer it when they said so
   browser-handoff    show an agent's private browser to the user, live, wait until they are done in it, or cancel it
+  settings           send behavior while busy and automatic check-ins
   proactive          the settings and the audit of what agents do unasked
   controller-action  actions the voice controller may run
-  skills             show the agent skills and repair their links
+  skills             list and toggle managed skills or repair their links
   front-desk         ask the front desk (organization Hosts)
   org                the organizations this computer belongs to: join one, have agents work for it, its rooms,
                      what is published there, and the shield between a room and this computer
@@ -271,6 +275,7 @@ Agents and automation:
 
 Calls, voice and devices:
   call, oracle       phone calls and the voice assistant
+  vocab              manage dictation packs, terms, profiles, assignments and previews
   voice, transcription  voice settings and speech-to-text models
   location, calendar ask the user's phone for its location, add a calendar event
   client-log         read what the apps logged
@@ -290,6 +295,8 @@ The Host:
   peers              the other Hosts this one knows: list, add, remove, see their agents
   audio-central      the shared voice service: status, claim, disconnect
   bridge             the user's own computer, where they let this Host use it
+  actions            show recent actions by personal agents without their arguments
+  accounts           show tool sign-ins, usage and saved seats, or switch accounts
   host-activity      whether anything runs that keeps the machine awake
   artifact-export    a form with its answer, for a move to another Host
   version            print this Host's version";
@@ -358,10 +365,19 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     {
         return feature.run_admin_command(app, call, rest).await;
     }
+    if call
+        .argv
+        .first()
+        .is_some_and(|v| matches!(v.as_str(), "queue" | "jobs" | "accounts"))
+        && let Err(refused) = crate::controls::personal_call(app, call, owner_token).await
+    {
+        return refused;
+    }
     if let Some(answer) = capabilities::run(app, call, owner_token).await {
         return answer;
     }
     match call.argv.split_first() {
+        Some((command, [])) if command == "actions" => activity::list(app, call, owner_token).await,
         Some((command, [])) if command == "help" => ToolAnswer::printed(0, OVERVIEW),
         Some((command, [])) if matches!(command.as_str(), "version" | "--version" | "-V") => {
             ToolAnswer::printed(0, crate::admin_ops::version(app))

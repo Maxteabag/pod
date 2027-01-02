@@ -570,9 +570,13 @@ impl Worker {
                     | Goal::Subgoal { .. }
             );
             let identity = match &caller {
-                GoalCaller::Verified(id) => Some((id.as_str(), "owner", true)),
+                GoalCaller::Verified(id) | GoalCaller::Personal(id, _) => {
+                    Some((id.as_str(), "owner", true))
+                }
                 GoalCaller::Peer(id, verified) => Some((id.as_str(), "peer", *verified)),
-                GoalCaller::Default => Some((self.setup.record.agent_id.as_str(), "owner", false)),
+                GoalCaller::Default | GoalCaller::Script => {
+                    Some((self.setup.record.agent_id.as_str(), "owner", false))
+                }
                 GoalCaller::System => None,
             };
             if guarded && let Some((id, kind, verified)) = identity {
@@ -599,7 +603,7 @@ impl Worker {
         } = ask
         {
             let verified = match &caller {
-                GoalCaller::Verified(id) => Some(id.as_str()),
+                GoalCaller::Verified(id) | GoalCaller::Personal(id, _) => Some(id.as_str()),
                 _ => None,
             };
             let (said, written) =
@@ -629,7 +633,7 @@ impl Worker {
             }
         }
         let (said, mut change) = with_goals(actor, now, |book, world| {
-            goaltool::answer(book, owner, ask, world)
+            goaltool::answer_as(book, owner, ask, world, &caller)
         });
         // Only the request command supplies this address, never a checkpoint's input JSON.
         if let Some(recipient) = peer_recipient
@@ -644,9 +648,10 @@ impl Worker {
         };
         use clarp_kernel::goals::ledger::Author;
         let author = match (&caller, ask) {
-            (GoalCaller::Verified(id), _) => Author::Owner(Some(id)),
+            (GoalCaller::Verified(id) | GoalCaller::Personal(id, _), _) => Author::Owner(Some(id)),
             (GoalCaller::Peer(id, verified), _) => Author::Peer(id, *verified),
             (GoalCaller::System, _) => Author::System,
+            (GoalCaller::Script, _) => Author::Unattributed,
             (_, goaltool::Ask::UserAct { .. }) => Author::User,
             (_, goaltool::Ask::Keeper { written, .. }) => Author::Keeper(&written.janitor_agent_id),
             _ => Author::Owner(None),

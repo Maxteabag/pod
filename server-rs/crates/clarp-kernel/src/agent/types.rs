@@ -73,7 +73,7 @@ pub(super) fn plain_from_agent(waiting: &Queued) -> bool {
 /// the agent, or a front desk's relay of them.
 pub(super) fn joins_live(waiting: &Queued) -> bool {
     match waiting.admission {
-        Admission::Queue => waiting.origin.is_user_send(),
+        Admission::Queue => waiting.origin.is_user_send() || waiting.edited_by_agent,
         Admission::Later => waiting.user_word && matches!(waiting.origin, Origin::Agent { .. }),
         _ => false,
     }
@@ -140,6 +140,7 @@ pub enum Command {
     /// The words of a waiting message were written anew, at `message_seq`: its turn answers
     /// those. It keeps its place among what waits.
     Reword {
+        editor: Option<Origin>,
         turn: TurnId,
         message_seq: u64,
     },
@@ -396,6 +397,8 @@ pub enum AgentEvent {
     },
     /// The words of a waiting turn's message were written anew, at `message_seq`.
     Reworded {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        editor: Option<Origin>,
         turn: TurnId,
         message_seq: u64,
         at_ms: i64,

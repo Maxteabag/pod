@@ -155,7 +155,7 @@
                   "object",
                   "null"
                 ],
-                "description": "goal_updater (Host 96): the owner set this criterion aside; completion accepts it without evidence.",
+                "description": "A condition set aside without evidence. Host 387 includes the actor and name at the time of the waiver. A completed plan with waivers has completion_verified false.",
                 "required": [
                   "at",
                   "reason"
@@ -163,6 +163,14 @@
                 "properties": {
                   "at": {
                     "type": "integer"
+                  },
+                  "by": {
+                    "type": "string",
+                    "description": "user, script or agent:ID. Older waivers without an actor were made by the user."
+                  },
+                  "by_name": {
+                    "type": "string",
+                    "description": "Name when waived, or user."
                   },
                   "reason": {
                     "type": "string"

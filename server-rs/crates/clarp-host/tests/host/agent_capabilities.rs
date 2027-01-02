@@ -537,3 +537,163 @@ fn an_agent_deletes_a_recording_and_keeps_libraries_in_order() {
     library(&["delete", &shelf]);
     assert!(rows(&shelf).is_none());
 }
+
+#[test]
+fn one_offs_from_a_private_agent_stay_private_when_another_agent_knows_the_id() {
+    let place = Place::new("prompt-private");
+    let at = scene(&place);
+    let (private, _) = at.private(&place);
+    let (code, out, err) = tool(
+        &at.host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--from",
+            &private,
+            "--to",
+            &at.open,
+            "--delay",
+            "45m",
+            "--text",
+            "private reminder",
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    let id = out.lines().find_map(|s| s.strip_prefix("id=")).unwrap();
+    let listed = at
+        .said(&place, &["pod-admin", "prompt", "--list"])
+        .to_string();
+    assert!(!listed.contains("private reminder") && !listed.contains(id));
+    assert_ne!(
+        at.tool(&place, &["pod-admin", "prompt", "--cancel", id]).0,
+        0
+    );
+    let owner = at
+        .host
+        .get(&format!("/agent-schedules/one-offs?session={private}"));
+    assert_eq!(owner["prompts"][0]["id"], id);
+}
+
+#[test]
+fn a_personal_turn_manages_another_chats_queue_with_its_name_in_the_history() {
+    let place = Place::new("queue-actions");
+    let at = scene(&place);
+    let target = at.host.new_agent("Busy");
+    at.host.send(&target, "sleep 60", "working");
+    wait_for("the turn to start", || at.host.state(&target) == "thinking");
+    at.host.send(&target, "draft", "later");
+    let list = || at.said(&place, &["pod-admin", "queue", "list", &target]);
+    assert_eq!(list()["items"][0]["id"], "later");
+    let action = |args: &[&str]| at.said(&place, &[&["pod-admin", "queue"][..], args].concat());
+    assert_eq!(
+        action(&["edit", "later", "--text", "new words"])["ok"],
+        true
+    );
+    let edited = &list()["items"][0];
+    let words = edited["text"].as_str().unwrap();
+    assert!(words.contains("Reworded by") && words.contains(&at.open));
+    assert!(words.contains("new words") && words.ends_with("draft"));
+    assert_eq!(edited["origin"], "agent");
+    assert_eq!(edited["edit_text"], "new words");
+    assert!(edited["edit_note"].as_str().unwrap().ends_with("draft"));
+    assert_eq!(edited["sender"]["agent_id"], agent_id(&at.host, &at.open));
+    assert_eq!(action(&["withdraw", "later"])["ok"], true);
+    assert_eq!(list()["items"], json!([]));
+    let log = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(log["actions"][0]["action"], "queue withdraw");
+    assert_eq!(log["actions"][1]["action"], "queue edit");
+    assert_eq!(log["actions"][1]["item_id"], "later");
+    assert_eq!(log["actions"][0]["session"], at.open);
+    assert!(!log.to_string().contains("new words"));
+    let (private, _) = at.private(&place);
+    assert_ne!(
+        at.tool(&place, &["pod-admin", "queue", "list", &private]).0,
+        0
+    );
+}
+
+#[test]
+fn jobs_are_discoverable_by_id_with_their_timeline_and_scrubbed_output() {
+    let place = Place::new("jobs-admin");
+    let at = scene(&place);
+    let worker = at.host.new_agent("Builder");
+    let bg = |args: &[&str]| {
+        let (code, out, err) = tool(
+            &at.host,
+            &place.root,
+            None,
+            &[&["pod-agent-bg", worker.as_str()][..], args].concat(),
+        );
+        assert_eq!(code, 0, "{err}");
+        out.trim().to_string()
+    };
+    let handle = bg(&["job-upsert", "compile", "test", "Build"]);
+    let log = place.root.join("work/build.log");
+    std::fs::write(&log, "starting\npassword=example-only\nfinished\n").unwrap();
+    bg(&["job-log", &handle, log.to_str().unwrap()]);
+    let jobs = |args: &[&str]| at.said(&place, &[&["pod-admin", "jobs"][..], args].concat());
+    let listed = jobs(&["list"]);
+    assert!(
+        listed["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["job_id"] == "compile" && r["session"] == worker)
+    );
+    bg(&["job-finish", &handle]);
+    assert_eq!(jobs(&["show", "compile"])["job"]["is_terminal"], true);
+    assert!(
+        !jobs(&["timeline", "compile"])["timeline"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let output = jobs(&["log", "compile"]);
+    let text = output["log"]["text"].as_str().unwrap();
+    assert!(
+        text.contains("finished") && !text.contains("example-only"),
+        "{output}"
+    );
+    let (private, _) = at.private(&place);
+    let (exit, _, _) = tool(
+        &at.host,
+        &place.root,
+        None,
+        &[
+            "pod-agent-bg",
+            &private,
+            "job-upsert",
+            "exclusive",
+            "test",
+            "Confidential",
+        ],
+    );
+    assert_eq!(exit, 0);
+    assert!(!jobs(&["list"]).to_string().contains("Confidential"));
+    assert_ne!(
+        at.tool(&place, &["pod-admin", "jobs", "log", "exclusive"])
+            .0,
+        0
+    );
+}
+
+#[test]
+fn a_verified_personal_turn_can_warm_only_a_readable_chat() {
+    let place = Place::new("warm-by-turn");
+    let at = scene(&place);
+    let target = at.host.new_agent("Ready");
+    let answer = at.said(&place, &["pod-admin", "agent", "warm", &target]);
+    assert_eq!(answer["ok"], true);
+    let log = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(log["actions"][0]["action"], "agent warm");
+    let (private, _) = at.private(&place);
+    assert_ne!(
+        at.tool(&place, &["pod-admin", "agent", "warm", &private]).0,
+        0
+    );
+}
+
+#[path = "personal_commands.rs"]
+mod personal_commands;

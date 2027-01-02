@@ -27,8 +27,7 @@ const AS_THE_OWNER: [&str; 10] = [
 ];
 /// What sets the Host's own helpers to work, manages the owner's call or what they mean to do,
 /// takes in an agent of another Host or lets another Host in, where it is changed.
-const OVER_EVERYONE: [&str; 35] = [
-    "/agent-heartbeat",
+const OVER_EVERYONE: [&str; 34] = [
     "/agents/import",
     "/automation-settings",
     "/avatar-settings",
@@ -136,7 +135,8 @@ pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader, mixed: bool) -> Opti
         ["transcription", "settings", ..] => true,
         ["janitor", verb, ..] => !help(verb) && !["list", "templates"].contains(verb),
         [
-            "backup" | "controller-action" | "intention" | "oracle" | "pair",
+            "jobs" | "queue" | "accounts" | "backup" | "controller-action" | "intention" | "oracle"
+            | "pair",
             verb,
             ..,
         ] => !help(verb),

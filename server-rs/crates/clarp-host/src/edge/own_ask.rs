@@ -87,11 +87,21 @@ pub(crate) async fn own_ask(
             status.as_u16()
         );
     }
+    let preview = status.is_success() && path.starts_with("/voice-preview?");
+    let media_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|s| s.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
     let bytes = match axum::body::to_bytes(response.into_body(), MOST).await {
         Ok(bytes) => bytes,
         Err(why) => return failed(why.to_string()),
     };
-    let answer = if bytes.is_empty() && status == StatusCode::NO_CONTENT {
+    let answer = if preview && media_type.starts_with("audio/") {
+        use base64::Engine as _;
+        json!({"content_type":media_type,"audio_base64":base64::engine::general_purpose::STANDARD.encode(&bytes)})
+    } else if bytes.is_empty() && status == StatusCode::NO_CONTENT {
         json!({ "ok": true })
     } else {
         serde_json::from_slice(&bytes)
