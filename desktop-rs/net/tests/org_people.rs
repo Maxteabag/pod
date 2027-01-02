@@ -223,6 +223,32 @@ async fn an_agent_that_the_organization_cannot_be_told_of_only_reads() {
     assert_eq!(org.asked().len(), 1, "what the person reads, it reads too");
 }
 
+/// Somebody new is not known there yet, and neither is what it goes by. The
+/// person needs not ask.
+#[tokio::test]
+async fn an_agent_hears_first_whether_it_is_told_from_the_person() {
+    for (card, told) in [(r#"{"capabilities": ["calls", "acts_by_agent"]}"#, true), (r#"{"capabilities": ["calls"]}"#, false)] {
+        let org = Org::start(move |asked| match asked.path.as_str() {
+            "/v1/peers/self/card" => Reply(200, "application/json", card.as_bytes().to_vec()),
+            _ => Reply(200, "application/json", b"{}".to_vec()),
+        }).await;
+        let person = org.client();
+        assert!(person.can_be_told().await.unwrap() && !person.only_reading().can_be_told().await.unwrap());
+        assert!(org.asked().is_empty());
+        let agent = person.signed("agent-alice", Turn::Owner);
+        assert_eq!(agent.can_be_told().await.unwrap(), told);
+        agent.join_invite("a code", "alice desktop", None, Some(2)).await.unwrap();
+        let asked: Vec<_> = org.asked().into_iter().map(|asked| (asked.method, asked.path, asked.agent)).collect();
+        let by = |names: [&str; 2]| names.map(str::to_owned);
+        assert_eq!(asked, [
+            ("GET".to_owned(), "/v1/peers/self/card".to_owned(), by(["", ""])),
+            ("POST".to_owned(), "/v1/auth/join".to_owned(), by(["agent-alice", "owner"])),
+        ]);
+    }
+    let gone = Org::start(|_| Reply(503, "application/json", b"{}".to_vec())).await;
+    assert!(gone.client().signed("agent-alice", Turn::Owner).can_be_told().await.is_err(), "nobody knows");
+}
+
 /// A file says it as everything else does.
 #[tokio::test]
 async fn a_file_says_which_agent_sends_it() {

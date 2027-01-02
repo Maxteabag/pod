@@ -127,7 +127,7 @@ fn nothing_of(w: &AppWindow, word: &str) {
     assert_eq!(saying(w, word), Vec::<String>::new());
     let mut kept = vec![
         b.get_org_id(), b.get_org_name(), b.get_selected_room_name(), b.get_selected_artifact_title(),
-        b.get_selected_artifact_content(), b.get_status_message(), b.get_error_message(), b.get_join_input(),
+        b.get_selected_artifact_content(), b.get_status_message(), b.get_error_message(), b.get_join_input(), b.get_join_read(),
         b.get_pub_art_title(), b.get_room_composer_text(),
     ];
     kept.extend(b.get_rooms().iter().map(|room| room.name));

@@ -93,7 +93,50 @@ fn waits(out: &str) -> Vec<Stage> {
 pub(super) fn walk(out: &str) -> Vec<Stage> {
     let mut steps = comes_in(out);
     steps.extend(waits(out));
+    steps.extend(is_brought_in());
     steps
+}
+
+/// The member has signed out, and an agent of theirs brings them in again. The
+/// organization has to know that it is not them.
+fn is_brought_in() -> Vec<Stage> {
+    const AGAIN: &str = "invite-again";
+    let page = |window: &AppWindow| (window.global::<OrgBridge>().get_org_id() == "org_alpha", window.global::<OrgBridge>().get_signed_in());
+    let error = |window: &AppWindow| window.global::<OrgBridge>().get_error_message().to_string();
+    let came = || posted("alpha", "/v1/auth/join");
+    let yes = || agent(Turn::Owner, "ui.org.submit_join", json!({}));
+    vec![
+        when("the member is there", move |_, window| page(window) == (true, true), |_, window| {
+            window.global::<OrgBridge>().invoke_sign_out();
+        }),
+        when("they sign out", move |_, window| page(window) == (true, false) && !with_method("alpha", "DELETE", "/v1/devices/dev_desktop").is_empty(), move |_, _| {
+            org_does("alpha", "invite", json!({"code": AGAIN}));
+            org_does("alpha", "capabilities", json!({"without": ["acts_by_agent"]}));
+            let done = agent(Turn::Owner, "org.join", json!({"link": format!("{}/join#org_id=org_alpha&code={AGAIN}", fixture("alpha", "url"))}));
+            check(done.is_ok(), &format!("an agent fills in the form: {done:?}"));
+        }),
+        when("the form is there", |_, window| !window.global::<OrgBridge>().get_busy() && drawn("org-invite-join").is_some(), move |_, _| {
+            let done = yes();
+            check(done.is_ok(), &format!("and asks what joining means: {done:?}"));
+        }),
+        when("it has the words for the member", |app, window| drawn("org-join-agreement").is_some() && told(app, window).0 == "ui.org.submit_join", move |_, _| {
+            let done = yes();
+            check(done.is_ok(), &format!("they said yes to it: {done:?}"));
+        }),
+        when("an organization that would take it for the member is told nothing", move |_, window| !error(window).is_empty(), move |_, window| {
+            check(error(window) == "This organization can’t tell you and your agents apart yet. Do this yourself.", &format!("and the page says why: {:?}", error(window)));
+            check(came().len() == 1 && page(window) == (true, false), "nobody came in");
+            org_does("alpha", "capabilities", json!({"with": ["acts_by_agent"]}));
+            let done = yes();
+            check(done.is_ok(), &format!("{done:?}"));
+        }),
+        when("one that can tell them apart lets the member in", move |_, window| page(window) == (true, true) && came().len() == 2, move |app, window| {
+            let joined = came().remove(1);
+            check(joined["by_agent"] == "agent-alice" && joined["turn"] == "owner", &format!("it hears who it was: {} {}", joined["by_agent"], joined["turn"]));
+            check(joined["body"]["transcription_text_version"] == 2, "and with which words the member agreed");
+            check(told(app, window).0.is_empty(), "nothing is to be agreed to any more");
+        }),
+    ]
 }
 
 fn comes_in(out: &str) -> Vec<Stage> {
@@ -133,12 +176,11 @@ fn comes_in(out: &str) -> Vec<Stage> {
             window.global::<OrgBridge>().set_join_input(format!("{}/join#org_id=org_alpha&code=another", fixture("alpha", "url")).into());
             true
         }, |_, _| {}),
-        when("and it is asked anew", |_, window| drawn("org-join-agreement").is_none() && !window.global::<OrgBridge>().get_join_agreement(), |_, window| {
+        when("nothing is agreed to with that one", |_, window| drawn("org-join-agreement").is_none() && !window.global::<OrgBridge>().get_join_agreement(), |_, window| {
             window.global::<OrgBridge>().set_join_input(link().into());
-            check(click("org-invite-join"), "the button takes the click");
         }),
-        when("the text is there again", |_, _| drawn("org-join-agreement").is_some(), |_, _| {
-            check(paths("alpha") == ["/healthz", "/healthz"], &format!("still without the code: {:?}", paths("alpha")));
+        when("the text is there again with its own link", |_, _| drawn("org-join-agreement").is_some(), |_, _| {
+            check(paths("alpha") == ["/healthz"], &format!("nobody was asked meanwhile: {:?}", paths("alpha")));
             check(click("org-invite-join"), "the button joins");
         }),
         when("the member is in both", |app, _| app.people.borrow().organizations().len() == 2 && standing(app, "org-alpha").is_some(), |app, window| {
@@ -147,7 +189,8 @@ fn comes_in(out: &str) -> Vec<Stage> {
             check(agreed == [(json!(CODE), json!(2))], &format!("once, and with the text they read: {} times", agreed.len()));
             check(standing(app, "org-alpha") == Some(Standing::Always), &format!("that is the answer: {:?}", standing(app, "org-alpha")));
             check(!window.global::<OrgBridge>().get_asks_about_calls() && answers("alpha").is_empty(), "nothing is asked there any more");
-            check(window.global::<OrgBridge>().get_join_input().is_empty(), "the code is gone from the form");
+            check(window.global::<OrgBridge>().get_join_input().is_empty() && window.global::<OrgBridge>().get_join_read().is_empty(), "the code is gone from the form");
+            check(told(app, window).0.is_empty(), &format!("and nothing is to be agreed to any more: {:?}", told(app, window).0));
             let done = commanded("org.switch", json!({"org_id": "org_beta"}));
             check(done.is_ok(), &format!("{:?}", done.err()));
         }),

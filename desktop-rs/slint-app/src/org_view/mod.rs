@@ -22,6 +22,7 @@ mod enterprise_gov;
 pub(crate) mod goodbyes;
 mod governance;
 mod groups;
+mod joining;
 mod live;
 mod managed_host;
 mod media;
@@ -364,6 +365,7 @@ pub fn wire(window: &AppWindow) {
 
 
     auth::wire(&bridge);
+    joining::wire(&bridge);
     groups::wire(&bridge);
     picks::wire(&bridge);
     switcher::wire(&bridge);

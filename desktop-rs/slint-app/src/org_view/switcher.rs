@@ -157,6 +157,7 @@ fn forget_typed(window: &AppWindow) {
     b.set_error_sign_in(false);
     b.set_join_form(false);
     b.set_join_input("".into());
+    b.set_join_read("".into());
     b.set_bootstrap_token("".into());
     b.set_bootstrap_name("".into());
     b.set_bootstrap_email("".into());

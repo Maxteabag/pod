@@ -249,7 +249,7 @@ class Scene:
         self.check(ended == 0 and "E2E_PASS" in out, f"{part}: the walk ends well ({time.monotonic() - started:.0f} s)")
         if "E2E_" not in out:
             print(log[-3000:])
-        for secret in ("access-alpha", "refresh-alpha", "access-beta", "refresh-beta", "join-token", "invite-alpha"):
+        for secret in ("access-alpha", "refresh-alpha", "access-beta", "refresh-beta", "join-token", "invite-alpha", "invite-again"):
             self.check(secret not in log, f"{part}: {secret} is not in what the app wrote out")
 
     def told_the_host(self):
@@ -458,7 +458,7 @@ def joining(scene):
     scene.told_the_host()
     kept = b"".join(path.read_bytes() for path in scene.scratch.rglob("*")
                     if path.is_file() and path.name not in ("alpha.log", "beta.log"))
-    scene.check(b"invite-alpha" not in kept, "the code is left nowhere on this computer")
+    scene.check(b"invite-alpha" not in kept and b"invite-again" not in kept, "the codes are left nowhere on this computer")
 
 
 def signed_out(scene):

@@ -466,7 +466,15 @@ fn nameless() -> Vec<Stage> {
             presses("person", &["set_mute", "set_notify", "set_ring", "set_transcribe", "allow", "decline", "take_out", "invite"]);
             press(Key::Escape);
         }),
-        when("and on the organization's", |_, window| window.get_overlay().is_empty(), move |_, _| {
+        when("and on the organization's", |_, window| window.get_overlay().is_empty() && !window.global::<OrgBridge>().get_busy(), move |_, window| {
+            // Where the member would only come in, nobody knows them yet.
+            let page = window.global::<OrgBridge>();
+            page.set_join_input(format!("{}/join#org_id=org_alpha&code=nobody-knows-it", fixture("alpha", "url")).into());
+            for button in ["submit_join", "submit_bootstrap", "start_device_flow"] {
+                let done = commanded(&format!("ui.org.{button}"), json!({}));
+                check(is_refused(&done), &format!("{button} takes a name as well: {done:?}"));
+            }
+            page.set_join_input("".into());
             presses("org", &[
                 "add_group_member", "create_group", "create_room", "create_scim_user", "generate_scim_token", "graduate_agent", "resolve_approval",
                 "revoke_device", "save_oidc", "send_agent_turn", "send_room_message", "sign_out", "submit_create_runner", "submit_device_approve", "toggle_scim_user",

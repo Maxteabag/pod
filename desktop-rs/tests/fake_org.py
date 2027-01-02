@@ -221,7 +221,7 @@ class Org(Artifacts, Calls, Own):
             raise Refused(401, "invalid_invite", "this invitation is not valid")
         if body.get("transcription_text_version") == self.text_version:
             self.standing[user] = dict(answer="always", text=self.text_version, at=self.now())
-        device = self.devices["dev_desktop"]
+        device = self.devices.setdefault("dev_desktop", dict(name="alice desktop", kind="app", approved=True, private_from_ms=0, user=user))
         device["kind"] = body.get("device_kind", "app")
         return dict(user=dict(id=self.uid(user), email=f"{user}@example.test", display_name=self.members[user]["display_name"],
                               role=self.members[user]["role"], active=True, groups=self.members[user]["groups"], admin_groups=[]),
@@ -594,7 +594,9 @@ class Org(Artifacts, Calls, Own):
             self.devices.pop(ask["id"])
             self.own_changed("devices")
         elif what == "capabilities":
-            self.capabilities = [name for name in ask.get("capabilities", self.capabilities) if name not in ask.get("without", ())]
+            self.capabilities = [name for name in ask.get("capabilities", self.capabilities) if name not in ask.get("without", ())] + ask.get("with", [])
+        elif what == "invite":
+            self.invites[ask["code"]] = self.me
         elif what == "limits":
             self.limits = ask
         elif what == "fail":

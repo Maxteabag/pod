@@ -200,8 +200,10 @@ export global OrgBridge {
     // Where a code leads that does not say so itself.
     in-out property <string> join-address;
     in-out property <string> join-device: "Pod Desktop";
-    // Calls there become text, and the button that joins is the yes to it.
-    in-out property <bool> join-agreement;
+    // The invitation for which it was said that calls there become text, as the
+    // form had it. For that one alone the button that joins is the yes to it.
+    in-out property <string> join-read;
+    out property <bool> join-agreement: root.join-read != "" && root.join-read == root.join-input + " " + root.join-address;
     // A member from before that has not said yet whether theirs do.
     in property <bool> asks-about-calls;
     in property <bool> calls-answer-lost;

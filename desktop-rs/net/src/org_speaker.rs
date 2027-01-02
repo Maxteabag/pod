@@ -1,7 +1,7 @@
 //! Who speaks in what an organization is sent: the person, or an agent of
 //! theirs in their place.
 
-use clarp_core::org_client::{OrgApiRequest, Turn};
+use clarp_core::org_client::{OrgApiRequest, OrgFailure, Turn};
 
 use crate::org::OrgHttpClient;
 
@@ -58,6 +58,16 @@ impl OrgHttpClient {
     /// For an agent that the organization cannot be told of.
     pub fn only_reading(&self) -> Self {
         self.spoken_by(Speaker::Untold)
+    }
+
+    /// Whether the organization tells who speaks here from the person. One
+    /// that the person does not belong to yet has to be asked.
+    pub async fn can_be_told(&self) -> Result<bool, OrgFailure> {
+        match self.speaker {
+            Speaker::Person => Ok(true),
+            Speaker::Untold => Ok(false),
+            Speaker::Agent(..) => Ok(self.abilities().await?.hears_agents),
+        }
     }
 
     fn spoken_by(&self, speaker: Speaker) -> Self {

@@ -21,9 +21,6 @@ import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgMark, OrgDisclosure
 component JoinForm inherits VerticalLayout {
     in property <bool> cancellable;
     callback closed();
-    // What was read is about the organization that it leads to.
-    property <string> leads-to: OrgBridge.join-input + " " + OrgBridge.join-address;
-    changed leads-to => { OrgBridge.join-agreement = false; }
     spacing: Space.room;
     // i18n: Organization, title of the form where an invited person enters a link or code (verb phrase)
     OrgHead { title: @tr("Join an organization"); }
@@ -85,7 +82,7 @@ component JoinForm inherits VerticalLayout {
         spacing: Space.normal;
         if root.cancellable: TextButton {
             text: @tr("Cancel");
-            clicked => { OrgBridge.join-input = ""; root.closed(); }
+            clicked => { OrgBridge.join-input = ""; OrgBridge.join-read = ""; root.closed(); }
         }
         TextButton {
             accessible-id: "org-invite-join";

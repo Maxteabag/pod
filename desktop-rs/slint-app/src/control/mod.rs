@@ -162,6 +162,20 @@ pub(crate) fn signed(app: &App, org: &OrgKey, client: OrgHttpClient) -> OrgHttpC
     if people.speaks(org, &remote) { people.speaks_for(org, Some(&remote), client) } else { client.only_reading() }
 }
 
+/// The same where the person does not belong to the organization yet, so that
+/// nothing is known of what it goes by. An agent says who it is. Nothing is
+/// done for one that the computer does not name.
+pub(crate) fn introduced(client: OrgHttpClient) -> Option<OrgHttpClient> {
+    match acting() {
+        None | Some(Remote::Person) => Some(client),
+        Some(Remote::Agent(agent, turn)) => Some(client.signed(&agent, turn)),
+        Some(Remote::Unsaid) => {
+            refuse(Refused::Nameless);
+            None
+        }
+    }
+}
+
 /// Somebody drives this window for the person.
 pub(crate) fn is_remote() -> bool {
     REMOTE.with_borrow(Option::is_some)

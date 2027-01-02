@@ -245,7 +245,7 @@ fn description(id: &str) -> String {
         "call.add_agent" => "Join another agent on an independent voice stream".into(),
         "call.switch_agent" => "Resume one agent and hold the other voice streams".into(),
         "org.switch" => "Show another organization the member belongs to. State lists them as organizations. The origin tells two with the same ID apart.".into(),
-        "org.join" => "Fill in an invitation link on the Organization page, which says where it leads. ui.org.submit_join joins. Where calls become text there, the first press shows what a yes means: agreement in organization_page has the words for the member, and the second press agrees to them.".into(),
+        "org.join" => "Fill in an invitation link on the Organization page, which says where it leads. ui.org.submit_join joins. Where calls become text there, the first press shows what a yes means: agreement in organization_page has the words for the member, and the second press agrees to them. The organization hears which agent did it. One that cannot is joined by the member alone, and organization_page says so in error.".into(),
         "org.share_artifact" => "Share a document with the organization on screen. Scope is org (default), private or group:<slug>. The outcome is in organization_page. For the person at this computer, and for agents that they let share for them.".into(),
         "org.account.open" => "Open the member's own page: their picture, their name and their organizations.".into(),
         "org.profile.set" => "Change what the member is called in one organization, or the few words about them. The outcome is in the profile of that organization in organizations. For the person at this computer, and for agents that they let use this app.".into(),
@@ -253,9 +253,9 @@ fn description(id: &str) -> String {
         "org.dm.send" => "Put text in the chat with a teammate, below what is written there. It stays a draft for the member to send, unless they let their agents send messages for them. The receipt says which.".into(),
         "org.call.start" => "Call a teammate. For the person at this computer, and for agents that they let make and take calls.".into(),
         "org.call.answer" => "Take the call of whoever rings first. For the person at this computer, and for agents that they let make and take calls.".into(),
-        "org.call.decline" => "Decline the call of whoever rings first. For the person at this computer, and for agents that they let make and take calls.".into(),
-        "org.call.end" => "Hang up the call with a teammate. For the person at this computer, and for agents that they let make and take calls.".into(),
-        "org.call.consent" => "Say whether a call is transcribed: yes, where the call asks, no or withdraw. For the person at this computer, and for agents that they let use this app. A yes takes their own word.".into(),
+        "org.call.decline" => "Decline the call of whoever rings first.".into(),
+        "org.call.end" => "Hang up the call with a teammate.".into(),
+        "org.call.consent" => "Say whether a call is transcribed: yes, where the call asks, no or withdraw. A yes is for the person at this computer, and for agents that they let use this app once they said so.".into(),
         _ => id.replace(['.', '_'], " "),
     }
 }

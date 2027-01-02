@@ -12,7 +12,7 @@ use clarp_engine::people::People;
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 
-use super::{STATE, artifacts, auth, console, know_connections, live, put_invitation, show_tab, switcher};
+use super::{STATE, artifacts, console, joining, know_connections, live, put_invitation, show_tab, switcher};
 use crate::control::{self, field};
 use crate::control::registry::DesktopCommand;
 use crate::launch::protocol::Link;
@@ -35,7 +35,7 @@ pub(crate) fn apply(command: DesktopCommand, app: &Rc<App>, window: &AppWindow, 
         }
         DesktopCommand::OrgDirectSend => write(app, window, params),
         DesktopCommand::OrgCallStart => {
-            let chat = teammate(app, params)?;
+            let chat = met(app, params)?;
             if !call_view::can_call(app, &chat) {
                 return Err("this teammate cannot be called".into());
             }
@@ -158,13 +158,12 @@ pub(crate) fn outcome(command: DesktopCommand, app: &App, params: &Value) -> Opt
 /// Writes to a teammate for the member, where they let their agents do that.
 /// Everybody else puts the words where the member can read them and send them.
 fn write(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
-    let (chat, text) = (teammate(app, params)?, field(params, "text")?);
+    let (chat, text) = (met(app, params)?, field(params, "text")?);
     if sends(app, &chat) {
         let sent = app.people.borrow_mut().send(&chat, text, Vec::new());
         people_view::settle(app, window);
         return if sent { Ok(()) } else { Err("nothing can be sent to this teammate now".into()) };
     }
-    let chat = met(app, params)?;
     people_view::open(app, window, &chat);
     app.add_to_draft(&chat, text);
     Ok(())
@@ -181,7 +180,7 @@ fn switch(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), Strin
 fn join(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
     let link = field(params, "link")?.trim();
     // The link holds a secret, so it is not repeated.
-    auth::invitation(link, "").map_err(|_| "not an invitation that says where it leads")?;
+    joining::invitation(link, "").map_err(|_| "not an invitation that says where it leads")?;
     if window.global::<OrgGovBridge>().get_managed_host_busy() {
         return Err("a sign-in is under way".into());
     }
