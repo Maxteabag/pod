@@ -1,0 +1,21 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/calls/call_first/transcript",
+    "body": {
+      "text": "We ship on Friday."
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "transcript_exists",
+      "message": "this call has a text already",
+      "posted_by": {
+        "user_id": "usr_alice",
+        "agent_name": "agent-alice"
+      }
+    }
+  }
+}

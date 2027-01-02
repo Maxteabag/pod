@@ -240,6 +240,7 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         .shows(),
         in_room("GET", "/v1/rooms/{id}/calls", [200; 3]),
         of_call("GET", "/v1/calls/{id}", call, [200; 3]),
+        of_call("GET", "/v1/calls/{id}/recording", call, [200; 3]).shows(),
         of_call("GET", "/v1/calls/{id}/transcript", call, [200; 3]).shows(),
         artifact(transcript, "").shows(),
         artifact(transcript, "/revisions"),
@@ -277,7 +278,11 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         of_call("POST", "/v1/calls/{id}/decline", running, [200, 200, 404]),
         of_call("POST", "/v1/calls/{id}/cancel", running, [200, 200, 404]),
         in_room("POST", "/v1/rooms/{id}/calls", [201, 201, 403]).json(started),
+        // It is alice who added it. An agent of hers says which one it is.
+        of_call("PUT", "/v1/calls/{id}/transcript", call, [200, 409, 200])
+            .json(json!({"text":WORD})),
         of_call("DELETE", "/v1/calls/{id}/transcript", call, [200, 200, 403]),
+        of_call("DELETE", "/v1/calls/{id}/recording", call, [200, 200, 403]),
         // Whoever has a front desk cannot show it there either.
         Door::new(
             "POST",

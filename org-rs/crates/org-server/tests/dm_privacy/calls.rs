@@ -1,4 +1,5 @@
-//! What the two say to each other in calls. One is over and was made into text, and one goes on.
+//! What the two say to each other in calls. One is over, with its recording and a text, and one
+//! goes on.
 use super::line::Line;
 use super::org::*;
 use super::scene::Cast;
@@ -18,7 +19,7 @@ impl Cast {
         };
         let two = [&self.alice, &self.bob];
         for who in two {
-            let always = json!({"answer":"always","text_version":2});
+            let always = json!({"answer":"always","text_version":3});
             let ask = self.org.ask("PUT", "/v1/me/transcription-consent", who);
             ask.json(always).await.is(200);
         }
@@ -27,18 +28,18 @@ impl Cast {
             line.act(who, &over, "sign", json!({"shown":true})).await;
         }
         let run = line.records(&over).await;
-        let ended = line.act(&self.alice, &over, "end", json!({})).await;
-        let at = ended["call"]["ended_at"].as_i64().unwrap();
-        let said = |who: &Person, what: &str| json!({"speaker":who.id,"start_ms":at,"end_ms":at,"language":"en","text":what});
-        let segments = json!([
+        line.act(&self.alice, &over, "end", json!({})).await;
+        line.captured(&over, &run).await;
+        line.saves(&over, json!({})).await;
+        let said = |who: &Person, what: &str| json!({"speaker":who.id,"start_ms":0,"end_ms":0,"language":"en","text":what});
+        let added = json!({"segments":[
             said(&self.alice, "Did you get the marigold seeds?"),
             said(&self.bob, "The marigold is in the ground."),
-        ]);
-        line.writes(&over, &run, segments).await;
-        let path = format!("/v1/calls/{over}");
-        let call = self.org.get(&path, &self.alice).await;
+        ]});
+        let path = format!("/v1/calls/{over}/transcript");
+        let added = self.org.ask("PUT", &path, &self.alice).json(added).await;
         Calls {
-            transcript: text(&call["call"]["transcript_artifact_id"]),
+            transcript: text(&added.is(201)["call"]["transcript_artifact_id"]),
             over,
             running: self.begin(&line, room).await,
         }

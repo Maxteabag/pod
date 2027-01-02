@@ -1,0 +1,28 @@
+{
+  "to": [
+    "carol"
+  ],
+  "push": {
+    "pushType": "alert",
+    "priority": "10",
+    "collapseId": "org-attention:disk:recordings",
+    "payload": {
+      "aps": {
+        "alert": {
+          "body": "The disk of org-alpha is full. It takes no more recordings."
+        },
+        "sound": "default",
+        "mutable-content": 1
+      },
+      "body_loc_key": "notify.body.disk_full",
+      "body_loc_args": [
+        "org-alpha"
+      ],
+      "kind": "org-attention",
+      "org_id": "org_alpha",
+      "origin": "https://org-alpha.example.test",
+      "device_id": "dev_carol_phone",
+      "id": "disk:recordings"
+    }
+  }
+}

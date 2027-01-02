@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_first/recording"
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "recording_processing",
+      "message": "this recording is not ready yet"
+    }
+  }
+}

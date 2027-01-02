@@ -12,7 +12,7 @@
     "status": 403,
     "body": {
       "error": "transcript_fixed",
-      "message": "a transcript cannot be changed; write a new artifact instead"
+      "message": "whoever added a transcript corrects it with PUT /v1/calls/{call_id}/transcript"
     }
   }
 }

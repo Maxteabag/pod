@@ -1,9 +1,9 @@
 //! Looks after the calls: what time makes of them, who is in them, and what is left to do at the
 //! media server. All of it is found in the database, so another server goes on where one stopped.
-use crate::rules::{Call, Detail, Person, Reason, State, TranscriptState};
+use crate::recording;
+use crate::rules::{Call, Person, Reason, State};
 use crate::store::{self, Errand};
 use crate::token::{identity, scribe_identity};
-use crate::transcript;
 use org_core::calls::{Calls, Unreachable};
 use org_core::events::last_place;
 use org_core::{now_ms, ApiError, AppState};
@@ -21,10 +21,6 @@ const SELDOM_MS: i64 = 30_000;
 /// does every 2 s, and after 5 s more. Counted from the earliest, nobody gets less time to come back
 /// than they have.
 const NOTICED_MS: i64 = 17_500;
-/// How long somebody may take to begin with a transcript before it is said that it waits.
-const TAKEN_WITHIN_MS: i64 = 30_000;
-/// How long what was said is kept for another try.
-const KEPT_MS: i64 = 24 * 3_600_000;
 
 fn complain(why: &Unreachable) {
     eprintln!("the media server did not do what it was asked: {}", why.0);
@@ -81,7 +77,7 @@ async fn run_errand(state: &AppState, calls: &Calls, errand: Errand) -> Result<(
     Ok(())
 }
 
-/// Somebody decided anew what they want of transcription. It holds for the call they are in too.
+/// Somebody decided anew whether they want to be recorded. It holds for the call they are in too.
 pub fn reconsider(conn: &Connection, state: &AppState, user_id: &str) -> Result<Errands, ApiError> {
     let mut errands = Vec::new();
     let now = now_ms();
@@ -117,8 +113,7 @@ fn is_idle(conn: &Connection, configured: bool) -> Result<bool, ApiError> {
     let busy: bool = conn
         .prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM calls WHERE sfu_open != 0
-                            AND (?1 OR state IN ('ringing', 'connecting', 'active')))
-                 OR EXISTS (SELECT 1 FROM call_jobs)",
+                            AND (?1 OR state IN ('ringing', 'connecting', 'active')))",
         )?
         .query_row([configured], |row| row.get(0))?;
     Ok(!busy)
@@ -129,7 +124,7 @@ fn round(state: &AppState, now: i64) -> Result<Round, ApiError> {
     if state.db.with_conn(|conn| is_idle(conn, configured))? {
         return Ok(Round::default());
     }
-    let (round, gone, changed) = state.db.write(|conn| {
+    let (round, changed) = state.db.write(|conn| {
         let place = last_place(conn)?;
         let mut round = Round::default();
         for mut kept in store::under_way(conn)? {
@@ -155,12 +150,8 @@ fn round(state: &AppState, now: i64) -> Result<Round, ApiError> {
             let left = left.collect::<Result<Vec<String>, _>>()?;
             round.errands.0.extend(left.into_iter().map(Errand::Close));
         }
-        let gone = give_up(conn, state, now)?;
-        Ok((round, gone, last_place(conn)? > place))
+        Ok((round, last_place(conn)? > place))
     })?;
-    for call_id in gone {
-        transcript::forget_audio(state, &call_id);
-    }
     if changed {
         state.org_events.send_replace(());
     }
@@ -179,37 +170,6 @@ fn is_due(conn: &Connection, call: &Call, now: i64) -> Result<bool, ApiError> {
         .prepare_cached("UPDATE calls SET checked_at = ?2 WHERE id = ?1 AND checked_at <= ?2 - ?3")?
         .execute(params![call.id, now, every])?;
     Ok(taken > 0)
-}
-
-/// Says of the transcripts that wait that they do, and gives up those that waited for a day. What
-/// was recorded for these is to be deleted.
-fn give_up(conn: &Connection, state: &AppState, now: i64) -> Result<Vec<String>, ApiError> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT j.call_id, c.ended_at <= ?1 - ?2 FROM call_jobs j JOIN calls c ON c.id = j.call_id
-         WHERE j.phase = 'transcribe' AND (c.ended_at <= ?1 - ?2
-             OR (c.transcript_detail IS NULL AND j.lease_until <= ?1 AND j.due_ms <= ?1 - ?3))",
-    )?;
-    let found = stmt.query_map([now, KEPT_MS, TAKEN_WITHIN_MS], |row| {
-        Ok((row.get(0)?, row.get(1)?))
-    })?;
-    let found = found.collect::<Result<Vec<(String, bool)>, _>>()?;
-    let mut gone = Vec::new();
-    for (call_id, over) in found {
-        let Some(mut kept) = store::find(conn, &call_id)? else {
-            continue;
-        };
-        let next = if over {
-            (TranscriptState::Failed, Detail::TranscriberUnavailable)
-        } else {
-            (TranscriptState::Processing, Detail::WaitingForTranscriber)
-        };
-        store::becomes(conn, state, &mut kept, (next.0, Some(next.1)), now)?;
-        if over {
-            conn.execute("DELETE FROM call_jobs WHERE call_id = ?1", [&call_id])?;
-            gone.push(call_id);
-        }
-    }
-    Ok(gone)
 }
 
 /// Looks after all calls once.
@@ -255,33 +215,55 @@ pub async fn run(state: AppState) {
     }
 }
 
-/// Deletes what is left of recordings that nobody needs any more: of calls that have their text,
-/// that never get any, or that this server does not know.
+/// The time of these recordings is over. Both are told, and the files go with the sweep.
+fn expire(state: &AppState, now: i64) -> Result<(), ApiError> {
+    const OVER: &str = "SELECT call_id FROM call_recordings
+                        WHERE state IN ('processing', 'ready') AND expires_at <= ?1";
+    let any = |conn: &Connection| Ok(conn.prepare_cached(OVER)?.exists([now])?);
+    if !state.db.with_conn(any)? {
+        return Ok(());
+    }
+    state.db.write(|conn| {
+        let mut stmt = conn.prepare_cached(OVER)?;
+        let over = stmt.query_map([now], |row| row.get(0))?;
+        for call_id in over.collect::<Result<Vec<String>, _>>()? {
+            if let Some(mut kept) = store::find(conn, &call_id)? {
+                // Time alone does it.
+                store::change_after(conn, state, &mut kept, now, |_| Ok(()))?;
+            }
+        }
+        Ok(())
+    })?;
+    state.org_events.send_replace(());
+    Ok(())
+}
+
+/// Deletes the recordings whose time is over, and what is on the disk of any that nobody is to have:
+/// of calls of which there is none any more, or that this server does not know.
 pub fn sweep(state: &AppState) -> Result<(), ApiError> {
-    let entries = state
-        .call_audio
-        .as_ref()
-        .and_then(|dir| std::fs::read_dir(dir).ok());
-    let Some(entries) = entries else {
+    expire(state, now_ms())?;
+    let audio = state.call_audio.as_ref();
+    let Some(entries) = audio.and_then(|dir| std::fs::read_dir(dir).ok()) else {
         return Ok(());
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
         // The directory may be shared, and what has another name is not ours to delete.
-        let Some(call_id) = name.to_str().filter(|name| transcript::is_call(name)) else {
+        let Some(call_id) = name.to_str().filter(|name| recording::is_call(name)) else {
             continue;
         };
         let needed = state.db.with_conn(|conn| {
             let needed = conn
                 .prepare_cached(
-                    "SELECT 1 FROM calls WHERE id = ?1 AND (transcript_state = 'processing'
-                         OR state IN ('ringing', 'connecting', 'active'))",
+                    "SELECT 1 FROM calls c LEFT JOIN call_recordings r ON r.call_id = c.id
+                     WHERE c.id = ?1 AND (r.state IN ('processing', 'ready')
+                         OR c.state IN ('ringing', 'connecting', 'active'))",
                 )?
                 .exists([call_id])?;
             Ok(needed)
         })?;
         if !needed {
-            transcript::forget_audio(state, call_id);
+            recording::forget(state, call_id);
         }
     }
     Ok(())
@@ -376,7 +358,7 @@ fn compare(
         if let Some(person) = people.find(|person| is_named(person, &name)) {
             here.push(person.user_id.clone());
         } else if name != scribe {
-            // A run of the transcriber that is late to leave is no stranger. Everybody else is.
+            // A run of the recorder that is late to leave is no stranger. Everybody else is.
             if !name.starts_with("scribe:") {
                 strangers.push(name.chars().take(128).collect::<String>());
             }

@@ -6,7 +6,7 @@ use super::LISTS;
 use std::collections::BTreeSet;
 
 /// What neither reads nor writes a room, a message, a call, an artifact, a file or an event for
-/// anybody. The media server and the transcriber have doors of their own, and `calls.rs` tries them
+/// anybody. The media server and the recorder have doors of their own, and `calls.rs` tries them
 /// with everybody else's credentials.
 const ELSEWHERE: &str = "
 GET /.well-known/pod-org.json
@@ -132,9 +132,8 @@ DELETE /v1/runners/{id}
 POST /v1/scribe/doctor
 POST /v1/scribe/jobs
 POST /v1/scribe/jobs/{id}/captured
-POST /v1/scribe/jobs/{id}/failed
 POST /v1/scribe/jobs/{id}/heartbeat
-POST /v1/scribe/jobs/{id}/transcript
+POST /v1/scribe/jobs/{id}/recorded
 GET /v1/skills
 POST /v1/skills
 GET /v1/skills/proposals

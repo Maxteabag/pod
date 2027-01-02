@@ -1,5 +1,5 @@
 //! Who is told of a call, and that nothing of it stands where it does not belong.
-use super::scribed::segment;
+use super::transcripts::segment;
 use super::*;
 
 /// What a device hears of a call until the last of these.
@@ -62,7 +62,8 @@ async fn the_two_hear_of_each_step_on_all_their_devices() {
     let id = s.agreed().await;
     let run = s.records(&id).await;
     let job = s.ends(&id, &run).await;
-    s.hands_in(&job, json!([]), json!([])).await.is(200);
+    s.saves(&job, json!({})).await;
+    s.adds(&s.alice, &id, json!({"segments":[]})).await.is(201);
     let steps = |list: &[(&str, &str)]| -> Vec<(String, String)> {
         list.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
@@ -77,15 +78,16 @@ async fn the_two_hear_of_each_step_on_all_their_devices() {
             ("connecting", "waiting"),
             ("active", "waiting"),
             ("active", "recording"),
-            ("ended", "processing"),
+            ("ended", "none"),
             ("ended", "ready"),
         ]);
         assert_eq!(all, expected);
     }
-    // A Host hears that there is something to read, and of the call itself nothing.
+    // A Host hears that there is something to play, and something to read, and of the call itself
+    // nothing.
     assert_eq!(
         heard(&mut hosts, "ready").await,
-        steps(&[("ended", "ready")])
+        steps(&[("ended", "none"), ("ended", "ready")])
     );
     // carol owns the organization, and hears nothing at all of it.
     let all = s.org.join(&s.carol, "dave", json!({})).await;
@@ -177,7 +179,7 @@ async fn an_older_app_hears_of_calls_only_in_the_words_it_has_a_right_to() {
     let card = s.org.get("/v1/peers/self/card", &Person::nobody()).await;
     let can = card["capabilities"].as_array().unwrap().clone();
     assert!(can.contains(&json!("calls")) && can.contains(&json!("call_transcripts")));
-    let without = Scene::with(None).await;
+    let without = Scene::with(false).await;
     let card = without
         .org
         .get("/v1/peers/self/card", &Person::nobody())
@@ -213,9 +215,9 @@ async fn no_way_in_and_no_word_of_a_call_is_written_where_others_read() {
     secrets.push(sfu::SCRIBE.to_string());
     secrets.push(sfu::SECRET.to_string());
     let job = s.ends(&id, &run).await;
-    let start = job["windows"][0]["start_ms"].as_i64().unwrap();
-    let said = json!([segment(&s.bob, start, start, "the marigold plan")]);
-    s.hands_in(&job, said, json!([])).await.is(200);
+    s.saves(&job, json!({})).await;
+    let said = json!({"segments":[segment(&s.bob, 0, 0, "the marigold plan")]});
+    s.adds(&s.bob, &id, said).await.is(201);
     for row in s.org.rows() {
         for secret in &secrets {
             assert!(!row.contains(secret), "{row}");
@@ -227,7 +229,12 @@ async fn no_way_in_and_no_word_of_a_call_is_written_where_others_read() {
     }
     let log = s.audited().await;
     let actions: Vec<_> = log.iter().map(|entry| text(&entry["action"])).collect();
-    for action in ["call.start", "call.end", "call.transcript"] {
+    for action in [
+        "call.start",
+        "call.end",
+        "call.recording",
+        "call.transcript",
+    ] {
         assert!(actions.contains(&action.to_string()), "{actions:?}");
     }
     // Nor does the log of actions say what they agreed to.

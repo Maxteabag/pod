@@ -1,13 +1,11 @@
-//! What was heard, on disk until it is text. Each file is half a minute of one person, and its name
-//! says of whom, from when by the server's clock, and by which run. So a run that dies takes
-//! nothing with it, and the next one goes on beside it.
+//! What was heard, in parts, until the call is over and they are put together. Each file is half a
+//! minute of one person, and its name says of whom, from when by the server's clock, and by which
+//! run. So a run that dies takes nothing with it, and the next one goes on beside it.
 use crate::server::{Span, Window};
-use crate::{PER_MS, RATE};
-use flacenc::bitsink::ByteSink;
-use flacenc::component::BitRepr;
-use flacenc::error::Verify;
+use crate::{flac, PER_MS};
+use serde::Serialize;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, BufReader, ErrorKind, Write};
+use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
@@ -39,6 +37,38 @@ pub fn dir_of(audio: &Path, call_id: &str) -> io::Result<PathBuf> {
 /// It is there from the moment that something may be recorded, whether or not anybody speaks.
 pub fn begin(dir: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(dir)
+}
+
+/// Why nothing can be written down. The server knows these words, and the two in a call are told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fault {
+    NoRoom,
+    Failed,
+}
+
+impl Fault {
+    pub fn of(err: &io::Error) -> Self {
+        match err.kind() {
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::NoRoom,
+            _ => Self::Failed,
+        }
+    }
+}
+
+/// As much as two people who talk fill in a quarter of a minute.
+const TRIED: usize = 1024 * 1024;
+
+/// Writes something down here and takes it away again.
+pub fn try_out(audio: &Path) -> io::Result<()> {
+    begin(audio)?;
+    let path = audio.join("try-out");
+    let mut options = OpenOptions::new();
+    let options = options.create(true).write(true).truncate(true).mode(0o600);
+    let mut file = options.open(&path)?;
+    let tried = file.write_all(&vec![0; TRIED]);
+    let tried = tried.and_then(|()| file.sync_all());
+    tried.and(fs::remove_file(&path))
 }
 
 pub fn forget(dir: &Path) -> io::Result<()> {
@@ -165,31 +195,12 @@ fn pack(path: &Path) -> io::Result<()> {
     if samples.is_empty() {
         return fs::remove_file(path);
     }
-    let packed = flac(&samples).map_err(io::Error::other)?;
     let beside = path.with_extension("new");
-    let mut options = OpenOptions::new();
-    let mut file = options
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&beside)?;
-    file.write_all(&packed)?;
-    file.sync_all()?;
+    let mut file = flac::Writer::begin(&beside)?;
+    file.add(&samples)?;
+    file.finish()?;
     fs::rename(&beside, path.with_extension("flac"))?;
     fs::remove_file(path)
-}
-
-fn flac(samples: &[i16]) -> Result<Vec<u8>, String> {
-    let config = flacenc::config::Encoder::default()
-        .into_verified()
-        .map_err(|(_, err)| err.to_string())?;
-    let samples: Vec<i32> = samples.iter().map(|one| i32::from(*one)).collect();
-    let source = flacenc::source::MemSource::from_samples(&samples, 1, 16, RATE as usize);
-    let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size)
-        .map_err(|err| format!("{err:?}"))?;
-    let mut sink = ByteSink::new();
-    stream.write(&mut sink).map_err(|err| err.to_string())?;
-    Ok(sink.into_inner())
 }
 
 /// The samples of a file that somebody may have been writing when they died.
@@ -197,21 +208,6 @@ fn plain(path: &Path) -> io::Result<Vec<i16>> {
     let bytes = fs::read(path)?;
     let (pairs, _) = bytes.as_chunks();
     Ok(pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect())
-}
-
-/// Reads sound that is kept as whole numbers of 16 bits, one voice, at the rate of [`RATE`].
-pub fn read_flac(path: &Path) -> io::Result<Vec<i16>> {
-    let mut reader = claxon::FlacReader::new(BufReader::new(File::open(path)?))
-        .map_err(|err| io::Error::new(ErrorKind::InvalidData, err))?;
-    let info = reader.streaminfo();
-    if (info.sample_rate, info.channels, info.bits_per_sample) != (RATE, 1, 16) {
-        return Err(io::Error::new(ErrorKind::InvalidData, "other sound"));
-    }
-    let samples = reader.samples().map(|one| {
-        let one = one.map_err(|err| io::Error::new(ErrorKind::InvalidData, err))?;
-        i16::try_from(one).map_err(|err| io::Error::new(ErrorKind::InvalidData, err))
-    });
-    samples.collect()
 }
 
 /// One of the files of a person.
@@ -224,7 +220,7 @@ pub struct Kept {
 impl Kept {
     pub fn read(&self) -> io::Result<Vec<i16>> {
         if self.path.extension().is_some_and(|kind| kind == "flac") {
-            read_flac(&self.path)
+            flac::read(&self.path)
         } else {
             plain(&self.path)
         }
@@ -260,12 +256,13 @@ pub fn kept(dir: &Path, who: &str) -> io::Result<Option<Vec<Kept>>> {
 }
 
 /// What of a time was to be recorded.
-fn within(time: Span, windows: &[Window]) -> impl Iterator<Item = Span> + '_ {
-    let within = windows.iter().map(move |window| Span {
-        start_ms: time.start_ms.max(window.start_ms),
-        end_ms: time.end_ms.min(window.end_ms.unwrap_or(i64::MAX)),
-    });
-    within.filter(|span| span.start_ms < span.end_ms)
+pub(crate) fn within(time: Span, windows: &[Window]) -> impl Iterator<Item = Span> + '_ {
+    windows.iter().filter_map(move |window| {
+        time.and(Span {
+            start_ms: window.start_ms,
+            end_ms: window.end_ms.unwrap_or(i64::MAX),
+        })
+    })
 }
 
 /// The time that a file which cannot be read may have held, as far as it was to be used.
@@ -277,8 +274,8 @@ pub fn missing(start_ms: i64, next_ms: Option<i64>, windows: &[Window]) -> Vec<S
 /// Takes the place of a person where there was no microphone to record. Nothing is missing then.
 pub const NOBODY: &str = "nobody";
 
-/// Notes that nothing came from this person in that time, so that whoever makes the text can say
-/// so. The name of the file says all of it.
+/// Notes that nothing came from this person in that time, so that the two can be told. The name of
+/// the file says all of it.
 pub fn note_away(dir: &Path, who: &str, run: &str, time: Span) -> io::Result<()> {
     let name = format!("{who}.{}.{run}.{}.away", time.start_ms, time.end_ms);
     let mut options = OpenOptions::new();

@@ -4,7 +4,7 @@ use futures_util::{Stream, StreamExt};
 use serde_json::Value;
 use std::pin::Pin;
 use std::time::Duration;
-use tokio::time::timeout;
+use tokio::time::{error::Elapsed, timeout};
 
 /// Whatever comes at all comes well within this, also from a machine under load.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -46,8 +46,12 @@ impl Events {
 
     /// The next event. A block without data moves the place on, and is not one.
     pub async fn event(&mut self) -> Option<Frame> {
-        let next = timeout(PATIENCE, self.next_with_data()).await;
-        next.expect("nothing came")
+        self.event_if_any().await.expect("nothing came")
+    }
+
+    /// The same, for somebody who can say more about it when nothing comes.
+    pub async fn event_if_any(&mut self) -> Result<Option<Frame>, Elapsed> {
+        timeout(PATIENCE, self.next_with_data()).await
     }
 
     async fn next_with_data(&mut self) -> Option<Frame> {

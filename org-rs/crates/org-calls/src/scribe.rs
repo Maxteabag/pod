@@ -1,17 +1,18 @@
-//! What the transcriber is given to do. It is a program of its own with a credential of its own,
-//! and that opens nothing but these routes. It gets one way into one call, and only into a call
-//! that both agreed to have transcribed.
+//! What the recorder is given to do. It is a program of its own with a credential of its own, and
+//! that opens nothing but these routes. It gets one way into one call, and only into a call that
+//! both agreed to have recorded. When the call is over, it puts together what it has of it.
 use crate::doctor;
+use crate::recording::{self, span, Missing, Status};
 use crate::routes::open;
-use crate::rules::{Detail, TranscriptState};
-use crate::store::{self, Errand, Kept, Phase, LEASE_MS};
+use crate::rules::TranscriptState;
+use crate::store::{self, Errand, Fault, Kept, Phase, LEASE_MS};
 use crate::token::{self, identity, scribe_identity};
-use crate::transcript::{self, Heard};
 use crate::watch::Errands;
-use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, State};
+use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::routing::post;
 use axum::{Json, Router};
+use org_core::events::last_place;
 use org_core::{extract_bearer_token, now_ms, ApiError, AppState};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -26,43 +27,39 @@ const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// How long it waits after the first try that failed. It doubles, up to the longest.
 const RETRY_MS: i64 = 5_000;
 const RETRY_MOST_MS: i64 = 600_000;
-/// The words of a call that lasted for a whole day.
-const TRANSCRIPT_BYTES: usize = 16 * 1024 * 1024;
 
 pub(crate) fn router() -> Router<AppState> {
-    let whole = post(hand_in).layer(DefaultBodyLimit::max(TRANSCRIPT_BYTES));
     Router::new()
         .route("/v1/scribe/doctor", post(probe))
         .route("/v1/scribe/jobs", post(next))
         .route("/v1/scribe/jobs/{id}/heartbeat", post(heartbeat))
         .route("/v1/scribe/jobs/{id}/captured", post(captured))
-        .route("/v1/scribe/jobs/{id}/transcript", whole)
-        .route("/v1/scribe/jobs/{id}/failed", post(failed))
+        .route("/v1/scribe/jobs/{id}/recorded", post(recorded))
 }
 
-/// Proof that it is the transcriber that asks.
-struct Transcriber;
+/// Proof that it is the recorder that asks.
+struct Recorder;
 
-impl FromRequestParts<AppState> for Transcriber {
+impl FromRequestParts<AppState> for Recorder {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let given = extract_bearer_token(parts)?;
-        match store::transcription(state) {
-            Some(scribe) if scribe.is_scribe(&given) => Ok(Self),
+        match store::recorder(state) {
+            Some(recorder) if recorder.has(&given) => Ok(Self),
             _ => Err(ApiError::unauthorized(
                 "invalid_token",
-                "this is not the credential of the transcriber",
+                "this is not the credential of the recorder",
             )),
         }
     }
 }
 
-/// Two ways into a room that is no call, and the engine that calls are given to: what it takes to
-/// see beforehand whether sound gets through and text comes of it.
-async fn probe(State(state): State<AppState>, _: Transcriber) -> Result<Json<Value>, ApiError> {
+/// Two ways into a room that is no call: what it takes to see beforehand whether sound gets
+/// through.
+async fn probe(State(state): State<AppState>, _: Recorder) -> Result<Json<Value>, ApiError> {
     let calls = state.calls.as_ref();
-    let calls = calls.ok_or_else(|| ApiError::internal("no calls, and somebody transcribes"))?;
+    let calls = calls.ok_or_else(|| ApiError::internal("no calls, and somebody records them"))?;
     let room = doctor::probe();
     // It ends by itself soon after the two have left it.
     open(calls, &room).await?;
@@ -72,17 +69,7 @@ async fn probe(State(state): State<AppState>, _: Transcriber) -> Result<Json<Val
         Ok::<_, ApiError>(json!({"url": calls.url, "token": token}))
     });
     let join = join.into_iter().collect::<Result<Vec<_>, _>>()?;
-    Ok(Json(json!({"join": join, "engine": engine(&state)})))
-}
-
-/// Where the engine is. `None`: the operator has named none.
-fn engine(state: &AppState) -> Option<Value> {
-    let speech = &store::transcription(state)?.speech;
-    Some(json!({
-        "url": speech.url.as_str(),
-        "model": speech.model,
-        "locality": speech.locality.as_str(),
-    }))
+    Ok(Json(json!({ "join": join })))
 }
 
 fn job_lost() -> ApiError {
@@ -104,7 +91,7 @@ impl Job {
             .prepare_cached("SELECT phase, run, attempts FROM call_jobs WHERE call_id = ?1")?
             .query_row([call_id], |row| {
                 Ok(Self {
-                    phase: Phase::parse(&row.get::<_, String>(0)?).unwrap_or(Phase::Transcribe),
+                    phase: Phase::parse(&row.get::<_, String>(0)?).unwrap_or(Phase::Assemble),
                     run: row.get(1)?,
                     attempts: row.get(2)?,
                 })
@@ -145,15 +132,39 @@ async fn wait_for<T>(
 struct Ask {
     #[serde(default)]
     wait_ms: u64,
+    /// Why it cannot write down what it would hear, if it cannot.
+    fault: Option<String>,
 }
 
 async fn next(
     State(state): State<AppState>,
-    _: Transcriber,
+    _: Recorder,
     Json(ask): Json<Ask>,
 ) -> Result<Json<Value>, ApiError> {
+    let fault = ask.fault.as_deref();
+    let fault = fault.map(|word| Fault::parse(word).unwrap_or(Fault::Failed));
+    note(&state, fault)?;
     let job = wait_for(&state, ask.wait_ms.min(WAIT_MS), || take(&state)).await?;
     Ok(Json(json!({ "job": job })))
+}
+
+/// Whether anything can be recorded holds for the calls that go on as well, and from this moment.
+fn note(state: &AppState, fault: Option<Fault>) -> Result<(), ApiError> {
+    if state.db.with_conn(store::fault)? == fault {
+        return Ok(());
+    }
+    let errands = state.db.write(|conn| {
+        store::set_fault(conn, fault)?;
+        let now = now_ms();
+        let mut errands = Vec::new();
+        for mut kept in store::under_way(conn)? {
+            errands.extend(store::look_again(conn, state, &mut kept, now)?);
+        }
+        Ok(errands)
+    })?;
+    state.org_events.send_replace(());
+    Errands(errands).begin(state);
+    Ok(())
 }
 
 /// The next job that nobody is at.
@@ -169,19 +180,24 @@ fn take(state: &AppState) -> Result<Option<Value>, ApiError> {
     {
         return Ok(None);
     }
-    let (job, errands) = state.db.write(|conn| {
+    let (job, errands, changed) = state.db.write(|conn| {
+        let place = last_place(conn)?;
         let mut stmt = conn.prepare_cached(FREE)?;
         let free = stmt.query_map([now], |row| row.get(0))?;
         let free = free.collect::<Result<Vec<String>, _>>()?;
         let mut errands = Vec::new();
+        let mut job = None;
         for call_id in free {
-            let job = claim(conn, state, &call_id, now, &mut errands)?;
+            job = claim(conn, state, &call_id, now, &mut errands)?;
             if job.is_some() {
-                return Ok((job, errands));
+                break;
             }
         }
-        Ok((None, errands))
+        Ok((job, errands, last_place(conn)? > place))
     })?;
+    if changed {
+        state.org_events.send_replace(());
+    }
     Errands(errands).begin(state);
     Ok(job)
 }
@@ -206,12 +222,12 @@ fn claim(
             errands.extend(store::put_out(conn, call_id)?);
             (0, now)
         }
-        Phase::Transcribe if may_transcribe(conn, state, &kept)? => {
+        Phase::Assemble => {
             // One that dies of it is not given it again at once.
             let attempts = job.attempts + 1;
             (attempts, now + backoff(attempts))
         }
-        _ => return Ok(None),
+        Phase::Capture => return Ok(None),
     };
     let run = format!("run_{}", uuid::Uuid::new_v4().simple());
     conn.prepare_cached(
@@ -230,52 +246,45 @@ fn described(
     run: &str,
     now: i64,
 ) -> Result<Value, ApiError> {
-    let calls = state.calls.as_ref();
     let call = &kept.call;
     let speakers = call.people.iter().map(|person| {
         let device = person.device_id.as_deref().unwrap_or_default();
         json!({"user_id": person.user_id, "identity": identity(&person.user_id, device)})
     });
-    let join = match (phase, calls) {
+    let (phase, join, span) = match (phase, &state.calls) {
         (Phase::Capture, Some(calls)) => {
             let name = scribe_identity(&call.id, run);
             let token = token::join_as_scribe(&calls.key, &call.id, &name, now)?;
-            Some(json!({"url": calls.url, "token": token}))
+            let join = json!({"url": calls.url, "token": token});
+            ("capture", Some(join), None)
         }
-        _ => None,
+        (Phase::Capture, None) => ("capture", None, None),
+        (Phase::Assemble, _) => {
+            let (start, end) = span(call);
+            let span = json!({"start_ms": start, "end_ms": end});
+            ("assemble", None, Some(span))
+        }
     };
-    let engine = engine(state).filter(|_| phase == Phase::Transcribe);
     Ok(json!({
         "call_id": call.id,
         "run": run,
-        "phase": phase.as_str(),
+        "phase": phase,
         "now": now,
         "lease_ms": LEASE_MS,
         "speakers": speakers.collect::<Vec<_>>(),
         "join": join,
         "windows": windows(kept),
-        "engine": engine,
+        "span": span,
     }))
 }
 
-/// When the call was recorded. What the transcriber has of another time is not to be used.
+/// When the call was recorded. What the recorder has of another time is not to be used.
 fn windows(kept: &Kept) -> Value {
     let windows = kept.call.windows.iter().map(|window| {
         let end = window.end.map(|(end, _)| end);
         json!({"start_ms": window.start_ms, "end_ms": end})
     });
     windows.collect()
-}
-
-/// Whether what was heard may go to the engine that there is now. The two left it to the
-/// organization which one that is, and its rules may have changed since.
-fn may_transcribe(conn: &Connection, state: &AppState, kept: &Kept) -> Result<bool, ApiError> {
-    let people = kept
-        .call
-        .people
-        .each_ref()
-        .map(|person| person.user_id.as_str());
-    Ok(store::offer(conn, state, &people)?.terms.is_some())
 }
 
 fn backoff(attempts: i64) -> i64 {
@@ -321,7 +330,7 @@ fn told(conn: &Connection, kept: &Kept, run: &str, now: i64) -> Result<Value, Ap
 /// long as it gets one.
 async fn heartbeat(
     State(state): State<AppState>,
-    _: Transcriber,
+    _: Recorder,
     Path(id): Path<String>,
     Json(beat): Json<Beat>,
 ) -> Result<Json<Value>, ApiError> {
@@ -374,14 +383,14 @@ struct Run {
 /// All that it recorded is where the next one finds it. Until then the next one waits for a while.
 async fn captured(
     State(state): State<AppState>,
-    _: Transcriber,
+    _: Recorder,
     Path(id): Path<String>,
     Json(Run { run }): Json<Run>,
 ) -> Result<Json<Value>, ApiError> {
     state.db.write(|conn| {
         let job = Job::load(conn, &id)?.ok_or_else(job_lost)?;
         let another = job.run.as_ref().is_some_and(|last| *last != run);
-        if job.phase != Phase::Transcribe || job.attempts > 0 || another {
+        if job.phase != Phase::Assemble || job.attempts > 0 || another {
             return Err(job_lost());
         }
         conn.execute(
@@ -394,92 +403,56 @@ async fn captured(
     Ok(Json(json!({})))
 }
 
-/// The call whose words this run is at.
-fn at_work(conn: &Connection, call_id: &str, run: &str) -> Result<(Kept, i64), ApiError> {
-    let job = Job::load(conn, call_id)?.ok_or_else(job_lost)?;
-    if job.phase != Phase::Transcribe || job.taken_by() != Some(run) {
-        return Err(job_lost());
-    }
-    let kept = store::find(conn, call_id)?.ok_or_else(job_lost)?;
-    Ok((kept, job.attempts))
-}
-
-fn finish(conn: &Connection, call_id: &str) -> Result<(), ApiError> {
-    conn.execute("DELETE FROM call_jobs WHERE call_id = ?1", [call_id])?;
-    Ok(())
-}
-
+/// What came of putting a call together.
 #[derive(Deserialize)]
-struct HandIn {
+struct Recorded {
     run: String,
+    /// Whether the files are where this server looks for them. Otherwise nothing of the call is
+    /// left that could be read.
+    saved: bool,
     #[serde(flatten)]
-    heard: Heard,
+    missing: Missing,
 }
 
-async fn hand_in(
+/// The two can have it now.
+async fn recorded(
     State(state): State<AppState>,
-    _: Transcriber,
+    _: Recorder,
     Path(id): Path<String>,
-    Json(HandIn { run, heard }): Json<HandIn>,
+    Json(Recorded {
+        run,
+        saved,
+        missing,
+    }): Json<Recorded>,
 ) -> Result<Json<Value>, ApiError> {
-    let word = state.db.write(|conn| {
-        let (mut kept, _) = at_work(conn, &id, &run)?;
-        transcript::publish(conn, &state, &mut kept, heard, now_ms())?;
-        finish(conn, &id)?;
-        Ok(kept.call.transcript.state.as_str())
+    let errands = state.db.write(|conn| {
+        let job = Job::load(conn, &id)?.ok_or_else(job_lost)?;
+        if job.phase != Phase::Assemble || job.taken_by() != Some(&run) {
+            return Err(job_lost());
+        }
+        let mut kept = store::find(conn, &id)?.ok_or_else(job_lost)?;
+        let size = match saved {
+            true => Some(recording::size(&state, &kept.call).ok_or_else(|| {
+                ApiError::conflict("recording_not_there", "the files of this call are missing")
+            })?),
+            false => None,
+        };
+        let now = now_ms();
+        let ((), errands) = store::change_after(conn, &state, &mut kept, now, |kept| {
+            let gaps = recording::gaps(&kept.call, &missing);
+            let recording = kept.recording.as_mut();
+            let recording = recording.filter(|recording| recording.state == Status::Processing);
+            recording.ok_or_else(job_lost)?.finish(size, gaps);
+            Ok(())
+        })?;
+        let said = json!({"room_id": kept.call.room_id, "saved": saved});
+        store::audit(conn, &kept.call, None, "call.recording", &said)?;
+        Ok(errands)
     })?;
     state.org_events.send_replace(());
-    // The text is written down, and what it was made of is of no more use.
-    transcript::forget_audio(&state, &id);
-    Ok(Json(json!({ "state": word })))
-}
-
-#[derive(Deserialize)]
-struct Failure {
-    run: String,
-    reason: String,
-}
-
-async fn failed(
-    State(state): State<AppState>,
-    _: Transcriber,
-    Path(id): Path<String>,
-    Json(Failure { run, reason }): Json<Failure>,
-) -> Result<Json<Value>, ApiError> {
-    let lost = match reason.as_str() {
-        "engine_unreachable" | "engine_refused" => false,
-        "recording_lost" => true,
-        _ => {
-            return Err(ApiError::bad_request(
-                "invalid_reason",
-                "reason is 'engine_unreachable', 'engine_refused' or 'recording_lost'",
-            ))
-        }
-    };
-    let now = now_ms();
-    let retry_at = state.db.write(|conn| {
-        let (mut kept, attempts) = at_work(conn, &id, &run)?;
-        if lost {
-            let next = (TranscriptState::Failed, Some(Detail::RecordingLost));
-            store::becomes(conn, &state, &mut kept, next, now)?;
-            finish(conn, &id)?;
-            return Ok(None);
-        }
-        let again = now + backoff(attempts);
-        conn.execute(
-            "UPDATE call_jobs SET lease_until = 0, due_ms = ?2, last_error = ?3 WHERE call_id = ?1",
-            params![id, again, reason],
-        )?;
-        let next = (
-            TranscriptState::Processing,
-            Some(Detail::WaitingForTranscriber),
-        );
-        store::becomes(conn, &state, &mut kept, next, now)?;
-        Ok(Some(again))
-    })?;
-    state.org_events.send_replace(());
-    if lost {
-        transcript::forget_audio(&state, &id);
+    Errands(errands).begin(&state);
+    if !saved {
+        recording::forget(&state, &id);
     }
-    Ok(Json(json!({ "retry_at": retry_at })))
+    Ok(Json(json!({})))
 }

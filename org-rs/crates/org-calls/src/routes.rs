@@ -1,11 +1,11 @@
 //! What the two people of a direct message do to call each other, and what of it their devices and
 //! the agents they let in may read.
 use crate::consent::Consent;
-use crate::rules::{Around, Call, Media, Refusal, State as CallState, TranscriptState};
+use crate::rules::{Around, Call, Media, Refusal, State as CallState};
 use crate::store::{self, Errand, Kept};
 use crate::token::{self, identity};
 use crate::watch::{look, Errands, Left};
-use crate::{doctor, scribe, standing, transcript};
+use crate::{after, doctor, scribe, standing};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, RETRY_AFTER};
@@ -43,10 +43,7 @@ pub fn router() -> Router<AppState> {
         .route("/v1/calls/{id}/join", post(join))
         .route("/v1/calls/{id}/consent", post(consent))
         .route("/v1/calls/{id}/sign", post(sign))
-        .route(
-            "/v1/calls/{id}/transcript",
-            get(read_transcript).delete(delete_transcript),
-        )
+        .merge(after::router())
         .merge(standing::router())
         .merge(scribe::router())
         .layer(map_response(with_headers))
@@ -77,7 +74,12 @@ fn unavailable(message: &str) -> ApiError {
 
 /// A call that the caller may read. One from before their view of the room begins is none for
 /// them, and a Host hears of a call once it is over.
-fn known(conn: &Connection, who: &Principal, call_id: &str, now: i64) -> Result<Kept, ApiError> {
+pub(crate) fn known(
+    conn: &Connection,
+    who: &Principal,
+    call_id: &str,
+    now: i64,
+) -> Result<Kept, ApiError> {
     let missing = || ApiError::not_found("call_not_found", "call not found");
     let kept = store::find(conn, call_id)?.ok_or_else(missing)?;
     let room = room_access(conn, who, &kept.call.room_id)?;
@@ -628,56 +630,6 @@ async fn sign(
     let (_, call) = act(&state, &session, &id, anyway, &|who, call, _, now| {
         call.sign(&who.user_id, device(who), req.shown, now)
     })?;
-    Ok(Json(json!({ "call": call })))
-}
-
-fn no_transcript() -> ApiError {
-    ApiError::not_found("transcript_not_found", "this call has no transcript")
-}
-
-async fn read_transcript(
-    State(state): State<AppState>,
-    session: Session,
-    Path(id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    let whole = session.read(&state.db, |conn, who| {
-        let kept = known(conn, &who, &id, now_ms())?;
-        if kept.call.transcript.state == TranscriptState::Deleted {
-            return Err(ApiError::gone(
-                "transcript_deleted",
-                "this transcript was deleted",
-            ));
-        }
-        transcript::load(conn, &id)?.ok_or_else(no_transcript)
-    })?;
-    Ok(Json(whole))
-}
-
-async fn delete_transcript(
-    State(state): State<AppState>,
-    session: Session,
-    Path(id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    let now = now_ms();
-    let call = session.write(&state.db, |conn, who| {
-        let mut kept = known(conn, &who, &id, now)?;
-        let who = Session::require_person(who)?;
-        match kept.call.transcript.state {
-            _ if !kept.now(now).call.state.is_over() => {
-                return Err(ApiError::conflict(
-                    "call_not_over",
-                    "the call is not over; stop the transcription instead",
-                ))
-            }
-            TranscriptState::Deleted => {}
-            _ if kept.call.windows.is_empty() => return Err(no_transcript()),
-            _ => transcript::delete(conn, &state, &mut kept, &who.user_id, now)?,
-        }
-        store::described(conn, &state, &kept, &who.user_id)
-    })?;
-    state.org_events.send_replace(());
-    transcript::forget_audio(&state, &id);
-    state.db.leave_no_trace()?;
     Ok(Json(json!({ "call": call })))
 }
 

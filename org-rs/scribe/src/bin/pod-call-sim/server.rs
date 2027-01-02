@@ -1,5 +1,6 @@
 //! What an app asks of the organization server, and how it hears from it.
 use futures_util::StreamExt;
+use reqwest::header::CONTENT_TYPE;
 use reqwest::{Client, Method, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -39,6 +40,13 @@ impl Answer {
     pub fn code(&self) -> &str {
         self.body["error"].as_str().unwrap_or("no_word_for_it")
     }
+}
+
+/// What came back as it is, whether or not it is JSON.
+pub struct File {
+    pub status: u16,
+    pub kind: String,
+    pub bytes: Vec<u8>,
 }
 
 pub struct Server {
@@ -98,14 +106,22 @@ impl Server {
     }
 
     pub async fn ask(&self, method: &str, path: &str, body: &Value) -> Result<Answer, String> {
+        let File { status, bytes, .. } = self.fetch(method, path, body).await?;
+        let body = serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
+        Ok(Answer { status, body })
+    }
+
+    /// The same, for what is no JSON.
+    pub async fn fetch(&self, method: &str, path: &str, body: &Value) -> Result<File, String> {
         let session = self.session();
-        let answer = self.ask_by(session.as_ref(), method, path, body).await?;
+        let file = self.fetch_by(session.as_ref(), method, path, body).await?;
         match session {
-            Some(over) if answer.status == 401 && self.renew(&over).await => {
+            Some(over) if file.status == 401 && self.renew(&over).await => {
                 let session = self.session();
-                self.ask_by(session.as_ref(), method, path, body).await
+                self.fetch_by(session.as_ref(), method, path, body).await
             }
-            _ => Ok(answer),
+            _ => Ok(file),
         }
     }
 
@@ -124,11 +140,12 @@ impl Server {
             return false;
         }
         let body = json!({"refresh_token": session.refresh_token, "device_kind": "app"});
-        let asked = self.ask_by(None, "POST", "/v1/auth/refresh", &body).await;
+        let asked = self.fetch_by(None, "POST", "/v1/auth/refresh", &body).await;
         match asked {
-            Ok(answer) if answer.is_ok() => {
-                session.access_token = text(&answer.body["access_token"]);
-                session.refresh_token = text(&answer.body["refresh_token"]);
+            Ok(answer) if answer.status == 200 => {
+                let new: Value = serde_json::from_slice(&answer.bytes).unwrap_or_default();
+                session.access_token = text(&new["access_token"]);
+                session.refresh_token = text(&new["refresh_token"]);
                 self.keep(session).is_ok()
             }
             Ok(answer) if answer.status == 401 => {
@@ -141,13 +158,13 @@ impl Server {
         }
     }
 
-    async fn ask_by(
+    async fn fetch_by(
         &self,
         by: Option<&Session>,
         method: &str,
         path: &str,
         body: &Value,
-    ) -> Result<Answer, String> {
+    ) -> Result<File, String> {
         let method = Method::from_bytes(method.as_bytes()).map_err(|err| err.to_string())?;
         let mut request = self.request(by, method, path)?.timeout(PATIENCE);
         if !body.is_null() {
@@ -156,10 +173,13 @@ impl Server {
         let failed = |err: reqwest::Error| err.without_url().to_string();
         let answer = request.send().await.map_err(failed)?;
         let status = answer.status().as_u16();
-        let body = answer.bytes().await.map_err(failed)?;
-        let body = serde_json::from_slice(&body)
-            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()));
-        Ok(Answer { status, body })
+        let kind = answer.headers().get(CONTENT_TYPE);
+        let kind = kind.and_then(|kind| kind.to_str().ok());
+        Ok(File {
+            status,
+            kind: kind.unwrap_or_default().to_string(),
+            bytes: answer.bytes().await.map_err(failed)?.to_vec(),
+        })
     }
 
     pub async fn post(&self, path: &str, body: Value) -> Result<Answer, String> {

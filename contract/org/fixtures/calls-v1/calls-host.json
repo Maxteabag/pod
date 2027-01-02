@@ -51,9 +51,25 @@
             "reason": null,
             "locality": "local"
           },
-          "transcript_state": "ready",
+          "transcript_state": "none",
           "transcript_detail": null,
-          "transcript_artifact_id": "art_transcript",
+          "transcript_artifact_id": null,
+          "transcript_posted_by": null,
+          "recorded": true,
+          "recording": {
+            "state": "ready",
+            "expires_at": 1767830400000,
+            "size_bytes": 4000,
+            "deleted_by": null,
+            "gaps": [
+              {
+                "start_ms": 250000,
+                "end_ms": 272000,
+                "reason": "paused",
+                "speaker": null
+              }
+            ]
+          },
           "revision": 13
         }
       ],

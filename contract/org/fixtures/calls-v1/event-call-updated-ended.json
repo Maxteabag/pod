@@ -14,7 +14,7 @@
     "media": "video",
     "caller_user_id": "usr_alice",
     "expires_at": 1767225645000,
-    "transcript_state": "processing",
+    "transcript_state": "none",
     "revision": 12
   }
 }

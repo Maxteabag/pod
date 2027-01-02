@@ -11,7 +11,7 @@
     "status": 409,
     "body": {
       "error": "consent_unanswered",
-      "message": "answer what transcription is, once, before you agree to it in a call"
+      "message": "say once what you want of the recording of calls, before you agree to it in one"
     }
   }
 }

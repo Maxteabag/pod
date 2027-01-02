@@ -63,12 +63,11 @@ words! {
         /// Both agreed, and nothing is recorded yet.
         Waiting = "waiting",
         Recording = "recording",
-        /// The call is over, and what was recorded becomes text.
-        Processing = "processing",
+        /// The call is over. It was recorded, and nobody has written down what was said.
+        NoText = "none",
+        /// One of the two has, or an agent of theirs.
         Ready = "ready",
-        /// Ready, with something missing that was to be in it.
-        Partial = "partial",
-        Failed = "failed",
+        /// One of the two has deleted that.
         Deleted = "deleted",
     }
 }
@@ -82,13 +81,9 @@ words! {
         SignNotShown = "sign_not_shown",
         WaitingForSign = "waiting_for_sign",
         WaitingForScribe = "waiting_for_scribe",
-        /// The engine that makes text of it does not answer. It is asked again.
-        WaitingForTranscriber = "waiting_for_transcriber",
-        /// The engine did not answer for a day, and what was recorded is gone.
-        TranscriberUnavailable = "transcriber_unavailable",
-        /// What was recorded cannot be read.
-        RecordingLost = "recording_lost",
-        /// It was turned off, here or in the whole organization.
+        /// There is no room to keep what they say, so it is not recorded.
+        NoRoom = "no_room",
+        /// It was turned off, here or in the whole organization, or the recorder does not work.
         Unavailable = "unavailable",
     }
 }
@@ -99,6 +94,7 @@ words! {
         Ended = "ended",
         Paused = "paused",
         TranscriberRestarted = "transcriber_restarted",
+        NoRoom = "no_room",
     }
 }
 
@@ -111,8 +107,10 @@ pub enum Refusal {
     /// The one who calls does not answer.
     OwnCall,
     NotAnswered,
-    /// They have not been told what transcription is.
+    /// They have not been told that calls are recorded.
     ConsentUnanswered,
+    /// They have not been shown the text that holds now.
+    ConsentOutdated,
     /// They said that they never want it.
     TranscriptionOff,
     TranscriptionUnavailable,
@@ -171,6 +169,7 @@ pub struct Absence {
     pub end_ms: Option<i64>,
 }
 
+/// Whether the call is recorded, and after it whether there is a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transcript {
     pub state: TranscriptState,
@@ -184,12 +183,26 @@ pub struct Transcript {
 pub struct Around {
     /// What the caller and the callee said beforehand.
     pub rules: [Rule; 2],
-    /// The terms under which calls are transcribed now. `None`: they are not.
+    /// The terms under which calls are recorded now. `None`: they are not.
     pub terms: Option<Terms>,
     pub scribe: Scribe,
+    pub keeps: Keeps,
 }
 
-/// Where the transcriber is.
+/// Whether what is said can be kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keeps {
+    All,
+    /// Only of calls of which something is recorded already. Otherwise a recording would begin and
+    /// stop all the time where there is just about enough room.
+    Begun,
+    /// There is no room for more.
+    Nothing,
+    /// The recorder cannot write it down, and not for want of room.
+    Broken,
+}
+
+/// Where the recorder is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scribe {
     /// Not in the call. If it was, this is until when it may have recorded.
@@ -280,6 +293,10 @@ impl Call {
         &self.people[self.place(user_id)]
     }
 
+    pub fn is_of(&self, user_id: &str) -> bool {
+        self.people.iter().any(|person| person.user_id == user_id)
+    }
+
     /// Whether this person cannot take another call: whoever calls, and whoever answered. To be
     /// rung is not yet to be in a call.
     pub fn holds(&self, user_id: &str) -> bool {
@@ -299,17 +316,17 @@ impl Call {
             absence.end_ms = absence.end_ms.or(Some(at));
         }
         let after = match (self.windows.is_empty(), self.transcript.detail) {
-            (false, _) => (TranscriptState::Processing, None),
-            (true, Some(Detail::WaitingForSign)) => {
-                (TranscriptState::Off, Some(Detail::SignNotShown))
+            (false, _) => (TranscriptState::NoText, None),
+            (true, detail) => {
+                let why = detail.map(|detail| match detail {
+                    Detail::WaitingForSign => Detail::SignNotShown,
+                    Detail::WaitingForScribe => Detail::Unavailable,
+                    other => other,
+                });
+                (TranscriptState::Off, why)
             }
-            (true, Some(Detail::WaitingForScribe)) => (
-                TranscriptState::Failed,
-                Some(Detail::TranscriberUnavailable),
-            ),
-            (true, detail) => (TranscriptState::Off, detail),
         };
-        self.become_transcribed(after, Pause::Ended, at, at);
+        self.become_recorded(after, Pause::Ended, at, at);
     }
 
     /// What time alone brings about. Each end is dated by its limit and not by when somebody
@@ -480,8 +497,8 @@ impl Call {
         }
     }
 
-    /// Agrees to being transcribed. Only the device that is in the call says so, since it is the
-    /// one that shows what is asked.
+    /// Agrees to being recorded. Only the device that is in the call says so, since it is the one
+    /// that shows what is asked.
     pub fn agree(
         &mut self,
         user_id: &str,
@@ -497,6 +514,7 @@ impl Call {
         let terms = around.terms.ok_or(Refusal::TranscriptionUnavailable)?;
         match around.rules[place] {
             Rule::Unanswered => return Err(Refusal::ConsentUnanswered),
+            Rule::Outdated => return Err(Refusal::ConsentOutdated),
             Rule::Never => return Err(Refusal::TranscriptionOff),
             Rule::Ask | Rule::Agreed(_) => {}
         }
@@ -529,9 +547,14 @@ impl Call {
         let place = self.place(user_id);
         self.check_device(place, device_id)?;
         self.people[place].sign_shown = shown;
-        if !shown && self.agreed() {
+        // Where it is off for another reason, there is nothing to show.
+        let is_wanted = matches!(
+            self.transcript.state,
+            TranscriptState::Waiting | TranscriptState::Recording
+        );
+        if !shown && is_wanted {
             let off = (TranscriptState::Off, Some(Detail::SignNotShown));
-            self.become_transcribed(off, Pause::Paused, now, now);
+            self.become_recorded(off, Pause::Paused, now, now);
         }
         Ok(())
     }
@@ -541,7 +564,7 @@ impl Call {
         self.people.iter().all(|person| person.consent.is_yes())
     }
 
-    /// Whether the transcriber may be in the call at this moment.
+    /// Whether the recorder may be in the call at this moment.
     pub fn admits_scribe(&self) -> bool {
         self.state.is_on()
             && self.agreed()
@@ -551,8 +574,8 @@ impl Call {
             )
     }
 
-    /// Brings the transcription in line with everything it hangs on. It runs after each change,
-    /// and it alone starts a recording.
+    /// Brings the recording in line with everything it hangs on. It runs after each change, and it
+    /// alone starts one.
     pub fn settle(&mut self, around: &Around, now: i64) {
         if self.state.is_over() {
             return;
@@ -568,6 +591,10 @@ impl Call {
             (Some(Detail::WaitingForScribe), Scribe::Away(seen)) => {
                 (Pause::TranscriberRestarted, seen.unwrap_or(now).min(now))
             }
+            (Some(Detail::NoRoom), _) => (Pause::NoRoom, now),
+            (Some(Detail::Unavailable), _) if around.keeps == Keeps::Broken => {
+                (Pause::TranscriberRestarted, now)
+            }
             _ => (Pause::Paused, now),
         };
         if next.0 == TranscriptState::Off && next.1 != Some(Detail::SignNotShown) {
@@ -575,7 +602,7 @@ impl Call {
                 person.sign_shown = false;
             }
         }
-        self.become_transcribed(next, pause, at, now);
+        self.become_recorded(next, pause, at, now);
     }
 
     fn wanted(&self, around: &Around, now: i64) -> (TranscriptState, Option<Detail>) {
@@ -596,6 +623,14 @@ impl Call {
             return off(None);
         }
         let now_is = (self.transcript.state, self.transcript.detail);
+        // Nobody is asked to show a sign for what is not going to be recorded.
+        let begun = !self.windows.is_empty() && now_is.1 != Some(Detail::NoRoom);
+        match around.keeps {
+            Keeps::All => {}
+            Keeps::Begun if begun => {}
+            Keeps::Begun | Keeps::Nothing => return off(Some(Detail::NoRoom)),
+            Keeps::Broken => return off(Some(Detail::Unavailable)),
+        }
         if !self.people.iter().all(|person| person.sign_shown) {
             let refused = off(Some(Detail::SignNotShown));
             let waited =
@@ -614,7 +649,7 @@ impl Call {
     }
 
     /// `at` is when a recording that this ends had its last word.
-    fn become_transcribed(
+    fn become_recorded(
         &mut self,
         next: (TranscriptState, Option<Detail>),
         pause: Pause,
@@ -647,9 +682,13 @@ impl Call {
         };
     }
 
-    /// The transcription goes on after the call: to the next try, or to what came of it.
-    pub fn transcribed(&mut self, state: TranscriptState, detail: Option<Detail>, now: i64) {
-        self.become_transcribed((state, detail), Pause::Ended, now, now);
+    /// Somebody has written down what was said, or deleted that.
+    pub fn written_down(&mut self, state: TranscriptState, now: i64) {
+        self.transcript = Transcript {
+            state,
+            detail: None,
+            since: now,
+        };
     }
 
     /// Whether time alone has made something else of it than what is written down.

@@ -44,13 +44,15 @@ fn host_of(who: &Principal) -> Result<&str, ApiError> {
 enum Topic {
     Created,
     Updated,
+    Recording,
     Transcript,
     Message,
 }
 
-const TOPICS: [(&str, Topic); 4] = [
+const TOPICS: [(&str, Topic); 5] = [
     ("artifact.created", Topic::Created),
     ("artifact.updated", Topic::Updated),
+    ("call.recording_ready", Topic::Recording),
     ("call.transcript_ready", Topic::Transcript),
     ("dm.message", Topic::Message),
 ];
@@ -74,8 +76,8 @@ impl Topic {
         let topics: Option<Vec<_>> = names.iter().map(|name| Self::named(name)).collect();
         let mut topics = topics.filter(|topics| !topics.is_empty()).ok_or_else(|| {
             invalid_topic(
-                "a topic is artifact.created, artifact.updated, call.transcript_ready or \
-                 dm.message",
+                "a topic is artifact.created, artifact.updated, call.recording_ready, \
+                 call.transcript_ready or dm.message",
             )
         })?;
         topics.sort();
@@ -92,11 +94,14 @@ impl Topic {
                 Some(Self::Created)
             }
             ARTIFACT_UPDATED => Some(Self::Updated),
+            // A Host hears of a call when there is something to play, and when there is a text.
             CALL_UPDATED => {
                 let state = event.said()?["transcript_state"].take();
-                let readable = [TranscriptState::Ready, TranscriptState::Partial];
-                let is_ready = readable.iter().any(|ready| state == ready.as_str());
-                is_ready.then_some(Self::Transcript)
+                match state.as_str().and_then(TranscriptState::parse) {
+                    Some(TranscriptState::NoText) => Some(Self::Recording),
+                    Some(TranscriptState::Ready) => Some(Self::Transcript),
+                    _ => None,
+                }
             }
             ROOM_NOTICE if event.message_seq.is_some() => {
                 let room = event.room_id.as_deref().unwrap_or_default();
@@ -159,7 +164,7 @@ impl About {
             }
             Self::Room(id) => {
                 let is_dm = room_access(conn, who, id)?.kind == Kind::Dm;
-                let between_two = [Topic::Transcript, Topic::Message];
+                let between_two = [Topic::Recording, Topic::Transcript, Topic::Message];
                 if !is_dm && topics.iter().any(|topic| between_two.contains(topic)) {
                     return Err(dm_required());
                 }

@@ -2,9 +2,7 @@
 #![allow(dead_code)] // Not every test program that calls needs all of it.
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
-use org_core::calls::{
-    Asked, Calls, Key, Locality, MediaServer, Speech, Transcription, Unreachable,
-};
+use org_core::calls::{Asked, Calls, Key, MediaServer, Recorder, Unreachable};
 use org_core::now_ms;
 use ring::{digest, hmac};
 use serde_json::{json, Value};
@@ -14,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 pub const KEY: &str = "key-example";
 pub const SECRET: &str = "secret-of-the-media-server-example";
-/// What the transcriber signs in with.
+/// What the recorder signs in with.
 pub const SCRIBE: &str = "scribe-credential-example-0123456789";
 
 #[derive(Default)]
@@ -116,16 +114,8 @@ impl MediaServer for Sfu {
     }
 }
 
-/// Calls with this media server. With an engine at this place they can be transcribed.
-pub fn calls(sfu: &Arc<Sfu>, engine: Option<Locality>) -> Calls {
-    let scribe = engine.map(|locality| {
-        let speech = Speech {
-            url: "http://127.0.0.1:9000/".parse().unwrap(),
-            model: "example".to_string(),
-            locality,
-        };
-        Transcription::new(speech, SCRIBE).unwrap()
-    });
+/// Calls with this media server, and with a recorder or without one.
+pub fn calls(sfu: &Arc<Sfu>, records: bool) -> Calls {
     Calls {
         url: "wss://calls.example.test".to_string(),
         key: Key {
@@ -133,7 +123,7 @@ pub fn calls(sfu: &Arc<Sfu>, engine: Option<Locality>) -> Calls {
             secret: SECRET.to_string(),
         },
         server: sfu.clone(),
-        scribe,
+        recorder: records.then(|| Recorder::new(SCRIBE).unwrap()),
     }
 }
 

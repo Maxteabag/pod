@@ -1,33 +1,65 @@
 //! Calls as they are written down, and what goes with a change of one: who hears of it, whose phone
-//! rings, what the transcriber has to do, and what is left to do at the media server.
-use crate::consent::{self, Answer, Consent, Locality, Rule, Said, Setting, Source, Terms};
-use crate::consent::{words, TEXT_VERSION};
+//! rings, what the recorder has to do, and what is left to do at the media server.
+use crate::consent::{self, words, Answer, Consent, Rule, Said, Setting, Source, Terms};
+use crate::recording::{Recording, Status};
 use crate::rules::*;
 use crate::token::scribe_identity;
-use org_core::calls::Transcription;
+use org_core::calls::Recorder;
 use org_core::events::record_call_updated;
+use org_core::media::Room;
 use org_core::people::Profile;
-use org_core::remote::Remote;
-use org_core::{get_meta_conn, push, record_audit, ApiError, AppState, OrgPolicy};
+use org_core::{get_meta_conn, push, record_audit, set_meta_conn, ApiError, AppState, OrgPolicy};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
 
-/// How long the transcriber has a job without saying that it is still there.
+/// How long the recorder has a job without saying that it is still there.
 pub(crate) const LEASE_MS: i64 = 10_000;
 
+/// What a call of an hour takes up before it is packed, each of the two by itself and both
+/// together: 32,000 bytes a second each.
+const AN_HOUR: u64 = 3 * 32_000 * 3_600;
+/// Where it is noted why the recorder cannot write anything down. It holds until the recorder says
+/// something else.
+const FAULT: &str = "calls_fault";
+/// There is no service that hears what was said, so it never leaves the organization by itself.
+pub const LOCALITY: &str = "local";
+
 words! {
-    /// What the transcriber has to do.
-    Phase { Capture = "capture", Transcribe = "transcribe" }
+    /// What the recorder has to do, as the database has it.
+    Phase { Capture = "capture", Assemble = "transcribe" }
+}
+
+words! {
+    /// Why the recorder cannot write down what it would hear.
+    Fault { NoRoom = "no_room", Failed = "failed" }
+}
+
+/// What somebody has written down of a call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Text {
+    pub artifact_id: String,
+    /// Whoever added it.
+    pub user_id: String,
+    /// The agent of theirs that did it for them.
+    pub agent: Option<String>,
+    pub updated_at: i64,
+}
+
+impl Text {
+    pub fn posted_by(&self) -> Value {
+        json!({"user_id": self.user_id, "agent_name": self.agent})
+    }
 }
 
 /// A call, and what is known of it beside the rules.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Kept {
     pub call: Call,
     pub revision: i64,
-    pub artifact_id: Option<String>,
     /// The agent of the caller that asked an app of theirs to call. `None`: they did it themselves.
     pub started_by_agent: Option<String>,
+    pub recording: Option<Recording>,
+    pub text: Option<Text>,
 }
 
 /// What is left to do at the media server. It is done once the change is written down, and what
@@ -45,10 +77,28 @@ impl Kept {
     pub fn now(&self, now: i64) -> Self {
         let mut later = self.clone();
         later.call.tick(now);
-        if later.call != self.call {
+        later.record(now);
+        if later != *self {
             later.revision += 1;
         }
         later
+    }
+
+    /// Of a call that is over there is a recording, until its time is over too.
+    fn record(&mut self, now: i64) {
+        if self.recording.is_none() {
+            self.recording = Recording::of(&self.call);
+        }
+        if let Some(recording) = &mut self.recording {
+            if recording.is_kept() && now >= recording.expires_at {
+                recording.delete(None);
+            }
+        }
+    }
+
+    pub fn recording_is(&self, status: Status) -> bool {
+        let recording = self.recording.as_ref();
+        recording.is_some_and(|recording| recording.state == status)
     }
 }
 
@@ -69,6 +119,24 @@ struct Written {
     revision: i64,
     artifact_id: Option<String>,
     started_by_agent: Option<String>,
+}
+
+/// The list of words in the table is older than the recordings that somebody plays, and a call from
+/// before them may still have another word.
+fn transcript_state(word: &str) -> Option<TranscriptState> {
+    match word {
+        "processing" => Some(TranscriptState::NoText),
+        "partial" => Some(TranscriptState::Ready),
+        "failed" => Some(TranscriptState::Off),
+        word => TranscriptState::parse(word),
+    }
+}
+
+fn in_the_table(state: TranscriptState) -> &'static str {
+    match state {
+        TranscriptState::NoText => "processing",
+        state => state.as_str(),
+    }
 }
 
 fn written(row: &Row<'_>) -> rusqlite::Result<Written> {
@@ -139,7 +207,7 @@ fn person(conn: &Connection, call_id: &str, user_id: &str) -> Result<Person, Api
         "no" => Consent::No,
         "withdrawn" => Consent::Withdrawn,
         // One without the terms it was given to is none.
-        _ => match (source, terms(text_version, locality.as_deref())) {
+        _ => match (source, terms(text_version, &locality)) {
             (Some(source), Some(terms)) => Consent::Yes {
                 source: Source::parse(&source).ok_or_else(|| unknown("source"))?,
                 terms,
@@ -150,11 +218,11 @@ fn person(conn: &Connection, call_id: &str, user_id: &str) -> Result<Person, Api
     Ok(person)
 }
 
-fn terms(text_version: Option<i64>, locality: Option<&str>) -> Option<Terms> {
-    Some(Terms {
-        text_version: text_version?,
-        locality: Locality::parse(locality?)?,
-    })
+/// What they had before them. Where no locality is written down, nothing was recorded here, and so
+/// there was nothing to agree to.
+fn terms(text_version: Option<i64>, locality: &Option<String>) -> Option<Terms> {
+    let text_version = text_version.filter(|_| locality.is_some())?;
+    Some(Terms { text_version })
 }
 
 fn windows(conn: &Connection, call_id: &str) -> Result<Vec<Window>, ApiError> {
@@ -187,6 +255,23 @@ fn absences(conn: &Connection, call_id: &str) -> Result<Vec<Absence>, ApiError> 
     Ok(found.collect::<Result<_, _>>()?)
 }
 
+fn text(conn: &Connection, artifact_id: String) -> Result<Option<Text>, ApiError> {
+    let found = conn
+        .prepare_cached(
+            "SELECT owner_user_id, source_agent, updated_at FROM artifacts WHERE id = ?1",
+        )?
+        .query_row([&artifact_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .optional()?;
+    Ok(found.map(|(user_id, agent, updated_at)| Text {
+        artifact_id,
+        user_id,
+        agent,
+        updated_at,
+    }))
+}
+
 /// The calls that this asks for. `of` is the end of the statement.
 fn select(
     conn: &Connection,
@@ -207,9 +292,9 @@ fn select(
         call.media = meant(media.as_deref(), Media::parse, "medium")?.unwrap_or(call.media);
         call.state = meant(state.as_deref(), State::parse, "state")?.unwrap_or(call.state);
         call.reason = meant(reason.as_deref(), Reason::parse, "reason")?;
-        let state = meant(transcript.as_deref(), TranscriptState::parse, "transcript")?;
+        let state = meant(transcript.as_deref(), transcript_state, "transcript")?;
         call.transcript.state = state.unwrap_or(TranscriptState::Off);
-        call.transcript.detail = meant(detail.as_deref(), Detail::parse, "detail")?;
+        call.transcript.detail = detail.as_deref().and_then(Detail::parse);
         call.people = [
             person(conn, &call.id, &call.caller().user_id)?,
             person(conn, &call.id, &call.callee().user_id)?,
@@ -217,9 +302,10 @@ fn select(
         call.windows = windows(conn, &call.id)?;
         call.absences = absences(conn, &call.id)?;
         found.push(Kept {
+            recording: Recording::load(conn, &call.id)?,
+            text: artifact_id.map_or(Ok(None), |id| text(conn, id))?,
             call,
             revision,
-            artifact_id,
             started_by_agent,
         });
     }
@@ -275,60 +361,34 @@ pub(crate) fn by_nonce(
     Ok(select(conn, of, [user_id, nonce])?.pop())
 }
 
-/// Whether calls can be transcribed, and if not, why.
-pub(crate) struct Offer {
-    pub terms: Option<Terms>,
-    pub reason: Option<&'static str>,
-    pub locality: Option<Locality>,
+pub(crate) fn recorder(state: &AppState) -> Option<&Recorder> {
+    state.calls.as_ref()?.recorder.as_ref()
 }
 
-pub(crate) fn transcription(state: &AppState) -> Option<&Transcription> {
-    state.calls.as_ref()?.scribe.as_ref()
-}
-
-/// What somebody who chooses something now has before them.
+/// What somebody who chooses something now has before them. `None`: nothing is recorded here.
 pub fn current_terms(state: &AppState) -> Option<Terms> {
-    transcription(state).map(|scribe| Terms {
-        text_version: TEXT_VERSION,
-        locality: scribe.speech.locality,
-    })
+    recorder(state).map(|_| Terms::CURRENT)
 }
 
-/// What the organization offers to these people. What it asks of an engine is asked for each of
-/// them, for both are heard. Without any, it is what holds for everybody.
-pub(crate) fn offer(
+/// Why no call is recorded, if none is.
+pub(crate) fn unrecorded(
     conn: &Connection,
     state: &AppState,
-    people: &[&str],
-) -> Result<Offer, ApiError> {
-    let Some(terms) = current_terms(state) else {
-        return Ok(Offer {
-            terms: None,
-            reason: Some("not_configured"),
-            locality: None,
-        });
-    };
+) -> Result<Option<&'static str>, ApiError> {
+    if recorder(state).is_none() {
+        return Ok(Some("not_configured"));
+    }
     let policy = get_meta_conn(conn, "org_policy")?;
     let policy = policy.map(|raw| serde_json::from_str::<OrgPolicy>(&raw));
-    let mut reason = None;
     // One that cannot be read may say anything, and so it says no.
-    if matches!(&policy, Some(Err(_)))
-        || matches!(&policy, Some(Ok(policy)) if !policy.transcribes_calls())
-    {
-        reason = Some("turned_off");
-    } else if terms.locality == Locality::Hosted {
-        let mut asked = people
-            .iter()
-            .map(|user_id| Remote::Voice.check(conn, user_id));
-        if Remote::Voice.check_for_all(conn).is_err() || asked.any(|allowed| allowed.is_err()) {
-            reason = Some("engine_not_allowed");
-        }
-    }
-    Ok(Offer {
-        terms: reason.is_none().then_some(terms),
-        reason,
-        locality: Some(terms.locality),
-    })
+    let is_on = policy.is_none_or(|policy| policy.is_ok_and(|policy| policy.records_calls()));
+    Ok((!is_on).then_some("turned_off"))
+}
+
+/// What somebody agrees to whose calls are to be recorded. `None`: none is, as things are.
+pub fn offered(conn: &Connection, state: &AppState) -> Result<Option<Terms>, ApiError> {
+    let is_off = unrecorded(conn, state)?.is_some();
+    Ok(current_terms(state).filter(|_| !is_off))
 }
 
 /// The latest answer of a person to the question itself, and what they had before them then.
@@ -336,19 +396,15 @@ pub(crate) struct Standing {
     /// `None`: it was made void, and they have not answered since.
     pub answer: Option<Answer>,
     pub text_version: i64,
-    locality: Option<Locality>,
+    terms: Option<Terms>,
     pub answered_at: i64,
 }
 
 impl Standing {
     fn said(&self) -> Option<Said<Answer>> {
-        let text_version = self.text_version;
         Some(Said {
             what: self.answer?,
-            terms: self.locality.map(|locality| Terms {
-                text_version,
-                locality,
-            }),
+            terms: self.terms,
         })
     }
 
@@ -365,11 +421,12 @@ pub(crate) fn standing(conn: &Connection, user_id: &str) -> Result<Option<Standi
         )?
         .query_row([user_id], |row| {
             let answer: Option<String> = row.get(0)?;
+            let text_version = row.get(1)?;
             let locality: Option<String> = row.get(2)?;
             Ok(Standing {
                 answer: answer.as_deref().and_then(Answer::parse),
-                text_version: row.get(1)?,
-                locality: locality.as_deref().and_then(Locality::parse),
+                text_version,
+                terms: terms(Some(text_version), &locality),
                 answered_at: row.get(3)?,
             })
         })
@@ -392,7 +449,7 @@ fn rule(conn: &Connection, call: &Call, user_id: &str, current: Terms) -> Result
         Some((word, text_version, locality)) => Said {
             // A word that nobody here knows is no yes.
             what: Setting::parse(word).unwrap_or(Setting::Never),
-            terms: terms(*text_version, locality.as_deref()),
+            terms: terms(*text_version, locality),
         },
         None => Said {
             what: Setting::Default,
@@ -416,6 +473,33 @@ fn scribe(conn: &Connection, call_id: &str, now: i64) -> Result<Scribe, ApiError
     })
 }
 
+/// What the recorder said last of whether it can write anything down. `None`: it can.
+pub(crate) fn fault(conn: &Connection) -> Result<Option<Fault>, ApiError> {
+    let said = get_meta_conn(conn, FAULT)?;
+    Ok(said.as_deref().and_then(Fault::parse))
+}
+
+pub(crate) fn set_fault(conn: &Connection, fault: Option<Fault>) -> Result<(), ApiError> {
+    set_meta_conn(conn, FAULT, fault.map_or("", Fault::as_str))
+}
+
+/// Recordings leave the disk as much room as the files of the members do. Without it the database
+/// could not write anything down either.
+fn keeps(conn: &Connection, state: &AppState) -> Result<Keeps, ApiError> {
+    Ok(match (fault(conn)?, state.room_for_calls()) {
+        (Some(Fault::Failed), _) => Keeps::Broken,
+        (Some(Fault::NoRoom), _) => Keeps::Nothing,
+        (None, Some(room)) if !room.has(0) => Keeps::Nothing,
+        (None, Some(room)) if !may_begin(&room) => Keeps::Begun,
+        (None, _) => Keeps::All,
+    })
+}
+
+/// Whether a recording begins where there is so much room.
+pub(crate) fn may_begin(room: &Room) -> bool {
+    room.has(AN_HOUR)
+}
+
 pub(crate) fn around(
     conn: &Connection,
     state: &AppState,
@@ -423,7 +507,7 @@ pub(crate) fn around(
     now: i64,
 ) -> Result<Around, ApiError> {
     let people = [&call.caller().user_id, &call.callee().user_id];
-    let terms = offer(conn, state, &people.map(String::as_str))?.terms;
+    let terms = offered(conn, state)?;
     let rules = match terms {
         Some(terms) => [
             rule(conn, call, people[0], terms)?,
@@ -435,6 +519,7 @@ pub(crate) fn around(
         rules,
         terms,
         scribe: scribe(conn, &call.id, now)?,
+        keeps: keeps(conn, state)?,
     })
 }
 
@@ -450,28 +535,28 @@ pub(crate) fn change(
     now: i64,
     act: Act<'_>,
 ) -> Result<Vec<Errand>, ApiError> {
-    let before = kept.call.clone();
+    let before = kept.clone();
     kept.call.tick(now);
     let around = around(conn, state, &kept.call, now)?;
     act(&mut kept.call, &around).map_err(refused)?;
     kept.call.settle(&around, now);
+    kept.record(now);
     save(conn, state, &before, kept, now)
 }
 
-/// What became of the transcription once the call is over. If there is a transcript, `kept` has the
-/// name of it by now.
-pub(crate) fn becomes(
+/// Changes what is left of a call once it is over: its recording, or its text.
+pub(crate) fn change_after<T>(
     conn: &Connection,
     state: &AppState,
     kept: &mut Kept,
-    (word, detail): (TranscriptState, Option<Detail>),
     now: i64,
-) -> Result<(), ApiError> {
-    let before = kept.call.clone();
-    kept.call.transcribed(word, detail, now);
-    // Of a call that is over nothing is left at the media server.
-    save(conn, state, &before, kept, now)?;
-    Ok(())
+    act: impl FnOnce(&mut Kept) -> Result<T, ApiError>,
+) -> Result<(T, Vec<Errand>), ApiError> {
+    let before = kept.clone();
+    kept.call.tick(now);
+    kept.record(now);
+    let done = act(kept)?;
+    Ok((done, save(conn, state, &before, kept, now)?))
 }
 
 /// Looks at a call again, for something that it hangs on may have changed.
@@ -484,6 +569,14 @@ pub(crate) fn look_again(
     change(conn, state, kept, now, &mut |_, _| Ok(()))
 }
 
+/// Whoever agrees has to have been shown what to.
+pub(crate) fn consent_outdated() -> ApiError {
+    ApiError::conflict(
+        "consent_text_outdated",
+        "another text is current; show that one and ask again",
+    )
+}
+
 pub(crate) fn refused(refusal: Refusal) -> ApiError {
     let (code, message) = match refusal {
         Refusal::Over => ("call_over", "this call is over"),
@@ -492,13 +585,16 @@ pub(crate) fn refused(refusal: Refusal) -> ApiError {
         Refusal::NotAnswered => ("not_answered", "answer the call first"),
         Refusal::ConsentUnanswered => (
             "consent_unanswered",
-            "answer what transcription is, once, before you agree to it in a call",
+            "say once what you want of the recording of calls, before you agree to it in one",
         ),
-        Refusal::TranscriptionOff => ("transcription_off", "you have turned transcription off"),
-        Refusal::TranscriptionUnavailable => (
-            "transcription_unavailable",
-            "calls are not transcribed here",
+        Refusal::ConsentOutdated => return consent_outdated(),
+        Refusal::TranscriptionOff => (
+            "transcription_off",
+            "you have turned the recording of your calls off",
         ),
+        Refusal::TranscriptionUnavailable => {
+            ("transcription_unavailable", "calls are not recorded here")
+        }
     };
     ApiError::conflict(code, message)
 }
@@ -551,10 +647,11 @@ pub(crate) fn begin(
     let kept = Kept {
         call,
         revision: 1,
-        artifact_id: None,
         started_by_agent,
+        recording: None,
+        text: None,
     };
-    tell(conn, &state.org_id, &kept)?;
+    tell(conn, &state.org_id, &kept, false)?;
     Ok(kept)
 }
 
@@ -605,7 +702,7 @@ fn write_person(conn: &Connection, call_id: &str, person: &Person) -> Result<(),
         person.consent_at,
         yes.map(|(source, _)| source.as_str()),
         yes.map(|(_, terms)| terms.text_version),
-        yes.map(|(_, terms)| terms.locality.as_str()),
+        yes.map(|_| LOCALITY),
         person.sign_shown
     ])?;
     Ok(())
@@ -614,15 +711,15 @@ fn write_person(conn: &Connection, call_id: &str, person: &Person) -> Result<(),
 fn save(
     conn: &Connection,
     state: &AppState,
-    before: &Call,
+    was: &Kept,
     kept: &mut Kept,
     now: i64,
 ) -> Result<Vec<Errand>, ApiError> {
-    if *before == kept.call {
+    if was == kept {
         return Ok(Vec::new());
     }
     kept.revision += 1;
-    let call = &kept.call;
+    let (before, call) = (&was.call, &kept.call);
     conn.prepare_cached(
         "UPDATE calls SET state = ?2, end_reason = ?3, answered_at = ?4, active_at = ?5,
                 ended_at = ?6, transcript_state = ?7, transcript_detail = ?8,
@@ -637,10 +734,10 @@ fn save(
         call.answered_at,
         call.active_at,
         call.ended_at,
-        call.transcript.state.as_str(),
+        in_the_table(call.transcript.state),
         call.transcript.detail.map(Detail::as_str),
         call.transcript.since,
-        kept.artifact_id,
+        kept.text.as_ref().map(|text| &text.artifact_id),
         kept.revision,
         call.lost_at
     ])?;
@@ -649,8 +746,6 @@ fn save(
             write_person(conn, &call.id, person)?;
         }
     }
-    // Another engine may come after the one of this moment.
-    let locality = current_terms(state).map_or(Locality::Local, |terms| terms.locality);
     for window in call
         .windows
         .iter()
@@ -667,7 +762,7 @@ fn save(
             window.start_ms,
             window.end.map(|(end, _)| end),
             window.end.map(|(_, reason)| reason.as_str()),
-            locality.as_str()
+            LOCALITY
         ])?;
     }
     if call.absences != before.absences {
@@ -681,7 +776,15 @@ fn save(
             .execute(params![call.id, away.user_id, away.start_ms, away.end_ms])?;
         }
     }
-    let mut errands: Vec<Errand> = employ(conn, before, call, now)?.into_iter().collect();
+    let recording = kept.recording.as_ref();
+    if let Some(recording) = recording.filter(|_| was.recording != kept.recording) {
+        recording.write(conn, &call.id)?;
+        if recording.state == Status::Deleted && recording.deleted_by.is_none() {
+            let said = json!({ "room_id": call.room_id });
+            audit(conn, call, None, "call.recording_delete", &said)?;
+        }
+    }
+    let mut errands: Vec<Errand> = employ(conn, was, kept, now)?.into_iter().collect();
     if call.state.is_over() && !before.state.is_over() {
         errands.push(Errand::Close(call.id.clone()));
         let said = json!({
@@ -694,35 +797,42 @@ fn save(
         // still under way is taken back, for there is nothing left to say.
         push::call_changed(conn, &call.id, &call.callee().user_id, kept.revision, now)?;
     }
-    tell(conn, &state.org_id, kept)?;
+    // A Host hears of a call once there is something to play or to read.
+    let has_sound = kept.recording_is(Status::Ready) && !was.recording_is(Status::Ready);
+    let to_play = has_sound && call.transcript.state == TranscriptState::NoText;
+    let to_read = kept.text.is_some() && kept.text != was.text;
+    tell(conn, &state.org_id, kept, to_play || to_read)?;
     Ok(errands)
 }
 
-/// Gives the transcriber what there is to do for it now, and takes away what is not.
+/// Gives the recorder what there is to do for it now, and takes away what is not.
 fn employ(
     conn: &Connection,
-    before: &Call,
-    call: &Call,
+    was: &Kept,
+    kept: &Kept,
     now: i64,
 ) -> Result<Option<Errand>, ApiError> {
-    let processing = |call: &Call| call.transcript.state == TranscriptState::Processing;
-    if processing(call) && !processing(before) {
-        // Whoever recorded it may still be writing down the last of it.
-        let last = call.windows.last().and_then(|window| window.end);
-        let heard = last.map_or(now, |(end, _)| end);
-        give(conn, &call.id, Phase::Transcribe, heard + LEASE_MS)?;
+    let call = &kept.call;
+    if kept.recording_is(Status::Processing) {
+        if !was.recording_is(Status::Processing) {
+            // Whoever recorded it may still be writing down the last of it.
+            let last = call.windows.last().and_then(|window| window.end);
+            let heard = last.map_or(now, |(end, _)| end);
+            give(conn, &call.id, Phase::Assemble, heard + LEASE_MS)?;
+        }
         return Ok(None);
     }
-    match (before.admits_scribe(), call.admits_scribe()) {
-        (false, true) => give(conn, &call.id, Phase::Capture, now)?,
-        (true, false) => {
-            let out = put_out(conn, &call.id)?;
-            conn.execute("DELETE FROM call_jobs WHERE call_id = ?1", [&call.id])?;
-            return Ok(out);
-        }
-        _ => {}
+    let is_recorded = call.admits_scribe();
+    if is_recorded && !was.call.admits_scribe() {
+        give(conn, &call.id, Phase::Capture, now)?;
     }
-    Ok(None)
+    if is_recorded {
+        return Ok(None);
+    }
+    let out = put_out(conn, &call.id)?;
+    conn.prepare_cached("DELETE FROM call_jobs WHERE call_id = ?1")?
+        .execute([&call.id])?;
+    Ok(out)
 }
 
 /// The run that recorded the call stays with the job. It alone knows when all of it is on the disk.
@@ -730,13 +840,13 @@ fn give(conn: &Connection, call_id: &str, phase: Phase, due_ms: i64) -> Result<(
     conn.prepare_cached(
         "INSERT INTO call_jobs (call_id, phase, due_ms) VALUES (?1, ?2, ?3)
          ON CONFLICT (call_id) DO UPDATE SET phase = excluded.phase, due_ms = excluded.due_ms,
-             ready = 0, lease_until = 0, attempts = 0, last_error = NULL",
+             ready = 0, lease_until = 0, attempts = 0",
     )?
     .execute(params![call_id, phase.as_str(), due_ms])?;
     Ok(())
 }
 
-/// The run of the transcriber that has this call to record.
+/// The run of the recorder that has this call to record.
 pub(crate) fn run(conn: &Connection, call_id: &str) -> Result<Option<String>, ApiError> {
     let run: Option<Option<String>> = conn
         .prepare_cached("SELECT run FROM call_jobs WHERE call_id = ?1 AND phase = 'capture'")?
@@ -768,19 +878,16 @@ pub(crate) fn news(org_id: &str, kept: &Kept) -> Value {
     })
 }
 
-/// Tells the two of it, each on the devices that are theirs. A Host hears of a call only once
-/// there is a transcript to read, and only of one that it may read.
-fn tell(conn: &Connection, org_id: &str, kept: &Kept) -> Result<(), ApiError> {
+/// Tells the two of it, each on the devices that are theirs, and the Hosts that may read the
+/// conversation if it is for them as well.
+fn tell(conn: &Connection, org_id: &str, kept: &Kept, hosts_too: bool) -> Result<(), ApiError> {
     let call = &kept.call;
     let data = news(org_id, kept);
     let told = |audience| {
         // It is as old as the call, so that whoever does not see the one does not hear the other.
         record_call_updated(conn, &call.room_id, &data, call.created_at, audience)
     };
-    if matches!(
-        call.transcript.state,
-        TranscriptState::Ready | TranscriptState::Partial
-    ) {
+    if hosts_too {
         return told(None);
     }
     told(Some(&call.caller().user_id))?;
@@ -816,8 +923,7 @@ pub(crate) fn described(
             "sign_shown": person.sign_shown,
         }));
     }
-    let both = [&call.caller().user_id, &call.callee().user_id].map(String::as_str);
-    let offer = offer(conn, state, &both)?;
+    let unrecorded = unrecorded(conn, state)?;
     let rings = call.state == State::Ringing && !call.silent && call.callee().user_id == reader;
     Ok(json!({
         "call_id": call.id,
@@ -837,13 +943,16 @@ pub(crate) fn described(
         "ended_at": call.ended_at,
         "people": people,
         "transcription": {
-            "available": offer.terms.is_some(),
-            "reason": offer.reason,
-            "locality": offer.locality.map(Locality::as_str),
+            "available": unrecorded.is_none(),
+            "reason": unrecorded,
+            "locality": recorder(state).map(|_| LOCALITY),
         },
         "transcript_state": call.transcript.state.as_str(),
         "transcript_detail": call.transcript.detail.map(Detail::as_str),
-        "transcript_artifact_id": kept.artifact_id,
+        "transcript_artifact_id": kept.text.as_ref().map(|text| &text.artifact_id),
+        "transcript_posted_by": kept.text.as_ref().map(Text::posted_by),
+        "recorded": !call.windows.is_empty(),
+        "recording": kept.recording.as_ref().map(Recording::described),
         "revision": kept.revision,
     }))
 }

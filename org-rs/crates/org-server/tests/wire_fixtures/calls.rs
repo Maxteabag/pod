@@ -3,6 +3,7 @@ use super::line::Line;
 use super::*;
 use org_core::now_ms;
 use org_core::push::Outcome;
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// 2026-01-01 00:00 UTC.
@@ -38,6 +39,13 @@ impl Wire {
         }
     }
 
+    /// Recordings are here from now on.
+    fn records_in(&mut self, dir: PathBuf) {
+        let mut state = self.org.state.clone();
+        state.call_audio = Some(dir);
+        self.org = Org::over(state);
+    }
+
     /// Somebody does something in a call that no example is of.
     async fn act(&self, who: &str, call: &str, what: &str, body: Value) {
         let line = self.line();
@@ -46,11 +54,18 @@ impl Wire {
     }
 
     async fn says_of_transcription(&self, who: &str, answer: &str) {
-        let body = json!({"answer":answer,"text_version":2});
+        let body = json!({"answer":answer,"text_version":3});
         let ask = self
             .org
             .ask("PUT", "/v1/me/transcription-consent", self.person(who));
         ask.json(body).await.is(200);
+    }
+
+    /// The same for the conversation of alice and bob alone.
+    async fn sets(&self, who: &str, transcribe: &str) {
+        let path = format!("/v1/rooms/{}/settings", self.real("room_alice_bob"));
+        let ask = self.org.ask("PATCH", &path, self.person(who));
+        ask.json(json!({ "transcribe": transcribe })).await.is(200);
     }
 
     /// alice calls bob, and from now on the examples mean this call by the name.
@@ -71,7 +86,8 @@ impl Wire {
     }
 }
 
-/// alice calls bob. They have it transcribed, and he deletes what comes of it.
+/// alice calls bob. They have it recorded, her agent writes down what was said, and in the end both
+/// are deleted.
 pub async fn two_people_call(wire: &mut Wire) {
     everybody(wire).await;
     let phone = json!({"platform":"ios","environment":"production","alert_grant":"pg1.bob",
@@ -121,6 +137,12 @@ pub async fn two_people_call(wire: &mut Wire) {
     .await;
     wire.says_of_transcription("alice", "off").await;
     wire.exchange("call-consent-off").await;
+    // As if she had been shown the text before this one. She wants to be asked about these calls.
+    wire.org
+        .sql("UPDATE transcription_consents SET text_version = 2");
+    wire.sets("alice", "ask").await;
+    wire.exchange("call-consent-outdated").await;
+    wire.sets("alice", "default").await;
     for who in ["alice", "bob"] {
         wire.says_of_transcription(who, "ask").await;
     }
@@ -140,10 +162,11 @@ pub async fn two_people_call(wire: &mut Wire) {
     let call = wire.real("call_first").to_string();
     let run = wire.line().records(&call).await;
     wire.heard("event-call-updated-recording").await;
-    wire.exchange("call-join").await;
+    all(wire, &["call-join", "call-recording-not-over"]).await;
     wire.act("bob", "call_first", "sign", shown).await;
     wire.exchange("call-end").await;
     wire.heard("event-call-updated-ended").await;
+    wire.exchange("call-recording-processing").await;
 
     // As if it had been at the turn of the year, and had lasted for twelve minutes.
     wire.org.sql(&format!(
@@ -155,25 +178,23 @@ pub async fn two_people_call(wire: &mut Wire) {
              ('{call}', {NEW_YEAR} + 272000, {NEW_YEAR} + 720000, 'ended', 'local');
          UPDATE room_agents SET from_ms = 0;"
     ));
-    let said = |who: &str, start: i64, end: i64, text: &str| {
-        json!({"speaker":wire.person(who).id,"start_ms":NEW_YEAR + start,"end_ms":NEW_YEAR + end,
-            "language":"en","text":text})
-    };
-    let segments = json!([
-        said("alice", 3_000, 5_200, "Shall we ship on Friday?"),
-        said("bob", 7_000, 9_400, "Yes, if the migration test is green."),
-    ]);
-    wire.line().writes(&call, &run, segments).await;
+    wire.line().captured(&call, &run).await;
+    wire.line().saves(&call, json!({})).await;
+    wire.heard("event-call-updated-recording-ready").await;
     all(
         wire,
         &[
             "call-ended",
             "calls",
             "calls-host",
-            "call-transcript",
-            "artifact-transcript",
-            "artifacts-transcripts",
-            "transcript-fixed",
+            "call-recording",
+            "call-recording-speaker",
+            "call-recording-range",
+            "call-recording-range-not-satisfiable",
+            "call-recording-invalid-speaker",
+            "call-transcript-not-found",
+            "call-transcript-invalid",
+            "call-transcript-add-by-agent",
         ],
     )
     .await;
@@ -181,16 +202,33 @@ pub async fn two_people_call(wire: &mut Wire) {
     all(
         wire,
         &[
+            "call-transcript-exists",
+            "call-transcript-correct",
+            "call-transcript",
+            "artifact-transcript",
+            "artifacts-transcripts",
+            "transcript-fixed",
             "call-forbidden",
             "call-not-found",
             "call-person-required",
             "call-over",
-            "call-transcript-delete",
-            "call-transcript-deleted",
+            "call-recording-delete",
         ],
     )
     .await;
+    wire.heard("event-call-updated-recording-deleted").await;
+    all(wire, &["call-recording-deleted", "call-transcript-delete"]).await;
     wire.heard("event-artifact-deleted").await;
+    wire.heard("event-call-updated-transcript-deleted").await;
+    all(
+        wire,
+        &[
+            "call-transcript-deleted",
+            "call-transcript-add",
+            "call-transcript-text",
+        ],
+    )
+    .await;
 }
 
 /// The calls that nobody wants, that nobody hears, and that both of them make.
@@ -211,7 +249,16 @@ pub async fn some_calls_go_another_way(wire: &mut Wire) {
     wire.calls("call_fourth", "audio").await;
     wire.org
         .sql("UPDATE calls SET expires_at = expires_at - 45000 WHERE state = 'ringing'");
-    all(wire, &["call-missed", "dms-called"]).await;
+    all(
+        wire,
+        &[
+            "call-missed",
+            "dms-called",
+            "call-recording-not-found",
+            "call-transcript-not-recorded",
+        ],
+    )
+    .await;
 
     wire.calls("call_fifth", "audio").await;
     wire.exchange("call-crossed").await;
@@ -225,9 +272,17 @@ pub async fn some_calls_go_another_way(wire: &mut Wire) {
         }
     }
     let call = wire.real("call_fifth").to_string();
-    wire.line().records(&call).await;
+    let run = wire.line().records(&call).await;
     wire.exchange("call-consent-withdrawn").await;
     wire.act("alice", "call_fifth", "end", json!({})).await;
+    wire.line().captured(&call, &run).await;
+    wire.line().saves(&call, json!({})).await;
+    // As if that had been a week ago.
+    wire.org.sql(&format!(
+        "UPDATE call_recordings SET expires_at = {NEW_YEAR} WHERE call_id = '{call}'"
+    ));
+    org_calls::sweep(&wire.org.state).unwrap();
+    wire.exchange("call-recording-expired").await;
 
     // Both said beforehand that they agree.
     let carol = wire.person("carol").clone();
@@ -244,9 +299,7 @@ pub async fn some_calls_go_another_way(wire: &mut Wire) {
         ],
     )
     .await;
-    let settings = format!("/v1/rooms/{}/settings", wire.real("room_alice_bob"));
-    let ask = wire.org.ask("PATCH", &settings, wire.person("bob"));
-    ask.json(json!({"transcribe":"always"})).await.is(200);
+    wire.sets("bob", "always").await;
     wire.calls("call_sixth", "video").await;
     wire.exchange("call-answer-agreed").await;
     wire.enter("call_sixth").await;
@@ -271,6 +324,48 @@ pub async fn a_call_that_nothing_rings_for(wire: &mut Wire) {
     tokio::time::resume();
     wire.exchange("call-start-nothing-rings").await;
     wire.act("bob", "call_seventh", "cancel", json!({})).await;
+}
+
+/// There is no room for what alice and bob say. Then there is, and it cannot be read afterwards.
+pub async fn nothing_comes_of_a_recording(wire: &mut Wire) {
+    wire.anew();
+    wire.has_calls();
+    everybody(wire).await;
+    let phone = json!({"platform":"ios","environment":"production","alert_grant":"pg1.carol",
+        "voip_grant":null,"features":[],"origin":"https://org-alpha.example.test"});
+    let ask = wire.org.ask("PUT", "/v1/me/push", wire.person("carol"));
+    ask.json(phone).await.is(200);
+    for who in ["alice", "bob"] {
+        wire.says_of_transcription(who, "ask").await;
+    }
+    wire.calls("call_first", "audio").await;
+    wire.act("bob", "call_first", "answer", json!({})).await;
+    wire.enter("call_first").await;
+    // A place like this has no room for anything.
+    wire.records_in("/proc".into());
+    for who in ["alice", "bob"] {
+        let yes = json!({"answer":"yes"});
+        wire.act(who, "call_first", "consent", yes).await;
+    }
+    wire.exchange("call-no-room").await;
+    wire.records_in(wire.audio.0.clone());
+    org_calls::watch(&wire.org.state).await;
+    for who in ["alice", "bob"] {
+        let shown = json!({"shown":true});
+        wire.act(who, "call_first", "sign", shown).await;
+    }
+    let call = wire.real("call_first").to_string();
+    let run = wire.line().records(&call).await;
+    wire.act("alice", "call_first", "end", json!({})).await;
+    wire.line().captured(&call, &run).await;
+    wire.line().loses(&call).await;
+    wire.exchange("call-recording-failed").await;
+
+    wire.records_in("/proc".into());
+    org_server::attention::tell(&wire.org.state, now_ms()).unwrap();
+    wire.heard("event-me-updated-attention").await;
+    wire.pushed("push-attention").await;
+    wire.exchange("attention").await;
 }
 
 pub async fn some_calls_are_not_made(wire: &mut Wire) {

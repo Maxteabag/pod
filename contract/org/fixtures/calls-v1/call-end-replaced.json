@@ -56,6 +56,9 @@
         "transcript_state": "off",
         "transcript_detail": "sign_not_shown",
         "transcript_artifact_id": null,
+        "transcript_posted_by": null,
+        "recorded": false,
+        "recording": null,
         "revision": 5
       }
     }

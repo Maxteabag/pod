@@ -156,7 +156,7 @@ async fn a_call_that_nobody_answers_is_missed_at_its_limit() {
     assert_eq!(s.state(&id).await, "ringing");
     // The server is stopped, and whoever asks the next one is told how it is and not how it was.
     s.pass(60_000);
-    s.restarted(Some(Locality::Local));
+    s.restarted(true);
     let missed = s.now(&id).await;
     assert_eq!(missed["state"], "missed");
     assert_eq!(missed["ended_at"], missed["expires_at"]);
@@ -430,12 +430,13 @@ async fn without_a_media_server_nobody_is_rung() {
     let body = json!({"media":"audio","client_nonce":"n"});
     let reply = without.post(&path, &s.alice, body).await;
     reply.refused(503, "calls_unavailable");
-    // No app offers any, and nobody is taken for the transcriber.
+    // No app offers any, and nobody is taken for the recorder.
     let card = without.get("/v1/peers/self/card", &Person::nobody()).await;
-    let can = card["capabilities"].to_string();
+    let can = card["capabilities"].as_array().unwrap();
+    let says = |what: &str| can.contains(&json!(what));
     assert!(
-        can.contains("direct_messages") && !can.contains("call"),
-        "{can}"
+        says("direct_messages") && !says("calls") && !says("call_transcripts"),
+        "{can:?}"
     );
     let scribe = Person {
         token: sfu::SCRIBE.to_string(),

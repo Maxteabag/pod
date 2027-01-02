@@ -3,7 +3,7 @@
 //! told of what does not work.
 use livekit::{Asked, LiveKit};
 use org_calls::livekit::LiveKit as Client;
-use org_core::calls::{Calls, Key, Locality, MediaServer};
+use org_core::calls::{Calls, Key, MediaServer};
 use org_core::ApiError;
 use serde_json::{json, Value};
 use sfu::{KEY, SCRIBE, SECRET};
@@ -76,18 +76,10 @@ fn refused(set: &[(&str, &str)]) -> String {
     }
 }
 
-const STT: [(&str, &str); 3] = [
-    ("POD_ORG_STT_URL", "http://127.0.0.1:9000"),
-    ("POD_ORG_STT_MODEL", "example"),
-    ("POD_ORG_STT_LOCALITY", "local"),
-];
-
 #[test]
-fn the_operator_names_the_media_server_and_the_engine() {
+fn the_operator_names_the_media_server_and_lets_the_recorder_in() {
     let files = Files::new();
     assert!(configured(&[]).unwrap().is_none());
-    // Without a media server there are no calls, whatever else is set.
-    assert!(configured(&STT).unwrap().is_none());
 
     let own = files.calls(json!({"api_url":"http://livekit:7880"}));
     let calls = configured(&[("POD_ORG_CALLS", &own)]).unwrap().unwrap();
@@ -96,20 +88,16 @@ fn the_operator_names_the_media_server_and_the_engine() {
         (calls.key.id.as_str(), calls.key.secret.as_str()),
         (KEY, SECRET)
     );
-    assert!(calls.scribe.is_none());
+    assert!(calls.recorder.is_none());
 
     // A cloud is one more address.
     let cloud =
         json!({"url":"wss://example.livekit.cloud/","scribe_key_file":files.0.join("scribe")});
     let cloud = files.calls(cloud);
-    let mut set = STT.to_vec();
-    set.push(("POD_ORG_CALLS", &cloud));
-    let calls = configured(&set).unwrap().unwrap();
+    let calls = configured(&[("POD_ORG_CALLS", &cloud)]).unwrap().unwrap();
     assert_eq!(calls.url, "wss://example.livekit.cloud");
-    let scribe = calls.scribe.unwrap();
-    assert!(scribe.is_scribe(SCRIBE) && !scribe.is_scribe(SECRET));
-    assert_eq!(scribe.speech.url.as_str(), "http://127.0.0.1:9000/");
-    assert_eq!(scribe.speech.locality, Locality::Local);
+    let recorder = calls.recorder.unwrap();
+    assert!(recorder.has(SCRIBE) && !recorder.has(SECRET));
 }
 
 #[test]
@@ -117,7 +105,6 @@ fn what_cannot_work_or_is_not_safe_is_refused_and_named() {
     let files = Files::new();
     let short = files.with("short", "name: too-short");
     let nameless = files.with("nameless", SECRET);
-    let scribe = files.0.join("scribe");
     for (more, words) in [
         (json!({"provider":"other"}), "expected `livekit`"),
         (json!({"room":"x"}), "unknown field"),
@@ -140,6 +127,14 @@ fn what_cannot_work_or_is_not_safe_is_refused_and_named() {
         ),
         (json!({"key_file":short}), "key_file"),
         (json!({"key_file":nameless}), "key_file"),
+        (
+            json!({"scribe_key_file":files.0.join("none")}),
+            "scribe_key_file: cannot read",
+        ),
+        (
+            json!({"scribe_key_file":short}),
+            "scribe_key_file: the credential of the recorder",
+        ),
     ] {
         let set = files.calls(more);
         let said = refused(&[("POD_ORG_CALLS", &set)]);
@@ -153,45 +148,8 @@ fn what_cannot_work_or_is_not_safe_is_refused_and_named() {
         );
     }
 
-    let plain = files.calls(json!({}));
-    let full = files.calls(json!({ "scribe_key_file": scribe }));
-    for (left_out, value, calls, words) in [
-        (
-            "POD_ORG_STT_LOCALITY",
-            None,
-            &full,
-            "POD_ORG_STT_LOCALITY: is missing",
-        ),
-        (
-            "POD_ORG_STT_LOCALITY",
-            Some("nearby"),
-            &full,
-            "is 'local' or 'hosted'",
-        ),
-        (
-            "POD_ORG_STT_MODEL",
-            None,
-            &full,
-            "POD_ORG_STT_MODEL: is missing",
-        ),
-        (
-            "POD_ORG_STT_URL",
-            Some("http://example.test"),
-            &full,
-            "POD_ORG_STT_URL",
-        ),
-        // An engine that nobody can be sent to is a mistake, and not a choice.
-        ("", None, &plain, "scribe_key_file is missing"),
-    ] {
-        let mut set = STT.to_vec();
-        set.retain(|(name, _)| *name != left_out);
-        set.extend(value.map(|value| (left_out, value)));
-        set.push(("POD_ORG_CALLS", calls));
-        let said = refused(&set);
-        assert!(said.contains(words), "{said}");
-    }
-
     files.mode("key", 0o640);
+    let plain = files.calls(json!({}));
     assert!(refused(&[("POD_ORG_CALLS", &plain)]).contains("others can read"));
 }
 
@@ -338,8 +296,12 @@ impl Drop for Server {
 
 /// What the doctor says, and whether it is content. It runs beside the server, in the same place.
 async fn doctor(files: &Files, calls: &str) -> (bool, Value) {
+    doctor_with(files, &[("POD_ORG_CALLS", calls)]).await
+}
+
+async fn doctor_with(files: &Files, set: &[(&str, &str)]) -> (bool, Value) {
     let mut ask = Command::new(env!("CARGO_BIN_EXE_pod-org-host"));
-    ask.env_clear().env("POD_ORG_CALLS", calls);
+    ask.env_clear().envs(set.iter().copied());
     ask.args(["doctor", "calls", "--data"])
         .arg(files.0.join("data"));
     // The media server that it asks is in this process.
@@ -371,8 +333,12 @@ async fn the_doctor_names_the_part_that_does_not_work() {
     let hook = server.at("/v1/calls/webhook");
     *livekit.webhook.lock().unwrap() = Some(hook);
 
-    let (content, said) = doctor(&files, &calls).await;
+    let (content, mut said) = doctor(&files, &calls).await;
     assert!(content, "{said}");
+    let disk = said["parts"].as_array_mut().unwrap().pop().unwrap();
+    let bytes = |name: &str| disk[name].as_u64().unwrap();
+    assert!(disk["part"] == "disk" && disk["ok"] == true, "{disk}");
+    assert!(bytes("free_bytes") > bytes("stays_free_bytes"), "{disk}");
     let parts = ["settings", "media_server", "ways_in", "webhook"];
     let good = parts.map(|part| json!({"part":part,"ok":true}));
     assert_eq!(said, json!({"ok":true,"parts":good}));
@@ -399,6 +365,10 @@ async fn the_doctor_names_the_part_that_does_not_work() {
         part == "ways_in" && why.contains("ws://127.0.0.1:9"),
         "{part}: {why}"
     );
+    // Nothing ever fits there.
+    let full = [("POD_ORG_CALLS", &*calls), ("POD_ORG_CALLS_AUDIO", "/proc")];
+    let (part, why) = fails(&doctor_with(&files, &full).await);
+    assert_eq!(part, "disk", "{why}");
     // Nobody tells the server.
     *livekit.webhook.lock().unwrap() = None;
     let (part, why) = fails(&doctor(&files, &calls).await);

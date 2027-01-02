@@ -1,8 +1,7 @@
 //! What the operator has set up for calls. No client has a say in it.
 use crate::livekit::{asked_at, LiveKit};
-use org_core::calls::{Calls, Key, Locality, Speech, Transcription};
+use org_core::calls::{Calls, Key, Recorder};
 use org_core::crypto::private_file;
-use org_core::net::operator_url;
 use org_core::ApiError;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -28,7 +27,7 @@ struct Settings {
     /// Where this server asks. Left out, it is the same place.
     api_url: Option<String>,
     key_file: PathBuf,
-    /// What the transcriber signs in with.
+    /// What the recorder signs in with. Left out, no call is recorded.
     scribe_key_file: Option<PathBuf>,
 }
 
@@ -63,28 +62,10 @@ fn key(path: &Path) -> Result<Key, ApiError> {
     Ok(key)
 }
 
-/// The engine that makes text of what was said. Where it is has to be said, for people agree to
-/// the one and not to the other, and nobody guesses it from an address.
-fn speech(setting: &impl Fn(&str) -> Option<String>) -> Result<Option<Speech>, ApiError> {
-    const URL: &str = "POD_ORG_STT_URL";
-    let Some(url) = setting(URL) else {
-        return Ok(None);
-    };
-    let needed = |name: &str| setting(name).ok_or_else(|| wrong(name, "is missing"));
-    let locality = needed("POD_ORG_STT_LOCALITY")?;
-    Ok(Some(Speech {
-        url: operator_url(&url).map_err(|err| wrong(URL, err.message))?,
-        model: needed("POD_ORG_STT_MODEL")?,
-        locality: Locality::parse(locality.trim())
-            .ok_or_else(|| wrong("POD_ORG_STT_LOCALITY", "is 'local' or 'hosted'"))?,
-    }))
-}
-
-/// What `POD_ORG_CALLS` and `POD_ORG_STT_*` name. `None` where they name no media server, and then
-/// nobody calls anybody. `setting` is what the operator has set for a name.
+/// What `POD_ORG_CALLS` says. `None` where it is not set, and then nobody calls anybody. `setting`
+/// is what the operator has set for a name.
 pub fn configured(setting: impl Fn(&str) -> Option<String>) -> Result<Option<Calls>, ApiError> {
     const CALLS: &str = "POD_ORG_CALLS";
-    let speech = speech(&setting)?;
     let Some(raw) = setting(CALLS) else {
         return Ok(None);
     };
@@ -95,23 +76,13 @@ pub fn configured(setting: impl Fn(&str) -> Option<String>) -> Result<Option<Cal
     let api = settings.api_url.as_deref().unwrap_or(place.as_str());
     let key = key(&settings.key_file).map_err(of("key_file"))?;
     let server = LiveKit::new(api, key.clone()).map_err(of("api_url"))?;
-    let scribe = match (speech, &settings.scribe_key_file) {
-        (Some(speech), Some(path)) => {
-            let credential = text(path).map_err(of("scribe_key_file"))?;
-            let transcription = Transcription::new(speech, &credential);
-            Some(transcription.map_err(of("scribe_key_file"))?)
-        }
-        (Some(_), None) => {
-            let why = "scribe_key_file is missing, and without it nobody transcribes a call";
-            return Err(wrong(CALLS, why));
-        }
-        // Without an engine there is nothing for a transcriber to do.
-        (None, _) => None,
-    };
+    let recorder = settings.scribe_key_file.as_deref();
+    let recorder = recorder.map(|path| Recorder::new(&text(path)?));
+    let recorder = recorder.transpose().map_err(of("scribe_key_file"))?;
     Ok(Some(Calls {
         url: settings.url.trim().trim_end_matches('/').to_string(),
         key,
         server: Arc::new(server),
-        scribe,
+        recorder,
     }))
 }

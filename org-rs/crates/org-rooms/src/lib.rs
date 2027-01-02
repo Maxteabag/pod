@@ -68,6 +68,7 @@ async fn get_peer_card(
         "seat_requests",
         "seat_moves",
         "acts_by_agent",
+        "call_recordings",
     ];
     // What the owner of the organization may have closed.
     if state.db.with_conn(devices::are_let_in_by_members)? {
@@ -79,7 +80,7 @@ async fn get_peer_card(
     }
     if let Some(calls) = &state.calls {
         capabilities.push("calls");
-        if calls.scribe.is_some() {
+        if calls.recorder.is_some() {
             capabilities.push("call_transcripts");
         }
     }

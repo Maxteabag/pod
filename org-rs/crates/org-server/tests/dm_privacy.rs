@@ -43,9 +43,10 @@ const PULLS: [&str; 2] = [
     "/v1/pull?include_rooms=1",
     "/v1/pull?include_rooms=1&since=1",
 ];
-const TOPICS: [&str; 4] = [
+const TOPICS: [&str; 5] = [
     "artifact.created",
     "artifact.updated",
+    "call.recording_ready",
     "call.transcript_ready",
     "dm.message",
 ];
@@ -292,7 +293,7 @@ async fn a_wrong_mark_on_an_artifact_opens_nothing() {
     let others = scene.others().await;
     scene.org.sql(
         "DROP TRIGGER dm_artifact_moved; DROP TRIGGER dm_artifact_granted;
-         DROP TRIGGER transcript_changed;
+         DROP TRIGGER transcript_corrected;
          INSERT INTO artifact_grants (artifact_id, user_id)
          SELECT a.id, u.id FROM artifacts a, users u;",
     );
@@ -488,6 +489,8 @@ async fn what_administrators_read_does_not_say_what_was_said() {
         "media.upload",
         "call.start",
         "call.end",
+        "call.recording",
+        "call.recording_delete",
         "call.transcript",
         "call.transcript_delete",
     ] {
@@ -633,7 +636,7 @@ async fn the_database_itself_keeps_it_between_two() {
             ),
             "dm_scope_required",
         ),
-        // A call is of the same two, and what was heard in it stays what it was.
+        // A call is of the same two, and nobody but its author corrects what was said in it.
         (
             format!(
                 "INSERT INTO calls (id, room_id, media, caller_user_id, callee_user_id, client_nonce,
@@ -649,7 +652,9 @@ async fn the_database_itself_keeps_it_between_two() {
             "call_of_two",
         ),
         (
-            format!("UPDATE artifacts SET content = 'no' WHERE id = '{transcript}'"),
+            format!(
+                "UPDATE artifacts SET content = 'no', updated_by = '{bob}' WHERE id = '{transcript}'"
+            ),
             "transcript_fixed",
         ),
         // A second room of the same two would split their conversation.

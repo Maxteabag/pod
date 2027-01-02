@@ -149,6 +149,21 @@ fn a_file_that_cannot_be_read_says_what_time_is_missing() {
 }
 
 #[test]
+fn a_place_is_tried_out_and_left_as_it_was() {
+    let here = Here::new();
+    let audio = here.0.join("calls");
+    try_out(&audio).unwrap();
+    assert_eq!(fs::read_dir(&audio).unwrap().count(), 0);
+    let file = here.0.join("file");
+    fs::write(&file, "no directory").unwrap();
+    assert_eq!(Fault::of(&try_out(&file).unwrap_err()), Fault::Failed);
+    // Nothing that is written here ever has room.
+    let full = Path::new("/dev/full");
+    let err = fs::write(full, "anything").unwrap_err();
+    assert_eq!(Fault::of(&err), Fault::NoRoom);
+}
+
+#[test]
 fn a_call_that_was_never_recorded_here_is_told_from_one_in_which_nobody_spoke() {
     let here = Here::new();
     assert!(kept(&here.0, "usr_alice").unwrap().unwrap().is_empty());

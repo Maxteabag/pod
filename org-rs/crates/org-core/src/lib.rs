@@ -98,8 +98,8 @@ pub struct AppState {
     pub public_url: Option<String>,
     /// What calls are made with. `None`: this organization has none.
     pub calls: Option<Arc<calls::Calls>>,
-    /// Where recordings of calls are until they are text. It is known also where no call is
-    /// transcribed any more, so that nothing of those before is left there.
+    /// Where the recordings of calls are. It is known also where no call is recorded any more, so
+    /// that those of before end when they should.
     pub call_audio: Option<PathBuf>,
     pub http_client: reqwest::Client,
     pub edge_work: Arc<tokio::sync::Notify>,

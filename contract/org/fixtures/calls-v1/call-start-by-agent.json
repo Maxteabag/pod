@@ -58,6 +58,9 @@
         "transcript_state": "off",
         "transcript_detail": null,
         "transcript_artifact_id": null,
+        "transcript_posted_by": null,
+        "recorded": false,
+        "recording": null,
         "revision": 1
       },
       "join": {

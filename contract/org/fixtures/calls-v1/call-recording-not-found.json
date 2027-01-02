@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_fourth/recording"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "recording_not_found",
+      "message": "nothing was recorded of this call"
+    }
+  }
+}

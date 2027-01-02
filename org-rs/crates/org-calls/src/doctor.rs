@@ -1,9 +1,9 @@
 //! Whether calls work the way they are set up, for the operator to ask before anybody calls. It
 //! asks everything that this server needs of the media server. Whether sound and pictures get
-//! through, and whether the engine makes text of them, the transcriber says of itself: it has what
-//! it takes to send some.
-use crate::{config, livekit, token};
-use org_core::calls::Calls;
+//! through, the recorder says of itself: it has what it takes to send some.
+use crate::{config, livekit, store, token};
+use org_core::calls::{audio_dir, Calls};
+use org_core::media::{largest_file, Room};
 use org_core::{get_meta_conn, now_ms, ApiError};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -16,6 +16,7 @@ use tokio::time::{sleep, Instant};
 const PROBE: &str = "doctor_";
 /// Where the running server notes the last of them that it heard of.
 const HEARD: &str = "calls_doctor";
+const NO_DATA: &str = "say with --data or POD_ORG_DATA where the server keeps its data";
 const PATIENCE: Duration = Duration::from_secs(10);
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
@@ -61,12 +62,33 @@ impl Findings {
         };
         self.parts.push(part);
     }
+
+    /// Nothing else hangs on this one, so it is always said.
+    fn disk(&mut self, room: Result<Room, String>) {
+        self.parts.push(match room {
+            Ok(room) => {
+                let ok = store::may_begin(&room);
+                self.failed |= !ok;
+                let mut part = json!({"part": "disk", "ok": ok, "free_bytes": room.free,
+                    "stays_free_bytes": room.stays});
+                if !ok {
+                    part["why"] = json!("there is no room to record calls");
+                }
+                part
+            }
+            Err(why) => {
+                self.failed = true;
+                json!({"part": "disk", "ok": false, "why": why})
+            }
+        });
+    }
 }
 
 /// `setting` is what the operator has set for a name, and `data` is where the running server keeps
 /// its data. The answer has `ok`, and says of each part how it is.
 pub async fn examine(setting: impl Fn(&str) -> Option<String>, data: Option<&Path>) -> Value {
     let mut found = Findings::default();
+    let room_for_recordings = room_for_recordings(setting("POD_ORG_MAX_FILE_MIB"), data);
     let calls = config::configured(setting);
     let set_up = match &calls {
         Ok(Some(_)) => Ok(()),
@@ -84,7 +106,15 @@ pub async fn examine(setting: impl Fn(&str) -> Option<String>, data: Option<&Pat
         // It ends by itself soon if this does not reach it.
         let _ = calls.server.close(&room).await;
     }
+    found.disk(room_for_recordings);
     json!({"ok": !found.failed, "parts": found.parts})
+}
+
+/// What the running server goes by. It has the same settings.
+fn room_for_recordings(largest: Option<String>, data: Option<&Path>) -> Result<Room, String> {
+    let largest = largest_file(largest).map_err(|err| err.message)?;
+    let audio = audio_dir(data).ok_or(NO_DATA)?;
+    Room::at(&audio, largest).map_err(|err| format!("{}: {err}", audio.display()))
 }
 
 fn none() -> String {
@@ -128,7 +158,7 @@ async fn lets_in(calls: Option<&Calls>, room: &str) -> Result<(), String> {
 
 /// The running server hears from the media server that the room was made.
 async fn hears(data: Option<&Path>, room: &str) -> Result<(), String> {
-    let data = data.ok_or("say with --data or POD_ORG_DATA where the server keeps its data")?;
+    let data = data.ok_or(NO_DATA)?;
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(data.join("org.db"), flags)
         .map_err(|err| format!("cannot read the data of the server: {err}"))?;

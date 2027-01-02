@@ -3,7 +3,6 @@
 use super::calls::Calls;
 use super::org::*;
 use super::sfu::{self, Sfu};
-use org_core::calls::Locality;
 use org_core::{sha256_hex, AppState};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -17,6 +16,8 @@ const SECOND: &str = "# marigold, the second draft";
 pub struct Cast {
     pub org: Org,
     pub sfu: Arc<Sfu>,
+    /// Where their calls are recorded.
+    audio: Arc<Disk>,
     pub owner: Person,
     pub alice: Person,
     pub bob: Person,
@@ -27,6 +28,7 @@ pub struct Cast {
 pub struct Scene {
     pub org: Org,
     pub sfu: Arc<Sfu>,
+    audio: Arc<Disk>,
     pub owner: Person,
     pub alice: Person,
     pub bob: Person,
@@ -164,6 +166,7 @@ impl Cast {
         let Self {
             org,
             sfu,
+            audio,
             owner,
             alice,
             bob,
@@ -219,6 +222,7 @@ impl Cast {
             running,
             org,
             sfu,
+            audio,
             owner,
             alice,
             bob,
@@ -241,7 +245,9 @@ impl Scene {
     pub async fn people() -> Cast {
         let sfu = Arc::new(Sfu::default());
         let mut state = AppState::new_in_memory("org-alpha").unwrap();
-        state.calls = Some(Arc::new(sfu::calls(&sfu, Some(Locality::Local))));
+        state.calls = Some(Arc::new(sfu::calls(&sfu, true)));
+        let audio = Arc::new(Disk::new());
+        state.call_audio = Some(audio.0.clone());
         let org = Org::over(state);
         let owner = org.found("dave").await;
         let team = |role: &str| json!({"role":role,"groups":["team"]});
@@ -251,6 +257,7 @@ impl Scene {
         Cast {
             org,
             sfu,
+            audio,
             owner,
             alice,
             bob,
@@ -266,6 +273,7 @@ impl Scene {
         Cast {
             org: self.org.clone(),
             sfu: self.sfu.clone(),
+            audio: self.audio.clone(),
             owner: self.owner.clone(),
             alice: self.alice.clone(),
             bob: self.bob.clone(),

@@ -1,5 +1,5 @@
-//! Whether a call is made into text: what each of the two said once and for all, for this
-//! conversation, and in the call itself, and what of it the organization allows. What the rules
+//! Whether a call is recorded: what each of the two said once and for all, for this conversation,
+//! and in the call itself, and what of it the organization allows. What the rules
 //! are is in `org-calls`; here is what the routes and the database make of them.
 use super::*;
 
@@ -17,7 +17,7 @@ impl Scene {
         ask.json(policy).await
     }
 
-    /// What became of the transcription, and why.
+    /// What became of the recording, and why.
     async fn text(&self, call: &str) -> (String, Value) {
         let now = self.now(call).await;
         (
@@ -39,7 +39,7 @@ impl Scene {
 async fn everybody_answers_the_question_themselves_and_once() {
     let s = Scene::new().await;
     let asked = s.org.get(STANDING, &s.alice).await;
-    let never = json!({"answer":null,"text_version":2,"current_text_version":2,"locality":"local",
+    let never = json!({"answer":null,"text_version":3,"current_text_version":3,"locality":"local",
         "answered_at":null,"available":true,"reason":null});
     assert_eq!(asked, never);
     s.answers(&s.alice, "always").await;
@@ -58,9 +58,9 @@ async fn everybody_answers_the_question_themselves_and_once() {
     assert_eq!(said, json!(["ask", "off"]));
 
     let put = |who: &Person| s.org.ask("PUT", STANDING, who);
-    let yes = json!({"answer":"yes","text_version":2});
+    let yes = json!({"answer":"yes","text_version":3});
     put(&s.alice).json(yes).await.refused(400, "invalid_answer");
-    for version in [1, 3] {
+    for version in [2, 4] {
         let old = json!({"answer":"always","text_version":version});
         put(&s.alice)
             .json(old)
@@ -76,7 +76,7 @@ async fn everybody_answers_the_question_themselves_and_once() {
     );
     assert_eq!(s.org.get(STANDING, &s.alice).await, taken);
     let host = s.org.host(&s.alice).await;
-    let always = json!({"answer":"always","text_version":2});
+    let always = json!({"answer":"always","text_version":3});
     put(&host)
         .json(always.clone())
         .await
@@ -111,6 +111,27 @@ async fn nobody_agrees_to_what_they_were_not_told() {
     s.act(&s.bob, &id, "consent", maybe)
         .await
         .refused(400, "invalid_answer");
+}
+
+/// Nobody is recorded after a yes of theirs to something else.
+#[tokio::test]
+async fn nobody_agrees_in_a_call_to_a_text_that_they_were_not_shown() {
+    let s = Scene::new().await;
+    s.answers(&s.alice, "always").await;
+    s.answers(&s.bob, "off").await;
+    // He said it to the text before this one, and wants to be asked in this conversation.
+    let earlier = "UPDATE transcription_consents SET text_version = 2 WHERE user_id = ";
+    s.org.sql(&format!("{earlier}'{}'", s.bob.id));
+    s.sets(&s.bob, "ask").await;
+    let id = s.talks().await;
+    let reply = s.act(&s.bob, &id, "consent", json!({"answer":"yes"})).await;
+    reply.refused(409, "consent_text_outdated");
+    assert_eq!(s.said(&id).await[1], ("unasked".to_string(), Value::Null));
+    assert_eq!(s.text(&id).await.0, "off");
+    // Now he has seen it. He still wants none in general, and this call he may all the same.
+    s.answers(&s.bob, "off").await;
+    s.consents(&s.bob, &id, "yes").await;
+    assert_eq!(s.text(&id).await.0, "waiting");
 }
 
 /// Nobody is recorded because of what somebody else wrote to their agent.
@@ -224,10 +245,10 @@ async fn a_choice_that_this_server_does_not_know_is_no_yes() {
 
 #[tokio::test]
 async fn an_always_for_a_conversation_holds_for_what_was_known_then() {
-    let mut s = Scene::with(None).await;
+    let mut s = Scene::with(false).await;
     // There was nothing to agree to when she chose it, and so she is asked.
     s.sets(&s.alice, "always").await;
-    s.restarted(Some(Locality::Local));
+    s.restarted(true);
     s.answers(&s.alice, "ask").await;
     s.answers(&s.bob, "always").await;
     let id = s.talks().await;
@@ -322,67 +343,29 @@ async fn an_organization_can_turn_it_off_and_not_on() {
 }
 
 #[tokio::test]
-async fn what_may_not_leave_the_organization_is_not_heard_outside() {
-    let s = Scene::with(Some(Locality::Hosted)).await;
+async fn another_text_is_another_question() {
+    let s = Scene::new().await;
     s.answers(&s.alice, "always").await;
     s.answers(&s.bob, "always").await;
-    let id = s.rings().await;
-    let told = s.now(&id).await["transcription"].clone();
-    assert_eq!(
-        told,
-        json!({"available":true,"reason":null,"locality":"hosted"})
-    );
-    // The rule is one of a group that only bob is in, and he is heard as well as she is.
-    let group = json!({"slug":"quiet","name":"quiet","data_classification":"internal"});
-    let group = s.org.post("/v1/groups", &s.carol, group).await;
-    assert!(group.status < 300, "{}", group.json());
-    s.org.sql(&format!(
-        "UPDATE groups SET data_classification = 'confidential_local' WHERE slug = 'quiet';
-         INSERT INTO group_members (group_id, user_id) SELECT id, '{}' FROM groups
-         WHERE slug = 'quiet';",
-        s.bob.id
-    ));
-    let told = s.now(&id).await["transcription"].clone();
-    let not_allowed = json!({"available":false,"reason":"engine_not_allowed","locality":"hosted"});
-    assert_eq!(told, not_allowed);
-    s.act(&s.bob, &id, "answer", json!({})).await.is(200);
-    assert_eq!(s.text(&id).await.0, "off");
-}
-
-#[tokio::test]
-async fn another_text_is_another_question_and_another_engine_is_not() {
-    let mut s = Scene::new().await;
-    s.answers(&s.alice, "always").await;
-    s.answers(&s.bob, "always").await;
-    // The text before this one spoke of an engine of the organization alone.
+    // The text before this one spoke of no recording that the two can have.
     s.org
-        .sql("UPDATE transcription_consents SET text_version = 1");
+        .sql("UPDATE transcription_consents SET text_version = 2");
     let id = s.talks().await;
     assert_eq!(s.text(&id).await.0, "off");
     let asked = s.org.get(STANDING, &s.alice).await;
     assert_eq!(
         (&asked["answer"], &asked["text_version"]),
-        (&Value::Null, &json!(1))
+        (&Value::Null, &json!(2))
     );
-    assert_eq!(asked["current_text_version"], 2);
-    s.org
-        .sql("UPDATE transcription_consents SET text_version = 2");
-    s.look(&id).await;
+    assert_eq!(asked["current_text_version"], 3);
+    s.answers(&s.alice, "always").await;
+    s.answers(&s.bob, "always").await;
     assert_eq!(s.text(&id).await.0, "waiting");
-    // This one leaves it to the organization which engine it is.
-    s.restarted(Some(Locality::Hosted));
-    s.look(&id).await;
-    assert_eq!(s.text(&id).await.0, "waiting");
-    let asked = s.org.get(STANDING, &s.alice).await;
-    assert_eq!(
-        (&asked["answer"], &asked["locality"]),
-        (&json!("always"), &json!("hosted"))
-    );
 }
 
 #[tokio::test]
-async fn without_an_engine_there_is_nothing_to_agree_to() {
-    let s = Scene::with(None).await;
+async fn without_a_recorder_there_is_nothing_to_agree_to() {
+    let s = Scene::with(false).await;
     let asked = s.org.get(STANDING, &s.alice).await;
     let said = (&asked["available"], &asked["reason"], &asked["locality"]);
     assert_eq!(

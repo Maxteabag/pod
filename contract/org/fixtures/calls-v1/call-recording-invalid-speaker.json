@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_first/recording?speaker=usr_dave"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_speaker",
+      "message": "speaker is one of the two people in the call"
+    }
+  }
+}

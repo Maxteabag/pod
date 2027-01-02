@@ -7,7 +7,7 @@
   "response": {
     "status": 200,
     "headers": {
-      "ETag": "\"1\""
+      "ETag": "\"2\""
     },
     "body": {
       "artifact_id": "art_transcript",
@@ -19,7 +19,7 @@
       "content_type": "text/markdown",
       "media_id": null,
       "size_bytes": null,
-      "sha256": "634b89c913c332c73b7267902cc98f7762ede1e518af212115f1132cf3ca5be6",
+      "sha256": "d3fbdcc356311d9996cef67e15546f3d8a3ec886d755dde3a64377a5eecae385",
       "payload": null,
       "version_label": null,
       "scope": "room:room_alice_bob",
@@ -32,10 +32,10 @@
         "can_manage": false,
         "my_role": "view"
       },
-      "revision": 1,
+      "revision": 2,
       "restored_from": null,
       "source_room_id": "room_alice_bob",
-      "source_agent": null,
+      "source_agent": "agent-alice",
       "owner_user_id": "usr_alice",
       "created_at": 1767225600000,
       "created_by": "usr_alice",
@@ -44,7 +44,7 @@
       "updated_by_name": "alice",
       "updated_by_agent": null,
       "copied_from": null,
-      "content": "# Call between alice and bob\n2026-01-01 00:00 UTC · 12 min · transcribed with consent from both\n\n**alice** 00:03  Shall we ship on Friday?  \n**bob** 00:07  Yes, if the migration test is green.  \n_Transcription paused 04:10–04:32_  \n"
+      "content": "# Call between alice and bob\n2026-01-01 00:00 UTC · 12 min · recorded with consent from both\n\n**alice** 00:03  Shall we ship on Friday?  \n**bob** 00:07  Yes, if both migration tests are green.  \n_Recording paused 04:10–04:32_  \n"
     }
   }
 }

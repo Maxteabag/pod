@@ -1,0 +1,46 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_first/transcript"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "schema": "pod.call-transcript/1",
+      "call_id": "call_first",
+      "room_id": "room_alice_bob",
+      "artifact_id": "art_notes",
+      "state": "ready",
+      "posted_by": {
+        "user_id": "usr_bob",
+        "display_name": "bob",
+        "agent_name": null
+      },
+      "posted_at": 1767225600000,
+      "updated_at": 1767225600000,
+      "started_at": 1767225600000,
+      "duration_ms": 720000,
+      "speakers": [
+        {
+          "user_id": "usr_alice",
+          "display_name": "alice"
+        },
+        {
+          "user_id": "usr_bob",
+          "display_name": "bob"
+        }
+      ],
+      "text": "# What we agreed\n\nWe ship on Friday if both migration tests are green.\n",
+      "segments": [],
+      "gaps": [
+        {
+          "start_ms": 250000,
+          "end_ms": 272000,
+          "reason": "paused",
+          "speaker": null
+        }
+      ]
+    }
+  }
+}

@@ -42,7 +42,8 @@ IDs are written for people to read: a real one is the same prefix and 32 hexadec
 time is the first moment of 2026, or as long after it as the field needs. Tokens, signatures, hashes,
 page marks (`after_…`, `before_…`), places in the log (`cursor_…`) and the text of `message` are
 examples, and only their type is fixed. So are a code that somebody types (`K7QF-2MXP`), the number
-that two devices show (`47`) and how many seconds are left (`expires_in`).
+that two devices show (`47`), how many seconds are left (`expires_in`) and how much room there is on a
+disk (`free_bytes`, `stays_free_bytes`).
 
 Fields may be added to an answer. A client passes over what it does not know, and over a `change`,
 `state` or `reason` that it has no word for.

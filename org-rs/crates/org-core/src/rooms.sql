@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS room_prefs (
     muted_until INTEGER,
     notify TEXT NOT NULL DEFAULT 'all',
     calls TEXT NOT NULL DEFAULT 'ring',
-    -- 'default': what they said of transcription in general holds here too.
+    -- 'default': what they said of being recorded in general holds here too.
     transcribe TEXT NOT NULL DEFAULT 'default',
     -- What they had been told of it when they chose this. An 'always' holds for no more than that.
     transcribe_text_version INTEGER,

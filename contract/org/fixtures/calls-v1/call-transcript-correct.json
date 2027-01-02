@@ -1,0 +1,97 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/calls/call_first/transcript",
+    "body": {
+      "segments": [
+        {
+          "speaker": "usr_alice",
+          "start_ms": 3000,
+          "end_ms": 5200,
+          "language": "en",
+          "text": "Shall we ship on Friday?"
+        },
+        {
+          "speaker": "usr_bob",
+          "start_ms": 7000,
+          "end_ms": 9400,
+          "language": "en",
+          "text": "Yes, if both migration tests are green."
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "call": {
+        "call_id": "call_first",
+        "org_id": "org_alpha",
+        "room_id": "room_alice_bob",
+        "media": "video",
+        "state": "ended",
+        "end_reason": "hangup",
+        "ring": false,
+        "caller_user_id": "usr_alice",
+        "callee_user_id": "usr_bob",
+        "started_by_agent": null,
+        "created_at": 1767225600000,
+        "expires_at": 1767225645000,
+        "answered_at": 1767225600000,
+        "active_at": 1767225600000,
+        "ended_at": 1767225600000,
+        "people": [
+          {
+            "user_id": "usr_alice",
+            "display_name": "alice",
+            "connected": false,
+            "joined_at": 1767225600000,
+            "left_at": 1767225600000,
+            "consent": "yes",
+            "consent_source": "call",
+            "sign_shown": true
+          },
+          {
+            "user_id": "usr_bob",
+            "display_name": "bob",
+            "connected": false,
+            "joined_at": 1767225600000,
+            "left_at": 1767225600000,
+            "consent": "yes",
+            "consent_source": "call",
+            "sign_shown": true
+          }
+        ],
+        "transcription": {
+          "available": true,
+          "reason": null,
+          "locality": "local"
+        },
+        "transcript_state": "ready",
+        "transcript_detail": null,
+        "transcript_artifact_id": "art_transcript",
+        "transcript_posted_by": {
+          "user_id": "usr_alice",
+          "agent_name": "agent-alice"
+        },
+        "recorded": true,
+        "recording": {
+          "state": "ready",
+          "expires_at": 1767830400000,
+          "size_bytes": 4000,
+          "deleted_by": null,
+          "gaps": [
+            {
+              "start_ms": 250000,
+              "end_ms": 272000,
+              "reason": "paused",
+              "speaker": null
+            }
+          ]
+        },
+        "revision": 15
+      }
+    }
+  }
+}

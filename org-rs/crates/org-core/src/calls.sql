@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS calls (
     answered_at INTEGER,
     active_at INTEGER,
     ended_at INTEGER,
+    -- The list is older than the word `none`, which stands here as `processing`.
     transcript_state TEXT NOT NULL DEFAULT 'off'
         CHECK (transcript_state IN ('off', 'waiting', 'recording', 'processing', 'ready',
                                     'partial', 'failed', 'deleted')),
@@ -52,19 +53,19 @@ CREATE TABLE IF NOT EXISTS call_people (
     consent_source TEXT,
     consent_text_version INTEGER,
     consent_locality TEXT,
-    -- Whether their app shows that the call is transcribed.
+    -- Whether their app shows that the call is recorded.
     sign_shown INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (call_id, user_id)
 );
 
--- When a call was recorded. What is outside of these times is in no transcript.
+-- When a call was recorded. Of any other time there is no sound.
 CREATE TABLE IF NOT EXISTS call_windows (
     call_id TEXT NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
     start_ms INTEGER NOT NULL,
     end_ms INTEGER,
     -- Why it ended.
     reason TEXT,
-    -- Where the engine was then.
+    -- From when an engine made text of it, which could be somewhere else. Always `local`.
     locality TEXT NOT NULL,
     PRIMARY KEY (call_id, start_ms)
 );
@@ -77,12 +78,12 @@ CREATE TABLE IF NOT EXISTS call_absences (
     PRIMARY KEY (call_id, user_id, start_ms)
 );
 
--- What the transcriber has to do: to record a call, as long as both agree, and then to make text of
--- it. It holds a job for as long as it keeps saying so.
+-- What the recorder has to do: to record a call, as long as both agree, and then to put together what
+-- it has of it, which stands here as `transcribe`. It holds a job for as long as it keeps saying so.
 CREATE TABLE IF NOT EXISTS call_jobs (
     call_id TEXT PRIMARY KEY REFERENCES calls(id) ON DELETE CASCADE,
     phase TEXT NOT NULL CHECK (phase IN ('capture', 'transcribe')),
-    -- The run of the transcriber that has it.
+    -- The run of the recorder that has it.
     run TEXT,
     -- 1 once that run is in the call and ready.
     ready INTEGER NOT NULL DEFAULT 0,
@@ -94,13 +95,29 @@ CREATE TABLE IF NOT EXISTS call_jobs (
     last_error TEXT
 );
 
--- A finished transcript with its structure. Its text is the artifact.
+-- The recording of a call that is over. Either of the two deletes it, or its time is over. What is
+-- known of it stays.
+CREATE TABLE IF NOT EXISTS call_recordings (
+    call_id TEXT PRIMARY KEY REFERENCES calls(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK (state IN ('processing', 'ready', 'deleted', 'failed')),
+    expires_at INTEGER NOT NULL,
+    size_bytes INTEGER,
+    -- NULL: nobody did.
+    deleted_by TEXT,
+    -- The times of which there is no sound, and why.
+    gaps_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS recordings_by_end ON call_recordings(expires_at)
+    WHERE state IN ('processing', 'ready');
+
+-- What one of the two, or an agent of theirs, wrote down of a call, as they sent it. What people read
+-- is the artifact.
 CREATE TABLE IF NOT EXISTS call_transcripts (
     call_id TEXT PRIMARY KEY REFERENCES calls(id) ON DELETE CASCADE,
     transcript_json TEXT NOT NULL
 );
 
--- What each member said of transcription once and for all. The latest one holds, and the earlier
+-- What each member said of being recorded once and for all. The latest one holds, and the earlier
 -- ones stay, for they are the evidence. NULL: nothing they said before holds any more.
 CREATE TABLE IF NOT EXISTS transcription_consents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -132,7 +149,10 @@ CREATE TRIGGER IF NOT EXISTS call_person_made BEFORE INSERT ON call_people
 WHEN NOT EXISTS (SELECT 1 FROM calls WHERE id = NEW.call_id
     AND NEW.user_id IN (caller_user_id, callee_user_id))
 BEGIN SELECT RAISE(ABORT, 'call_of_two'); END;
--- What the server heard is what it wrote down, and nobody puts other words in their place.
-CREATE TRIGGER IF NOT EXISTS transcript_changed BEFORE UPDATE ON artifacts
-WHEN OLD.artifact_kind = 'call_transcript'
+-- Whoever added a transcript corrects it, and nobody else puts other words in its place.
+DROP TRIGGER IF EXISTS transcript_changed;
+CREATE TRIGGER IF NOT EXISTS transcript_corrected BEFORE UPDATE ON artifacts
+WHEN OLD.artifact_kind = 'call_transcript' AND NOT (NEW.artifact_kind IS OLD.artifact_kind
+    AND NEW.scope IS OLD.scope AND NEW.owner_user_id IS OLD.owner_user_id
+    AND NEW.updated_by IS OLD.owner_user_id)
 BEGIN SELECT RAISE(ABORT, 'transcript_fixed'); END;

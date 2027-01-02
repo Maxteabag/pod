@@ -56,6 +56,9 @@
         "transcript_state": "off",
         "transcript_detail": "withdrawn",
         "transcript_artifact_id": null,
+        "transcript_posted_by": null,
+        "recorded": true,
+        "recording": null,
         "revision": 10
       }
     }

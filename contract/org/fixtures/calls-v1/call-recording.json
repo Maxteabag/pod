@@ -1,0 +1,17 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_first/recording"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "audio/flac",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"etag_recording\"",
+      "Content-Length": "4000"
+    },
+    "bytes": 4000
+  }
+}

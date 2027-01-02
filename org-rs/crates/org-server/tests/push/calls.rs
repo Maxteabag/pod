@@ -11,7 +11,7 @@ impl Scene {
     pub async fn with_calls() -> Self {
         let phones = Arc::default();
         let mut state = AppState::new_in_memory("org-alpha").unwrap();
-        state.calls = Some(Arc::new(sfu::calls(&Arc::default(), None)));
+        state.calls = Some(Arc::new(sfu::calls(&Arc::default(), false)));
         let scene = Self::of(with_phones(state, &phones), phones).await;
         scene.can_ring(json!({})).await;
         scene

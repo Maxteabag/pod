@@ -12,6 +12,13 @@
       "room_id": "room_alice_bob",
       "artifact_id": "art_transcript",
       "state": "ready",
+      "posted_by": {
+        "user_id": "usr_alice",
+        "display_name": "alice",
+        "agent_name": "agent-alice"
+      },
+      "posted_at": 1767225600000,
+      "updated_at": 1767225600000,
       "started_at": 1767225600000,
       "duration_ms": 720000,
       "speakers": [
@@ -24,6 +31,7 @@
           "display_name": "bob"
         }
       ],
+      "text": null,
       "segments": [
         {
           "speaker": "usr_alice",
@@ -37,7 +45,7 @@
           "start_ms": 7000,
           "end_ms": 9400,
           "language": "en",
-          "text": "Yes, if the migration test is green."
+          "text": "Yes, if both migration tests are green."
         }
       ],
       "gaps": [
@@ -47,11 +55,7 @@
           "reason": "paused",
           "speaker": null
         }
-      ],
-      "engine": {
-        "model": "example",
-        "locality": "local"
-      }
+      ]
     }
   }
 }

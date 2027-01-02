@@ -14,7 +14,7 @@
     "status": 403,
     "body": {
       "error": "transcript_fixed",
-      "message": "a transcript cannot be changed; write a new artifact instead"
+      "message": "a transcript is for the two people of the call, and for the agents they let in"
     }
   }
 }

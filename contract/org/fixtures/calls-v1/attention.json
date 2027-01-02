@@ -1,0 +1,26 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "GET",
+    "path": "/v1/org/attention"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "as_of": 1767225600000,
+      "items": [
+        {
+          "id": "disk:recordings",
+          "kind": "disk",
+          "holds": [
+            "recordings"
+          ],
+          "level": "full",
+          "free_bytes": 1503238553,
+          "stays_free_bytes": 2147483648,
+          "text": "The disk of org-alpha is full. It takes no more recordings."
+        }
+      ]
+    }
+  }
+}

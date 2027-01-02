@@ -1,13 +1,9 @@
-//! Looks whether everything that the transcriber needs is there, for the operator to ask before
+//! Looks whether everything that the recorder needs is there, for the operator to ask before
 //! anybody calls. Two who are no persons meet in a room that is no call, and hear each other: once
 //! the way that most do, and then the ways that are left where a network lets little through.
-use crate::engine::Engine;
 use crate::peer::{Arrived, Path as Way, Paths, Peer, Tones};
-use crate::recording::{begin, forget};
+use crate::recording::try_out;
 use crate::server::{Join, Server};
-use crate::speech::Clip;
-use crate::tone::Tone;
-use crate::RATE;
 use livekit::prelude::RoomEvent;
 use livekit::SimulateScenario;
 use serde_json::{json, Value};
@@ -22,8 +18,6 @@ const LOW: f32 = 440.0;
 const PATIENCE: Duration = Duration::from_secs(20);
 /// How long a guest listens before it looks by which way it is connected.
 const LOOK: Duration = Duration::from_millis(500);
-/// The engine may be at a call, and slow. Whoever asks the doctor does not wait for hours.
-const ENGINE_PATIENCE: Duration = Duration::from_secs(300);
 
 /// A way in that the media server is asked for, and how to know it.
 struct Only {
@@ -60,14 +54,11 @@ impl Findings {
 }
 
 /// The answer has `ok`, and says of each part how it is.
-pub async fn examine(
-    server: &Server,
-    audio: &Path,
-    media_url: Option<&str>,
-    engine_key: Option<&str>,
-) -> Value {
+pub async fn examine(server: &Server, audio: &Path, media_url: Option<&str>) -> Value {
     let mut found = Findings::default();
-    found.note("recordings", keeps(audio).map(|()| Value::Null));
+    let keeps = try_out(audio).map(|()| Value::Null);
+    let keeps = keeps.map_err(|err| format!("{}: {err}", audio.display()));
+    found.note("recordings", keeps);
     let probe = match server.probe().await {
         Ok(probe) => probe,
         Err(err) => {
@@ -76,32 +67,8 @@ pub async fn examine(
         }
     };
     found.note("server", Ok(Value::Null));
-    let engine = async {
-        // It says nothing, and the engine has to be able to say so.
-        let samples = Tone::new(LOW, 0.05).take(RATE as usize * 2).collect();
-        let clip = Clip {
-            start_ms: 0,
-            samples,
-        };
-        let engine = Engine::new(&probe.engine, engine_key)?;
-        match timeout(ENGINE_PATIENCE, engine.hear("nobody", &clip)).await {
-            Ok(Ok(_)) => Ok(Value::Null),
-            Ok(Err(err)) => Err(err.why().to_string()),
-            Err(_) => Err("it has not answered for five minutes".to_string()),
-        }
-    };
-    found.note("engine", engine.await);
     meet(&mut found, &probe.join, media_url).await;
     found.answer()
-}
-
-/// Whether there is a place for recordings.
-fn keeps(audio: &Path) -> Result<(), String> {
-    let dir = audio.join("doctor");
-    let kept = begin(&dir)
-        .and_then(|()| std::fs::write(dir.join("doctor"), "doctor"))
-        .and_then(|()| forget(&dir));
-    kept.map_err(|err| format!("{}: {err}", audio.display()))
 }
 
 struct Guest {

@@ -1,14 +1,13 @@
-//! What a member says of transcription once and for all. To join below the text that says what it
-//! is counts as the yes. Whoever has not seen that text is asked once, and everybody may change
-//! their answer at any time.
+//! What a member says of being recorded once and for all. To join below the text that says what
+//! becomes of a call counts as the yes. Whoever has not seen that text is asked once, and everybody
+//! may change their answer at any time.
 use crate::consent::{Answer, Terms, TEXT_VERSION};
-use crate::store::{self, current_terms, Offer};
+use crate::store::{self, current_terms, offered, unrecorded, LOCALITY};
 use crate::watch::reconsider;
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::calls::Locality;
 use org_core::settings::DECIDE;
 use org_core::{acts, now_ms, ApiError, AppState, DeviceKind, Principal};
 use rusqlite::{params, Connection};
@@ -17,12 +16,6 @@ use serde_json::{json, Value};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/v1/me/transcription-consent", get(read).put(answer))
-}
-
-/// What somebody is told who is not a member yet. `None`: no call of this organization is made into
-/// text, and so there is nothing to say of it.
-pub fn at_the_door(conn: &Connection, state: &AppState) -> Result<Option<Terms>, ApiError> {
-    Ok(store::offer(conn, state, &[])?.terms)
 }
 
 /// Keeps the yes of somebody who has just joined. `shown` is the number of the text that their app
@@ -34,7 +27,7 @@ pub fn joined(
     kind: DeviceKind,
     shown: Option<&Value>,
 ) -> Result<(), ApiError> {
-    let Some(terms) = at_the_door(conn, state)? else {
+    let Some(terms) = offered(conn, state)? else {
         return Ok(());
     };
     if kind != DeviceKind::App || shown.and_then(Value::as_i64) != Some(terms.text_version) {
@@ -55,8 +48,8 @@ pub fn joined(
     Ok(())
 }
 
-/// `text_version` is the text that they had before them, and `terms` what it was about. `None`:
-/// nothing that could be agreed to.
+/// `text_version` is the text that they had before them. Without `terms` nothing is recorded here,
+/// and so there was nothing to agree to.
 fn keep(
     conn: &Connection,
     user_id: &str,
@@ -71,7 +64,7 @@ fn keep(
             user_id,
             answer.as_str(),
             text_version,
-            terms.map(|terms| terms.locality.as_str()),
+            terms.map(|_| LOCALITY),
             now_ms()
         ],
     )?;
@@ -79,11 +72,7 @@ fn keep(
 }
 
 fn described(conn: &Connection, state: &AppState, who: &Principal) -> Result<Value, ApiError> {
-    let Offer {
-        terms,
-        mut reason,
-        locality,
-    } = store::offer(conn, state, &[&who.user_id])?;
+    let mut reason = unrecorded(conn, state)?;
     // What the organization does with calls is of no matter to somebody who calls nobody.
     if who.is_external_guest() {
         reason = Some("not_for_guests");
@@ -92,8 +81,9 @@ fn described(conn: &Connection, state: &AppState, who: &Principal) -> Result<Val
     let text_version = latest
         .as_ref()
         .map_or(TEXT_VERSION, |latest| latest.text_version);
+    let current = current_terms(state);
     // One that does not count any more is as if they had never been asked.
-    let counts = latest.filter(|latest| match current_terms(state) {
+    let counts = latest.filter(|latest| match current {
         Some(current) => latest.counts(current),
         None => latest.answer == Some(Answer::Off) || latest.text_version == TEXT_VERSION,
     });
@@ -102,9 +92,9 @@ fn described(conn: &Connection, state: &AppState, who: &Principal) -> Result<Val
         "answer": answer.map(Answer::as_str),
         "text_version": text_version,
         "current_text_version": TEXT_VERSION,
-        "locality": locality.map(Locality::as_str),
+        "locality": current.map(|_| LOCALITY),
         "answered_at": counts.filter(|_| answer.is_some()).map(|latest| latest.answered_at),
-        "available": terms.is_some() && reason.is_none(),
+        "available": reason.is_none(),
         "reason": reason,
     }))
 }
@@ -137,10 +127,7 @@ async fn answer(
             acts::only_if_asked(conn, &who, &DECIDE)?;
         }
         if req.text_version != TEXT_VERSION && answer != Answer::Off {
-            return Err(ApiError::conflict(
-                "consent_text_outdated",
-                "another text is current; show that one and ask again",
-            ));
+            return Err(store::consent_outdated());
         }
         let terms = current_terms(&state);
         keep(conn, &who.user_id, answer, req.text_version, terms)?;

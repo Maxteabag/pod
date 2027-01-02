@@ -1,27 +1,25 @@
-//! What was said in a call, as text: an artifact of the direct message that the two and the agents
-//! they let in read and search like any other, and beside it the same with its structure. Nobody
-//! changes it, and either of the two deletes it with everything that it was made of.
-use crate::rules::{Call, Detail, Pause, TranscriptState};
-use crate::store::{self, Kept};
+//! What somebody wrote down of a call: an artifact of the direct message that the two and the agents
+//! they let in read and search like any other. Whoever added it may correct it, and either of the two
+//! deletes it with all of its versions.
+use crate::recording::{span, CUT_OFF, LOST, NO_ROOM, PAUSED};
+use crate::recording::{Gap, Recording};
+use crate::rules::{Call, TranscriptState};
+use crate::store::{self, Kept, Text};
 use org_core::artifacts::TRANSCRIPT;
-use org_core::events::{record_artifact, record_artifact_deleted, ARTIFACT_CREATED};
+use org_core::events::{
+    record_artifact, record_artifact_deleted, ARTIFACT_CREATED, ARTIFACT_UPDATED,
+};
 use org_core::people::Profile;
-use org_core::{sha256_hex, ApiError, AppState};
+use org_core::{sha256_hex, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fmt::Write as _;
-use std::io::ErrorKind;
 
 const SCHEMA: &str = "pod.call-transcript/1";
-/// Why something is missing.
-const PAUSED: &str = Pause::Paused.as_str();
-const RESTARTED: &str = Pause::TranscriberRestarted.as_str();
-const CUT_OFF: &str = "connection_lost";
-const LOST: &str = "recording_lost";
 
-/// Something that somebody said. The times are those of this server's clock.
-#[derive(Deserialize)]
+/// Something that one of the two said. The times count from the beginning of the recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Segment {
     speaker: String,
     start_ms: i64,
@@ -30,150 +28,54 @@ struct Segment {
     text: String,
 }
 
+/// What somebody adds: a text as it is, or who said what and when.
 #[derive(Deserialize)]
-struct Span {
-    start_ms: i64,
-    end_ms: i64,
+pub(crate) struct Added {
+    text: Option<String>,
+    segments: Option<Vec<Segment>>,
 }
 
-/// A time in which nothing came from somebody whose microphone was on.
-#[derive(Deserialize)]
-struct Away {
-    speaker: String,
-    start_ms: i64,
-    end_ms: i64,
-}
-
-/// What the transcriber hands in.
-#[derive(Deserialize)]
-pub(crate) struct Heard {
+/// The same as it is kept, for whoever wants more than the page that people read.
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+struct Words {
+    text: Option<String>,
     segments: Vec<Segment>,
-    /// The times that were to be recorded and of which it has nothing, or nothing it can read.
-    #[serde(default)]
-    lost: Vec<Span>,
-    #[serde(default)]
-    away: Vec<Away>,
 }
 
-/// As a reader sees it, with times since the two were in the call.
-#[derive(Serialize)]
-struct Line<'a> {
-    speaker: &'a str,
-    start_ms: i64,
-    end_ms: i64,
-    language: Option<&'a str>,
-    text: String,
-}
-
-/// A time of which nothing is known, and why.
-#[derive(Serialize)]
-struct Gap<'a> {
-    start_ms: i64,
-    end_ms: i64,
-    reason: &'static str,
-    /// Of whom, where it is not of both.
-    speaker: Option<&'a str>,
-}
-
-impl Heard {
-    /// Refuses what cannot have been heard: by somebody else, or while nothing was recorded.
-    fn check(&self, call: &Call) -> Result<(), ApiError> {
-        let recorded = |start: i64, end: i64| {
-            call.windows.iter().any(|window| {
-                let until = window.end.map_or(i64::MAX, |(end, _)| end);
-                window.start_ms <= start && start <= end && end <= until
-            })
-        };
-        let spoke = |who: &str| call.people.iter().any(|person| person.user_id == who);
-        let good = |said: &Segment| {
-            spoke(&said.speaker)
-                && recorded(said.start_ms, said.end_ms)
-                && !said.text.trim().is_empty()
-        };
-        let gone = |away: &Away| spoke(&away.speaker) && away.start_ms <= away.end_ms;
-        if self.segments.iter().all(good)
-            && self.lost.iter().all(|span| span.start_ms <= span.end_ms)
-            && self.away.iter().all(gone)
-        {
-            return Ok(());
-        }
-        Err(ApiError::bad_request(
-            "invalid_transcript",
-            "each segment has words that one of the two said while the call was recorded",
-        ))
-    }
-}
-
-/// When somebody was cut off while the call was recorded.
-fn cut_off<'a>(
-    call: &'a Call,
-    heard: &'a Heard,
-    end: i64,
-) -> impl Iterator<Item = (&'a str, i64, i64)> {
-    let seen = call.absences.iter().map(move |away| {
-        let back = away.end_ms.unwrap_or(end);
-        (away.user_id.as_str(), away.start_ms, back)
-    });
-    let noticed = heard.away.iter();
-    let noticed = noticed.map(|away| (away.speaker.as_str(), away.start_ms, away.end_ms));
-    seen.chain(noticed).filter(move |&(_, from, until)| {
-        call.windows.iter().any(|window| {
-            let stopped = window.end.map_or(end, |(stopped, _)| stopped);
-            window.start_ms < until && from < stopped
-        })
-    })
-}
-
-/// Makes one of what is one time for a reader. The media server notices late that somebody was cut
-/// off, and the transcriber at once. Of a transcriber that is gone, the server knows only since when
-/// it does not answer, and the next one knows since when nothing was recorded.
-fn joined(mut gaps: Vec<Gap>) -> Vec<Gap> {
-    let is_pause = |gap: &Gap| gap.reason == PAUSED;
-    gaps.sort_by_key(|gap| (gap.speaker, gap.start_ms));
-    let mut joined: Vec<Gap> = Vec::new();
-    for gap in gaps {
-        match joined.last_mut() {
-            Some(last)
-                if last.speaker == gap.speaker
-                    && gap.start_ms <= last.end_ms
-                    && is_pause(last) == is_pause(&gap) =>
-            {
-                last.end_ms = last.end_ms.max(gap.end_ms);
-                if gap.reason == RESTARTED {
-                    last.reason = RESTARTED;
+impl Added {
+    fn words(self, call: &Call) -> Result<Words, ApiError> {
+        let invalid = |message| Err(ApiError::bad_request("invalid_transcript", message));
+        let (start, end) = span(call);
+        match (self.text, self.segments) {
+            (Some(text), None) if !text.trim().is_empty() => Ok(Words {
+                text: Some(text),
+                segments: Vec::new(),
+            }),
+            (None, Some(mut segments)) => {
+                // Whoever wrote it down may have heard the last word a little longer.
+                let good = |said: &Segment| {
+                    call.is_of(&said.speaker)
+                        && (0..=end - start).contains(&said.start_ms)
+                        && said.start_ms <= said.end_ms
+                };
+                if !segments.iter().all(good) {
+                    return invalid(
+                        "each segment has words that one of the two said during the call",
+                    );
                 }
+                for said in &mut segments {
+                    said.text = said.text.split_whitespace().collect::<Vec<_>>().join(" ");
+                }
+                segments.retain(|said| !said.text.is_empty());
+                segments.sort_by_key(|said| (said.start_ms, said.end_ms));
+                Ok(Words {
+                    text: None,
+                    segments,
+                })
             }
-            _ => joined.push(gap),
+            _ => invalid("a transcript has either a text or segments"),
         }
     }
-    joined.sort_by_key(|gap| gap.start_ms);
-    joined
-}
-
-/// The times that are missing, by when they begin.
-fn gaps<'a>(call: &'a Call, heard: &'a Heard, (start, end): (i64, i64)) -> Vec<Gap<'a>> {
-    let gap = |from: i64, until: i64, reason, speaker| Gap {
-        start_ms: from.clamp(start, end) - start,
-        end_ms: until.clamp(start, end) - start,
-        reason,
-        speaker,
-    };
-    let mut gaps = Vec::new();
-    for (place, window) in call.windows.iter().enumerate() {
-        let next = call
-            .windows
-            .get(place + 1)
-            .map_or(end, |next| next.start_ms);
-        if let Some((until, reason)) = window.end.filter(|(_, reason)| *reason != Pause::Ended) {
-            gaps.push(gap(until, next, reason.as_str(), None));
-        }
-    }
-    let cut_off = cut_off(call, heard, end);
-    gaps.extend(cut_off.map(|(who, from, until)| gap(from, until, CUT_OFF, Some(who))));
-    let lost = heard.lost.iter();
-    gaps.extend(lost.map(|span| gap(span.start_ms, span.end_ms, LOST, None)));
-    gaps.retain(|gap| gap.start_ms < gap.end_ms);
-    joined(gaps)
 }
 
 /// The words as they were said. What means something in Markdown means nothing here.
@@ -208,194 +110,230 @@ fn long(ms: i64) -> String {
     }
 }
 
-/// What people and agents read. Two spaces at the end keep each line a line of its own.
-fn page(
-    title: &str,
-    day: &str,
-    duration_ms: i64,
-    lines: &[Line],
-    gaps: &[Gap],
-    named: &dyn Fn(&str) -> String,
-) -> String {
-    let mut all: Vec<(i64, String)> = Vec::new();
-    if lines.is_empty() {
-        all.push((0, "_Nobody said anything._".to_string()));
+/// What a reader is told of a time of which there is no sound.
+fn missing(gap: &Gap, named: &dyn Fn(&str) -> String) -> String {
+    let (from, until) = (clock(gap.start_ms), clock(gap.end_ms));
+    let span = if from == until {
+        from
+    } else {
+        format!("{from}–{until}")
+    };
+    match (gap.reason.as_str(), &gap.speaker) {
+        (PAUSED, _) => format!("_Recording paused {span}_"),
+        (CUT_OFF, Some(who)) => format!("_{} was not heard {span}_", named(who)),
+        (LOST, _) => format!("_What was said {span} is missing_"),
+        (NO_ROOM, _) => format!("_Not recorded {span}, the server had no room_"),
+        _ => format!("_The recording was interrupted {span}_"),
     }
-    for Line {
-        speaker,
-        start_ms,
-        text,
-        ..
-    } in lines
-    {
-        let (name, at) = (named(speaker), clock(*start_ms));
-        all.push((*start_ms, format!("**{name}** {at}  {}", plain(text))));
-    }
-    for Gap {
-        start_ms,
-        end_ms,
-        reason,
-        speaker,
-    } in gaps
-    {
-        // An app that came back has to show the sign again. Nobody has to read of that.
-        if *reason == PAUSED && end_ms - start_ms < 1_000 {
-            continue;
-        }
-        let (from, until) = (clock(*start_ms), clock(*end_ms));
-        let span = if from == until {
-            from
-        } else {
-            format!("{from}–{until}")
-        };
-        all.push((
-            *start_ms,
-            match (*reason, speaker) {
-                (PAUSED, _) => format!("_Transcription paused {span}_"),
-                (CUT_OFF, Some(who)) => format!("_{} was not heard {span}_", named(who)),
-                (LOST, _) => format!("_What was said {span} is missing_"),
-                _ => format!("_Transcription was interrupted {span}_"),
-            },
-        ));
-    }
-    all.sort_by_key(|(at, _)| *at);
-    let long = long(duration_ms);
-    let mut page = format!(
-        "# {}\n{day} UTC · {long} · transcribed with consent from both\n\n",
-        plain(title)
-    );
-    for (_, line) in all {
-        let _ = writeln!(page, "{line}  ");
-    }
-    page
 }
 
-/// Writes down what was said, in one go with everything that says that it is there.
-pub(crate) fn publish(
-    conn: &Connection,
-    state: &AppState,
-    kept: &mut Kept,
-    heard: Heard,
-    now: i64,
-) -> Result<(), ApiError> {
-    let call = kept.call.clone();
-    heard.check(&call)?;
-    let start = call.active_at.unwrap_or(call.created_at);
-    let end = call.ended_at.unwrap_or(now).max(start);
-    let mut names = Vec::new();
-    for person in &call.people {
-        let profile = Profile::load(conn, &person.user_id)?;
-        names.push(profile.map_or_else(String::new, |profile| profile.display_name));
-    }
-    let mut lines: Vec<Line> = heard
-        .segments
-        .iter()
-        .map(|said| Line {
-            speaker: &said.speaker,
-            start_ms: said.start_ms - start,
-            end_ms: said.end_ms - start,
-            language: said.language.as_deref(),
-            text: said.text.split_whitespace().collect::<Vec<_>>().join(" "),
-        })
-        .collect();
-    lines.sort_by_key(|line| (line.start_ms, line.end_ms));
-    let gaps = gaps(&call, &heard, (start, end));
-    let missing = |gap: &Gap| matches!(gap.reason, RESTARTED | LOST);
-    let word = if gaps.iter().any(missing) {
-        TranscriptState::Partial
-    } else {
-        TranscriptState::Ready
-    };
+/// The two of a call, by what they are called now.
+struct Names([(String, String); 2]);
 
-    let title = format!("Call between {} and {}", names[0], names[1]);
+impl Names {
+    fn of(conn: &Connection, call: &Call) -> Result<Self, ApiError> {
+        let name = |user_id: &str| {
+            let profile = Profile::load(conn, user_id)?;
+            let name = profile.map_or_else(String::new, |profile| profile.display_name);
+            Ok::<_, ApiError>((user_id.to_string(), name))
+        };
+        let [caller, callee] = &call.people;
+        Ok(Self([name(&caller.user_id)?, name(&callee.user_id)?]))
+    }
+
+    fn get(&self, user_id: &str) -> &str {
+        let found = self.0.iter().find(|(id, _)| id == user_id);
+        found.map_or("", |(_, name)| name)
+    }
+
+    fn title(&self) -> String {
+        let [(_, caller), (_, callee)] = &self.0;
+        format!("Call between {caller} and {callee}")
+    }
+
+    fn described(&self) -> Value {
+        let speakers = self.0.iter();
+        speakers
+            .map(|(id, name)| json!({"user_id": id, "display_name": name}))
+            .collect()
+    }
+}
+
+/// What people and agents read. Two spaces at the end keep each line a line of its own.
+fn page(
+    conn: &Connection,
+    kept: &Kept,
+    names: &Names,
+    segments: &[Segment],
+) -> Result<String, ApiError> {
+    let (start, end) = span(&kept.call);
+    let named = |who: &str| plain(names.get(who));
+    let mut all: Vec<(i64, String)> = Vec::new();
+    if segments.is_empty() {
+        all.push((0, "_Nobody said anything._".to_string()));
+    }
+    for said in segments {
+        let (name, at) = (named(&said.speaker), clock(said.start_ms));
+        all.push((
+            said.start_ms,
+            format!("**{name}** {at}  {}", plain(&said.text)),
+        ));
+    }
+    let gaps = kept.recording.iter().flat_map(|recording| &recording.gaps);
+    all.extend(gaps.map(|gap| (gap.start_ms, missing(gap, &named))));
+    all.sort_by_key(|(at, _)| *at);
     let day: String = conn.query_row(
         "SELECT strftime('%Y-%m-%d %H:%M', ?1 / 1000, 'unixepoch')",
         [start],
         |row| row.get(0),
     )?;
-    let named = |who: &str| {
-        let place = usize::from(call.caller().user_id != who);
-        plain(&names[place])
-    };
-    let content = page(&title, &day, end - start, &lines, &gaps, &named);
-    let artifact_id = format!("art_{}", uuid::Uuid::new_v4().simple());
-    let engine = store::transcription(state).map(
-        |scribe| json!({"model": scribe.speech.model, "locality": scribe.speech.locality.as_str()}),
-    );
-    let speakers = call.people.iter().zip(&names);
-    let speakers =
-        speakers.map(|(person, name)| json!({"user_id": person.user_id, "display_name": name}));
-    let whole = json!({
-        "schema": SCHEMA,
-        "call_id": call.id,
-        "room_id": call.room_id,
-        "artifact_id": artifact_id,
-        "state": word.as_str(),
-        "started_at": start,
-        "duration_ms": end - start,
-        "speakers": speakers.collect::<Vec<_>>(),
-        "segments": lines,
-        "gaps": gaps,
-        "engine": engine,
-    });
-    keep(conn, state, &call, &artifact_id, &title, &content, now)?;
-    conn.execute(
-        "INSERT INTO call_transcripts (call_id, transcript_json) VALUES (?1, ?2)",
-        params![call.id, whole.to_string()],
-    )?;
-    let said = json!({"room_id": call.room_id, "state": word.as_str()});
-    store::audit(conn, &call, None, "call.transcript", &said)?;
-    kept.artifact_id = Some(artifact_id);
-    store::becomes(conn, state, kept, (word, None), now)
+    let (title, long) = (plain(&names.title()), long(end - start));
+    let mut page = format!("# {title}\n{day} UTC · {long} · recorded with consent from both\n\n");
+    for (_, line) in all {
+        let _ = writeln!(page, "{line}  ");
+    }
+    Ok(page)
 }
 
-/// The artifact. It is as old as the call, so whoever does not see the one does not see the other.
-fn keep(
+fn words(conn: &Connection, call_id: &str) -> Result<Option<Words>, ApiError> {
+    let found: Option<String> = conn
+        .prepare_cached("SELECT transcript_json FROM call_transcripts WHERE call_id = ?1")?
+        .query_row([call_id], |row| row.get(0))
+        .optional()?;
+    let words = found.map(|words| serde_json::from_str(&words));
+    words
+        .transpose()
+        .map_err(|_| ApiError::internal("a transcript cannot be read"))
+}
+
+/// Adds the text of a call, or corrects it. Says whether it is the first one.
+pub(crate) fn add(
+    conn: &Connection,
+    state: &AppState,
+    kept: &mut Kept,
+    who: &Principal,
+    added: Added,
+    now: i64,
+) -> Result<bool, ApiError> {
+    if kept.call.transcript.state == TranscriptState::Off {
+        return Err(ApiError::conflict(
+            "not_recorded",
+            "this call was not recorded, so it gets no text",
+        ));
+    }
+    if let Some(text) = kept
+        .text
+        .as_ref()
+        .filter(|text| text.user_id != who.user_id)
+    {
+        let refusal = ApiError::conflict("transcript_exists", "this call has a text already");
+        return Err(refusal.with("posted_by", text.posted_by()));
+    }
+    let new = added.words(&kept.call)?;
+    if kept.text.is_some() && words(conn, &kept.call.id)?.as_ref() == Some(&new) {
+        return Ok(false);
+    }
+    let names = Names::of(conn, &kept.call)?;
+    let content = match &new.text {
+        Some(text) => text.clone(),
+        None => page(conn, kept, &names, &new.segments)?,
+    };
+    let sha256 = sha256_hex(content.as_bytes());
+    let agent = who.by.as_ref().map(|by| by.name.as_str());
+    let is_new = kept.text.is_none();
+    let text = match &kept.text {
+        Some(before) => Text {
+            // The clock of the machine may have been set back in the meantime.
+            updated_at: now.max(before.updated_at + 1),
+            ..before.clone()
+        },
+        None => Text {
+            artifact_id: format!("art_{}", uuid::Uuid::new_v4().simple()),
+            user_id: who.user_id.clone(),
+            agent: agent.map(str::to_string),
+            updated_at: now,
+        },
+    };
+    let call = &kept.call;
+    if is_new {
+        // It is as old as the call, so whoever does not see the one does not see the other.
+        conn.execute(
+            "INSERT INTO artifacts (id, title, summary, content_type, content, sha256, scope,
+                                    owner_user_id, source_room_id, source_agent, created_at,
+                                    revision, updated_at, updated_by, updated_by_agent,
+                                    artifact_kind)
+             VALUES (?1, ?2, '', 'text/markdown', ?3, ?4, 'room:' || ?5, ?6, ?5, ?7, ?8, 1, ?9, ?6,
+                     ?7, ?10)",
+            params![
+                text.artifact_id,
+                names.title(),
+                content,
+                sha256,
+                call.room_id,
+                text.user_id,
+                agent,
+                call.created_at,
+                text.updated_at,
+                TRANSCRIPT
+            ],
+        )?;
+    } else {
+        conn.execute(
+            "UPDATE artifacts SET revision = revision + 1, content = ?2, sha256 = ?3,
+                    updated_at = ?4, updated_by = owner_user_id, updated_by_agent = ?5
+             WHERE id = ?1",
+            params![text.artifact_id, content, sha256, text.updated_at, agent],
+        )?;
+    }
+    let revision: i64 = conn.query_row(
+        "INSERT INTO artifact_revisions (artifact_id, revision, title, summary, content_type,
+                                         content, sha256, updated_at, updated_by,
+                                         updated_by_agent, artifact_kind)
+         SELECT id, revision, title, summary, content_type, content, sha256, updated_at, updated_by,
+                updated_by_agent, artifact_kind
+         FROM artifacts WHERE id = ?1 RETURNING revision",
+        [&text.artifact_id],
+        |row| row.get(0),
+    )?;
+    conn.execute(
+        "INSERT INTO call_transcripts (call_id, transcript_json) VALUES (?1, ?2)
+         ON CONFLICT (call_id) DO UPDATE SET transcript_json = excluded.transcript_json",
+        params![call.id, json!(new).to_string()],
+    )?;
+    tell(conn, state, call, &text, revision, agent)?;
+    let said = json!({"room_id": call.room_id, "revision": revision});
+    store::audit(
+        conn,
+        call,
+        Some(&who.user_id),
+        "call.transcript",
+        &who.noting(said),
+    )?;
+    kept.text = Some(text);
+    if is_new {
+        kept.call.written_down(TranscriptState::Ready, now);
+    }
+    Ok(is_new)
+}
+
+/// As of anything that is made in a room, the log says neither what it is called nor a hash to know
+/// it by.
+fn tell(
     conn: &Connection,
     state: &AppState,
     call: &Call,
-    artifact_id: &str,
-    title: &str,
-    content: &str,
-    now: i64,
+    text: &Text,
+    revision: i64,
+    agent: Option<&str>,
 ) -> Result<(), ApiError> {
-    let owner = &call.caller().user_id;
-    let sha256 = sha256_hex(content.as_bytes());
-    conn.execute(
-        "INSERT INTO artifacts (id, title, summary, content_type, content, sha256, scope,
-                                owner_user_id, source_room_id, created_at, revision, updated_at,
-                                updated_by, artifact_kind)
-         VALUES (?1, ?2, '', 'text/markdown', ?3, ?4, 'room:' || ?5, ?6, ?5, ?7, 1, ?8, ?6, ?9)",
-        params![
-            artifact_id,
-            title,
-            content,
-            sha256,
-            call.room_id,
-            owner,
-            call.created_at,
-            now,
-            TRANSCRIPT
-        ],
-    )?;
-    conn.execute(
-        "INSERT INTO artifact_revisions (artifact_id, revision, title, summary, content_type,
-                                         content, sha256, updated_at, updated_by, artifact_kind)
-         SELECT id, revision, title, summary, content_type, content, sha256, updated_at, updated_by,
-                artifact_kind
-         FROM artifacts WHERE id = ?1",
-        [artifact_id],
-    )?;
-    // As of anything that is made in a room, the log says neither what it is called nor a hash to
-    // know it by.
     let event = json!({
-        "artifact_id": artifact_id,
+        "artifact_id": text.artifact_id,
         "org_id": state.org_id,
-        "revision": 1,
+        "revision": revision,
         "restored_from": null,
-        "updated_at": now,
-        "updated_by": owner,
-        "updated_by_agent": null,
+        "updated_at": text.updated_at,
+        "updated_by": text.user_id,
+        "updated_by_agent": agent,
         "title": null,
         "artifact_kind": null,
         "version_label": null,
@@ -404,73 +342,81 @@ fn keep(
         "sha256": null,
         "source_room_id": call.room_id,
     });
-    record_artifact(
-        conn,
-        ARTIFACT_CREATED,
-        artifact_id,
-        Some(&call.room_id),
-        &event,
-    )
+    let what = match revision {
+        1 => ARTIFACT_CREATED,
+        _ => ARTIFACT_UPDATED,
+    };
+    record_artifact(conn, what, &text.artifact_id, Some(&call.room_id), &event)
 }
 
-/// The transcript with its structure, if there is one.
-pub(crate) fn load(conn: &Connection, call_id: &str) -> Result<Option<Value>, ApiError> {
-    let found: Option<String> = conn
-        .prepare_cached("SELECT transcript_json FROM call_transcripts WHERE call_id = ?1")?
-        .query_row([call_id], |row| row.get(0))
-        .optional()?;
-    let whole = found.map(|whole| serde_json::from_str(&whole));
-    whole
-        .transpose()
-        .map_err(|_| ApiError::internal("a transcript cannot be read"))
+/// The text with all that is known of it, if there is one.
+pub(crate) fn described(conn: &Connection, kept: &Kept) -> Result<Option<Value>, ApiError> {
+    let call = &kept.call;
+    let (Some(text), Some(words)) = (&kept.text, words(conn, &call.id)?) else {
+        return Ok(None);
+    };
+    let posted_at: i64 = conn.query_row(
+        "SELECT updated_at FROM artifact_revisions WHERE artifact_id = ?1 AND revision = 1",
+        [&text.artifact_id],
+        |row| row.get(0),
+    )?;
+    let names = Names::of(conn, call)?;
+    let mut posted_by = text.posted_by();
+    posted_by["display_name"] = json!(names.get(&text.user_id));
+    let (start, end) = span(call);
+    let gaps = kept.recording.as_ref();
+    let gaps = gaps.map_or(&[][..], |Recording { gaps, .. }| gaps);
+    Ok(Some(json!({
+        "schema": SCHEMA,
+        "call_id": call.id,
+        "room_id": call.room_id,
+        "artifact_id": text.artifact_id,
+        "state": TranscriptState::Ready.as_str(),
+        "posted_by": posted_by,
+        "posted_at": posted_at,
+        "updated_at": text.updated_at,
+        "started_at": start,
+        "duration_ms": end - start,
+        "speakers": names.described(),
+        "text": words.text,
+        "segments": words.segments,
+        "gaps": gaps,
+    })))
 }
 
-/// Deletes it, or what was to become one.
+/// Deletes it with its earlier versions. `None`: there is none.
 pub(crate) fn delete(
     conn: &Connection,
     state: &AppState,
     kept: &mut Kept,
-    by: &str,
+    by: &Principal,
     now: i64,
-) -> Result<(), ApiError> {
-    let (call_id, room_id) = (kept.call.id.clone(), kept.call.room_id.clone());
-    if let Some(artifact_id) = kept.artifact_id.take() {
-        conn.execute("DELETE FROM artifacts WHERE id = ?1", [&artifact_id])?;
-        let said = json!({
-            "org_id": state.org_id,
-            "room_id": room_id,
-            "artifact_id": artifact_id,
-            "deleted_by": by,
-            "ts_ms": now,
-        });
-        record_artifact_deleted(conn, &room_id, &said, kept.call.created_at)?;
-    }
+) -> Result<Option<()>, ApiError> {
+    let Some(text) = kept.text.take() else {
+        return Ok(None);
+    };
+    let call = &mut kept.call;
+    conn.execute("DELETE FROM artifacts WHERE id = ?1", [&text.artifact_id])?;
     conn.execute(
         "DELETE FROM call_transcripts WHERE call_id = ?1",
-        [&call_id],
+        [&call.id],
     )?;
-    conn.execute("DELETE FROM call_jobs WHERE call_id = ?1", [&call_id])?;
-    let said = json!({ "room_id": room_id });
-    store::audit(conn, &kept.call, Some(by), "call.transcript_delete", &said)?;
-    let deleted: (TranscriptState, Option<Detail>) = (TranscriptState::Deleted, None);
-    store::becomes(conn, state, kept, deleted, now)
-}
-
-/// Whether a directory of this name is one of a call.
-pub(crate) fn is_call(name: &str) -> bool {
-    let id = name.strip_prefix("call_").unwrap_or_default();
-    id.len() == 32 && id.bytes().all(|sign| sign.is_ascii_hexdigit())
-}
-
-/// Deletes what was recorded of a call. What cannot be deleted now is tried again by the sweep.
-pub(crate) fn forget_audio(state: &AppState, call_id: &str) {
-    let Some(audio) = state.call_audio.as_ref().filter(|_| is_call(call_id)) else {
-        return;
-    };
-    match std::fs::remove_dir_all(audio.join(call_id)) {
-        Err(err) if err.kind() != ErrorKind::NotFound => {
-            eprintln!("could not delete what was recorded of a call: {err}");
-        }
-        _ => {}
-    }
+    let said = json!({
+        "org_id": state.org_id,
+        "room_id": call.room_id,
+        "artifact_id": text.artifact_id,
+        "deleted_by": by.user_id,
+        "ts_ms": now,
+    });
+    record_artifact_deleted(conn, &call.room_id, &said, call.created_at)?;
+    let said = by.noting(json!({ "room_id": call.room_id }));
+    store::audit(
+        conn,
+        call,
+        Some(&by.user_id),
+        "call.transcript_delete",
+        &said,
+    )?;
+    call.written_down(TranscriptState::Deleted, now);
+    Ok(Some(()))
 }

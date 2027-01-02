@@ -30,7 +30,7 @@ pub fn identity(user_id: &str, device_id: &str) -> String {
     format!("{user_id}:{device_id}")
 }
 
-/// What a run of the transcriber is called there.
+/// What a run of the recorder is called there.
 pub fn scribe_identity(call_id: &str, run: &str) -> String {
     format!("scribe:{call_id}:{run}")
 }
@@ -57,7 +57,7 @@ pub fn join(with: &Key, call_id: &str, identity: &str, now: i64) -> Result<Strin
     sign(with, &claims)
 }
 
-/// A way in for the transcriber, which hears and is seen to be there, and says nothing.
+/// A way in for the recorder, which hears and is seen to be there, and says nothing.
 pub fn join_as_scribe(
     with: &Key,
     call_id: &str,

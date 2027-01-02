@@ -2,7 +2,6 @@
 //! answer compared, so that an example that is wrong fails here, and not in somebody's client.
 use idp::Idp;
 use org::*;
-use org_core::calls::Locality;
 use serde_json::{json, Value};
 use std::fs;
 use wire::Wire;
@@ -72,12 +71,13 @@ async fn the_examples_of_what_the_owner_leaves_to_the_members() {
 #[tokio::test]
 async fn the_examples_of_calls() {
     let mut wire = Wire::new("calls-v1");
-    wire.has_calls(Some(Locality::Local));
+    wire.has_calls();
     calls::two_people_call(&mut wire).await;
     calls::some_calls_go_another_way(&mut wire).await;
     calls::somebody_joins_below_the_text(&mut wire).await;
     calls::a_call_that_nothing_rings_for(&mut wire).await;
     calls::some_calls_are_not_made(&mut wire).await;
+    calls::nothing_comes_of_a_recording(&mut wire).await;
     wire.is_complete();
 }
 
@@ -107,9 +107,7 @@ fn what_the_simulated_callers_say_is_what_the_list_has_of_it() {
         file.extension().is_some_and(|kind| kind == "flac")
     });
     assert_eq!(sounds.count(), lines.len());
-    for conversation in ["turns", "turns_norwegian"] {
-        for turn in list[conversation].as_array().unwrap() {
-            assert!(lines.contains_key(turn["line"].as_str().unwrap()), "{turn}");
-        }
+    for turn in list["turns"].as_array().unwrap() {
+        assert!(lines.contains_key(turn["line"].as_str().unwrap()), "{turn}");
     }
 }

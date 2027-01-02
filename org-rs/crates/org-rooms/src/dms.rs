@@ -584,7 +584,7 @@ async fn change_settings(
                     room_id,
                     who.user_id,
                     terms.map(|terms| terms.text_version),
-                    terms.map(|terms| terms.locality.as_str())
+                    terms.map(|_| org_calls::LOCALITY)
                 ],
             )?;
             org_calls::reconsider(conn, &state, &who.user_id)?

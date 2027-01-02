@@ -1,4 +1,4 @@
-# Calls between members, and their transcription, next to the organization server:
+# Calls between members, and their recordings, next to the organization server:
 #
 #   docker compose -f docker-compose.yml -f docker-compose.calls.yml up -d --build
 #
@@ -10,8 +10,8 @@
 #
 # org-rs/docs/calls.md explains them and all others.
 services:
-  # Makes the keys by which the servers know each other, once. The transcriber does not get the
-  # one that opens every call.
+  # Makes the keys by which the servers know each other, once. The recorder does not get the one
+  # that opens every call.
   calls-keys:
     image: pod-org-host:local
     user: "0:0"
@@ -21,7 +21,6 @@ services:
     environment:
       POD_ORG_CALLS_KEY: ${POD_ORG_CALLS_KEY:-}
       POD_ORG_CALLS_SECRET: ${POD_ORG_CALLS_SECRET:-}
-      POD_ORG_STT_KEY: ${POD_ORG_STT_KEY:-}
     command:
       - |
         umask 077
@@ -33,7 +32,6 @@ services:
           printf 'pod-org: %s\n' "$$(secret)" > /media/key
         fi
         [ -s /scribe/key ] || secret > /scribe/key
-        printf '%s' "$$POD_ORG_STT_KEY" > /scribe/engine
         chown -R 999:999 /media /scribe
         chown 999:999 /audio
         chmod 0700 /media /scribe /audio
@@ -53,10 +51,6 @@ services:
         "api_url":"${POD_ORG_CALLS_API_URL:-http://livekit:7880}",
         "key_file":"/keys/media/key","scribe_key_file":"/keys/scribe/key"}
       POD_ORG_CALLS_AUDIO: /audio
-      # Empty: no call becomes text.
-      POD_ORG_STT_URL: ${POD_ORG_STT_URL-http://stt:8080}
-      POD_ORG_STT_MODEL: ${POD_ORG_STT_MODEL:-small-q5_1}
-      POD_ORG_STT_LOCALITY: ${POD_ORG_STT_LOCALITY:-local}
     volumes:
       - pod_org_calls_media_key:/keys/media:ro
       - pod_org_calls_scribe_key:/keys/scribe:ro
@@ -79,13 +73,17 @@ services:
         rtc:
           tcp_port: 7881
           udp_port: 7882
-          # It is told its address and asks nobody for it. The transcriber takes the inner one.
+          # It is told its address and asks nobody for it. The recorder takes the inner one.
           use_external_ip: false
           node_ip: ${POD_ORG_CALLS_IP:?the address at which phones reach this machine, or none where the media server is somewhere else}
           advertise_internal_ip: true
           # The apps know all of its addresses and try them. If it tried to reach them as well,
           # somebody behind a router would hear the other one up to a second later.
           use_ice_lite: true
+          # Where apps ask for their own address, also without the relay below. Nobody answers then, and
+          # that does no harm. If the list were empty they would ask a public server. And never name
+          # port 7882: they take all that comes from there for an answer, and throw the sound away.
+          stun_servers: ["${POD_ORG_CALLS_IP}:3478"]
         room:
           # Only the organization server opens rooms. What is over is not opened again.
           auto_create: false
@@ -96,8 +94,7 @@ services:
           api_key: ${POD_ORG_CALLS_KEY:-pod-org}
           urls: ["http://pod-org-host:8789/v1/calls/webhook"]
         turn:
-          # Phones also learn their own address here. Otherwise they would ask a public server.
-          enabled: true
+          enabled: ${POD_ORG_CALLS_RELAY:-true}
           udp_port: 3478
           tls_port: ${POD_ORG_CALLS_TURN_TLS_PORT:-0}
           domain: "${POD_ORG_CALLS_TURN_NAME:-}"
@@ -136,8 +133,6 @@ services:
       POD_ORG_CALLS_AUDIO: /audio
       # Empty: where apps reach it.
       POD_ORG_SCRIBE_MEDIA_URL: ${POD_ORG_SCRIBE_MEDIA_URL-ws://livekit:7880}
-      POD_ORG_STT_KEY_FILE: ${POD_ORG_STT_KEY:+/keys/engine}
-      POD_ORG_STT_AT_ONCE: ${POD_ORG_STT_AT_ONCE:-1}
     volumes:
       - pod_org_calls_scribe_key:/keys:ro
       - pod_org_calls_audio:/audio
@@ -147,51 +142,8 @@ services:
     # It writes down what it has heard.
     stop_grace_period: 15s
 
-  # Fetches the model of the speech engine, once. `POD_ORG_STT_MODEL_FROM` is where another one is
-  # that the makers of the engine do not have.
-  stt-model:
-    image: ghcr.io/ggml-org/whisper.cpp:main@sha256:afa56ba73012483bf91d2095dd4df8534aa0ab0a464fc73277d61f50ac052f42
-    scale: ${POD_ORG_CALLS_STT:-1}
-    restart: "no"
-    command:
-      - |
-        set -eu
-        name=ggml-${POD_ORG_STT_MODEL:-small-q5_1}.bin
-        [ ! -s "/models/$$name" ] || exit 0
-        theirs=https://huggingface.co/ggerganov/whisper.cpp/resolve
-        from=$$theirs/5359861c739e955e79d9a303bcbc70fb988958b1/$$name
-        curl -fsSL -o /models/new "$${POD_ORG_STT_MODEL_FROM:-$$from}"
-        mv /models/new "/models/$$name"
-    environment:
-      POD_ORG_STT_MODEL_FROM: ${POD_ORG_STT_MODEL_FROM:-}
-    volumes:
-      - pod_org_calls_models:/models
-
-  # Makes text of speech on this machine. No word leaves it.
-  stt:
-    image: ghcr.io/ggml-org/whisper.cpp:main@sha256:afa56ba73012483bf91d2095dd4df8534aa0ab0a464fc73277d61f50ac052f42
-    # 0 where another engine does it.
-    scale: ${POD_ORG_CALLS_STT:-1}
-    restart: unless-stopped
-    depends_on:
-      stt-model:
-        condition: service_completed_successfully
-    command:
-      - >-
-        exec whisper-server --host 0.0.0.0 --port 8080
-        --language ${POD_ORG_CALLS_STT_LANGUAGE:-auto}
-        --inference-path /v1/audio/transcriptions
-        --model /models/ggml-${POD_ORG_STT_MODEL:-small-q5_1}.bin
-        --threads ${POD_ORG_CALLS_STT_THREADS:-4}
-    volumes:
-      - pod_org_calls_models:/models:ro
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
-
 volumes:
   pod_org_calls_media_key:
   pod_org_calls_scribe_key:
   pod_org_calls_audio:
-  pod_org_calls_models:
   pod_org_calls_certs:

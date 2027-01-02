@@ -1,21 +1,11 @@
 //! No call is recorded without a yes of each of the two that holds at that moment. The first part
 //! says what counts as one. The second lets chance decide what everybody does, keeps its own
 //! account of who agreed to what, and compares.
-use org_calls::consent::{rule, Answer, Consent, Locality, Rule, Said, Setting, Source, Terms};
+use org_calls::consent::{rule, Answer, Consent, Rule, Said, Setting, Source, Terms};
 use org_calls::rules::*;
 
-const LOCAL: Terms = Terms {
-    text_version: 1,
-    locality: Locality::Local,
-};
-const HOSTED: Terms = Terms {
-    text_version: 1,
-    locality: Locality::Hosted,
-};
-const NEXT: Terms = Terms {
-    text_version: 2,
-    locality: Locality::Local,
-};
+const THIS: Terms = Terms { text_version: 1 };
+const NEXT: Terms = Terms { text_version: 2 };
 
 fn said<T>(what: T, terms: Terms) -> Said<T> {
     Said {
@@ -27,29 +17,29 @@ fn said<T>(what: T, terms: Terms) -> Said<T> {
 #[test]
 fn what_somebody_said_beforehand_counts_for_what_they_were_told() {
     use Answer::*;
-    let default = said(Setting::Default, LOCAL);
+    let default = said(Setting::Default, THIS);
     for (standing, chat, expected) in [
         (None, default, Rule::Unanswered),
         (Some(Always), default, Rule::Agreed(Source::Standing)),
         (Some(Ask), default, Rule::Ask),
         (Some(Off), default, Rule::Never),
         // The setting of the chat takes the place of the answer.
-        (Some(Always), said(Setting::Ask, LOCAL), Rule::Ask),
-        (Some(Always), said(Setting::Never, LOCAL), Rule::Never),
-        (Some(Off), said(Setting::Ask, LOCAL), Rule::Ask),
+        (Some(Always), said(Setting::Ask, THIS), Rule::Ask),
+        (Some(Always), said(Setting::Never, THIS), Rule::Never),
+        (Some(Off), said(Setting::Ask, THIS), Rule::Ask),
         (
             Some(Ask),
-            said(Setting::Always, LOCAL),
+            said(Setting::Always, THIS),
             Rule::Agreed(Source::ChatSetting),
         ),
         (
             Some(Off),
-            said(Setting::Always, LOCAL),
+            said(Setting::Always, THIS),
             Rule::Agreed(Source::ChatSetting),
         ),
         // But only for somebody who was told what it is.
-        (None, said(Setting::Always, LOCAL), Rule::Unanswered),
-        (None, said(Setting::Never, LOCAL), Rule::Unanswered),
+        (None, said(Setting::Always, THIS), Rule::Unanswered),
+        (None, said(Setting::Never, THIS), Rule::Unanswered),
         // And a choice from before the present text is no yes to it.
         (Some(Ask), said(Setting::Always, NEXT), Rule::Ask),
         (
@@ -61,76 +51,62 @@ fn what_somebody_said_beforehand_counts_for_what_they_were_told() {
             Rule::Ask,
         ),
     ] {
-        let standing = standing.map(|answer| said(answer, LOCAL));
+        let standing = standing.map(|answer| said(answer, THIS));
         assert_eq!(
-            rule(standing, chat, LOCAL),
+            rule(standing, chat, THIS),
             expected,
             "{standing:?} {chat:?}"
         );
     }
 }
 
+/// A no needs no text. Anything else is an answer to the text that they had before them.
 #[test]
-fn another_text_is_another_question_and_another_engine_is_not() {
-    let always = |terms| Some(said(Answer::Always, terms));
-    let default = said(Setting::Default, LOCAL);
-    let agreed = Rule::Agreed(Source::Standing);
-    for (given, current, expected) in [
-        (LOCAL, LOCAL, agreed),
-        (LOCAL, NEXT, Rule::Unanswered),
-        (NEXT, LOCAL, Rule::Unanswered),
-        // The text leaves it to the organization which engine it is.
-        (LOCAL, HOSTED, agreed),
-        (HOSTED, LOCAL, agreed),
+fn whoever_was_shown_another_text_has_said_nothing_but_no() {
+    use Answer::*;
+    let told = [Some(THIS), None];
+    for (answer, setting, expected) in [
+        (Always, Setting::Default, Rule::Outdated),
+        (Ask, Setting::Default, Rule::Outdated),
+        (Off, Setting::Default, Rule::Never),
+        (Always, Setting::Never, Rule::Never),
+        // They want to be asked here, or not even that, and nobody has shown them the text yet.
+        (Off, Setting::Ask, Rule::Outdated),
+        (Off, Setting::Always, Rule::Outdated),
+        (Always, Setting::Always, Rule::Outdated),
     ] {
-        assert_eq!(
-            rule(always(given), default, current),
-            expected,
-            "{given:?} {current:?}"
-        );
+        for (terms, chosen) in told.into_iter().flat_map(|one| [(one, THIS), (one, NEXT)]) {
+            let standing = Said {
+                what: answer,
+                terms,
+            };
+            let now = rule(Some(standing), said(setting, chosen), NEXT);
+            assert_eq!(now, expected, "{standing:?} {setting:?} {chosen:?}");
+        }
     }
-    let told_nothing = Said {
-        what: Answer::Always,
-        terms: None,
-    };
-    assert_eq!(rule(Some(told_nothing), default, LOCAL), Rule::Unanswered);
-}
-
-#[test]
-fn a_no_stays_one_whatever_the_text_says() {
-    let off = Some(said(Answer::Off, LOCAL));
-    for (chat, expected) in [
-        (said(Setting::Default, LOCAL), Rule::Never),
-        (said(Setting::Always, LOCAL), Rule::Ask),
-        // This they chose with the present text before them.
-        (
-            said(Setting::Always, NEXT),
-            Rule::Agreed(Source::ChatSetting),
-        ),
-    ] {
-        assert_eq!(rule(off, chat, NEXT), expected, "{chat:?}");
-    }
-    let ask = Some(said(Answer::Ask, LOCAL));
-    let default = said(Setting::Default, LOCAL);
-    assert_eq!(rule(ask, default, NEXT), Rule::Unanswered);
 }
 
 #[test]
 fn a_yes_in_the_call_is_one_to_what_was_shown_there() {
-    let source = Source::Call;
     let yes = Consent::Yes {
-        source,
-        terms: LOCAL,
+        source: Source::Call,
+        terms: THIS,
     };
     for rule in [Rule::Ask, Rule::Agreed(Source::Standing)] {
-        assert_eq!(yes.under(rule, LOCAL), yes);
-        assert_eq!(yes.under(rule, HOSTED), yes);
+        assert_eq!(yes.under(rule, THIS), yes);
     }
     // There is another text now. They know that one, and have not agreed to it in this call.
     assert_eq!(yes.under(Rule::Ask, NEXT), Consent::Unasked);
+    // Or they do not know it yet.
+    assert_eq!(yes.under(Rule::Outdated, NEXT), Consent::Unasked);
     for no in [Consent::No, Consent::Withdrawn] {
-        for rule in [Rule::Ask, Rule::Never, Rule::Agreed(Source::Standing)] {
-            assert_eq!(no.under(rule, LOCAL), no);
+        for rule in [
+            Rule::Ask,
+            Rule::Never,
+            Rule::Outdated,
+            Rule::Agreed(Source::Standing),
+        ] {
+            assert_eq!(no.under(rule, THIS), no);
         }
     }
 }
@@ -167,44 +143,36 @@ struct Account {
     sign: bool,
 }
 
-/// Whether what was said to the one still answers the other.
-fn answers(given: Terms, now: Terms) -> bool {
-    given.text_version == now.text_version
-}
-
 impl Account {
     /// Takes in what they have said by now, for a call that is on.
     fn hear(&mut self, now: Terms) {
-        let told = |(said, terms): &(Answer, Terms)| *said == Answer::Off || answers(*terms, now);
-        let Some((standing, _)) = self.standing.filter(told) else {
-            // They have not been told what this is, so a yes from before was to something else.
+        let (setting, chosen) = self.chat.unwrap_or((Setting::Default, now));
+        let never = match (setting, self.standing) {
+            (_, None) => false,
+            (Setting::Never, _) => true,
+            (_, Some((answer, _))) => setting == Setting::Default && answer == Answer::Off,
+        };
+        // A yes to something else does not hold, and does not come back by itself.
+        self.in_call = self.in_call.filter(|(yes, terms)| !yes || *terms == now);
+        if never {
+            if self.agrees {
+                // That takes it back for this call, for good.
+                self.in_call = Some((false, now));
+            }
+            self.agrees = false;
+            return;
+        }
+        let Some((standing, _)) = self.standing.filter(|(_, terms)| *terms == now) else {
+            // They have not been shown what this is.
             self.in_call = self.in_call.filter(|(yes, _)| !yes);
             self.agrees = false;
             return;
         };
-        // One that did not hold for a while does not come back by itself.
-        self.in_call = self
-            .in_call
-            .filter(|(yes, terms)| !yes || answers(*terms, now));
-        let setting = self.chat.map_or(Setting::Default, |(setting, _)| setting);
-        let never = match setting {
-            Setting::Never => true,
-            Setting::Default => standing == Answer::Off,
+        self.agrees = match (self.in_call, setting) {
+            (Some((yes, _)), _) => yes,
+            (None, Setting::Always) => chosen == now,
+            (None, Setting::Default) => standing == Answer::Always,
             _ => false,
-        };
-        if never && self.agrees {
-            // That takes it back for this call, for good.
-            self.in_call = Some((false, now));
-        }
-        self.agrees = match self.in_call {
-            Some((false, _)) => false,
-            _ if never => false,
-            Some((true, _)) => true,
-            None => match (setting, self.chat) {
-                (Setting::Always, Some((_, terms))) => answers(terms, now),
-                (Setting::Default, _) => standing == Answer::Always,
-                _ => false,
-            },
         };
     }
 }
@@ -214,6 +182,7 @@ struct World {
     now: i64,
     terms: Option<Terms>,
     scribe: Scribe,
+    keeps: Keeps,
     said: [Account; 2],
     /// The moments at which nobody was to be recorded.
     silent: Vec<i64>,
@@ -225,20 +194,21 @@ impl World {
         let mut said = [Account::default(); 2];
         for account in &mut said {
             let answer = dice.pick(&[Answer::Always, Answer::Ask, Answer::Ask, Answer::Off]);
-            account.standing = (dice.throw(5) > 0).then_some((answer, LOCAL));
+            account.standing = (dice.throw(5) > 0).then_some((answer, THIS));
         }
         Self {
             call: Call::new("call", "room", Media::Audio, caller, NAMES[1], 1_000_000),
             now: 1_000_000,
-            terms: Some(LOCAL),
+            terms: Some(THIS),
             scribe: Scribe::Away(None),
+            keeps: Keeps::All,
             said,
             silent: Vec::new(),
         }
     }
 
     fn around(&self) -> Around {
-        let current = self.terms.unwrap_or(LOCAL);
+        let current = self.terms.unwrap_or(THIS);
         let rules = self.said.map(|Account { standing, chat, .. }| {
             let chat = chat.map_or(said(Setting::Default, current), |(what, t)| said(what, t));
             rule(standing.map(|(what, t)| said(what, t)), chat, current)
@@ -247,6 +217,7 @@ impl World {
             rules,
             terms: self.terms,
             scribe: self.scribe,
+            keeps: self.keeps,
         }
     }
 
@@ -281,7 +252,7 @@ impl World {
             5 if dice.throw(2) == 0 => {
                 let consent = dice.pick(&[Consent::No, Consent::Withdrawn]);
                 if call.object(who, consent, now).is_ok() {
-                    account.in_call = Some((false, LOCAL));
+                    account.in_call = Some((false, THIS));
                     account.agrees = false;
                 }
             }
@@ -308,10 +279,16 @@ impl World {
                 }
             }
             14 if dice.throw(3) == 0 => {
-                self.terms = dice.pick(&[Some(LOCAL), Some(LOCAL), Some(HOSTED), Some(NEXT), None]);
+                self.terms = dice.pick(&[Some(THIS), Some(THIS), Some(THIS), Some(NEXT), None]);
             }
             15 if dice.throw(12) == 0 => {
                 let _ = call.leave(who, device, now);
+            }
+            15 => {
+                // The disk is full or broken now and then, and somebody sees to it.
+                let (all, goes_on) = (Keeps::All, self.keeps != Keeps::All);
+                let next = [all, all, all, all, all, all, Keeps::Nothing, Keeps::Broken];
+                self.keeps = if goes_on { all } else { dice.pick(&next) };
             }
             _ => {}
         }
@@ -328,6 +305,7 @@ impl World {
         }
         let allowed = self.call.state.is_on()
             && self.terms.is_some()
+            && self.keeps == Keeps::All
             && self.said.iter().all(|account| account.agrees);
         if !allowed {
             self.said
@@ -384,7 +362,7 @@ impl World {
 #[test]
 fn whatever_everybody_does_nothing_is_recorded_without_both() {
     let (mut recorded, mut stopped) = (0, 0);
-    for seed in 1..=4_000_u64 {
+    for seed in 1..=5_000_u64 {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut world = World::new(&mut dice);
         world.call.answer(NAMES[1], DEVICES[1], world.now).unwrap();

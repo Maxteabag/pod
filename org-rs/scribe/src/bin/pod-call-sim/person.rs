@@ -2,8 +2,8 @@
 use crate::server::{text, write_private, Answer, Server};
 use livekit::prelude::*;
 use livekit::DisconnectReason;
+use pod_org_scribe::flac;
 use pod_org_scribe::peer::{self, Peer, Tones};
-use pod_org_scribe::recording::read_flac;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -68,7 +68,7 @@ pub struct Person {
     ringing: HashSet<String>,
     /// The latest that it knows of each call. Something older says nothing.
     revisions: HashMap<String, i64>,
-    /// Whether it shows that a call is transcribed.
+    /// Whether it shows that a call is recorded.
     sign: bool,
     /// Whether it told the server so since it came in.
     told_sign: bool,
@@ -204,6 +204,17 @@ impl Person {
                 }
                 Ok(json!({"path": path, "status": answer.status, "body": answer.body}))
             }
+            "download" => {
+                let path = text(&order["path"]);
+                let file = self.server.fetch("GET", &path, &Value::Null).await?;
+                write_private(Path::new(&text(&order["file"])), &file.bytes)?;
+                Ok(json!({
+                    "path": path,
+                    "status": file.status,
+                    "kind": file.kind,
+                    "bytes": file.bytes.len(),
+                }))
+            }
             "call" => {
                 let media = text(&order["media"]);
                 let nonce = format!("{:?}", Instant::now());
@@ -247,7 +258,7 @@ impl Person {
             "speak" => {
                 let line = text(&order["line"]);
                 let dir = self.speech.as_ref().ok_or("it has nothing to say")?;
-                let words = read_flac(&dir.join(format!("{line}.flac")));
+                let words = flac::read(&dir.join(format!("{line}.flac")));
                 let words = words.map_err(|err| format!("{line}: {err}"))?;
                 self.talk()?.peer.say(&words);
                 Ok(json!({"line": line, "ms": words.len() / 16}))

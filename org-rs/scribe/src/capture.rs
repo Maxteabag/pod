@@ -10,6 +10,8 @@ use livekit::prelude::*;
 use livekit::webrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
 use livekit::webrtc::stats::RtcStats;
 use std::collections::HashMap;
+use std::fmt;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -24,6 +26,35 @@ const LOOK: Duration = Duration::from_millis(100);
 /// How long it waits for the first sound of somebody. If they were cut off just then, the other one
 /// is to be recorded all the same.
 const FIRST_SOUND: Duration = Duration::from_secs(3);
+
+/// Why a run does not go on.
+#[derive(Debug)]
+pub enum GivenUp {
+    /// What it hears cannot be written down.
+    Disk(io::Error),
+    Other(String),
+}
+
+impl fmt::Display for GivenUp {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Disk(err) => write!(to, "the recordings: {err}"),
+            Self::Other(why) => to.write_str(why),
+        }
+    }
+}
+
+impl From<io::Error> for GivenUp {
+    fn from(err: io::Error) -> Self {
+        Self::Disk(err)
+    }
+}
+
+impl From<String> for GivenUp {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
 
 /// What the organization server wants of this run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,23 +242,22 @@ impl<'a> Notes<'a> {
         }
     }
 
-    fn begin(&mut self) -> Result<(), String> {
+    fn begin(&mut self) -> io::Result<()> {
         if !self.began {
-            recording::begin(&self.dir).map_err(|err| format!("the recordings: {err}"))?;
+            recording::begin(&self.dir)?;
             self.began = true;
             eprintln!("{}: recording", self.job.call_id);
         }
         Ok(())
     }
 
-    fn note_away(&self, who: &str, time: Span) -> Result<(), String> {
-        let noted = recording::note_away(&self.dir, who, &self.job.run, time);
-        noted.map_err(|err| format!("the recordings: {err}"))
+    fn note_away(&self, who: &str, time: Span) -> io::Result<()> {
+        recording::note_away(&self.dir, who, &self.job.run, time)
     }
 
-    /// `is_quiet`: it may record, and nobody has a microphone on. Whoever makes the text could not
-    /// tell that from a run that had died.
-    fn quiet(&mut self, is_quiet: bool) -> Result<(), String> {
+    /// `is_quiet`: it may record, and nobody has a microphone on. Later on nothing could tell that
+    /// from a run that had died.
+    fn quiet(&mut self, is_quiet: bool) -> io::Result<()> {
         let now = Instant::now();
         if is_quiet {
             self.quiet_since.get_or_insert(now);
@@ -250,7 +280,7 @@ impl<'a> Notes<'a> {
 
     /// Writes it down if that was allowed when it was heard. `before` held until `now` came: it is
     /// chance whether a sound or an order is looked at first.
-    fn hear(&mut self, sound: &Sound, before: Orders, now: Orders) -> Result<(), String> {
+    fn hear(&mut self, sound: &Sound, before: Orders, now: Orders) -> io::Result<()> {
         let held = if sound.until < now.since { before } else { now };
         let is_allowed = held.record_until.is_some_and(|until| sound.until < until);
         let end_ms = self.server.time_at(sound.until).filter(|_| is_allowed);
@@ -259,8 +289,7 @@ impl<'a> Notes<'a> {
             return Ok(());
         };
         self.begin()?;
-        let written = self.people[sound.who].0.hear(&sound.samples, end_ms);
-        written.map_err(|err| format!("the recordings: {err}"))
+        self.people[sound.who].0.hear(&sound.samples, end_ms)
     }
 
     /// Takes everything that waits. Most of it was heard while `before` held.
@@ -269,7 +298,7 @@ impl<'a> Notes<'a> {
         sounds: &mut mpsc::Receiver<Sound>,
         before: Orders,
         now: Orders,
-    ) -> Result<(), String> {
+    ) -> io::Result<()> {
         while let Ok(sound) = sounds.try_recv() {
             self.hear(&sound, before, now)?;
         }
@@ -277,7 +306,7 @@ impl<'a> Notes<'a> {
     }
 
     /// `None`: nothing is to come from this person now.
-    fn count(&mut self, who: usize, played: Option<Played>, at: Instant) -> Result<(), String> {
+    fn count(&mut self, who: usize, played: Option<Played>, at: Instant) -> io::Result<()> {
         let Some(at_ms) = self.server.time_at(at) else {
             return Ok(());
         };
@@ -289,7 +318,7 @@ impl<'a> Notes<'a> {
     }
 
     /// All of it is on disk when this returns.
-    async fn finish(mut self) -> Result<(), String> {
+    async fn finish(mut self) -> Result<(), GivenUp> {
         self.quiet(false)?;
         let now = Instant::now();
         for who in 0..self.people.len() {
@@ -299,7 +328,7 @@ impl<'a> Notes<'a> {
         let written = tokio::task::spawn_blocking(move || {
             recorders.iter_mut().for_each(Recorder::finish);
         });
-        written.await.map_err(|err| err.to_string())
+        written.await.map_err(|err| err.to_string().into())
     }
 }
 
@@ -369,7 +398,7 @@ pub async fn capture(
     audio: &Path,
     media_url: Option<&str>,
     closing: watch::Receiver<bool>,
-) -> Result<bool, String> {
+) -> Result<bool, GivenUp> {
     let (ready, is_ready) = watch::channel(false);
     let (order, orders) = watch::channel(Orders {
         go_on: true,
@@ -395,13 +424,14 @@ async fn attend(
     ready: watch::Sender<bool>,
     mut orders: watch::Receiver<Orders>,
     mut closing: watch::Receiver<bool>,
-) -> Result<bool, String> {
+) -> Result<bool, GivenUp> {
     let dir = dir_of(audio, &job.call_id).map_err(|err| err.to_string())?;
     let mut speakers = job.speakers.iter();
     if !speakers.all(|speaker| is_plain(&speaker.user_id)) {
-        return Err("a speaker has another name".to_string());
+        return Err("a speaker has another name".to_string().into());
     }
-    let join = job.join.as_ref().ok_or("the job names no way in")?;
+    let join = job.join.as_ref();
+    let join = join.ok_or_else(|| "the job names no way in".to_string())?;
     let mut options = two_connections();
     options.auto_subscribe = false;
     let url = media_url.unwrap_or(&join.url);
@@ -430,7 +460,7 @@ async fn record(
     ready: watch::Sender<bool>,
     mut orders: watch::Receiver<Orders>,
     mut closing: watch::Receiver<bool>,
-) -> Result<bool, String> {
+) -> Result<bool, GivenUp> {
     let (server, job) = (notes.server, notes.job);
     let speakers = &job.speakers;
     let (heard, mut sounds) = mpsc::channel(WAITING);
@@ -510,7 +540,7 @@ async fn record(
     let whole =
         whole || matches!(server.heartbeat(job, false, None).await, Ok(told) if !told.go_on);
     if whole && began {
-        // It can be made into text now. If this does not arrive, that begins a little later.
+        // It can be put together now. If this does not arrive, that begins a little later.
         let _ = server.captured(job).await;
     }
     Ok(whole)

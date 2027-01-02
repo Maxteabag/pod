@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS member_hosts (
 );
 
 -- All of this ends with the membership. Whoever is let in again decides anew, for by then the
--- address may be somebody else's. What a chat was set to goes with it, a yes to transcription too.
+-- address may be somebody else's. What a chat was set to goes with it, a yes to being recorded too.
 CREATE TRIGGER IF NOT EXISTS settings_of_person_away AFTER UPDATE OF active, role ON users
 WHEN NEW.active = 0 OR NEW.role = 'external_guest'
 BEGIN

@@ -14,7 +14,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const EMPTY_S: u32 = 120;
 /// How long it waits once the last has gone: longer than somebody has to come back.
 const LEFT_S: u32 = 60;
-/// The two, and the transcriber.
+/// The two, and the recorder.
 const PEOPLE: u32 = 3;
 
 pub struct LiveKit {

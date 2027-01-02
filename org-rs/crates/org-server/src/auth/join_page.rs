@@ -45,9 +45,7 @@ static PAGE: LazyLock<Page> = LazyLock::new(|| {
 });
 
 pub(super) async fn show(State(state): State<AppState>) -> impl IntoResponse {
-    let told = state
-        .db
-        .with_conn(|conn| org_calls::at_the_door(conn, &state));
+    let told = state.db.with_conn(|conn| org_calls::offered(conn, &state));
     let html = match told {
         Ok(Some(_)) => PAGE.told.as_str(),
         _ => PAGE.html.as_str(),

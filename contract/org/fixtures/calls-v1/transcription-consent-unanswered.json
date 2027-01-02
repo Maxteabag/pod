@@ -8,8 +8,8 @@
     "status": 200,
     "body": {
       "answer": null,
-      "text_version": 2,
-      "current_text_version": 2,
+      "text_version": 3,
+      "current_text_version": 3,
       "locality": "local",
       "answered_at": null,
       "available": true,

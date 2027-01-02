@@ -1,0 +1,25 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/calls/call_first/transcript",
+    "body": {
+      "segments": [
+        {
+          "speaker": "usr_dave",
+          "start_ms": 3000,
+          "end_ms": 5200,
+          "language": "en",
+          "text": "I was not there."
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_transcript",
+      "message": "each segment has words that one of the two said during the call"
+    }
+  }
+}

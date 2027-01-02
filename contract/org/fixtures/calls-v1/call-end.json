@@ -51,9 +51,18 @@
           "reason": null,
           "locality": "local"
         },
-        "transcript_state": "processing",
+        "transcript_state": "none",
         "transcript_detail": null,
         "transcript_artifact_id": null,
+        "transcript_posted_by": null,
+        "recorded": true,
+        "recording": {
+          "state": "processing",
+          "expires_at": 1767830400000,
+          "size_bytes": null,
+          "deleted_by": null,
+          "gaps": []
+        },
         "revision": 12
       }
     }

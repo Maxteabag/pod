@@ -41,7 +41,7 @@ fn job() -> Job {
         }],
         join: None,
         windows: Vec::new(),
-        engine: None,
+        span: None,
     }
 }
 

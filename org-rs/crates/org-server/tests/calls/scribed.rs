@@ -1,5 +1,5 @@
-//! What the transcriber is given to do, and what it may do: it has a credential of its own, one
-//! way into one call at a time, and never one into a call that not both agreed to.
+//! What the recorder is given to do, and what it may do: it has a credential of its own, one way
+//! into one call at a time, and never one into a call that not both agreed to.
 use super::*;
 use org_core::now_ms;
 use sfu::opened;
@@ -9,10 +9,6 @@ use std::sync::atomic::{AtomicI64, Ordering};
 fn next_beat() -> i64 {
     static LAST: AtomicI64 = AtomicI64::new(0);
     LAST.fetch_add(1, Ordering::Relaxed) + 1
-}
-
-pub fn segment(who: &Person, start_ms: i64, end_ms: i64, text: &str) -> Value {
-    json!({"speaker":who.id,"start_ms":start_ms,"end_ms":end_ms,"language":"en","text":text})
 }
 
 impl Scene {
@@ -36,7 +32,7 @@ impl Scene {
         self.scribe(&path, body).await
     }
 
-    /// The transcriber takes the call and is in it.
+    /// The recorder takes the call and is in it.
     pub async fn records(&self, call: &str) -> Value {
         let job = self.job().await;
         assert_eq!(job["call_id"], call, "{job}");
@@ -48,7 +44,7 @@ impl Scene {
         job
     }
 
-    /// The call is over, and the transcriber has what was said on its disk.
+    /// The call is over, and the recorder has what was said on its disk.
     pub async fn ends(&self, call: &str, run: &Value) -> Value {
         self.act(&self.alice, call, "end", json!({})).await.is(200);
         let path = format!("/{call}/captured");
@@ -56,30 +52,54 @@ impl Scene {
             .await
             .is(200);
         let job = self.job().await;
-        assert_eq!(job["phase"], "transcribe", "{job}");
+        assert_eq!(job["phase"], "assemble", "{job}");
         job
     }
 
-    pub async fn hands_in(&self, job: &Value, segments: Value, lost: Value) -> Reply {
-        let path = format!("/{}/transcript", text(&job["call_id"]));
-        let body = json!({"run":job["run"],"segments":segments,"lost":lost});
-        self.scribe(&path, body).await
-    }
-
-    async fn fails(&self, job: &Value, reason: &str) -> Reply {
-        let path = format!("/{}/failed", text(&job["call_id"]));
-        let body = json!({"run":job["run"],"reason":reason});
-        self.scribe(&path, body).await
-    }
-
-    fn keeps_audio_of(&self, call: &str) -> PathBuf {
+    /// What it has of a call while that goes on.
+    pub fn keeps_audio_of(&self, call: &str) -> PathBuf {
         let dir = self.audio.join(call);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("part.flac"), "not really").unwrap();
         dir
     }
 
-    async fn transcript(&self, call: &str) -> (String, Value) {
+    /// What it makes of that, each with another sound.
+    pub fn puts_together(&self, call: &str) -> PathBuf {
+        let dir = self.audio.join(call);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, sound) in [
+            ("call", "both of them"),
+            (&self.alice.id, "alice alone"),
+            (&self.bob.id, "bob"),
+        ] {
+            std::fs::write(dir.join(format!("{name}.flac")), sound).unwrap();
+        }
+        dir
+    }
+
+    /// It says what came of it, and what is missing.
+    pub async fn says(&self, job: &Value, saved: bool, missing: Value) -> Reply {
+        let mut body = json!({"run":job["run"],"saved":saved});
+        merge(&mut body, missing);
+        let path = format!("/{}/recorded", text(&job["call_id"]));
+        self.scribe(&path, body).await
+    }
+
+    /// A call is over and can be played, with this missing.
+    pub async fn saves(&self, job: &Value, missing: Value) -> Value {
+        self.puts_together(&text(&job["call_id"]));
+        self.says(job, true, missing).await.is(200);
+        let recording = self.recording(&text(&job["call_id"])).await;
+        assert_eq!(recording["state"], "ready", "{recording}");
+        recording
+    }
+
+    pub async fn recording(&self, call: &str) -> Value {
+        self.now(call).await["recording"].take()
+    }
+
+    pub async fn transcript(&self, call: &str) -> (String, Value) {
         let now = self.now(call).await;
         (
             text(&now["transcript_state"]),
@@ -89,7 +109,7 @@ impl Scene {
 }
 
 #[tokio::test]
-async fn only_the_transcriber_does_its_work_and_it_does_nothing_else() {
+async fn only_the_recorder_does_its_work_and_it_does_nothing_else() {
     let s = Scene::new().await;
     let id = s.agreed().await;
     let host = s.org.host(&s.alice).await;
@@ -99,11 +119,10 @@ async fn only_the_transcriber_does_its_work_and_it_does_nothing_else() {
         "jobs",
         "jobs/ID/heartbeat",
         "jobs/ID/captured",
-        "jobs/ID/transcript",
-        "jobs/ID/failed",
+        "jobs/ID/recorded",
     ] {
         let path = format!("/v1/scribe/{}", path.replace("ID", &id));
-        let body = json!({"run":"r","beat":1,"ready":true,"wait_ms":0,"segments":[],"reason":"x"});
+        let body = json!({"run":"r","beat":1,"ready":true,"wait_ms":0,"saved":true});
         for who in [&s.alice, &s.carol, &host, &runner] {
             let reply = s.org.post(&path, who, body.clone()).await;
             reply.refused(401, "invalid_token");
@@ -121,11 +140,12 @@ async fn only_the_transcriber_does_its_work_and_it_does_nothing_else() {
         "/v1/dms",
         &s.calls(),
         &format!("/v1/calls/{id}"),
+        &format!("/v1/calls/{id}/recording"),
         "/v1/artifacts",
     ] {
         assert_eq!(s.org.read(path, &scribe).await.status, 401, "{path}");
     }
-    let without = Scene::with(None).await;
+    let without = Scene::with(false).await;
     let reply = without.scribe("", json!({"wait_ms":0})).await;
     reply.refused(401, "invalid_token");
 }
@@ -143,7 +163,7 @@ async fn there_is_nothing_to_do_before_both_agreed() {
     s.consents(&s.bob, &id, "yes").await;
     let job = s.job().await;
     assert_eq!(job["call_id"], id.as_str());
-    // One transcriber has it, and there is no second way in.
+    // One run has it, and there is no second way in.
     assert_eq!(s.job().await, Value::Null);
     let said = opened(&text(&job["join"]["token"]));
     assert_eq!(said["sub"], format!("scribe:{id}:{}", text(&job["run"])));
@@ -166,12 +186,13 @@ async fn there_is_nothing_to_do_before_both_agreed() {
         (&json!(false), &json!(true))
     );
     assert_eq!(told["windows"], json!([]));
-    s.shows(&s.alice, &id, true).await;
-    s.shows(&s.bob, &id, true).await;
+    assert_eq!(s.shows(&s.alice, &id, true).await["recorded"], false);
+    assert_eq!(s.shows(&s.bob, &id, true).await["recorded"], true);
     let told = s.beat(&job, true).await.is(200);
     assert_eq!(told["recording"], true);
     assert_eq!(told["windows"][0]["end_ms"], Value::Null);
     assert_eq!(s.transcript(&id).await.0, "recording");
+    assert_eq!(s.now(&id).await["recorded"], true);
 }
 
 #[tokio::test]
@@ -198,7 +219,6 @@ async fn it_can_try_beforehand_whether_sound_gets_through() {
     };
     let probe = s.org.post("/v1/scribe/doctor", &scribe, json!({})).await;
     let probe = probe.is(200);
-    assert_eq!(probe["engine"]["model"], "example");
     let [room] = &s.sfu.rooms()[..] else {
         panic!("{:?}", s.sfu.rooms());
     };
@@ -247,7 +267,8 @@ async fn it_stops_the_moment_somebody_does_not_want_it_any_more() {
     s.sfu.enter(&id, &name);
     s.look(&id).await;
     assert!(!s.sfu.room(&id).unwrap().contains(&name));
-    // What was said before that is still made into text.
+    // What was said before that is there all the same, and the two see that it is.
+    assert_eq!(s.now(&id).await["recorded"], true);
     let job = s.ends(&id, &job).await;
     assert_eq!(job["windows"], told["windows"]);
 }
@@ -332,18 +353,13 @@ async fn another_run_takes_over_from_one_that_is_gone() {
     assert!((19_000..20_000).contains(&long), "{long}");
     // It was gone earlier than that, and the next one sees it from what is on the disk.
     let gone = time(0, "start_ms") + 13_000;
-    let lost = json!([{"start_ms":gone,"end_ms":time(0, "end_ms")}]);
-    s.hands_in(&job, json!([]), lost).await.is(200);
+    let lost = json!({"lost":[{"start_ms":gone,"end_ms":time(0, "end_ms")}]});
+    let recording = s.saves(&job, lost).await;
     // What was said in between is missing, and that is not kept quiet.
-    assert_eq!(s.transcript(&id).await.0, "partial");
-    let whole = s
-        .org
-        .get(&format!("/v1/calls/{id}/transcript"), &s.bob)
-        .await;
-    let start = whole["started_at"].as_i64().unwrap();
+    let start = job["span"]["start_ms"].as_i64().unwrap();
     let gap = json!([{"start_ms":gone - start,"end_ms":time(1, "start_ms") - start,
         "reason":"transcriber_restarted","speaker":null}]);
-    assert_eq!(whole["gaps"], gap);
+    assert_eq!(recording["gaps"], gap);
 }
 
 #[tokio::test]
@@ -365,18 +381,17 @@ async fn it_is_answered_long_before_it_would_have_to_stop() {
 }
 
 #[tokio::test]
-async fn what_was_heard_is_deleted_once_it_is_text() {
+async fn a_recording_is_there_once_all_of_it_is() {
     let s = Scene::new().await;
     let id = s.agreed().await;
     let run = s.records(&id).await;
-    let dir = s.keeps_audio_of(&id);
+    s.keeps_audio_of(&id);
     s.pass(60_000);
-    // Until the one that recorded it says that all of it is there, others leave it alone.
+    // Until the one that recorded it says that it is done, others leave it alone.
     s.act(&s.alice, &id, "end", json!({})).await.is(200);
-    assert_eq!(
-        s.transcript(&id).await,
-        ("processing".to_string(), Value::Null)
-    );
+    let over = s.now(&id).await;
+    let now = (&over["transcript_state"], &over["recording"]["state"]);
+    assert_eq!(now, (&json!("none"), &json!("processing")));
     assert_eq!(s.job().await, Value::Null);
     let told = s.beat(&run, true).await.is(200);
     assert_eq!(told["go_on"], false);
@@ -384,24 +399,29 @@ async fn what_was_heard_is_deleted_once_it_is_text() {
         .await
         .is(200);
     let job = s.job().await;
-    assert_eq!(job["phase"], "transcribe");
+    assert_eq!(job["phase"], "assemble");
     assert_eq!(job["join"], Value::Null);
-    let engine = json!({"url":"http://127.0.0.1:9000/","model":"example","locality":"local"});
-    assert_eq!(job["engine"], engine);
-    assert!(dir.exists());
-    let start = job["windows"][0]["start_ms"].as_i64().unwrap();
-    let said = json!([segment(
-        &s.alice,
-        start + 1_000,
-        start + 2_000,
-        "Hello bob."
-    )]);
-    let done = s.hands_in(&job, said, json!([])).await.is(200);
-    assert_eq!(done["state"], "ready");
-    assert!(!dir.exists());
+    let span = json!({"start_ms":over["active_at"],"end_ms":over["ended_at"]});
+    assert_eq!(job["span"], span);
+    // Nobody is told of a file that is not there, or that has nothing in it.
+    let dir = s.puts_together(&id);
+    for name in ["call", &s.alice.id, &s.bob.id] {
+        let file = dir.join(format!("{name}.flac"));
+        let sound = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "").unwrap();
+        let empty = s.says(&job, true, json!({})).await;
+        empty.refused(409, "recording_not_there");
+        std::fs::remove_file(&file).unwrap();
+        let gone = s.says(&job, true, json!({})).await;
+        gone.refused(409, "recording_not_there");
+        std::fs::write(&file, sound).unwrap();
+    }
+    assert_eq!(s.recording(&id).await["state"], "processing");
+    let recording = s.saves(&job, json!({})).await;
+    assert_eq!(recording["size_bytes"], "both of them".len());
     assert_eq!(s.org.look("SELECT count(*) FROM call_jobs"), 0);
     assert_eq!(s.job().await, Value::Null);
-    let again = s.hands_in(&job, json!([]), json!([])).await;
+    let again = s.says(&job, true, json!({})).await;
     again.refused(409, "job_lost");
 }
 
@@ -413,76 +433,16 @@ async fn the_rest_is_there_even_if_the_one_that_recorded_it_is_not() {
     s.act(&s.alice, &id, "end", json!({})).await.is(200);
     assert_eq!(s.job().await, Value::Null);
     s.later(10_000).await;
-    assert_eq!(s.job().await["phase"], "transcribe");
+    assert_eq!(s.job().await["phase"], "assemble");
 }
 
+/// It stays away when its disk is full, too. Once there is room again, nobody has to think of it.
 #[tokio::test]
-async fn it_cannot_hand_in_what_it_could_not_have_heard() {
-    let s = Scene::new().await;
-    let id = s.agreed().await;
-    let run = s.records(&id).await;
-    s.pass(60_000);
-    let job = s.ends(&id, &run).await;
-    let window = &job["windows"][0];
-    let [start, end] = ["start_ms", "end_ms"].map(|at| window[at].as_i64().unwrap());
-    for bad in [
-        segment(&s.carol, start, start + 1_000, "somebody else"),
-        segment(&s.alice, start - 60_000, start - 59_000, "before"),
-        segment(&s.alice, end + 1_000, end + 2_000, "after"),
-        segment(&s.alice, start + 2_000, start + 1_000, "backwards"),
-        segment(&s.alice, start, start + 1_000, " "),
-    ] {
-        let reply = s.hands_in(&job, json!([bad]), json!([])).await;
-        reply.refused(400, "invalid_transcript");
-    }
-    for (who, start, end) in [(&s.carol, start, end), (&s.bob, end, start)] {
-        let away = json!([{"speaker":who.id,"start_ms":start,"end_ms":end}]);
-        let heard = json!({"run":job["run"],"segments":[],"away":away});
-        let reply = s.scribe(&format!("/{id}/transcript"), heard).await;
-        reply.refused(400, "invalid_transcript");
-    }
-    assert_eq!(s.transcript(&id).await.0, "processing");
-    s.hands_in(&job, json!([]), json!([])).await.is(200);
-    assert_eq!(s.transcript(&id).await.0, "ready");
-}
-
-#[tokio::test]
-async fn an_engine_that_does_not_answer_is_asked_again_for_a_day() {
+async fn a_recording_that_a_run_dies_of_waits_longer_each_time_and_never_for_long() {
     let s = Scene::new().await;
     let id = s.agreed().await;
     let run = s.records(&id).await;
     let dir = s.keeps_audio_of(&id);
-    s.pass(60_000);
-    let mut job = s.ends(&id, &run).await;
-    let waits = ("processing".to_string(), json!("waiting_for_transcriber"));
-    for wait in [5_000, 10_000, 20_000, 40_000] {
-        let told = s.fails(&job, "engine_unreachable").await.is(200);
-        let again = told["retry_at"].as_i64().unwrap() - now_ms();
-        assert!((wait - 1_000..=wait).contains(&again), "{again}");
-        assert_eq!(s.transcript(&id).await, waits);
-        s.later(wait - 1_000).await;
-        assert_eq!(s.job().await, Value::Null);
-        s.later(1_000).await;
-        job = s.job().await;
-        assert_eq!(job["phase"], "transcribe", "after {wait}");
-    }
-    s.fails(&job, "engine_refused").await.is(200);
-    assert!(dir.exists());
-    s.later(23 * 3_600_000).await;
-    assert_eq!(s.transcript(&id).await, waits);
-    // The transcriber is not even there any more.
-    s.later(3_600_000).await;
-    let failed = ("failed".to_string(), json!("transcriber_unavailable"));
-    assert_eq!(s.transcript(&id).await, failed);
-    assert!(!dir.exists());
-    assert_eq!(s.job().await, Value::Null);
-}
-
-#[tokio::test]
-async fn a_transcript_that_a_run_dies_of_waits_longer_each_time() {
-    let s = Scene::new().await;
-    let id = s.agreed().await;
-    let run = s.records(&id).await;
     s.pass(60_000);
     let mut job = s.ends(&id, &run).await;
     for _ in 0..2 {
@@ -495,26 +455,14 @@ async fn a_transcript_that_a_run_dies_of_waits_longer_each_time() {
     // Nobody has it any more by now, and it is still too early for the next.
     s.later(10_000).await;
     assert_eq!(s.job().await, Value::Null);
-    s.later(10_000).await;
-    assert_eq!(s.job().await["call_id"], id.as_str());
-}
-
-#[tokio::test]
-async fn a_transcriber_that_is_not_there_is_waited_for_too() {
-    let s = Scene::new().await;
-    let id = s.agreed().await;
-    let run = s.records(&id).await;
-    s.act(&s.alice, &id, "end", json!({})).await.is(200);
-    let path = format!("/{id}/captured");
-    s.scribe(&path, json!({"run":run["run"]})).await.is(200);
-    s.later(29_000).await;
-    assert_eq!(
-        s.transcript(&id).await,
-        ("processing".to_string(), Value::Null)
-    );
-    s.later(2_000).await;
-    let waits = ("processing".to_string(), json!("waiting_for_transcriber"));
-    assert_eq!(s.transcript(&id).await, waits);
+    for _ in 0..12 {
+        s.later(600_000).await;
+        job = s.job().await;
+        assert_eq!(job["call_id"], id.as_str());
+    }
+    assert_eq!(s.recording(&id).await["state"], "processing");
+    assert!(dir.exists());
+    s.saves(&job, json!({})).await;
 }
 
 #[tokio::test]
@@ -524,11 +472,17 @@ async fn what_cannot_be_read_is_said_to_be_lost() {
     let run = s.records(&id).await;
     let dir = s.keeps_audio_of(&id);
     let job = s.ends(&id, &run).await;
-    let told = s.fails(&job, "recording_lost").await.is(200);
-    assert_eq!(told["retry_at"], Value::Null);
-    let lost = ("failed".to_string(), json!("recording_lost"));
-    assert_eq!(s.transcript(&id).await, lost);
+    s.says(&job, false, json!({})).await.is(200);
+    let now = s.now(&id).await;
+    let recording = &now["recording"];
+    assert_eq!(
+        (&recording["state"], &recording["size_bytes"]),
+        (&json!("failed"), &Value::Null)
+    );
+    // Whoever knows what was said can still write it down.
+    assert_eq!(now["transcript_state"], "none");
     assert!(!dir.exists());
+    assert_eq!(s.job().await, Value::Null);
 
     s.pass(120_000);
     let id = s.agreed().await;
@@ -537,36 +491,73 @@ async fn what_cannot_be_read_is_said_to_be_lost() {
     let job = s.ends(&id, &run).await;
     let start = job["windows"][0]["start_ms"].as_i64().unwrap();
     // Nobody can read the file of the one, nor that of the other, and it is one time.
-    let lost = json!([{"start_ms":start + 5_000,"end_ms":start + 9_000},
-        {"start_ms":start + 7_000,"end_ms":start + 12_000}]);
-    let done = s.hands_in(&job, json!([]), lost).await.is(200);
-    assert_eq!(done["state"], "partial");
-    let whole = s
-        .org
-        .get(&format!("/v1/calls/{id}/transcript"), &s.bob)
-        .await;
-    let [gap] = &whole["gaps"].as_array().unwrap()[..] else {
-        panic!("{whole}");
+    let lost = json!({"lost":[{"start_ms":start + 5_000,"end_ms":start + 9_000},
+        {"start_ms":start + 7_000,"end_ms":start + 12_000}]});
+    let recording = s.saves(&job, lost).await;
+    let [gap] = &recording["gaps"].as_array().unwrap()[..] else {
+        panic!("{recording}");
     };
     assert_eq!(gap["reason"], "recording_lost");
     let long = gap["end_ms"].as_i64().unwrap() - gap["start_ms"].as_i64().unwrap();
     assert_eq!(long, 7_000);
 }
 
+/// What is missing is said by what it was, and not as if somebody had paused it.
 #[tokio::test]
-async fn what_was_heard_goes_to_the_engine_there_is_now_if_the_rules_let_it() {
+async fn a_call_goes_on_while_nothing_can_be_written_down() {
+    let s = Scene::new().await;
+    for (fault, detail, gap) in [
+        ("no_room", "no_room", "no_room"),
+        ("failed", "unavailable", "transcriber_restarted"),
+        ("a_later_word", "unavailable", "transcriber_restarted"),
+    ] {
+        let id = s.agreed().await;
+        let run = s.records(&id).await;
+        s.pass(60_000);
+        let broken = json!({"wait_ms":0,"fault":fault});
+        for _ in 0..3 {
+            let next = s.scribe("", broken.clone()).await.is(200);
+            assert_eq!(next["job"], Value::Null);
+            assert_eq!(s.beat(&run, true).await.is(200)["go_on"], false);
+            let off = ("off".to_string(), json!(detail));
+            assert_eq!(s.transcript(&id).await, off, "{fault}");
+            assert_eq!(s.state(&id).await, "active");
+            s.later(20_000).await;
+        }
+        // It can again, and that is enough. The two have to see it before.
+        let job = s.job().await;
+        assert_eq!(job["call_id"], id.as_str());
+        let waits = ("waiting".to_string(), json!("waiting_for_sign"));
+        assert_eq!(s.transcript(&id).await, waits);
+        s.shows(&s.alice, &id, true).await;
+        s.shows(&s.bob, &id, true).await;
+        s.sfu
+            .enter(&id, &format!("scribe:{id}:{}", text(&job["run"])));
+        assert_eq!(s.beat(&job, true).await.is(200)["recording"], true);
+        s.pass(60_000);
+        let job = s.ends(&id, &job).await;
+        let recording = s.saves(&job, json!({})).await;
+        assert_eq!(recording["gaps"][0]["reason"], gap, "{recording}");
+    }
+}
+
+/// The database has to have room as well, and it may be on the same disk. Nothing ever fits on the
+/// one of `/proc`.
+#[tokio::test]
+async fn nothing_is_recorded_on_a_disk_that_is_full() {
     let mut s = Scene::new().await;
     let id = s.agreed().await;
-    let run = s.records(&id).await;
-    s.act(&s.alice, &id, "end", json!({})).await.is(200);
-    let path = format!("/{id}/captured");
-    s.scribe(&path, json!({"run":run["run"]})).await.is(200);
-    s.restarted(Some(Locality::Hosted));
-    // What is said stays in the organization by now, and that holds for what was said before too.
-    s.policy(json!({"require_local_stt":true})).await.is(200);
+    s.records(&id).await;
+    let audio = s.audio.clone();
+    s.records_in("/proc".into());
+    s.look(&id).await;
+    let no_room = ("off".to_string(), json!("no_room"));
+    assert_eq!(s.transcript(&id).await, no_room);
     assert_eq!(s.job().await, Value::Null);
-    s.policy(json!({"require_local_stt":false})).await.is(200);
-    assert_eq!(s.job().await["phase"], "transcribe");
+    assert_eq!(s.transcript(&id).await, no_room);
+    s.records_in(audio);
+    s.look(&id).await;
+    assert_eq!(s.transcript(&id).await.0, "waiting");
 }
 
 #[tokio::test]
@@ -574,8 +565,13 @@ async fn nobody_is_there_to_record_and_that_is_said() {
     let s = Scene::new().await;
     let id = s.agreed().await;
     s.act(&s.alice, &id, "end", json!({})).await.is(200);
-    let failed = ("failed".to_string(), json!("transcriber_unavailable"));
-    assert_eq!(s.transcript(&id).await, failed);
+    let off = ("off".to_string(), json!("unavailable"));
+    assert_eq!(s.transcript(&id).await, off);
+    let now = s.now(&id).await;
+    assert_eq!(
+        (&now["recorded"], &now["recording"]),
+        (&json!(false), &Value::Null)
+    );
     assert_eq!(s.org.look("SELECT count(*) FROM call_jobs"), 0);
 }
 
@@ -590,12 +586,18 @@ async fn nothing_that_was_heard_is_left_lying_around() {
     let kept = s.keeps_audio_of(&id);
     s.consents(&s.bob, &id, "withdrawn").await;
     org_calls::sweep(&s.org.state).unwrap();
-    // It is needed until the call is over, and is still to become text.
+    // It is needed until the call is over, until it is put together, and until it is deleted.
     assert!(kept.exists() && !unknown.exists() && others.exists());
     let job = s.ends(&id, &run).await;
     org_calls::sweep(&s.org.state).unwrap();
     assert!(kept.exists());
-    s.hands_in(&job, json!([]), json!([])).await.is(200);
+    s.saves(&job, json!({})).await;
+    org_calls::sweep(&s.org.state).unwrap();
+    assert!(kept.exists());
+    let path = format!("/v1/calls/{id}/recording");
+    let gone = s.org.ask("DELETE", &path, &s.alice).send("").await;
+    gone.is(200);
+    assert!(!kept.exists());
     let left = s.keeps_audio_of(&id);
     org_calls::sweep(&s.org.state).unwrap();
     assert!(!left.exists() && others.exists());

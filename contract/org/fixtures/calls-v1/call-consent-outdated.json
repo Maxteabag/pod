@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/calls/call_first/consent",
+    "body": {
+      "answer": "yes"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "consent_text_outdated",
+      "message": "another text is current; show that one and ask again"
+    }
+  }
+}

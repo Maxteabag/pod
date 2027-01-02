@@ -28,7 +28,7 @@ Or use the [compose file](../deploy/docker-compose.yml). Terminate HTTPS in fron
 | `POD_ORG_UNSHOWN_FILES` | unset | What becomes of files that somebody sent and no artifact has ever shown. `delete`: they go seven days after they were last sent, except for members' pictures and what a message names. Unset or `keep`: they stay. Either way the log says how many there are, when the server starts and then once a day |
 | `POD_ORG_BOOTSTRAP_TOKEN` | unset | First owner's token. Set it to keep the token out of the log |
 | `POD_ORG_PUSH` | unset | How phones are told of [messages and calls](#notifications-on-phones) while the app is closed. Unset, they are not |
-| `POD_ORG_CALLS`, `POD_ORG_CALLS_AUDIO`, `POD_ORG_STT_URL`, `POD_ORG_STT_MODEL`, `POD_ORG_STT_LOCALITY` | unset | [Calls between members](calls.md) and their transcripts. A second compose file sets them. Unset, nobody can call |
+| `POD_ORG_CALLS`, `POD_ORG_CALLS_AUDIO` | unset | [Calls between members](calls.md) and their recordings. A second compose file sets them. Unset, nobody can call |
 
 ## Notifications on phones
 

@@ -29,6 +29,7 @@ usage: pod-call-sim --server URL --number N --tone HZ --hears HZ [--noise LOUDNE
   {\"do\":\"measure\"}  {\"do\":\"path\"}  {\"do\":\"leave\"}  {\"do\":\"quit\"}
   {\"do\":\"hush\",\"on\":true}  sends nothing but words from its next call on, as from a quiet room
   {\"do\":\"request\",\"method\":\"GET\",\"path\":\"/v1/dms\"}
+  {\"do\":\"download\",\"path\":\"...\",\"file\":\"...\"}  writes what it gets into this file
   {\"do\":\"lose\",\"file\":\"...\"}      writes another way into its call into this file
   {\"do\":\"break_in\",\"file\":\"...\"}  goes by a way that it found in a file, whoever it is for";
 

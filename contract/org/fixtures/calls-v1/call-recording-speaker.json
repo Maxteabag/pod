@@ -1,0 +1,17 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_first/recording?speaker=usr_bob"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "audio/flac",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"etag_recording\"",
+      "Content-Length": "3000"
+    },
+    "bytes": 3000
+  }
+}

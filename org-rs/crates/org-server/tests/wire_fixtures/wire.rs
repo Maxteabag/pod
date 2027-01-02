@@ -1,11 +1,10 @@
 //! Compares what the server says with an example. An ID in an example is a name for one that the
 //! server makes: the first time it is met it is noted, and from then on it has to be the same one.
-use super::org::{Events, Org, Person, Reply, EVENTS};
+use super::org::{Disk, Events, Org, Person, Reply, EVENTS};
 use super::phones::{with_phones, Phones};
 use super::sfu::{self, Sfu};
 use axum::body::{Body, Bytes};
 use futures_util::stream;
-use org_core::calls::Locality;
 use org_core::{now_ms, AppState};
 use regex::{Captures, Regex};
 use serde_json::{json, Value};
@@ -33,6 +32,8 @@ const PLACES: [&str; 4] = ["next_after", "next", "cursor", "wait_token"];
 const SHOWN: &str = "number";
 /// How many seconds are left of something. By the time of the test it may be a little less.
 const LEFT: &str = "expires_in";
+/// How much room there is on the disk of whoever runs this.
+const ROOM: [&str; 2] = ["free_bytes", "stays_free_bytes"];
 /// What is only an example of its kind, but for the directories that are exact.
 const EXAMPLES: [&str; 3] = ["message", "ETag", "sha256"];
 /// Where hashes are those of the bytes in the examples, and messages word for word.
@@ -49,6 +50,8 @@ pub struct Wire {
     pub phones: Arc<Phones>,
     /// The media server, once the organization has calls.
     pub sfu: Arc<Sfu>,
+    /// Where its recordings are then.
+    pub audio: Disk,
     dir: PathBuf,
     exact: bool,
     used: BTreeSet<String>,
@@ -109,6 +112,7 @@ impl Wire {
             org,
             phones,
             sfu: Arc::default(),
+            audio: Disk::new(),
         };
         wire.begin();
         wire
@@ -119,10 +123,11 @@ impl Wire {
         self.sign_in("nobody", &Person::nobody());
     }
 
-    /// The organization has calls from now on, and this engine makes text of them.
-    pub fn has_calls(&mut self, engine: Option<Locality>) {
+    /// The organization has calls from now on, and a recorder for them.
+    pub fn has_calls(&mut self) {
         let mut state = self.org.state.clone();
-        state.calls = Some(Arc::new(sfu::calls(&self.sfu, engine)));
+        state.calls = Some(Arc::new(sfu::calls(&self.sfu, true)));
+        state.call_audio = Some(self.audio.0.clone());
         self.org = Org::over(state);
     }
 
@@ -312,7 +317,8 @@ impl Wire {
                         .as_i64()
                         .zip(other.as_i64())
                         .is_some_and(|(all, left)| left <= all && left > all - 60);
-                if (is_time(number) && is_time(other)) || is_left || number == other {
+                let is_room = ROOM.contains(&key);
+                if (is_time(number) && is_time(other)) || is_left || is_room || number == other {
                     return Ok(());
                 }
                 differs()
@@ -374,7 +380,7 @@ impl Wire {
             };
             let mut passed = Vec::new();
             loop {
-                let Some(frame) = events.event().await else {
+                let Ok(Some(frame)) = events.event_if_any().await else {
                     panic!("{file}: {who} did not hear it, but {passed:#?}");
                 };
                 let mut names = self.names.clone();

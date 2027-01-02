@@ -310,7 +310,7 @@ pub(super) async fn put(
         if artifact.is_transcript() {
             return Err(ApiError::forbidden(
                 "transcript_fixed",
-                "a transcript cannot be changed; write a new artifact instead",
+                "a transcript is for the two people of the call, and for the agents they let in",
             ));
         }
         if artifact.room(conn)?.is_some() {

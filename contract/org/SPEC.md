@@ -15,7 +15,7 @@ Required subcommands / flags:
   - Ends a connection on which the other side has taken nothing of what there is for it for five minutes (on Linux).
   - Holds at most a quarter of the memory for connections that stand still: with an answer that is not taken, or a request whose end does not come. What the kernel has for them counts as well. Where it would be more, the one that has stood still longest is cut off, and then the next. One that has got on since is not among them.
   - Generates and persists an Ed25519 org signing keypair in `<DIR>/org.key` (0600) on first boot; prints bootstrap owner token on stdout/log if no owner exists yet (or uses `--bootstrap-token` when supplied for deterministic tests/provisioning).
-  - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`. Where calls are made into text it also has [`transcription`](#consent-to-transcription).
+  - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`. Where calls are recorded it also has [`transcription`](#consent-to-being-recorded).
   - Reads `POD_ORG_DATA`, `POD_ORG_LISTEN`, `POD_ORG_NAME` and `POD_ORG_BOOTSTRAP_TOKEN` for flags left out. A flag wins.
   - `POD_ORG_PUBLIC_URL` is the HTTPS address at which the members find the server, such as `https://org.example.com`, without a path. [Invitations](#invitation-links) say it. The server never takes its address from a request, because whoever sends one writes what is in it. With a value that is no such address it does not start.
   - `POD_ORG_MAX_FILE_MIB` is how large a [file](#files) may be, in MiB, and 1024 where it is missing. With anything but a whole number above 0 it does not start.
@@ -34,7 +34,7 @@ Required subcommands / flags:
    - Body: `{"bootstrap_token":"...","display_name":"...","email":"...","device_name":"...","device_public_key":"<b64?>"}`
    - First-time only (returns `409 already_bootstrapped` once an `org_owner` exists; `401` on bad token).
    - Returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
-   - This, `/v1/auth/join` and `/v1/auth/oidc/callback` also take `transcription_text_version`, which makes joining [the yes to transcription](#consent-to-transcription).
+   - This, `/v1/auth/join` and `/v1/auth/oidc/callback` also take `transcription_text_version`, which makes joining [the yes to being recorded](#consent-to-being-recorded).
 2. **Invites (Admin/Owner only):**
    - `POST /v1/invites` -> `{"email":"...","display_name":"...","role":"member|group_admin|org_admin|external_guest","groups":["sales"],"room_ids":["..."],"ttl_seconds":3600}` -> `201 {"invite_id":"...","code":"...","join_url":"pod://org-join?...","join_page_url":"https://.../join#..."}`. See [invitation links](#invitation-links).
    - `POST /v1/auth/join` -> `{"code":"...","device_name":"...","device_public_key":"<b64?>"}` -> single-use exchange (`409` on replay, `410` on expired), returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
@@ -56,7 +56,7 @@ Required subcommands / flags:
 - `join_page_url` is `https://SERVER/join#org_id=ORG&code=CODE`, for mail programs that take `pod://` links away. Both are single-use secrets.
 - A server that does not know its address (`POD_ORG_PUBLIC_URL`) leaves out `url` and `join_page_url`. An app that makes such a link itself uses the address at which it reaches the server.
 - The code stands behind the `#`. A browser does not send that part, so the code is in no log on the way. A code in the query is ignored, and no client may take one from there.
-- `GET /join` is a fixed page that needs no session. It takes the code out of the address bar and offers "Open in Pod" and "Copy invitation", which copies the `pod://` link. It opens nothing by itself, uses no invitation, names neither the organization nor anybody in it, and loads nothing else. Without a script it says how to paste the invitation into the app. Where calls are made into text, [what that means](#consent-to-transcription) stands above the button.
+- `GET /join` is a fixed page that needs no session. It takes the code out of the address bar and offers "Open in Pod" and "Copy invitation", which copies the `pod://` link. It opens nothing by itself, uses no invitation, names neither the organization nor anybody in it, and loads nothing else. Without a script it says how to paste the invitation into the app. Where calls are recorded, [what that means](#consent-to-being-recorded) stands above the button.
 - The page has `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; script-src 'sha256-...'; style-src 'sha256-...'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
 
 ### Member offboarding
@@ -97,7 +97,7 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
 - **RBAC invariant:** `group_admin` of `sales` CAN publish rules/skills/MCP bindings for `sales`, CANNOT mutate `engineering` (`403`) or org-level mandatory rules (`403`). `member` CANNOT publish mandatory rules (`403`). `external_guest` CANNOT list org directory, skills, or MCP catalog (`403`) — only access explicitly assigned Room(s) and Artifact(s).
 
 ### 3-Layer Mandatory Rules & Signed Policy Bundle
-- `PUT /v1/policies/org` (org_owner/org_admin): `{"rules":[{"id":"no-external-email","text":"...","enforcement":"approval_required|deny|instruction"}],"denied_tools":["..."],"denied_domains":["..."],"data_classification":"internal","require_local_stt":false,"call_transcription":"allowed|off","contact_details":"scrub|owner_decides","personal_agent_read":"never|owner_decides","device_codes":"never|owner_decides"}` -> increments monotonic `policy_revision` and returns `200`. [`call_transcription`](#consent-to-transcription) is `allowed` where nobody has set it. The last three are [left to owners](#what-is-left-to-the-owner-of-a-host).
+- `PUT /v1/policies/org` (org_owner/org_admin): `{"rules":[{"id":"no-external-email","text":"...","enforcement":"approval_required|deny|instruction"}],"denied_tools":["..."],"denied_domains":["..."],"data_classification":"internal","require_local_stt":false,"call_transcription":"allowed|off","contact_details":"scrub|owner_decides","personal_agent_read":"never|owner_decides","device_codes":"never|owner_decides"}` -> increments monotonic `policy_revision` and returns `200`. [`call_transcription`](#consent-to-being-recorded) says whether calls are recorded, and is `allowed` where nobody has set it. The last three are [left to owners](#what-is-left-to-the-owner-of-a-host).
 - `PUT /v1/groups/:slug/policy` (org_owner/org_admin/group_admin of `:slug`): group-level rules & skills list (cannot remove org denials or weaken `data_classification`!).
 - `GET /v1/policies/org` (org_owner/org_admin) -> `{"policy":{...},"policy_revision":N}`: the stored organization policy in the shape `PUT` takes, without any group's limits.
 - `GET /v1/groups/:slug/policy` (org_owner/org_admin/group_admin of `:slug`) -> `{"group_slug":"...","data_classification":"...","policy":{...},"policy_revision":N}`: that group's own policy, required skills included. `data_classification` beside it is the group's setting. Unknown group: 404.
@@ -173,7 +173,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
   - A page also ends where it has come to 4 MiB, and so may have fewer rows than `limit`. Go by `has_more`, and not by how many there are. The same is true of every other list that has `has_more`.
   - **Listen first, and then read the pages.** An artifact has its place by when it was made, so none moves to another page while somebody reads them. Of what is made, changed or opened to the caller meanwhile, the stream [tells](#what-changes-are-told). One may come twice, and then the later one counts.
 - `GET /v1/artifacts/:id` -> the artifact with its `content`. `403 forbidden` without access, `404 artifact_not_found`.
-- `artifact_kind` is its maker's word for what it is, such as `podcast`, `video` or `report`, so that a client opens it as that. It has at most 64 characters and changes only together with the content (`400 invalid_artifact_kind`). `call_transcript` is for what the server wrote of [a call](#the-transcript). `null` is none.
+- `artifact_kind` is its maker's word for what it is, such as `podcast`, `video` or `report`, so that a client opens it as that. It has at most 64 characters and changes only together with the content (`400 invalid_artifact_kind`). `call_transcript` is for the text of [a call](#the-transcript). `null` is none.
 - `payload` is a JSON object with what its kind needs beside the text, such as chapters or a duration. It comes back as it was sent, and has at most 1 MiB (`413 payload_too_large`, `400 invalid_payload`). The server looks in it for [files](#files) and at nothing else.
 - `title`, `summary`, `content_type` and `source_agent` are in every list, and have at most 1 MiB together (`413 payload_too_large`).
 - `version_label`, such as `v2`, is what its writer calls this version (at most 40 characters, `400 invalid_version_label`).
@@ -198,7 +198,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 - `PUT /v1/artifacts/:id/sharing` `{"scope","scope_role","members":[{"user_id","role"}],"expected_sharing_revision"}` replaces all of it at once, by its owner (`403 not_artifact_owner`). `428 revision_required`, `409 sharing_conflict` with how it is now, `400 unknown_member`, `invalid_role` and `invalid_scope`, and what publishing in that scope refuses.
 - To take it back, send `private` and no members. From that moment on nobody else reads it, finds it, opens its files or is told of it.
 - What was shared with somebody by name ends with their membership. When its owner has left, an administrator who could read it all along can take access away, and give none.
-- What belongs to a room is for the room alone (`400 dm_scope_fixed`), and a transcript is changed and shared by nobody (`403 transcript_fixed`). Of both, each of the two in the conversation may share [a copy](#a-copy-for-others).
+- What belongs to a room is for the room alone (`400 dm_scope_fixed`), and the transcript of a call is shared by nobody and [corrected with the call](#the-transcript) alone (`403 transcript_fixed`). Of both, each of the two in the conversation may share [a copy](#a-copy-for-others).
 
 ### Revisions
 
@@ -406,7 +406,7 @@ A member lets in their next device by themselves, on one that they use. A server
 - Only an app of the member's shows one and answers, and only if it may read their direct messages (`403 device_not_approved`, `app_update_required`). The new device reads what that one reads, or more where the member [opened to new devices](#settings), and the conversations are told of no new device.
 - A computer lets in nobody (`403 person_required`): neither a Host token nor a device of kind `host`, which is signed in as the member. Agents work there, and what it let in would be the person. So it stays also where the member has opened to new devices, for that is about somebody who signs in.
 - In such an app an agent shows a code, or says yes to one, only with [its owner's own word](#what-waits-for-the-owners-own-word). To say no it needs `decide`.
-- It is no joining: what the member said about [transcription](#consent-to-transcription) stays as it is.
+- It is no joining: what the member said about [being recorded](#consent-to-being-recorded) stays as it is.
 - `403 org_policy_forbids` where the organization does not leave it to its members, for a code and for a yes.
 
 ### Settings
@@ -419,7 +419,7 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 - `before_sharing` is `clean`, as it is for everybody at the start, or `keep`. With `clean`, what looks like a key, a password, a path on somebody's computer, an email address or a phone number, and what nobody sees who reads it, is taken out of an [agent that is handed over](#7-shared-org-agents--graduate-local-agent---shared-org-agent-transfer), and a [skill](#opt-in-skill-proposals) or a question to a [front desk](#team-front-desks) that holds something like it is refused. With `keep` all of that goes as it is. Their Hosts go by the same word for what they share for the member. What the organization decides about email addresses and phone numbers holds with both.
 - `agents_may` says what the member leaves to their agents. See [what an agent does for its owner](#what-an-agent-does-for-its-owner). A change names only the acts that it is about.
 - An agent that uses the app changes `agents_may`, `agents_read_chats` and `new_devices` only with [its owner's own word](#what-waits-for-the-owners-own-word).
-- `agents_read_chats` is `invited`, as it is for everybody at the start, or `all`. With `all`, each Host that [works for the member](#hosts) reads all of their direct messages without a [seat](#agents): what was said, files, artifacts with their versions and transcripts, and it lists them and hears of them as the member does. It reads as far back as the app on which the member decided it. A direct room from before there were [pairs](#rooms-from-before-and-going-back) is not among them. Which of its agents gets to see what is for the Host to say. To add anything, an agent is let in as before. The conversation tells both people: `agents_of` has the member, and `notices` a line.
+- `agents_read_chats` is `invited`, as it is for everybody at the start, or `all`. With `all`, each Host that [works for the member](#hosts) reads all of their direct messages without a [seat](#agents): what was said, files, artifacts with their versions, recordings and transcripts of calls, and it lists them and hears of them as the member does. It reads as far back as the app on which the member decided it. A direct room from before there were [pairs](#rooms-from-before-and-going-back) is not among them. Which of its agents gets to see what is for the Host to say. To add anything, an agent is let in as before. The conversation tells both people: `agents_of` has the member, and `notices` a line.
 
 ### Hosts
 
@@ -449,10 +449,10 @@ The server can see neither. It takes the word of the Host or the app, and writes
 | `seat` | `always` | To let an agent [into a direct message](#agents), to say no for the owner when one asks, to send one away, and to let one go on [from a Host that the organization runs](#agents) |
 | `write` | `asked` | To write a [message in the owner's name](#messages-reading-and-settings) |
 | `share` | `always` | To share [a copy of something from a direct message](#a-copy-for-others), and in the owner's app to open an artifact to anybody, when it is [published](#publish-find-and-change) or [later](#who-may-read-and-change-it) |
-| `call` | `always` | To ring somebody. Where a Host does that, it goes by this one itself. In the owner's app it is whatever is done with a [call](#call-answer-hang-up) and its [transcript](#the-transcript), but for the yes to being recorded |
+| `call` | `always` | To ring somebody. Where a Host does that, it goes by this one itself. In the owner's app it is whatever is done with a [call](#call-answer-hang-up), its [recording](#the-recording) and its [text](#the-transcript), but for the yes to being recorded |
 | `decide` | `always` | To use the owner's app and change anything else there: about themselves, their devices, Hosts, settings and consent, in an artifact, how a conversation is set, and, where they are an administrator, about the organization. What an administrator changes for everybody from a Host as well, that is a skill, a tool server or an artifact type, goes by it there too. Some of it [waits for their own word](#what-waits-for-the-owners-own-word) |
 
-The same holds in the owner's app as on a Host: the server refuses there too what the owner does not leave to their agents, whatever the request changes. A computer that is signed in as a device counts as such an app. Nobody is asked about five things: to send a file, which nobody sees before a message or an artifact names it; to write in a group room as the agent itself, with `from_agent`; to stop the agents in a room; to say that the app [shows the sign](#consent-to-transcription); and to stay signed in. What an agent only reads in the app, it reads as its owner does. An app sends the two headers with what an agent does, and not with what it does by itself, such as to say how far its owner has read.
+The same holds in the owner's app as on a Host: the server refuses there too what the owner does not leave to their agents, whatever the request changes. A computer that is signed in as a device counts as such an app. Nobody is asked about five things: to send a file, which nobody sees before a message or an artifact names it; to write in a group room as the agent itself, with `from_agent`; to stop the agents in a room; to say that the app [shows the sign](#consent-to-being-recorded); and to stay signed in. What an agent only reads in the app, it reads as its owner does. An app sends the two headers with what an agent does, and not with what it does by itself, such as to say how far its owner has read.
 
 From a Host that does not work for its owner in person each of them is `403 host_may_not`. One that does gets as far as the device on which its owner approved it: an agent that it lets in reads no more than that. A request without the headers is the Host's own, as it always was, and can only ask.
 
@@ -467,7 +467,7 @@ What lets somebody get at what is the member's, and their yes to something, no s
 - **A Host that works for the member:** to approve it with its code (`POST /v1/auth/device/approve`), and `"for_owner":true`. Where they are an administrator, also to register one that the organization runs (`POST /v1/managed-hosts`), whoever it is for: the apps of these members then go to the address that it has there.
 - **A way into the organization:** an [invitation](#invitation-links) for somebody who is a member already, for whoever has its code is signed in as them, and one for a new administrator (`org_admin`, `group_admin`), the token for SCIM (`POST /v1/auth/scim/token`), how people sign in with an identity provider (`PUT /v1/auth/oidc/config`), and a runner (`POST /v1/runners`). Any other invitation goes by `decide`.
 - **More to say there:** a higher [role](#roles--enforcement) for somebody (`PATCH /v1/users/:id`), also where an administrator who had left comes back with the one they had, and to make somebody the administrator of a group (`POST /v1/groups/:slug/members`).
-- **To be recorded:** `yes` [in a call](#consent-to-transcription), `always` once for all calls, and `always` or `default` for those of one conversation.
+- **To be recorded:** `yes` [in a call](#consent-to-being-recorded), `always` once for all calls, and `always` or `default` for those of one conversation.
 - **What an agent asks for:** `yes` to one that wants [into a direct message](#agents), `approved` on a card (`POST /v1/approvals/:id/resolve`), also on one of a front desk, and the yes to a [proposed skill](#opt-in-skill-proposals).
 
 To say no, or to take one of these back, an agent needs no more than the setting: to refuse a device or sign it out, to sign a Host out, `"for_owner":false`, a lower role, `no` and `withdrawn` in a call, `ask`, `off` and `never` beside it, and `rejected` on a card.
@@ -514,14 +514,14 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 - An artifact that a message names has to be one that its sender may read (`400 artifact_not_readable`).
 - `POST /v1/rooms/:id/stop` stops the agents in a direct message, and not the two people.
 - `PUT /v1/rooms/:id/read` says [how far the caller has read](#6-room-chats-sse-streaming--cross-colleague-open-room-protocol-v1). The other person is not told.
-- `PATCH /v1/rooms/:id/settings` takes any of `muted_until` (a time, or `null`), `notify` (`all`, `none`), `calls` (`ring`, `silent`) and `transcribe` (`default`, `ask`, `always`, `never`), and answers with all of them. They are the caller's own. With `transcribe` at `default`, which every chat begins with, the caller's one answer about transcription holds; any other value holds in its place. `400 invalid_settings` or `empty_patch`.
+- `PATCH /v1/rooms/:id/settings` takes any of `muted_until` (a time, or `null`), `notify` (`all`, `none`), `calls` (`ring`, `silent`) and `transcribe` (`default`, `ask`, `always`, `never`), and answers with all of them. They are the caller's own. With `transcribe` at `default`, which every chat begins with, the caller's one answer about [being recorded](#consent-to-being-recorded) holds; any other value holds in its place. `400 invalid_settings` or `empty_patch`.
 - `GET /v1/dms/search?q=&room_id=&before=&limit=` -> `{"messages":[...],"next_before":null}`: the caller's own direct messages that have all these words, wherever they are and whatever their case, the latest first. `next_before` goes back as `before`, and is `null` only where there are no more, however few came. `400 empty_query`. The text is written down nowhere.
 
 ### Agents
 
 A person lets an agent in, in an app of theirs, or has [an agent do it for them](#what-an-agent-does-for-its-owner). The server cannot tell what the owner of a Host clicked from what one of its agents did, so a Host that says nothing of an agent can only ask.
 
-- `history` says how much an agent reads, here and in the three routes below. `all` is whatever the device can read that lets it in: messages, files, artifacts with their versions and transcripts, the words of the other person too. `new` is what comes from now on. Any other word is `400 invalid_history`. Left out it is `all`, unless the agent asked for less.
+- `history` says how much an agent reads, here and in the three routes below. `all` is whatever the device can read that lets it in: messages, files, artifacts with their versions, recordings and transcripts of calls, the words of the other person too. `new` is what comes from now on. Any other word is `400 invalid_history`. Left out it is `all`, unless the agent asked for less.
 - `POST /v1/rooms/:id/agents` `{"host_id","agent_name","history":"all|new"}` -> `201` with the seat, which is `active` at once, or `200` where the agent sits there already, and then nothing changes. The Host is the caller's own (`404 host_not_found`). Where the agent has asked, this is the answer. An agent lets one in that asked and has had no yes since only with [its owner's own word](#what-waits-for-the-owners-own-word), here and with `POST /v1/dms`: also after a no, and where the Host took back what it asked for.
 - `POST /v1/rooms/:id/agents/request` `{"agent_name","history":"all|new"}`, from the member's own Host (`403 host_required`) -> `201` with a seat that is `requested`. Its `history` is what the agent wants to read, for the owner's app to have chosen beforehand. It opens nothing, and only its owner sees it. Until there is an answer the agent may ask again, which is the same seat, with another `history` if it names one.
 - `POST /v1/rooms/:id/agents/:seat_id/answer` `{"answer":"yes|no","history":"all|new"}`, from its owner -> the seat, `active` or `declined`. An agent says yes only with [its owner's own word](#what-waits-for-the-owners-own-word). The owner may open more than the agent asked for, or less. Without `history` the agent gets what it asked for. `409 seat_answered`, `404 seat_not_found`.
@@ -625,7 +625,8 @@ An agent asks for what it wants to be woken for, and its Host hears of that alon
 | --- | --- | --- |
 | `artifact.created` | `artifact_created`, and `artifact_access_changed` when it was opened to the member | A room, a scope, or anything |
 | `artifact.updated` | `artifact_updated` | One artifact, a room, a scope, or anything |
-| `call.transcript_ready` | `call_updated` with `transcript_state` at `ready` or `partial` | A direct message, or any |
+| `call.recording_ready` | `call_updated` with `transcript_state` at `none`: there is a recording, and no text yet | A direct message, or any |
+| `call.transcript_ready` | `call_updated` with `transcript_state` at `ready`: a text was added or corrected | A direct message, or any |
 | `dm.message` | `room_notice` with a `message` | A direct message, or any |
 
 - `scope` is `org` or `group:<slug>`. `400 invalid_topic`, `invalid_scope`, `invalid_subscription` for two things at once, and `dm_required` for a topic of direct messages in another room. What the agent may not see is refused here as everywhere: `403 forbidden` or `room_forbidden`, `404 artifact_not_found` or `room_not_found`.
@@ -643,16 +644,20 @@ Sound and pictures go through a media server that the operator runs, never throu
 who may be in a call, gives each of the two a way in, and says how the call stands. How to set it up is in
 [Calls between members](../../org-rs/docs/calls.md).
 
-A server with calls names `calls` on its peer card, and `call_transcripts` too where they can become text. Without
-`calls` a client shows no call button, and to call anyway is `503 calls_unavailable`.
+A server with calls names `calls` on its peer card, and `call_transcripts` too where they can be recorded. Without
+`calls` a client shows no call button, and to call anyway is `503 calls_unavailable`. `call_recordings` says that the
+server has [the recording](#the-recording) and lets people [add a text](#the-transcript) as it stands here. It names that
+also where nobody can call, for what was recorded before is still there.
 
 ### The call
 
-- `call_id`, `org_id`, `room_id`, `media` (`audio` or `video`: what it rang as), `state`, `end_reason`, `ring`, `caller_user_id`, `callee_user_id`, `started_by_agent`, `created_at`, `expires_at`, `answered_at`, `active_at`, `ended_at`, `people`, `transcription`, `transcript_state`, `transcript_detail`, `transcript_artifact_id`, `revision`.
+- `call_id`, `org_id`, `room_id`, `media` (`audio` or `video`: what it rang as), `state`, `end_reason`, `ring`, `caller_user_id`, `callee_user_id`, `started_by_agent`, `created_at`, `expires_at`, `answered_at`, `active_at`, `ended_at`, `people`, `transcription`, `transcript_state`, `transcript_detail`, `transcript_artifact_id`, `transcript_posted_by`, `recorded`, `recording`, `revision`.
 - `ring` says whether the one who reads it is being rung. It is `false` for the caller, and for a callee whose `calls` is `silent` in this conversation.
 - `started_by_agent` is the agent of the caller that asked their app to call, and `null` where they did it themselves. An app shows it to both.
 - `people` holds the caller and then the callee: `user_id`, `display_name`, `connected`, `joined_at`, `left_at`, `consent`, `consent_source`, `sign_shown`.
-- `transcription` says beforehand whether this call can become text: `available`, the `reason` why not (`not_configured`, `turned_off`, `engine_not_allowed`), and the `locality` of the engine (`local`, `hosted`).
+- `transcription` says beforehand whether this call can be recorded: `available`, and the `reason` why not (`not_configured`, `turned_off`). Its `locality` is always `local`: the server gives what it recorded to nobody but those who may read the conversation.
+- `recorded` is `true` as soon as anything of the call has been recorded, and stays so. An app that joins late knows from it that it had begun.
+- `recording` is what there is to play [afterwards](#the-recording), and `transcript_posted_by` who added [the text](#the-transcript).
 - `revision` goes up with every change. What has a lower one than the client has seen is old.
 
 | `state` | What it means | What comes next |
@@ -697,7 +702,7 @@ A Host with an agent in the room reads calls that are over, from the start of th
 - Leaving a room may never come back. With the same version that was seen once in some thousand calls. An app leaves apart from its window and waits a few seconds at most. Before the next call it starts the process anew that has the library, because all rooms of a process share its threads.
 - To mute, or to turn a camera on or off, is between the apps and the media server. This server is not told, and `media` stays what it was.
 - The media server has one place for each name. A client that is put out because somebody else came in under its name, though it did not connect again itself, says so with `POST /v1/calls/:id/end` `{"reason":"replaced"}`. The call ends with `security`.
-- Anybody in the room of a call who is neither of the two devices nor the transcriber is put out, and the call ends with `security`.
+- Anybody in the room of a call who is neither of the two devices nor the recorder is put out, and the call ends with `security`.
 - This server closes the room when the call is over, and only then. An app may be put out (`ROOM_DELETED`) a moment before `call_updated` tells it why. It does not ask for another way in then.
 
 ### `call_updated`
@@ -706,7 +711,7 @@ A Host with an agent in the room reads calls that are over, from the start of th
 
 - An app that shows a call which comes in says so as it opens the stream: `GET /v1/events?rings=yes`. One that does not, for instance because its user has turned that off, says `rings=no`. From this the other person hears whether [anything can ring](#call-answer-hang-up). Without it, or with any other word, that is not known. An app for which it changes opens the stream again.
 - A callee who has `calls` at `silent` is not told while it rings. They find it as `missed`.
-- A Host with an agent in the room hears one thing, that there is a transcript to read: `transcript_state` is `ready` or `partial`.
+- A Host with an agent in the room hears two things: that there is [a recording](#the-recording) and no text yet (`transcript_state` is `none`), and that [a text](#the-transcript) was added or corrected (`ready`).
 - While a call goes on, a [direct message](#open-and-list) has the same as `active_call`, for an app that was not running when it began. `last_call` is the latest one that is over, with all that `GET /v1/calls/:id` says of it, or `null`. So a list can show a conversation in which somebody called and nobody wrote.
 - An app that goes to another network opens the stream again at once. The one that it had is dead, nothing says so, and a computer that nobody pushes to hears of no call meanwhile. See [the stream](../../org-rs/docs/live-artifacts.md#hear-of-it).
 
@@ -721,58 +726,85 @@ With [`org_push`](#notifications), a phone rings while the app is closed. A devi
 - A call that is `missed` or `cancelled` becomes one alert of the kind `org-call-missed`, without `expires_at`.
 - `calls` at `silent` keeps a phone from ringing. A conversation that is muted, or has `notify` at `none`, still rings, but its missed calls are not told.
 
-### Consent to transcription
+### Consent to being recorded
 
-A call becomes text only if both people have said yes, and only while both apps show it.
+A call is recorded only if both people have said yes, and only while both apps show it. Fields and routes speak of
+`transcription` here. That was their name before the recording itself could be played.
 
-**Joining is the yes.** Above the button that joins, an app shows this text, in the same size as the rest and not behind a link. It is text 2:
+**Joining is the yes.** Above the button that joins, an app shows this text, in the same size as the rest and not behind a link. It is text 3:
 
-> Calls in this organization are turned into text. Both people in a call can read it, and so can the agents they allow. The speech engine is the organization's own or a service that it chooses. By joining you agree to this. You can turn it off for yourself later in Account.
+> The sound of calls in this organization is recorded. Both people in a call can play and download the recording, and so can the agents they allow. Either of them can have it turned into text by a speech service of their own choice, and both can then read the text. The recording is deleted after 7 days, or earlier if one of them deletes it. The text stays. By joining you agree to this. You can turn it off for yourself later in Account.
 
-- `GET /healthz` says before anybody is signed in whether to show it: `"transcription":{"text_version":2,"locality":"local|hosted"}`. The field is missing where no transcriber is set up, where the policy has `call_transcription` at `off`, and where the engine is `hosted` and the policy of the organization lets nothing that is said go there. Whether the transcriber runs at that moment makes no difference.
-- `POST /v1/auth/join`, `/v1/auth/oidc/callback` and `/v1/auth/bootstrap` take `"transcription_text_version":2`, the number of the text that the app really showed. The answer `always` is then kept with the joining, with the number, the `locality` and the time. That happens if it is the number of the current text, `device_kind` is `app`, and it is the first device of an account that is no guest's. Whoever was here before and signs in again is not joining, for an administrator's code may be in somebody else's hands.
+- `GET /healthz` says before anybody is signed in whether to show it: `"transcription":{"text_version":3,"locality":"local"}`. The field is missing where no recorder is set up, and where the policy has `call_transcription` at `off`. Whether the recorder runs at that moment makes no difference.
+- `POST /v1/auth/join`, `/v1/auth/oidc/callback` and `/v1/auth/bootstrap` take `"transcription_text_version":3`, the number of the text that the app really showed. The answer `always` is then kept with the joining, with the number and the time. That happens if it is the number of the current text, `device_kind` is `app`, and it is the first device of an account that is no guest's. Whoever was here before and signs in again is not joining, for an administrator's code may be in somebody else's hands.
 - Joining never fails because of the number, and no answer says what became of it. After every sign-in an app therefore asks the route below. It shows the text once to whoever has `null` there, with two buttons that answer `always` and `off`.
 
-**Once for all calls:** `GET /v1/me/transcription-consent` -> `{"answer","text_version","current_text_version","locality","answered_at","available","reason"}`. `answer` is `always`, `ask`, `off`, or `null` for somebody who was never asked, which counts as no. `available` and `reason` say the same as in a call, and `not_for_guests` to a guest, who calls nobody and is asked nothing. `PUT` takes `{"answer":"always|ask|off","text_version":2}`: `400 invalid_answer`, `409 consent_text_outdated` where another text is current. `off` is taken whatever text it names, for a no needs none. Only a person answers (`403 person_required`).
+**Once for all calls:** `GET /v1/me/transcription-consent` -> `{"answer","text_version","current_text_version","locality","answered_at","available","reason"}`. `answer` is `always`, `ask`, `off`, or `null` for somebody who was never asked, which counts as no. `available` and `reason` say the same as in a call, and `not_for_guests` to a guest, who calls nobody and is asked nothing. `PUT` takes `{"answer":"always|ask|off","text_version":3}`: `400 invalid_answer`, `409 consent_text_outdated` where another text is current. `off` is taken whatever text it names, for a no needs none. Only a person answers (`403 person_required`).
 
-- `text_version` is the version of the text that the person was shown. A new text voids a yes, and then `answer` is `null` again. An `off` stays. Another engine does not, for the text leaves it to the organization which one it is.
-- A conversation may differ from it, with `transcribe` in its [settings](#messages-reading-and-settings).
+- `text_version` is the version of the text that the person was shown. A new text voids a yes, and then `answer` is `null` again. An `off` stays.
+- A conversation may differ from it, with `transcribe` in its [settings](#messages-reading-and-settings). An `always` there holds for the text that was current when it was said. Under a new one it is as if it were `ask`.
 
 **In a call:** `consent` of each person is `unasked`, `yes`, `no` or `withdrawn`. `consent_source` of a yes is `standing` (their answer above), `chat_setting` or `call`.
 
 - `POST /v1/calls/:id/consent` `{"answer":"yes|no|withdrawn"}` -> `{"call"}`. A yes comes from the device that is in the call. A no may come from any app of that person, and holds at once.
-- `409 consent_unanswered` for a yes from somebody who never answered the question above, `409 transcription_off` where their setting is never, `409 transcription_unavailable` where there is nothing to agree to.
+- Nobody agrees in a call to what they were not shown. `409 consent_unanswered` is for a yes from somebody who never answered the question above, and `409 consent_text_outdated` from somebody whose latest answer there was to another text, whichever answer that was. The app shows them the text, sends their answer, and then the yes once more.
+- `409 transcription_off` where their setting is never, `409 transcription_unavailable` where there is nothing to agree to.
 - A yes stands until it is withdrawn, or until what was agreed to changes. Withdrawing it leaves the answer above as it is. Changing that answer to `off` withdraws from a call that goes on.
 
-**The sign:** once both have agreed, `transcript_state` is `waiting` with `waiting_for_sign`. Each app then shows that the call is transcribed, also says it aloud once, and tells the server with `POST /v1/calls/:id/sign` `{"shown":true}`. An app that cannot show it any more sends `false`. Without the sign of both within ten seconds nothing is recorded, and `transcript_detail` is `sign_not_shown`. It begins as soon as both have sent it after all. An app that asked for another way in with `/join` sends it again.
+**The sign:** once both have agreed, `transcript_state` is `waiting` with `waiting_for_sign`. Each app then shows that the call is recorded, also says it aloud once, and tells the server with `POST /v1/calls/:id/sign` `{"shown":true}`. An app that cannot show it any more sends `false`. Without the sign of both within ten seconds nothing is recorded, and `transcript_detail` is `sign_not_shown`. It begins as soon as both have sent it after all. An app that asked for another way in with `/join` sends it again.
 
 | `transcript_state` | What it means | `transcript_detail` |
 | --- | --- | --- |
-| `off` | Nothing is recorded | `declined`, `withdrawn`, `sign_not_shown`, `unavailable`, or `null` |
+| `off` | Nothing is recorded at this moment. In a call that is over: nothing was | `declined`, `withdrawn`, `sign_not_shown`, `no_room`, `unavailable`, or `null` |
 | `waiting` | Both agreed, and nothing is recorded yet | `waiting_for_sign`, `waiting_for_scribe` |
 | `recording` | What they say is recorded, and both apps show it | |
-| `processing` | The call is over, and what was recorded becomes text | `null`, or `waiting_for_transcriber` while the engine does not answer |
-| `ready`, `partial` | There is a transcript. `partial` says that something is missing from it | |
-| `failed` | There is none | `transcriber_unavailable`, `recording_lost` |
-| `deleted` | One of the two deleted it | |
+| `none` | The call is over, and was recorded. Nobody has added a text | |
+| `ready` | There is a text | |
+| `deleted` | One of the two deleted the text. Either of them may add another one | |
 
-- The transcriber is in the room of the call as `scribe:<call_id>:<n>`, by the name "Pod transcription". It hears microphones and sends nothing. It is let in only while both have agreed, and put out as soon as one has not. The media server tells the apps of both up to three seconds late, so what they show follows `transcript_state`.
-- If it goes away during a call it comes back, and the time between is a gap in the transcript. The call itself never waits for it.
-- An engine that does not answer is asked again, for a day at most. No other one is asked in its place. After that what was recorded is deleted, and the state is `failed`.
-- The policy of the organization has `call_transcription`, `allowed` or `off` (`400 invalid_call_transcription`), in `PUT /v1/policies/org`. `off` stops it for everybody, also in calls that go on. Under `require_local_stt` or the class `confidential_local`, only an engine that is `local` is used. No policy can turn it on for a person.
+- The recorder is in the room of the call as `scribe:<call_id>:<n>`, by the name "Pod transcription". It hears microphones and sends nothing. It is let in only while both have agreed, and put out as soon as one has not. The media server tells the apps of both up to three seconds late, so what they show follows `transcript_state`.
+- If it goes away during a call it comes back, and the time between is a gap in the recording. The call itself never waits for it.
+- `no_room`: the server has no room for what they say. The call goes on, and nobody has to do anything. Once there is room again, `transcript_state` is `waiting` with `waiting_for_sign`, and it begins when both apps have sent the sign once more. `unavailable` comes and goes in the same way while the recorder cannot write anything down for another reason.
+- The policy of the organization has `call_transcription`, `allowed` or `off` (`400 invalid_call_transcription`), in `PUT /v1/policies/org`. `off` stops it for everybody, also in calls that go on. No policy can turn it on for a person. Which speech engine somebody may use for what they have is not for this server to check: a Host goes by `require_local_stt` and the class `confidential_local`.
+
+### The recording
+
+What was recorded of a call is there for both people once it is over, and for every Host that may read the conversation. Nobody else gets it, an administrator neither. It is deleted 7 days after the call, or earlier by one of the two.
+
+`recording` of a call is `{"state","expires_at","size_bytes","deleted_by","gaps":[{"start_ms","end_ms","reason","speaker"}]}`. It is `null` while the call goes on, and where nothing was recorded.
+
+| `state` | What it means |
+| --- | --- |
+| `processing` | It is being put together, which takes a moment |
+| `ready` | It can be played. `size_bytes` is its length |
+| `deleted` | `deleted_by` is the ID of whoever deleted it. With `null` its time was over |
+| `failed` | Nothing of it could be saved |
+
+- `expires_at` is when it is deleted. An app shows the day from here, and has no number of its own.
+- `GET /v1/calls/:id/recording` -> `audio/flac`, one channel, 16 kHz, 16 bit, also of a video call. Both voices are in it. It begins at `active_at` and is as long as the call: where nothing was recorded it is silent. Ranges, `ETag` and `HEAD` work as with [a file](#files).
+- `GET /v1/calls/:id/recording?speaker=<user_id>` is one of the two alone, and just as long. So whoever writes the call out knows who said what.
+- `409 call_not_over`, `409 recording_processing`, `404 recording_not_found` where nothing was recorded or nothing could be saved, `410 recording_deleted`, `400 invalid_speaker`.
+- `DELETE /v1/calls/:id/recording` -> `{"call"}`, by either of the two, or by an agent [for its owner](#what-an-agent-does-for-its-owner) (`call`). It is gone for both at once, also while it is still `processing`. The text stays. Saying it again changes nothing.
+- `gaps` are the times of which there is no sound: `paused` (one of them had stopped it, or an app that came back had to show the sign again; no shorter one than a second is named), `transcriber_restarted` (the recorder was interrupted), `no_room`, `recording_lost`, `connection_lost` (with the `speaker` of whom nothing came though they were not muted: for a second or longer in the middle of what they said, or for two seconds or longer while they said nothing). Times count from the beginning of the recording. What lies before the first moment that was recorded is silent and no gap. They stay when the recording goes.
 
 ### The transcript
 
-- `GET /v1/calls/:id/transcript` -> `{"schema":"pod.call-transcript/1","call_id","room_id","artifact_id","state","started_at","duration_ms","speakers":[{"user_id","display_name"}],"segments":[{"speaker","start_ms","end_ms","language","text"}],"gaps":[{"start_ms","end_ms","reason","speaker"}],"engine":{"model","locality"}}`. `404 transcript_not_found` where there is none, `410 transcript_deleted`.
-- Times count from when both were in the call. Each person was recorded alone, so `speaker` is who it was, also where the two spoke at once. `language` is a code like `en`, or `null` where the engine did not say.
-- `gaps` are the times of which it knows nothing: `paused` (one of them had stopped it, or an app that came back had to show the sign again), `transcriber_restarted`, `recording_lost`, `connection_lost` (with the `speaker` of whom nothing came though they were not muted: for a second or longer in the middle of what they said, or for two seconds or longer while they said nothing). Nothing is made up for such a time, and what was said before and after it are segments of their own.
-- The same is an artifact of the room in Markdown, with `artifact_kind` `call_transcript`. Those who read the room find it with `GET /v1/artifacts?scope=room:<room_id>&kind=call_transcript&q=`. It cannot be changed (`403 transcript_fixed`).
-- `DELETE /v1/calls/:id/transcript` -> `{"call"}`, by either of the two, once the call is over (`409 call_not_over`). It takes away the text, its artifact and whatever was still to become text. Those who could read it get `artifact_deleted` `{"org_id","room_id","artifact_id","deleted_by","ts_ms"}`. Copies that were made before stay where they are.
-- What was recorded is deleted when the transcript is written.
+The server writes nothing out. Either of the two may add a text of a call that was recorded, or an agent of theirs, made in whatever way they like. Both read it, and who added it.
+
+- `PUT /v1/calls/:id/transcript` -> `201 {"call"}`, with one of these, up to 4 MiB:
+  - `{"text":"..."}`: Markdown, as it is.
+  - `{"segments":[{"speaker","start_ms","end_ms","language","text"}]}`: who said what. `speaker` is one of the two, times count from the beginning of the recording, and `language` is a code like `en` or left out. The server makes a page of it for people. An empty list says that nobody said anything.
+- It may come as soon as the call is over (`409 call_not_over`), whether the recording can be played by then, or still. `409 not_recorded` where nothing was recorded: somebody did not want that, and a text would pass over their no.
+- The first one stands. For the other person and their agents it is then `409 transcript_exists` with `posted_by`. Whoever added it corrects it with the same route, from any device and through any agent of theirs: `200 {"call"}`. The same words once more are no correction.
+- A Host needs no more for this than to read the conversation. Where an agent adds the text, or corrects it, the Host says which one with [`Pod-By-Agent`](#what-an-agent-does-for-its-owner), and where its owner did it there themselves it leaves that out. In the owner's app an agent adds one as far as they leave it `call`. `transcript_posted_by` is `{"user_id","agent_name"}`, and `agent_name` is `null` where somebody added it themselves.
+- `400 invalid_transcript`: neither of the two or both, no words, or a segment of somebody else or from outside the call.
+- `GET /v1/calls/:id/transcript` -> `{"schema":"pod.call-transcript/1","call_id","room_id","artifact_id","state","posted_by":{"user_id","display_name","agent_name"},"posted_at","updated_at","started_at","duration_ms","speakers":[{"user_id","display_name"}],"text","segments":[...],"gaps":[...]}`. Of `text` and `segments` it has the one that was sent, and `null` or none of the other. `gaps` are those of the recording. `404 transcript_not_found` where there is none, `410 transcript_deleted`.
+- The same is an artifact of the room in Markdown, with `artifact_kind` `call_transcript`. It belongs to whoever added it, and a correction is a new revision of it. Those who read the room find it with `GET /v1/artifacts?scope=room:<room_id>&kind=call_transcript&q=`. The routes of artifacts do not change it (`403 transcript_fixed`).
+- `DELETE /v1/calls/:id/transcript` -> `{"call"}`, by either of the two, or by an agent for its owner (`call`). It takes away the text and its artifact with the earlier revisions, and leaves the recording. Those who could read it get `artifact_deleted` `{"org_id","room_id","artifact_id","deleted_by","ts_ms"}`. Copies that were made before stay where they are.
 
 ### What administrators see of a call
 
-The audit log says who called whom, when, with sound or video, how it ended, and that there was or is not any more a transcript: `call.start`, `call.end`, `call.transcript`, `call.transcript_delete`, `call.security`. It does not say who agreed to what, and holds no word of what was said.
+The audit log says who called whom, when, with sound or video, how it ended, whether a recording was saved, and who deleted it or added, corrected or deleted a text: `call.start`, `call.end`, `call.security`, `call.recording`, `call.recording_delete`, `call.transcript`, `call.transcript_delete`. It does not say who agreed to what, and holds no word of what was said. That somebody played a recording is not in it.
 
 ### Between the servers
 

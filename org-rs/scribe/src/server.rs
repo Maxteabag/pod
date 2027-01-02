@@ -1,5 +1,6 @@
-//! What the transcriber asks of the organization server, and what it hears from it.
+//! What the recorder asks of the organization server, and what it hears from it.
 use crate::clock::Clock;
+use crate::recording::Fault;
 use reqwest::{Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -17,6 +18,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 pub enum Failure {
     /// Another run has the job, or nobody any more.
     JobLost,
+    /// The server looks for the files in another place.
+    NotThere,
     /// The server does not know this credential.
     NotKnown,
     /// Everything else. It may be another time.
@@ -27,6 +30,10 @@ impl std::fmt::Display for Failure {
     fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::JobLost => to.write_str("this run does not have the job any more"),
+            Self::NotThere => to.write_str(
+                "the server does not find the files: POD_ORG_CALLS_AUDIO has to be the same \
+                 directory for both",
+            ),
             Self::NotKnown => to.write_str("the server does not know this credential"),
             Self::Other(why) => to.write_str(why),
         }
@@ -36,8 +43,10 @@ impl std::fmt::Display for Failure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Phase {
+    /// To write down what the two say.
     Capture,
-    Transcribe,
+    /// To make the files that they get of it.
+    Assemble,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -61,12 +70,6 @@ pub struct Window {
     pub end_ms: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct EngineAt {
-    pub url: String,
-    pub model: String,
-}
-
 #[derive(Clone, Deserialize)]
 pub struct Job {
     pub call_id: String,
@@ -77,14 +80,15 @@ pub struct Job {
     pub speakers: Vec<Speaker>,
     pub join: Option<Join>,
     pub windows: Vec<Window>,
-    pub engine: Option<EngineAt>,
+    /// From when until when the two were connected, once the call is over.
+    pub span: Option<Span>,
 }
 
-/// What the server gives somebody who wants to see whether everything works.
+/// What the server gives somebody who wants to see whether everything works: two ways into a room
+/// that is no call.
 #[derive(Clone, Deserialize)]
 pub struct Probe {
     pub join: [Join; 2],
-    pub engine: EngineAt,
 }
 
 #[derive(Deserialize)]
@@ -103,20 +107,22 @@ pub struct Told {
     pub go_on: bool,
 }
 
-/// What somebody said, by the server's clock.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Segment {
-    pub speaker: String,
-    pub start_ms: i64,
-    pub end_ms: i64,
-    pub language: Option<String>,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// From when until when, by the server's clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span {
     pub start_ms: i64,
     pub end_ms: i64,
+}
+
+impl Span {
+    /// What is in both of them, if anything is.
+    pub fn and(self, other: Self) -> Option<Self> {
+        let both = Self {
+            start_ms: self.start_ms.max(other.start_ms),
+            end_ms: self.end_ms.min(other.end_ms),
+        };
+        (both.start_ms < both.end_ms).then_some(both)
+    }
 }
 
 /// A time in which nothing came from somebody whose microphone was on.
@@ -127,10 +133,9 @@ pub struct Away {
     pub time: Span,
 }
 
-/// What became of a recording.
+/// What is missing in a recording.
 #[derive(Debug, Default, Serialize)]
-pub struct Heard {
-    pub segments: Vec<Segment>,
+pub struct Missing {
     /// The times that were to be recorded and of which there is nothing, or nothing to be read.
     pub lost: Vec<Span>,
     pub away: Vec<Away>,
@@ -181,15 +186,22 @@ impl Server {
         let answer = request.send().await.map_err(failed)?;
         match answer.status() {
             StatusCode::OK => answer.json().await.map_err(failed),
-            StatusCode::CONFLICT => Err(Failure::JobLost),
+            StatusCode::CONFLICT => {
+                let said: Value = answer.json().await.unwrap_or_default();
+                Err(match said["error"].as_str() {
+                    Some("recording_not_there") => Failure::NotThere,
+                    _ => Failure::JobLost,
+                })
+            }
             StatusCode::UNAUTHORIZED => Err(Failure::NotKnown),
             other => Err(Failure::Other(format!("the server answers {other}"))),
         }
     }
 
-    /// The next thing to do. `None`: there was nothing for a while.
-    pub async fn next(&self) -> Result<Option<Job>, Failure> {
-        let body = json!({"wait_ms": WAIT.as_millis() as u64});
+    /// The next thing to do. `None`: there was nothing for a while. With a fault nothing is
+    /// recorded, and the calls go on without it.
+    pub async fn next(&self, fault: Option<Fault>) -> Result<Option<Job>, Failure> {
+        let body = json!({"wait_ms": WAIT.as_millis() as u64, "fault": fault});
         let next: Next = self.ask("jobs", &body, WAIT).await?;
         Ok(next.job)
     }
@@ -238,24 +250,17 @@ impl Server {
         Ok(())
     }
 
-    /// Hands in what was said. The answer is what became of it.
-    pub async fn transcript(&self, job: &Job, heard: &Heard) -> Result<String, Failure> {
-        let mut body = json!(heard);
+    /// The files of the call are where the server finds them, and this is missing in them. `None`:
+    /// nothing of the call could be saved.
+    pub async fn recorded(&self, job: &Job, missing: Option<&Missing>) -> Result<(), Failure> {
+        let mut body = json!(missing.unwrap_or(&Missing::default()));
         body["run"] = json!(job.run);
-        let path = format!("jobs/{}/transcript", job.call_id);
-        let answer: Value = self.ask(&path, &body, PATIENCE).await?;
-        Ok(answer["state"].as_str().unwrap_or_default().to_string())
-    }
-
-    /// There is no text now. The server says when to try again, or gives it up.
-    pub async fn failed(&self, job: &Job, reason: &str) -> Result<(), Failure> {
-        let path = format!("jobs/{}/failed", job.call_id);
-        let body = json!({"run": job.run, "reason": reason});
-        let _: Value = self.ask(&path, &body, Duration::ZERO).await?;
+        body["saved"] = json!(missing.is_some());
+        let path = format!("jobs/{}/recorded", job.call_id);
+        let _: Value = self.ask(&path, &body, PATIENCE).await?;
         Ok(())
     }
 
-    /// Two ways into a room that is no call, and the engine that calls are given to.
     pub async fn probe(&self) -> Result<Probe, Failure> {
         self.ask("doctor", &json!({}), PATIENCE).await
     }

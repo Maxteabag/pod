@@ -1,0 +1,14 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_first/transcript"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "transcript_not_found",
+      "message": "nobody has added a text to this call"
+    }
+  }
+}

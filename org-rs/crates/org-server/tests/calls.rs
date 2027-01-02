@@ -1,8 +1,7 @@
-//! Two members call each other: who may, how a call goes and ends, who is told of it, and when it
-//! is made into text. Nothing of what they say goes through this server, so a stand-in for the
+//! Two members call each other: who may, how a call goes and ends, who is told of it, when it is
+//! recorded, and what the two then have of it. Nothing of what they say goes through this server, so a stand-in for the
 //! media server says who is in the call. Who else gets in is in `dm_privacy.rs`.
 use org::*;
-use org_core::calls::Locality;
 use org_core::AppState;
 use serde_json::{json, Value};
 use sfu::Sfu;
@@ -20,6 +19,8 @@ mod joining;
 mod lifecycle;
 #[path = "people/org.rs"]
 mod org;
+#[path = "calls/recordings.rs"]
+mod recordings;
 #[path = "calls/scribed.rs"]
 mod scribed;
 #[path = "calls/sfu.rs"]
@@ -60,17 +61,17 @@ pub fn seat(person: &Person) -> String {
 
 impl Scene {
     pub async fn new() -> Self {
-        Self::with(Some(Locality::Local)).await
+        Self::with(true).await
     }
 
-    pub async fn with(engine: Option<Locality>) -> Self {
-        Self::over(AppState::new_in_memory("org-alpha").unwrap(), engine).await
+    pub async fn with(records: bool) -> Self {
+        Self::over(AppState::new_in_memory("org-alpha").unwrap(), records).await
     }
 
-    pub async fn over(mut state: AppState, engine: Option<Locality>) -> Self {
+    pub async fn over(mut state: AppState, records: bool) -> Self {
         let sfu = Arc::new(Sfu::default());
         let audio = std::env::temp_dir().join(format!("calls-{}", uuid::Uuid::new_v4().simple()));
-        state.calls = Some(Arc::new(sfu::calls(&sfu, engine)));
+        state.calls = Some(Arc::new(sfu::calls(&sfu, records)));
         state.call_audio = Some(audio.clone());
         let org = Org::over(state);
         let carol = org.found("carol").await;
@@ -90,10 +91,17 @@ impl Scene {
         }
     }
 
-    /// The same data and the same media server, with this engine or none.
-    pub fn restarted(&mut self, engine: Option<Locality>) {
+    /// The same data and the same media server, with a recorder or without one.
+    pub fn restarted(&mut self, records: bool) {
         let mut state = self.org.state.clone();
-        state.calls = Some(Arc::new(sfu::calls(&self.sfu, engine)));
+        state.calls = Some(Arc::new(sfu::calls(&self.sfu, records)));
+        self.org = Org::over(state);
+    }
+
+    /// The same, with its recordings here.
+    pub fn records_in(&mut self, audio: PathBuf) {
+        let mut state = self.org.state.clone();
+        state.call_audio = Some(audio);
         self.org = Org::over(state);
     }
 
@@ -176,13 +184,14 @@ impl Scene {
              UPDATE call_windows SET start_ms = start_ms - {ms}, end_ms = end_ms - {ms};
              UPDATE call_absences SET start_ms = start_ms - {ms}, end_ms = end_ms - {ms};
              UPDATE call_jobs SET lease_until = lease_until - {ms}, due_ms = due_ms - {ms};
+             UPDATE call_recordings SET expires_at = expires_at - {ms};
              UPDATE push_queue SET due_ms = due_ms - {ms};"
         ));
     }
 
-    /// Answers the question about transcription once and for all.
+    /// Says once and for all whether calls may be recorded, as somebody who was shown the text.
     pub async fn answers(&self, who: &Person, answer: &str) {
-        let body = json!({"answer":answer,"text_version":2});
+        let body = json!({"answer":answer,"text_version":3});
         self.org.ask("PUT", STANDING, who).json(body).await.is(200);
     }
 
@@ -198,7 +207,7 @@ impl Scene {
         said.is(200)["call"].take()
     }
 
-    /// Asks as the transcriber does.
+    /// Asks as the recorder does.
     pub async fn scribe(&self, path: &str, body: Value) -> Reply {
         let scribe = Person {
             token: sfu::SCRIBE.to_string(),
@@ -209,7 +218,7 @@ impl Scene {
             .await
     }
 
-    /// The next thing there is for the transcriber to do, or null.
+    /// The next thing there is for the recorder to do, or null.
     pub async fn job(&self) -> Value {
         self.scribe("", json!({"wait_ms":0})).await.is(200)["job"].take()
     }

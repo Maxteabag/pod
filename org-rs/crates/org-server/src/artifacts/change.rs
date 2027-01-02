@@ -240,7 +240,7 @@ fn to_change(conn: &Connection, who: &Principal, id: &str) -> Result<Artifact, A
     if now.is_transcript() {
         return Err(ApiError::forbidden(
             "transcript_fixed",
-            "a transcript cannot be changed; write a new artifact instead",
+            "whoever added a transcript corrects it with PUT /v1/calls/{call_id}/transcript",
         ));
     }
     artifacts::authorize_change(conn, who, &now.placed(), access)?;

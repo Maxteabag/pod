@@ -1,4 +1,4 @@
-# The transcriber of calls. Build from the repository root, with BuildKit:
+# The recorder of calls. Build from the repository root, with BuildKit:
 #   docker build -f org-rs/scribe/Dockerfile --target scribe -t pod-org-scribe:local .
 # The simulated caller of the tests is the target `sim`.
 

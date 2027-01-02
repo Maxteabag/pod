@@ -78,12 +78,10 @@ async fn healthz(State(state): State<AppState>) -> Json<Value> {
         "version": "1",
     });
     // An app asks here before anybody is signed in, and shows the text above the button that joins.
-    let told = state
-        .db
-        .with_conn(|conn| org_calls::at_the_door(conn, &state));
+    let told = state.db.with_conn(|conn| org_calls::offered(conn, &state));
     if let Ok(Some(terms)) = told {
         health["transcription"] =
-            json!({"text_version": terms.text_version, "locality": terms.locality.as_str()});
+            json!({"text_version": terms.text_version, "locality": org_calls::LOCALITY});
     }
     Json(health)
 }

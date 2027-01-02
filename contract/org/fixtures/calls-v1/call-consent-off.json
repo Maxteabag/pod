@@ -11,7 +11,7 @@
     "status": 409,
     "body": {
       "error": "transcription_off",
-      "message": "you have turned transcription off"
+      "message": "you have turned the recording of your calls off"
     }
   }
 }

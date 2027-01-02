@@ -228,7 +228,7 @@ async fn whoever_does_not_belong_there_ends_the_call() {
 }
 
 #[tokio::test]
-async fn whoever_only_calls_itself_the_transcriber_is_put_out() {
+async fn whoever_only_calls_itself_the_recorder_is_put_out() {
     let s = Scene::new().await;
     let id = s.talks().await;
     for name in [format!("scribe:{id}:run"), "scribe:another:run".to_string()] {

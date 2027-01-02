@@ -4,7 +4,7 @@ use super::*;
 const CONSENT: &str = "/v1/me/transcription-consent";
 
 /// What goes by another word than `decide`.
-const BY: [(&str, &str); 14] = [
+const BY: [(&str, &str); 16] = [
     ("POST /v1/artifacts/{id}/copies", "share"),
     ("POST /v1/rooms/{id}/calls", "call"),
     ("POST /v1/calls/{id}/answer", "call"),
@@ -12,6 +12,8 @@ const BY: [(&str, &str); 14] = [
     ("POST /v1/calls/{id}/decline", "call"),
     ("POST /v1/calls/{id}/end", "call"),
     ("POST /v1/calls/{id}/join", "call"),
+    ("DELETE /v1/calls/{id}/recording", "call"),
+    ("PUT /v1/calls/{id}/transcript", "call"),
     ("DELETE /v1/calls/{id}/transcript", "call"),
     ("POST /v1/rooms/{id}/agents", "seat"),
     ("POST /v1/rooms/{id}/agents/request", "seat"),

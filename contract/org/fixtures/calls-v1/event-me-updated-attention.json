@@ -1,0 +1,11 @@
+{
+  "to": [
+    "carol"
+  ],
+  "stream": "/v1/events",
+  "event": "me_updated",
+  "data": {
+    "org_id": "org_alpha",
+    "change": "attention"
+  }
+}

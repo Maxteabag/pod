@@ -1,16 +1,17 @@
-//! `pod-org-scribe`: transcribes calls for an organization. `pod-org-scribe doctor` looks whether
+//! `pod-org-scribe`: records calls for an organization. `pod-org-scribe doctor` looks whether
 //! everything that it needs is there, and says so as JSON.
-use pod_org_scribe::capture::capture;
+use pod_org_scribe::assemble::assemble;
+use pod_org_scribe::capture::{capture, GivenUp};
 use pod_org_scribe::doctor;
 use pod_org_scribe::goodbye::{end_after, library_hangs};
+use pod_org_scribe::recording::{try_out, Fault};
 use pod_org_scribe::server::{Failure, Job, Phase, Server};
-use pod_org_scribe::transcribe::{transcribe, Turns};
-use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
@@ -20,10 +21,8 @@ usage: pod-org-scribe [doctor]
 
   POD_ORG_SCRIBE_SERVER     where the organization server is, as http://pod-org-host:8789
   POD_ORG_SCRIBE_KEY_FILE   the file that its scribe_key_file names (0600)
-  POD_ORG_CALLS_AUDIO       where recordings are kept until they are text; the server has the same
-  POD_ORG_SCRIBE_MEDIA_URL  where this machine reaches the media server, if not where apps do
-  POD_ORG_STT_KEY_FILE      what the engine wants to know this by, if it does (0600)
-  POD_ORG_STT_AT_ONCE       how many pieces of speech the engine gets at a time, 1 if not set";
+  POD_ORG_CALLS_AUDIO       where recordings are kept; the server has the same directory
+  POD_ORG_SCRIBE_MEDIA_URL  where this machine reaches the media server, if not where apps do";
 
 /// How long it waits when the server does not answer.
 const LATER: Duration = Duration::from_secs(5);
@@ -34,8 +33,6 @@ pub struct Settings {
     server: Server,
     audio: PathBuf,
     media_url: Option<String>,
-    engine_key: Option<String>,
-    turns: Turns,
 }
 
 fn setting(name: &str) -> Option<String> {
@@ -61,31 +58,48 @@ impl Settings {
     fn load() -> Result<Self, String> {
         let needed = |name: &str| setting(name).ok_or_else(|| format!("{name} is missing"));
         let key = secret(Path::new(&needed("POD_ORG_SCRIBE_KEY_FILE")?))?;
-        let engine_key = setting("POD_ORG_STT_KEY_FILE");
-        let engine_key = engine_key
-            .map(|path| secret(Path::new(&path)))
-            .transpose()?;
-        let at_once = setting("POD_ORG_STT_AT_ONCE").map_or(Ok(NonZeroU8::MIN), |said| {
-            let wrong = |_| format!("POD_ORG_STT_AT_ONCE is {said}, and has to be from 1 to 255");
-            said.parse().map_err(wrong)
-        })?;
         Ok(Self {
             server: Server::new(&needed("POD_ORG_SCRIBE_SERVER")?, &key)?,
             audio: PathBuf::from(needed("POD_ORG_CALLS_AUDIO")?),
             media_url: setting("POD_ORG_SCRIBE_MEDIA_URL"),
-            engine_key,
-            turns: Turns::new(at_once.get().into()),
         })
     }
 }
 
-async fn work(settings: &Settings, job: &Job, closing: watch::Receiver<bool>) {
+/// Whether anything can be written down. It is said once, and not every time that it is so.
+#[derive(Default)]
+struct Shelf(Option<Fault>);
+
+impl Shelf {
+    fn note(&mut self, fault: Option<Fault>) {
+        match (self.0, fault) {
+            (None, Some(_)) => eprintln!("calls go on without a recording"),
+            (Some(_), None) => eprintln!("calls can be recorded again"),
+            _ => {}
+        }
+        self.0 = fault;
+    }
+
+    fn look(&mut self, audio: &Path) {
+        let tried = try_out(audio);
+        if let (None, Err(err)) = (self.0, &tried) {
+            eprintln!("{}: {err}", audio.display());
+        }
+        self.note(tried.err().map(|err| Fault::of(&err)));
+    }
+}
+
+/// `faults` hears why something could not be written down.
+async fn work(
+    settings: &Settings,
+    job: &Job,
+    faults: &UnboundedSender<Fault>,
+    closing: watch::Receiver<bool>,
+) {
     let Settings {
         server,
         audio,
         media_url,
-        engine_key,
-        turns,
     } = settings;
     let done = match job.phase {
         Phase::Capture => capture(server, job, audio, media_url.as_deref(), closing)
@@ -96,8 +110,14 @@ async fn work(settings: &Settings, job: &Job, closing: watch::Receiver<bool>) {
                 } else {
                     "was cut off"
                 }
+            })
+            .map_err(|err| {
+                if let GivenUp::Disk(err) = &err {
+                    let _ = faults.send(Fault::of(err));
+                }
+                err.to_string()
             }),
-        Phase::Transcribe => transcribe(server, job, audio, engine_key.as_deref(), turns)
+        Phase::Assemble => assemble(server, job, audio)
             .await
             .map(|()| "done")
             .map_err(|err| err.to_string()),
@@ -115,10 +135,18 @@ async fn serve(settings: Settings) -> Result<(), String> {
     let mut stop = signal(SignalKind::terminate()).map_err(|err| err.to_string())?;
     let mut jobs = JoinSet::new();
     let mut trouble: Option<Failure> = None;
+    let (faults, mut said) = unbounded_channel();
+    let mut shelf = Shelf::default();
+    shelf.look(&settings.audio);
     eprintln!("waiting for calls");
     let done = loop {
         let next = tokio::select! {
-            next = settings.server.next() => next,
+            next = settings.server.next(shelf.0) => next,
+            // The server is to know it now, and not when it has answered this question.
+            Some(fault) = said.recv() => {
+                shelf.note(Some(fault));
+                continue;
+            }
             _ = stop.recv() => break Ok(()),
             _ = tokio::signal::ctrl_c() => break Ok(()),
             // It might never get into a call again. A new one does.
@@ -132,8 +160,9 @@ async fn serve(settings: Settings) -> Result<(), String> {
                     eprintln!("the server answers again");
                 }
                 if let Some(job) = job {
-                    let (settings, closing) = (Arc::clone(&settings), closing.clone());
-                    jobs.spawn(async move { work(&settings, &job, closing).await });
+                    let (settings, faults) = (Arc::clone(&settings), faults.clone());
+                    let closing = closing.clone();
+                    jobs.spawn(async move { work(&settings, &job, &faults, closing).await });
                 }
             }
             Err(err) => {
@@ -149,9 +178,13 @@ async fn serve(settings: Settings) -> Result<(), String> {
             }
         }
         while jobs.try_join_next().is_some() {}
+        // The question was open for a while, and by now there may be room again.
+        if shelf.0.is_some() {
+            shelf.look(&settings.audio);
+        }
     };
     eprintln!("stopping");
-    // What is being made into text the next run goes on with.
+    // What is being put together the next run begins again.
     end_after(GOODBYE, i32::from(done.is_err()));
     close.send_replace(true);
     while jobs.join_next().await.is_some() {}
@@ -185,11 +218,8 @@ async fn run() -> i32 {
             server,
             audio,
             media_url,
-            engine_key,
-            ..
         } = &settings;
-        let found = doctor::examine(server, audio, media_url.as_deref(), engine_key.as_deref());
-        let found = found.await;
+        let found = doctor::examine(server, audio, media_url.as_deref()).await;
         println!("{found:#}");
         return i32::from(found["ok"] != true);
     }

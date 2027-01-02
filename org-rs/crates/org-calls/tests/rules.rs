@@ -1,20 +1,17 @@
 //! Everything that can happen to a call, with a clock that a test sets. That the routes keep to
 //! this, and that the database holds it, is in `org-server/tests/calls.rs`.
-use org_calls::consent::{Consent, Locality, Rule, Source, Terms, TEXT_VERSION};
+use org_calls::consent::{Consent, Rule, Source, Terms};
 use org_calls::rules::*;
 
 const START: i64 = 1_000_000;
 const PHONE: &str = "dev_bob_phone";
 const DESKTOP: &str = "dev_bob_desktop";
 const HERS: &str = "dev_alice_phone";
-const TERMS: Terms = Terms {
-    text_version: TEXT_VERSION,
-    locality: Locality::Local,
-};
 const ASKED: Around = Around {
     rules: [Rule::Ask, Rule::Ask],
-    terms: Some(TERMS),
+    terms: Some(Terms::CURRENT),
     scribe: Scribe::Away(None),
+    keeps: Keeps::All,
 };
 const READY: Around = Around {
     scribe: Scribe::Ready,
@@ -350,7 +347,7 @@ fn a_way_back_in_is_for_the_device_that_is_in_the_call() {
 }
 
 #[test]
-fn it_is_recorded_once_both_agreed_both_show_it_and_the_transcriber_is_there() {
+fn it_is_recorded_once_both_agreed_both_show_it_and_the_recorder_is_there() {
     let mut call = active();
     call.agree("alice", HERS, &ASKED, START + 3_000).unwrap();
     call.settle(&READY, START + 3_000);
@@ -383,11 +380,11 @@ fn it_is_recorded_once_both_agreed_both_show_it_and_the_transcriber_is_there() {
     let source = Source::Call;
     let yes = Consent::Yes {
         source,
-        terms: TERMS,
+        terms: Terms::CURRENT,
     };
     assert_eq!([call.caller().consent, call.callee().consent], [yes, yes]);
     call.leave("alice", HERS, START + 9_000).unwrap();
-    assert_eq!(transcript(&call), (TranscriptState::Processing, None));
+    assert_eq!(transcript(&call), (TranscriptState::NoText, None));
     assert_eq!(call.windows[0].end, Some((START + 9_000, Pause::Ended)));
 }
 
@@ -404,10 +401,10 @@ fn whoever_stops_it_stops_it_at_once_and_may_begin_again() {
     );
     assert_eq!(call.windows[0].end, Some((START + 9_000, Pause::Paused)));
     assert!(!call.caller().sign_shown && !call.callee().sign_shown);
-    // What was said before is still made into text.
+    // What was said before is still theirs to hear.
     let mut ended = call.clone();
     ended.leave("bob", PHONE, START + 12_000).unwrap();
-    assert_eq!(transcript(&ended), (TranscriptState::Processing, None));
+    assert_eq!(transcript(&ended), (TranscriptState::NoText, None));
     assert_eq!(ended.windows, call.windows);
     // A yes of the other one does not bring it back.
     call.agree("alice", HERS, &ASKED, START + 10_000).unwrap();
@@ -465,7 +462,7 @@ fn what_both_said_beforehand_starts_it_without_a_word() {
         call.caller().consent,
         Consent::Yes {
             source,
-            terms: TERMS
+            terms: Terms::CURRENT
         }
     );
     let source = Source::ChatSetting;
@@ -473,7 +470,7 @@ fn what_both_said_beforehand_starts_it_without_a_word() {
         call.callee().consent,
         Consent::Yes {
             source,
-            terms: TERMS
+            terms: Terms::CURRENT
         }
     );
     call.sign("alice", HERS, true, START + 1_500).unwrap();
@@ -498,6 +495,7 @@ fn what_both_said_beforehand_starts_it_without_a_word() {
 fn a_yes_is_only_taken_from_somebody_who_was_told_what_it_is() {
     for (rule, refusal) in [
         (Rule::Unanswered, Refusal::ConsentUnanswered),
+        (Rule::Outdated, Refusal::ConsentOutdated),
         (Rule::Never, Refusal::TranscriptionOff),
     ] {
         let mut call = active();
@@ -575,7 +573,7 @@ fn an_app_that_does_not_show_the_sign_stops_it_and_not_the_call() {
 }
 
 #[test]
-fn a_transcriber_that_goes_away_leaves_a_gap_from_when_it_was_last_heard() {
+fn a_recorder_that_goes_away_leaves_a_gap_from_when_it_was_last_heard() {
     let mut call = recorded();
     let away = Around {
         scribe: Scribe::Away(Some(START + 20_000)),
@@ -596,18 +594,18 @@ fn a_transcriber_that_goes_away_leaves_a_gap_from_when_it_was_last_heard() {
 }
 
 #[test]
-fn a_call_that_was_never_recorded_has_no_transcript() {
+fn a_call_that_was_never_recorded_says_why() {
     let mut call = agreed();
     call.leave("alice", HERS, START + 9_000).unwrap();
-    let missing = Some(Detail::TranscriberUnavailable);
-    assert_eq!(transcript(&call), (TranscriptState::Failed, missing));
+    let missing = Some(Detail::Unavailable);
+    assert_eq!(transcript(&call), (TranscriptState::Off, missing));
     let mut call = active();
     call.leave("alice", HERS, START + 9_000).unwrap();
     assert_eq!(transcript(&call), (TranscriptState::Off, None));
 }
 
 #[test]
-fn turning_transcription_off_for_everybody_ends_it() {
+fn turning_it_off_for_everybody_ends_it() {
     let mut call = recorded();
     let around = Around {
         terms: None,
@@ -619,6 +617,75 @@ fn turning_transcription_off_for_everybody_ends_it() {
         (TranscriptState::Off, Some(Detail::Unavailable))
     );
     assert!(!call.admits_scribe());
+}
+
+#[test]
+fn a_call_that_there_is_no_room_for_goes_on_and_is_not_recorded() {
+    for keeps in [Keeps::Begun, Keeps::Nothing] {
+        let full = Around { keeps, ..READY };
+        let mut call = active();
+        for (who, device) in [("alice", HERS), ("bob", PHONE)] {
+            call.agree(who, device, &full, START + 3_000).unwrap();
+        }
+        call.settle(&full, START + 3_000);
+        let no_room = (TranscriptState::Off, Some(Detail::NoRoom));
+        assert_eq!((transcript(&call), call.state), (no_room, State::Active));
+        assert!(!call.admits_scribe());
+        call.leave("alice", HERS, START + 9_000).unwrap();
+        assert_eq!(transcript(&call), no_room);
+    }
+}
+
+#[test]
+fn a_recording_that_has_to_stop_begins_again_by_itself_with_a_sign() {
+    let with = |keeps| Around { keeps, ..READY };
+    for (keeps, detail, pause) in [
+        (Keeps::Nothing, Detail::NoRoom, Pause::NoRoom),
+        (
+            Keeps::Broken,
+            Detail::Unavailable,
+            Pause::TranscriberRestarted,
+        ),
+    ] {
+        let mut call = recorded();
+        call.settle(&with(Keeps::Begun), START + 6_000);
+        assert_eq!(transcript(&call), (TranscriptState::Recording, None));
+        call.settle(&with(keeps), START + 7_000);
+        let off = (TranscriptState::Off, Some(detail));
+        assert_eq!((transcript(&call), call.state), (off, State::Active));
+        assert_eq!(call.windows[0].end, Some((START + 7_000, pause)));
+        assert!(!call.admits_scribe());
+        call.settle(&with(keeps), START + 60_000);
+        assert_eq!(
+            (transcript(&call), call.transcript.since),
+            (off, START + 7_000)
+        );
+        call.settle(&READY, START + 61_000);
+        let waits = (TranscriptState::Waiting, Some(Detail::WaitingForSign));
+        assert_eq!(transcript(&call), waits);
+        for (who, device) in [("alice", HERS), ("bob", PHONE)] {
+            call.sign(who, device, true, START + 62_000).unwrap();
+        }
+        call.settle(&READY, START + 62_000);
+        assert_eq!(transcript(&call), (TranscriptState::Recording, None));
+    }
+}
+
+/// Where there is only just enough room, a little more of it comes and goes all the time.
+#[test]
+fn a_little_room_does_not_begin_again_what_it_ended() {
+    let with = |keeps| Around { keeps, ..READY };
+    let mut call = recorded();
+    call.settle(&with(Keeps::Nothing), START + 7_000);
+    call.settle(&with(Keeps::Begun), START + 8_000);
+    let no_room = (TranscriptState::Off, Some(Detail::NoRoom));
+    assert_eq!(transcript(&call), no_room);
+    // An app that took its sign away meanwhile is not what it waits for.
+    call.sign("bob", PHONE, false, START + 9_000).unwrap();
+    assert_eq!(transcript(&call), no_room);
+    call.settle(&READY, START + 10_000);
+    let waits = (TranscriptState::Waiting, Some(Detail::WaitingForSign));
+    assert_eq!(transcript(&call), waits);
 }
 
 #[test]

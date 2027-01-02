@@ -1,0 +1,17 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/calls/call_fourth/transcript",
+    "body": {
+      "text": "Nobody was there."
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "not_recorded",
+      "message": "this call was not recorded, so it gets no text"
+    }
+  }
+}

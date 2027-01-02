@@ -1,6 +1,7 @@
 //! The two ends of a call that are not people: the media server, which sees who is there, and the
-//! transcriber. For tests that need a call and are about something else.
-use super::org::{text, Org, Person};
+//! recorder. For tests that need a call and are about something else.
+#![allow(dead_code)] // Not every test program that calls needs all of it.
+use super::org::{merge, text, Org, Person};
 use super::sfu::{Sfu, SCRIBE};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -38,7 +39,7 @@ impl Line {
         self.ask("", json!({"wait_ms":0})).await["job"].take()
     }
 
-    /// The transcriber takes the call, and hears it. The answer is the run that does.
+    /// The recorder takes the call, and hears it. The answer is the run that does.
     pub async fn records(&self, call: &str) -> String {
         let run = text(&self.job().await["run"]);
         self.sfu.enter(call, &format!("scribe:{call}:{run}"));
@@ -48,13 +49,36 @@ impl Line {
         run
     }
 
-    /// The call is over, and what this run recorded becomes text.
-    pub async fn writes(&self, call: &str, run: &str, segments: Value) {
+    /// The call is over, and this run has all that it heard on its disk.
+    pub async fn captured(&self, call: &str, run: &str) {
         let path = format!("/{call}/captured");
         self.ask(&path, json!({ "run": run })).await;
+    }
+
+    /// The recorder has put the call together, with this missing. What is in the files is no sound
+    /// but a word to look for: more in the one with both than in those with one of them.
+    pub async fn saves(&self, call: &str, missing: Value) {
         let job = self.job().await;
-        let whole = json!({"run":job["run"],"segments":segments,"lost":[]});
-        let done = self.ask(&format!("/{call}/transcript"), whole).await;
-        assert_eq!(done["state"], "ready", "{done}");
+        assert_eq!(job["call_id"], call, "{job}");
+        let audio = self.org.state.call_audio.as_ref();
+        let dir = audio.expect("a place for what is recorded").join(call);
+        std::fs::create_dir_all(&dir).unwrap();
+        let each = job["speakers"].as_array().unwrap().iter();
+        let each = each.map(|one| (text(&one["user_id"]), 3_000));
+        for (name, bytes) in each.chain([("call".to_string(), 4_000)]) {
+            let sound: Vec<u8> = b"marigold ".iter().copied().cycle().take(bytes).collect();
+            std::fs::write(dir.join(format!("{name}.flac")), sound).unwrap();
+        }
+        let mut done = json!({"run":job["run"],"saved":true});
+        merge(&mut done, missing);
+        self.ask(&format!("/{call}/recorded"), done).await;
+    }
+
+    /// The recorder can read nothing of what it has of the call.
+    pub async fn loses(&self, call: &str) {
+        let job = self.job().await;
+        assert_eq!(job["call_id"], call, "{job}");
+        let nothing = json!({"run":job["run"],"saved":false});
+        self.ask(&format!("/{call}/recorded"), nothing).await;
     }
 }

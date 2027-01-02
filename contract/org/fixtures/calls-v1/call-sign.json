@@ -56,6 +56,9 @@
         "transcript_state": "waiting",
         "transcript_detail": "waiting_for_sign",
         "transcript_artifact_id": null,
+        "transcript_posted_by": null,
+        "recorded": false,
+        "recording": null,
         "revision": 7
       }
     }
