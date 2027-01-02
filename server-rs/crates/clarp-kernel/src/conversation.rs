@@ -112,6 +112,10 @@ pub struct Message {
     /// and an app is told of it under none ([`Message::told_id`]).
     #[serde(default, skip_serializing_if = "is_false")]
     pub unminted: bool,
+    /// Host run epoch that filed this message when an in-memory waiter depends on it
+    /// (such as a full-access organization room turn); opening under a new epoch retires it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_epoch: Option<String>,
     /// When it was sent, for a message that had to wait for its turn: its row is written when
     /// that turn starts and stands there, and this keeps the moment it was sent ([`SENT_AT`]).
     /// A message whose turn started at once has none: its row's time is when it was sent.

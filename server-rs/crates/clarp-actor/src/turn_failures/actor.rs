@@ -450,6 +450,10 @@ impl Actor {
             .iter()
             .copied()
             .filter(|seq| !comes_again(*seq))
+            .filter(|seq| {
+                self.message_at(*seq)
+                    .is_ok_and(|one| !crate::room_reply::is_org_room_message(&one))
+            })
             .collect();
         // A turn that had read several agents' messages owes each of them, also where the next
         // agent's message has begun its turn already.

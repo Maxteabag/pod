@@ -170,7 +170,7 @@ pub(crate) async fn check_maker(
         None if !tools => return Ok(()),
         Some(caller) if caller.record.session == maker.session => return Ok(()),
         Some(caller) => {
-            let reader = bound_privacy::Reader::agent(&caller.record);
+            let reader = bound_privacy::reader_of_agent(app, &caller.record);
             if !bound_privacy::may_read(&reader, maker) {
                 return Err(bound_privacy::words_refused(&maker.persona));
             }

@@ -405,14 +405,24 @@ fn half_done(why: OrgRefusal) -> OrgRefusal {
     OrgRefusal::new(why.status, &why.code, told).with(CHANGED, true)
 }
 
-/// Looks up what the owner is called there now. The agents that sit in rooms there know them by
-/// that, and most change it in an app.
+/// Parses `settings.before_sharing` from `GET /v1/me`: `"clean"` -> `Some(true)`, `"keep"` -> `Some(false)`.
+fn before_sharing_in(me: &Value) -> Option<bool> {
+    match me["settings"]["before_sharing"].as_str() {
+        Some("clean") => Some(true),
+        Some("keep") => Some(false),
+        _ => None,
+    }
+}
+
+/// Looks up what the owner is called there now, and what their account says for `before_sharing`.
+/// The agents that sit in rooms there know them by that, and most change it in an app.
 pub(super) fn look_up_owner(app: &App, org: &Arc<Membership>) {
     let (orgs, org) = (app.org.clone(), org.clone());
     tokio::spawn(async move {
         let of = org.clone();
         let looked = beside(move || {
             let me = of.server().get("/v1/me")?;
+            of.set_before_sharing(before_sharing_in(&me));
             orgs.is_called(&of, &me)
         });
         if let Err(why) = looked.await {

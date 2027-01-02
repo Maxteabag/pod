@@ -273,6 +273,7 @@ fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
             home: "/tmp/a".into(),
             provider: "p1".into(),
             org_id: None,
+            reaches_owner: false,
         },
         limited: false,
     };
@@ -283,6 +284,7 @@ fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
             home: "/tmp/b".into(),
             provider: "p2".into(),
             org_id: None,
+            reaches_owner: false,
         },
         limited: false,
     };

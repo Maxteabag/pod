@@ -21,6 +21,7 @@ fn works_for(org_id: Option<&str>) -> Reader {
         home: String::new(),
         provider: String::new(),
         org_id: org_id.map(str::to_owned),
+        reaches_owner: false,
     }
 }
 
@@ -128,8 +129,10 @@ fn the_owners_own_requires_an_identified_caller_on_a_mixed_host() {
         "pod-admin call rings off",
         "pod-admin call start Alice",
         "pod-admin controller-action list",
+        "pod-admin calendar --session agent-own --title Sync",
         "pod-admin intention delete int-1",
         "pod-admin janitor pause janitor-1",
+        "pod-admin location --session agent-own",
         "pod-admin oracle connect Alice",
         "pod-admin pair phone",
         "pod-admin persona create Reader",

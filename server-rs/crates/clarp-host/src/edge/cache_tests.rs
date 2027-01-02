@@ -237,6 +237,7 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
             home: "/tmp/a".into(),
             provider: "p1".into(),
             org_id: None,
+            reaches_owner: false,
         },
         limited: false,
     };
@@ -247,6 +248,7 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
             home: "/tmp/b".into(),
             provider: "p2".into(),
             org_id: None,
+            reaches_owner: false,
         },
         limited: false,
     };

@@ -395,3 +395,31 @@ fn what_was_scrubbed_once_is_not_scrubbed_again() {
     let again = scrub_egress(&once);
     assert_eq!((again.scrubbed, again.redactions_count), (once, 0));
 }
+
+#[test]
+fn secrets_stay_when_owner_keeps_them_while_contact_details_follow_their_own_rule() {
+    let text = format!(
+        "alice@example.test, +1 202 555 0143, {}, /home/alice/notes, Bearer abcdefgh1234",
+        key()
+    );
+    // Only contact details scrubbed: keys and paths stay verbatim.
+    let contacts_only = Scrub::ContactDetailsOnly.done(&text);
+    assert_eq!(contacts_only.redactions_count, 2);
+    assert!(contacts_only.scrubbed.contains(&key()));
+    assert!(contacts_only.scrubbed.contains("/home/alice/notes"));
+    assert!(contacts_only.scrubbed.contains("Bearer abcdefgh1234"));
+    assert!(!contacts_only.scrubbed.contains("alice@example.test"));
+    assert!(!contacts_only.scrubbed.contains("+1 202 555 0143"));
+
+    // Already-known contact details stay even in ContactDetailsOnly mode.
+    let known = Scrub::ContactDetailsOnly.done_but_for(&text, &|it| it == "alice@example.test");
+    assert_eq!(known.redactions_count, 1);
+    assert!(known.scrubbed.contains("alice@example.test"));
+    assert!(!known.scrubbed.contains("+1 202 555 0143"));
+    assert!(known.scrubbed.contains(&key()));
+
+    // Nothing scrubbed: both contact details and secrets pass through untouched.
+    let kept = Scrub::Nothing.done(&text);
+    assert_eq!(kept.redactions_count, 0);
+    assert_eq!(kept.scrubbed, text);
+}

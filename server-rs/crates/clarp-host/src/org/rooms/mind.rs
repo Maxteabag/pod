@@ -43,7 +43,7 @@ enum Way {
 
 /// Whether an agent with this tool can sit in a room at all: whether the tool can be asked with
 /// nothing left to act with.
-pub(super) fn can_sit(record: &AgentRecord) -> Result<(), OrgRefusal> {
+pub(in crate::org) fn can_sit(record: &AgentRecord) -> Result<(), OrgRefusal> {
     let backend = clarp_backend::canonical_id(record.backend.trim());
     let bare = clarp_backend::by_id(backend).is_some_and(|tool| tool.reads_bare());
     let (persona, tool) = (&record.persona, &record.backend);

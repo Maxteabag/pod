@@ -54,8 +54,8 @@ const WROTE_FROM_OUTSIDE: &str = "\n\nSomebody from outside the organization wro
 /// still works for the organization, and this computer still belongs to it.
 pub(super) struct Now {
     pub(super) seat: Seat,
-    agent: Arc<Member>,
-    member: Arc<Membership>,
+    pub(super) agent: Arc<Member>,
+    pub(super) member: Arc<Membership>,
 }
 
 impl Now {
@@ -76,7 +76,7 @@ impl Now {
         }))
     }
 
-    async fn is_still(app: &App, key: &str) -> bool {
+    pub(super) async fn is_still(app: &App, key: &str) -> bool {
         // What cannot be read just now may be as it was.
         !matches!(Self::of(app, key).await, Ok(None))
     }
@@ -161,7 +161,14 @@ pub(super) async fn answer(app: &App, key: &str, turn: &ToAnswer) {
         turn,
         from,
     };
-    let said = match said_in(app, &now, (turn, last), from).await {
+    let managed = crate::features::package_control::managed(app);
+    let full = now.member.room_full_access(managed) && from == Outside::Member;
+    let said = if full {
+        super::full_access::said_in(app, &now, turn).await
+    } else {
+        said_in(app, &now, (turn, last), from).await
+    };
+    let said = match said {
         Ok(said) => said,
         Err(why) => {
             eprintln!(
@@ -180,6 +187,13 @@ pub(super) async fn answer(app: &App, key: &str, turn: &ToAnswer) {
     let Some(now) = Now::once_read(app, key).await else {
         return;
     };
+    if full
+        && !now
+            .member
+            .room_full_access(crate::features::package_control::managed(app))
+    {
+        return;
+    }
     let reply = now.member.scrub().done(&said.reply);
     let message = json!({
         "body": reply.scrubbed,
@@ -221,9 +235,9 @@ pub(super) async fn answer(app: &App, key: &str, turn: &ToAnswer) {
 }
 
 /// What the agent says in the end.
-struct Said {
-    reply: String,
-    published: Vec<String>,
+pub(super) struct Said {
+    pub(super) reply: String,
+    pub(super) published: Vec<String>,
 }
 
 /// `last` is the last of what the turn answers.
@@ -626,7 +640,7 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
 /// message, and the last one, it stands by itself. Otherwise everything stands in its order, with a
 /// mark on what is answered that nobody in the room can set. Answers the first message that stands
 /// there with nothing left out after it, too.
-fn transcript(room: &str, turn: &ToAnswer) -> (String, u64) {
+pub(super) fn transcript(room: &str, turn: &ToAnswer) -> (String, u64) {
     let all: Vec<(&Verified, bool)> = turn.said().collect();
     let asked = all.iter().filter(|(_, asks)| *asks).count();
     let is_the_last = asked == 1 && all.last().is_some_and(|(_, asks)| *asks);

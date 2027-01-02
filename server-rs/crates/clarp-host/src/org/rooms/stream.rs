@@ -372,13 +372,14 @@ impl Hearing {
     /// The room was halted at its server: who sits here says nothing more until it goes on.
     async fn halted(&self, app: &App, seat: &Seat, ts_ms: i64) {
         let key = seat.key();
-        app.org.rooms().turns.halt(&key);
         let stopped = change(app, &key, |seat| {
             let went_on = seat.memory.stopped.is_none();
             seat.memory.stop(StoppedBy::Room, ts_ms);
             went_on
         });
         let stopped = stopped.await;
+        super::full_access::withdraw_waiting(app, &seat.org_id, Some(&key)).await;
+        app.org.rooms().turns.halt(&key);
         // Halted after it was written down: what is woken in between finds the seat halted.
         follow::halted(app, seat);
         match stopped {

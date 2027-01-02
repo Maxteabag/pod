@@ -35,6 +35,7 @@ pod-admin org join 'https://org.example.test/join#org_id=...&code=...'     # 349
 printf %s "$SIGN_IN" | pod-admin org join --url https://org.example.test --token -
 pod-admin org invite create --org ORG --email person@example.test --name "Their name" --rooms ROOM
 pod-admin org settings --org ORG                                          # 349
+pod-admin org settings --org ORG --secrets keep --room-full-access on --org-agents-reach-owner on  # 399
 pod-admin org leave --org ORG
 pod-admin org leave --org ORG --agents release                            # 397
 ```
@@ -53,10 +54,13 @@ and let them read it there. You are told once it is done, with the invitation wh
 organization is told that it was you who did it. `org_server_outdated` means that its server cannot tell you
 from the user yet: then they do it in an app.
 
-`settings` shows whether e-mail addresses and phone numbers are taken out of what goes there from this
-computer, whether the user's own agents read what is published there, and who decides each; only the user in
-person changes them. Before you leave one for the user, end what is shared from here with `org artifact
-unshare`: afterwards it stays there, out of reach from here.
+`settings` shows and changes the user's per-organization settings on this Host (`org_owner_settings`, 399):
+`--contact-details {scrub,keep}`, `--secrets {scrub,keep}`, `--personal-agents-read {on,off}`,
+`--room-full-access {on,off}` (omitted on managed Hosts), and `--org-agents-reach-owner {on,off}` (omitted on
+managed Hosts), and who decides each. In a turn that the user began themselves with a message of their own,
+a change applies at once; outside that (or when prompted by someone else's words), it puts an approval
+card (`asked`) for the user alone. Before you leave one for the user, end what is shared from here with
+`org artifact unshare`: afterwards it stays there, out of reach from here.
 
 Leaving needs an answer for the agents that work for it. `--agents release` makes them the user's own,
 and the user's other agents can then read the chats with them. `--agents keep`, or nothing, leaves them stopped
@@ -96,11 +100,15 @@ curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "X-Clarp-Turn: $pod_turn
 What does change:
 
 - The user's own agents, and those of other organizations, are out of your reach, and you are out
-  of theirs (`other_organization`). Do not carry anything between them another way, such as a file.
-- You do not join or leave organizations, open or read the user's app (`pod-app`), pair devices,
-  make backups, run their controller actions, or change intentions, janitors, modules or other
-  Hosts. The user does, or an agent of their own. Nor do you start or change a call of theirs or of
-  the Oracle; ring them with `pod-admin call ring`, as yourself.
+  of theirs (`other_organization`), unless the user turned on `org_agents_reach_owner` for your
+  organization (399), which lets you reach the user's location, calendar, recordings, connected
+  accounts, owner routes, and personal agents (never other organizations). Do not carry anything
+  between organizations another way, such as a file.
+- Unless `org_agents_reach_owner` is on for your organization, you do not open or read the user's
+  app (`pod-app`), pair devices, make backups, read their location, calendar, recordings or
+  connected accounts, run their controller actions, or change intentions, janitors, modules or other
+  Hosts. You never join or leave organizations for the computer. Nor do you start or change a call of
+  theirs or of the Oracle without that setting; ring them with `pod-admin call ring`, as yourself.
 - `pod-admin prompt --server` is refused. A delayed prompt has to be set from a turn of yours.
 - An agent you make works for the same organization.
 
@@ -271,9 +279,11 @@ pod-admin org room leave --room ROOM
 ```
 
 `join` seats an agent (`--session` for another than you). It is woken when somebody mentions its
-name, or by every message with `--wake every`. Only agents that work with Claude, Codex or the
-organization's gateway can sit in a room, and not with a model provider of their own
-(`no_room_sandbox` otherwise).
+name, or by every message with `--wake every`. By default, only agents that work with Claude, Codex
+or the organization's gateway can sit in a room, and not with a model provider of their own
+(`no_room_sandbox` otherwise); when the user turns on `room_full_access` for the organization (399),
+any agent of that organization may sit there and teammate turns run in its own conversation with its
+full files, accounts and tools (external guests stay sandboxed).
 
 What wakes you in a room is not answered in your own conversation. Your model answers it apart, with
 no tool, none of your files and none of your memory. It knows the last 40 messages, the `--brief`, and
@@ -397,11 +407,11 @@ list` still names it, without a `local_id`. `unshare` with its id there and `--o
 (383). The organization has the only one there is, so nothing is left of it, also of what others made
 of it: do it at once only where the user's own message asks for that, and else it is a card for them.
 
-**What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
-e-mail addresses and phone numbers too, unless the organization leaves that to its members and the
-user keeps them (`org settings`). Then they stay in what you say, write and share there as well: put
-none into it that its readers are not meant to have. `taken_out` says how many of which kinds
-(`by_kind`), and
+**What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, unless the
+user turned off `scrub_secrets` (`org settings --secrets keep`, 399); e-mail addresses and phone
+numbers too, unless the organization leaves that to its members and the user keeps them (`org
+settings`). Then they stay in what you say, write and share there as well: put none into it that its
+readers are not meant to have. `taken_out` says how many of which kinds (`by_kind`), and
 the text here stays as it was written. It is a net and not a review: it does not know passwords, names
 and figures go as they are, and nothing in a picture, a recording or a PDF is looked at. Read what
 you share first.

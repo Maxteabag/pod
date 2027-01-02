@@ -109,6 +109,7 @@ impl Worker {
             | Ask::Resume { .. }
             | Ask::StartAgain { .. }
             | Ask::Withdraw { .. }
+            | Ask::WithdrawMessage { .. }
             | Ask::SendNow { .. }
             | Ask::Steer { .. }
             | Ask::TakeOver { .. }
@@ -141,6 +142,7 @@ impl Worker {
             | Ask::Experience { .. }
             | Ask::OpeningRow { .. }
             | Ask::Fate { .. }
+            | Ask::RoomReply { .. }
             | Ask::Correctable { .. }
             | Ask::AnswersTheUser { .. }
             | Ask::Became { .. }
@@ -261,6 +263,7 @@ impl Worker {
                 | Ask::Hold { .. }
                 | Ask::SetMove { to: Some(_), .. }
                 | Ask::Withdraw { .. }
+                | Ask::WithdrawMessage { .. }
                 | Ask::TakeBack { .. }
                 | Ask::Reword { .. }
                 | Ask::SendNow { .. }

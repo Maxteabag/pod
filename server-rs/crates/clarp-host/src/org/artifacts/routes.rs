@@ -410,7 +410,11 @@ async fn change(
         "content_type",
         "version_label",
     ];
-    let (mut fields, mut taken_out) = outgoing(&given, &keys, Scrub::AllButContactDetails)?;
+    let first_scrub = match app.org.reach(&org_id) {
+        Some(org) if !org.scrub_secrets() => Scrub::Nothing,
+        _ => Scrub::AllButContactDetails,
+    };
+    let (mut fields, mut taken_out) = outgoing(&given, &keys, first_scrub)?;
     if fields.is_empty() {
         let why = "Say what to change: a title, a summary, content, a content type or the name of \
                    the version.";

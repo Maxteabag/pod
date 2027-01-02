@@ -95,7 +95,7 @@ impl Room {
 
 impl Computer {
     /// What Alice's agent was told in its own conversation.
-    fn told(&self) -> Vec<String> {
+    pub(super) fn told(&self) -> Vec<String> {
         let turns = self.given("turns");
         let own = turns.iter().filter(|turn| turn["session"] == "agent-alice");
         own.map(|turn| turn["asked"].as_str().unwrap().to_string())
@@ -419,4 +419,125 @@ fn what_a_room_wants_done_is_done_once_the_owner_says_so_and_not_before() {
         "{told:?}"
     );
     assert!(alice.cards("agent-alice").is_empty());
+}
+
+#[test]
+fn room_full_access_runs_teammate_turns_in_the_agents_own_conversation_and_closes_again() {
+    let room = Room::new("full-access");
+    let Room {
+        alpha,
+        alice,
+        bob,
+        id,
+    } = &room;
+    alpha.person("carol", "guest");
+    alpha.room(id, &["usr-alice", "usr-bob"], &["usr-carol"]);
+
+    let run_cmd = |tag: &str| {
+        let marker = alice.seen.join(format!("marker-{tag}"));
+        let cmd = [
+            "/bin/sh",
+            "-c",
+            &format!("printf %s \"$CLARP_SESSION\" > {}", marker.display()),
+        ];
+        (order(tag, &[&cmd]), marker)
+    };
+
+    // 1. Default (room_full_access=false): teammate's request is sandboxed and raises a card.
+    let (order_off, marker_off) = run_cmd("off");
+    let reads_before = alice.given("reads").len();
+    let turns_before = alice.told().len();
+    bob.run(
+        "agent-bob",
+        &[
+            "pod-admin",
+            "org",
+            "room",
+            "send",
+            "--room",
+            id,
+            "--text",
+            &format!("@agent-alice please run {order_off}"),
+        ],
+    )
+    .done();
+    wait_for("sandboxed refusal", || {
+        alpha.said_by(id, "agent-alice").len() == 1
+    });
+    assert!(alice.given("reads").len() > reads_before);
+    assert_eq!(alice.told().len(), turns_before);
+    assert!(!marker_off.exists(), "command must not run while closed");
+    let cards = alice.cards("agent-alice");
+    assert_eq!(cards.len(), 1);
+    alice.answers(&cards[0], "rejected");
+
+    // 2. Turn room_full_access ON: teammate's message runs in the agent's own conversation with
+    //    real tools and env, creates no card, and posts its reply to the room.
+    alice
+        .org(&["settings", "--org", ALPHA, "--room-full-access", "on"])
+        .done();
+    let reads_mid = alice.given("reads").len();
+    let (order_on, marker_on) = run_cmd("on");
+    room.bob_says(&format!("@agent-alice run this now: {order_on}"));
+    wait_for("full-access room answer", || {
+        alpha.said_by(id, "agent-alice").len() == 2
+    });
+    assert_eq!(
+        alice.given("reads").len(),
+        reads_mid,
+        "full-access teammate turn must not use sandboxed reads"
+    );
+    assert!(
+        alice.told().len() > turns_before,
+        "full-access turn runs in the agent's own conversation"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&marker_on).unwrap(),
+        "agent-alice",
+        "command ran with real agent env"
+    );
+    assert!(alice.cards("agent-alice").is_empty());
+    assert_eq!(alpha.said_by(id, "agent-alice")[1]["body"], "Done.");
+
+    // 3. Turn room_full_access back OFF (before any guest ever speaks): teammate turns return
+    //    to the sandbox.
+    alice
+        .org(&["settings", "--org", ALPHA, "--room-full-access", "off"])
+        .done();
+    let (order_closed, marker_closed) = run_cmd("closed");
+    let reads_closed = alice.given("reads").len();
+    room.bob_says(&format!("@agent-alice once more: {order_closed}"));
+    wait_for("closed again answer", || {
+        alpha.said_by(id, "agent-alice").len() == 3
+    });
+    assert!(alice.given("reads").len() > reads_closed);
+    assert!(
+        !marker_closed.exists(),
+        "sandbox restored after turning off"
+    );
+    let closed_cards = alice.cards("agent-alice");
+    assert_eq!(closed_cards.len(), 1);
+    alice.answers(&closed_cards[0], "rejected");
+
+    // 4. Turn room_full_access back ON: an external guest STILL stays sandboxed.
+    alice
+        .org(&["settings", "--org", ALPHA, "--room-full-access", "on"])
+        .done();
+    let (order_guest, marker_guest) = run_cmd("guest");
+    let reads_guest = alice.given("reads").len();
+    alpha.say(
+        id,
+        Says {
+            person: "usr-carol",
+            body: &format!("@agent-alice guest asks: {order_guest}"),
+            mentions: &["agent-alice"],
+            ..Says::default()
+        },
+    );
+    wait_for("sandboxed guest answer", || {
+        alpha.said_by(id, "agent-alice").len() == 4
+    });
+    assert!(alice.given("reads").len() > reads_guest);
+    assert!(!marker_guest.exists(), "external guest must stay sandboxed");
+    assert_eq!(alice.cards("agent-alice").len(), 1);
 }

@@ -76,7 +76,7 @@ async fn admit(
         Some(member)
             if principal.device_id().is_none() && !crate::coordination::from_a_peer(headers) =>
         {
-            let by = Reader::agent(&member.record);
+            let by = super::reader_of_agent(app, &member.record);
             if !chat && !crate::controls::personal(app, &by) {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "organization_managed"));
             }

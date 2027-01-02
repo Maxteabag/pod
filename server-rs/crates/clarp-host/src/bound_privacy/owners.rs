@@ -11,14 +11,17 @@ use crate::edge::{ApiError, App, Principal};
 use crate::tools::{ToolAnswer, ToolCall};
 
 /// Where a request acts and reads as the owner: their app on a phone or a computer, and what its
-/// buttons do; the Oracle, which speaks for them; the devices that are theirs, a code that makes
-/// one, and what is pushed to them; and the agents on their other computers.
-const AS_THE_OWNER: [&str; 10] = [
+/// buttons do; their phone's location and calendar; the Oracle, which speaks for them; the devices
+/// that are theirs, a code that makes one, and what is pushed to them; and the agents on their
+/// other computers.
+const AS_THE_OWNER: [&str; 12] = [
     "/backend-auth",
+    "/calendar",
     "/client-control/",
     "/controller-actions",
     "/devices",
     "/harness-providers",
+    "/location",
     "/oracle",
     "/paired-devices",
     "/pairing/issue",
@@ -103,7 +106,7 @@ pub(super) async fn request(app: &App, route: &str, request: Request) -> Result<
         Reader::Unknown if super::crossing::drawn(&app.fleet.directory()) => {
             ("verified_turn_required", PROOF)
         }
-        _ if reader.org_id().is_some() => (OTHER_ORG, FOR_THE_OWNER),
+        _ if reader.kept_from_owner() => (OTHER_ORG, FOR_THE_OWNER),
         _ => return Ok(request),
     };
     let who = reader.agent_id().unwrap_or("unverified");
@@ -119,7 +122,7 @@ pub(super) async fn request(app: &App, route: &str, request: Request) -> Result<
 /// here, the Host's own helpers.
 pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader, mixed: bool) -> Option<ToolAnswer> {
     let unknown = mixed && *reader == Reader::Unknown;
-    if !unknown && reader.org_id().is_none() {
+    if !unknown && !reader.kept_from_owner() {
         return None;
     }
     let app = matches!(call.tool.as_str(), "pod-app" | "clarp-app");
@@ -134,6 +137,7 @@ pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader, mixed: bool) -> Opti
         ["persona", "create", ..] | ["voice", "migrate", ..] => true,
         ["transcription", "settings", ..] => true,
         ["janitor", verb, ..] => !help(verb) && !["list", "templates"].contains(verb),
+        ["location" | "calendar", rest @ ..] => !rest.first().is_some_and(|word| help(word)),
         [
             "jobs" | "queue" | "accounts" | "backup" | "controller-action" | "intention" | "oracle"
             | "pair",

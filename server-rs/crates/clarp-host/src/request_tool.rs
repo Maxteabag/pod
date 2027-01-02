@@ -15,7 +15,7 @@ use clarp_protocol::requests::SendRequest;
 use serde_json::{Value, json};
 
 use crate::artifact_tool::parse;
-use crate::bound_privacy::{OTHER_ORG, Reader, may_prompt, other_org_words};
+use crate::bound_privacy::{OTHER_ORG, may_prompt, other_org_words};
 use crate::edge::{self, App};
 use crate::fleet::Member;
 use crate::goaltool::{self, Ask};
@@ -598,8 +598,13 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
             Ok(planned) => planned,
             Err(why) => return refused(why),
         };
-        // A request from before one of the two worked for an organization is answered no more.
-        if !may_prompt(&Reader::agent(&replier.record), &requester.record) {
+        // A request from before one of the two worked for an organization is answered no more,
+        // except when an organization's agent that reaches the owner asked a personal agent.
+        let replier_reader = crate::bound_privacy::reader_of_agent(app, &replier.record);
+        let requester_reader = crate::bound_privacy::reader_of_agent(app, &requester.record);
+        let allowed = may_prompt(&replier_reader, &requester.record)
+            || (replier.record.org_id.is_none() && may_prompt(&requester_reader, &replier.record));
+        if !allowed {
             let why = other_org_words(&requester.record.persona);
             return refused(format!("{OTHER_ORG}: {why}"));
         }

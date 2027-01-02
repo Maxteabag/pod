@@ -505,6 +505,7 @@ impl Desk {
             id: filed,
             marked,
             unminted: true,
+            host_epoch: None,
             call: None,
             voice_call: None,
             sender: None,

@@ -548,3 +548,31 @@ fn secrets_do_not_leave_this_computer() {
     let plain = "Bygget er ferdig: 3 av 3 steg, se notater.md.";
     assert_eq!(scrub_egress(plain).scrubbed, plain);
 }
+
+#[test]
+fn room_full_access_opens_teammates_while_external_guests_stay_sandboxed() {
+    assert_eq!(
+        TrustTier::RoomPeer.capabilities_for(false),
+        CapabilityProfile::room_peer_sandboxed()
+    );
+    assert_eq!(
+        TrustTier::RoomPeer.capabilities_for(true),
+        CapabilityProfile::full()
+    );
+    assert_eq!(
+        Outside::Member.capabilities_for(true),
+        CapabilityProfile::full()
+    );
+    assert_eq!(
+        TrustTier::ExternalGuest.capabilities_for(true),
+        CapabilityProfile::external_guest()
+    );
+    assert_eq!(
+        Outside::Guest.capabilities_for(true),
+        CapabilityProfile::external_guest()
+    );
+    assert_eq!(
+        TrustTier::Owner.capabilities_for(false),
+        CapabilityProfile::full()
+    );
+}

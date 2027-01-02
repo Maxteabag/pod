@@ -28,8 +28,7 @@ use crate::org::audit::{self, Entry};
 use crate::org::members::Membership;
 use crate::org::rooms::acts::{About, Among, Hands};
 use crate::org::rooms::approval::{self, Cause};
-use crate::org::rooms::mind::Mind;
-use crate::org::rooms::turn::{At, Behind, Part, mentioned, talk};
+use crate::org::rooms::turn::{At, Behind, Part, mentioned};
 use crate::org::rooms::{self, Post, Seat};
 use crate::org::routes::beside;
 use crate::org::says::{Came, LOOK_TWICE, Somebody, everybody, in_quotes};
@@ -610,10 +609,21 @@ impl Now {
             cause: self.cause(&news),
             shown,
         };
-        let said = match Mind::of(app, &self.agent.record).await {
-            Ok(mind) => talk(app, &mind, &part, news.from, asked, &mut behind).await,
-            Err(why) => Err(why),
-        };
+        let scope = self.seat.as_ref().map(Seat::key);
+        let ids = (
+            self.of.org_id.as_str(),
+            scope.as_deref().unwrap_or(&self.of.id),
+            self.of.id.as_str(),
+        );
+        let said = rooms::full_access::at_a_change(
+            app,
+            &self.agent,
+            ids,
+            (&part, news.from, asked),
+            &mut behind,
+            || Self::is_still(app, &self.of.id),
+        )
+        .await;
         let Behind::Subscription {
             hands, mut shown, ..
         } = behind

@@ -29,19 +29,27 @@ pub(crate) fn takes_result(wake: &Value) -> bool {
 /// Why a message never ran, as far as the agent that sent it may hear it: the reason where it
 /// may read the agent the message was for, what kind it was where it may only write to it, and
 /// nothing where it may do neither.
+fn reason_for_reader<'a>(
+    sender: &Reader,
+    recipient: &AgentRecord,
+    why: &'a str,
+) -> Option<&'a str> {
+    if may_read(sender, recipient) {
+        Some(why)
+    } else if may_prompt(sender, recipient) {
+        Some(requests::unrun_kind(why))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
 fn reason_between<'a>(
     sender: &AgentRecord,
     recipient: &AgentRecord,
     why: &'a str,
 ) -> Option<&'a str> {
-    let sender = Reader::agent(sender);
-    if may_read(&sender, recipient) {
-        Some(why)
-    } else if may_prompt(&sender, recipient) {
-        Some(requests::unrun_kind(why))
-    } else {
-        None
-    }
+    reason_for_reader(&Reader::agent(sender), recipient, why)
 }
 
 /// The same between two agents by their ids, as they are now: either may have been bound, or
@@ -54,7 +62,8 @@ pub(crate) fn reason_for<'a>(
 ) -> Option<&'a str> {
     let directory = app.fleet.directory();
     let (sender, recipient) = (directory.by_id(sender)?, directory.by_id(recipient)?);
-    reason_between(&sender.record, &recipient.record, why)
+    let reader = crate::bound_privacy::reader_of_agent(app, &sender.record);
+    reason_for_reader(&reader, &recipient.record, why)
 }
 
 /// The Host refused the request, or it never ran: the wait is settled truthfully, not left to

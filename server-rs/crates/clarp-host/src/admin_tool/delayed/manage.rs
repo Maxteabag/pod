@@ -16,7 +16,7 @@ pub(crate) async fn control(
         .get(crate::turn_identity::TURN_ENV)
         .map(String::as_str);
     let caller = match crate::turn_identity::presented(app, token).await {
-        Ok(Some(caller)) => Reader::agent(&caller.record),
+        Ok(Some(caller)) => crate::bound_privacy::reader_of_agent(app, &caller.record),
         Ok(None) if owner_token => Reader::Owner,
         _ => return ToolAnswer::said(4, "A verified agent turn or owner is required"),
     };

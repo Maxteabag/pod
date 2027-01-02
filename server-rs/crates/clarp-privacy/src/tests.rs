@@ -7,7 +7,7 @@ use crate::{
     About, AgentPrivacy, Asked, Binding, CLASSES, Change, Class, Names, OrgMove, Reader, Withheld,
     across_words, apply_reader_list, binding_card, class_of, effective_class, evaluate_named,
     may_be_let_in, may_prompt, may_read, must_ask, org_move, other_org_words, path_segments,
-    percent_decode_segment, read_with, reads_about, withheld_message,
+    percent_decode_segment, read_with, reads_about, withheld_message, withheld_message_from,
 };
 
 fn bound_agent<'a>(
@@ -543,4 +543,47 @@ fn who_shows_no_turn_is_told_how_to_show_one() {
     for other in [Reader::Owner, Reader::Elsewhere, beta] {
         assert_eq!(across_words(&other, "Otto"), other_org_words("Otto"));
     }
+}
+
+#[test]
+fn org_agent_reaching_owner_reads_and_prompts_personal_agents_but_never_other_orgs() {
+    let alpha = org_agent("a1", "org-alpha", &[]);
+    let beta = org_agent("b1", "org-beta", &[]);
+    let personal = unbound_agent("p1", "personal", "Personal");
+    let bound_personal = bound_agent("p2", "vault", "Vault", "/h/p", "acme", &[]);
+
+    let closed = Reader::from_agent(&alpha);
+    assert!(closed.kept_from_owner());
+    assert!(!may_read(&closed, &personal));
+    assert!(!may_prompt(&closed, &personal));
+    assert!(!may_read(&closed, &beta));
+
+    let open = Reader::from_agent(&alpha).with_reaches_owner(true);
+    assert!(!open.kept_from_owner());
+    assert!(open.reaches_owner());
+    // Reaches owner's unbound personal agent.
+    assert!(may_read(&open, &personal));
+    assert!(may_prompt(&open, &personal));
+    // Provider-bound personal agent can be prompted, but its binding still protects reads.
+    assert!(may_prompt(&open, &bound_personal));
+    assert!(!may_read(&open, &bound_personal));
+    // Never crosses into another organization.
+    assert!(!may_read(&open, &beta));
+    assert!(!may_prompt(&open, &beta));
+
+    // Direct message from an org agent that reaches the owner is not withheld from personal.
+    assert_eq!(withheld_message_from(&open, &alpha, &personal), None);
+    assert!(withheld_message_from(&closed, &alpha, &personal).is_some());
+    assert!(withheld_message_from(&open, &alpha, &beta).is_some());
+
+    // Change::OrgSettings round-trips via serde.
+    let mut changes = std::collections::BTreeMap::new();
+    changes.insert("room_full_access".to_string(), true);
+    changes.insert("scrub_secrets".to_string(), false);
+    let change = Change::OrgSettings {
+        org_id: "org-alpha".to_string(),
+        changes,
+    };
+    let wire = serde_json::to_value(&change).unwrap();
+    assert_eq!(serde_json::from_value::<Change>(wire).unwrap(), change);
 }

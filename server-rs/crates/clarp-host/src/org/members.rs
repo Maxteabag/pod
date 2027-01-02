@@ -88,6 +88,8 @@ pub(crate) struct Membership {
     card: Mutex<Option<(Instant, Card)>>,
     /// What the owner decides for themselves in it.
     pub(super) settings: RwLock<Settings>,
+    /// What `/v1/me` says for `settings.before_sharing` (`Some(true)` = clean, `Some(false)` = keep).
+    pub(super) before_sharing: RwLock<Option<bool>>,
     /// What is known here of the artifacts there: where each one is, and never what it says.
     pub(super) shelf: Shelf,
     /// What was heard of it lately. Whoever waits for more is told when there is.
@@ -114,6 +116,7 @@ impl Membership {
             policy_thread: OnceLock::new(),
             card: Mutex::default(),
             settings: RwLock::new(settings),
+            before_sharing: RwLock::new(None),
             shelf: Shelf::default(),
             lately: watch::Sender::new(Lately::from(heard)),
             entrance: Arc::new(entrance),

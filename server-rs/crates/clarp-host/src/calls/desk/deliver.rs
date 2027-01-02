@@ -432,7 +432,9 @@ impl Desk {
         let receipts = app.audio.playback_if_kept(app).await;
         let directory = app.fleet.directory();
         let told = directory.by_session(session);
-        let told = told.map_or(Reader::Unknown, |member| Reader::agent(&member.record));
+        let told = told.map_or(Reader::Unknown, |member| {
+            crate::bound_privacy::reader_of_agent(app, &member.record)
+        });
         let targets: Vec<(&str, &crate::fleet::Member)> = call
             .participants
             .iter()

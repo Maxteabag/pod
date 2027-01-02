@@ -1,5 +1,7 @@
 //! Owner-approval policy wire types, binding diff rules, and approval card builders.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -135,6 +137,11 @@ pub enum Change {
     },
     /// Have this computer join an organization or leave it, or somebody be invited there.
     Belonging(Belonging),
+    /// Change one or more of the owner's per-organization settings on this Host.
+    OrgSettings {
+        org_id: String,
+        changes: BTreeMap<String, bool>,
+    },
 }
 
 /// What of a member's belonging to an organization their agent asks them for.

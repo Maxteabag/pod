@@ -13,6 +13,7 @@ mod calls;
 mod chats;
 mod ended;
 mod files;
+pub(in crate::org) mod full_access;
 mod history;
 mod limit;
 pub(super) mod mind;
@@ -40,6 +41,7 @@ use serde_json::Value;
 pub(super) use calls::deleted as deleted_of_a_call;
 pub(super) use ended::End;
 pub(super) use limit::allows_more;
+pub(in crate::org) use mind::can_sit;
 pub(super) use post::Post;
 pub(crate) use routes::{routes, seated};
 pub(super) use sit::Wish;
@@ -359,6 +361,7 @@ async fn unseat(
 /// still wanted of their owner and what was followed there.
 async fn no_longer_sit(app: &App, gone: &[Seat]) -> Result<(), Unavailable> {
     for seat in gone {
+        full_access::withdraw_waiting(app, &seat.org_id, Some(&seat.key())).await;
         app.org.rooms().turns.halt(&seat.key());
         let there = serde_json::json!({ "org_id": seat.org_id, "room_id": seat.room_id });
         approval::take_back(app, &seat.agent_id, approval::ROOM, there).await;
@@ -523,6 +526,7 @@ pub(crate) struct Bridge {
     followed: Mutex<HashMap<(String, String), stream::Follower>>,
     turns: Turns,
     signs: Arc<working::Signs>,
+    full_access: full_access::Waiting,
     unsure: post::Unsure,
     /// One change of a seat at a time.
     changing: tokio::sync::Mutex<()>,

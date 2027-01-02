@@ -514,7 +514,9 @@ async fn apply(app: &App, asked: &Asked) {
                 );
             }
         }
-        Change::Org { .. } => crate::org::ask::approved(app, asked).await,
+        Change::Org { .. } | Change::OrgSettings { .. } => {
+            crate::org::ask::approved(app, asked).await
+        }
         Change::Reader { reader_id } => {
             let is_there = directory.member_by_id(reader_id).is_some();
             if !is_there || bound.record.readers.contains(reader_id) {

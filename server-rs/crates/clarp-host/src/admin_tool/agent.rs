@@ -422,7 +422,7 @@ fn target_agent(
         ));
     };
     let reader = match actor {
-        Some(member) => crate::bound_privacy::Reader::agent(&member.record),
+        Some(member) => crate::bound_privacy::reader_of_agent(app, &member.record),
         None => crate::bound_privacy::Reader::Unknown,
     };
     if !crate::bound_privacy::may_read(&reader, &target.record) {

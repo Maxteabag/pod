@@ -200,7 +200,7 @@ pub(crate) async fn app_decision(
     let caller = crate::turn_identity::presented(app, turn)
         .await?
         .ok_or_else(|| refused(StatusCode::FORBIDDEN, USE_QUOTE))?;
-    let by = crate::bound_privacy::Reader::agent(&caller.record);
+    let by = crate::bound_privacy::reader_of_agent(app, &caller.record);
     let id = params["id"]
         .as_str()
         .filter(|s| !s.is_empty() && !s.contains('/'))

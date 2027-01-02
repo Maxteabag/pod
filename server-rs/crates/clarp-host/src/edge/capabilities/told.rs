@@ -4,6 +4,10 @@
 use super::Feature;
 
 pub(super) const TOLD: &[Feature] = &[
+    // `GET` and `PATCH /orgs/{org_id}/settings`: `scrub_secrets`, `room_full_access` and
+    // `org_agents_reach_owner` beside `scrub_contact_info` and `personal_agent_read`; verified
+    // agents change them in the owner's own turn and put a card otherwise.
+    ("org_owner_settings", 399),
     // `left` in `GET /orgs`: the organizations that this computer has left while agents here work
     // for them. `DELETE /orgs/{org_id}?agents=release` makes those their owner's own with it.
     ("orgs_left", 397),

@@ -123,6 +123,12 @@ pub enum Command {
         turn: TurnId,
         by: String,
     },
+    /// Cancel one live turn that has no running process (`Parked`, or `Starting` before a tool
+    /// process begins), without pausing the mailbox.
+    CancelUnstarted {
+        turn: TurnId,
+        by: String,
+    },
     /// Let one waiting message run now, whatever holds the mailbox: its user sends it by
     /// hand. Only when no turn runs.
     SendNow {

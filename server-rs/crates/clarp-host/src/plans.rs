@@ -55,13 +55,11 @@ pub(crate) fn verified_caller(
 ) -> crate::agent::GoalCaller {
     use crate::agent::GoalCaller;
     let id = who.record.agent_id.clone();
-    if crate::controls::personal(app, &crate::bound_privacy::Reader::agent(&who.record))
+    let reader = crate::bound_privacy::reader_of_agent(app, &who.record);
+    if crate::controls::personal(app, &reader)
         && target.is_some_and(|member| {
             member.record.org_id.is_none()
-                && crate::bound_privacy::may_read(
-                    &crate::bound_privacy::Reader::agent(&who.record),
-                    &member.record,
-                )
+                && crate::bound_privacy::may_read(&reader, &member.record)
         })
     {
         GoalCaller::Personal(id, who.record.persona.clone())
@@ -168,7 +166,7 @@ impl PlansPort for App {
             let member = owner(self, &plan_id);
             if principal == Principal::Tools {
                 let reader = match &caller {
-                    Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+                    Some(caller) => crate::bound_privacy::reader_of_agent(self, &caller.record),
                     None => {
                         eprintln!(
                             "clarp-host: unattributed agent plan action {action:?} on plan {plan_id}"

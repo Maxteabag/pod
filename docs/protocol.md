@@ -6053,16 +6053,48 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   owner's yes. The card names whom it is for, by name and address, what they come as, and each group and room
   that they come into. `groups` and `room_ids` are lists (otherwise `400 invalid_request`).
 - `GET /orgs/{org_id}/settings`: what the owner decides for themselves there, where the policy leaves it to
-  them. `{ok, org_id, scrub_contact_info, personal_agent_read}` is what holds now, `chosen` what the owner
-  chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}` and
-  `decided_by` who decides each (`organization` or `owner`). `scrub_contact_info` takes e-mail addresses and
-  phone numbers out of what goes there from this computer, what the owner shares and what their agents say,
-  write and share; `personal_agent_read` lets agents of the owner's own read what
-  is published for the whole organization or a group, as quoted data, and nothing of a chat. Where the policy
-  leaves them to the owner and nothing was chosen, the first is off and the second is on. `PATCH` changes
-  either, for the owner in person alone (`403 owner_only`). What the policy decides is `409
-  org_policy_forbids`; a policy that says nothing decides it, the strict way, and one that changes holds at
-  once.
+  them (`org_owner_settings`, Rust Host contract 399). `{ok, org_id, scrub_contact_info, scrub_secrets,
+  personal_agent_read, room_full_access?, org_agents_reach_owner?}` is what holds now, `chosen` what the
+  owner chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}`
+  and `decided_by` who decides each (`organization` or `owner`).
+  - `scrub_contact_info` (default `false` where `contact_details` is `owner_decides`) takes e-mail addresses
+    and phone numbers out of what goes there from this computer, what the owner shares and what their agents
+    say, write and share.
+  - `scrub_secrets` (default `true`; follows `/v1/me` `settings.before_sharing` while unset locally, with
+    `chosen.scrub_secrets: null`, and updates on `me_updated` `change: "settings"` without overwriting an
+    explicit local choice) takes known kinds of keys, tokens, invitations and home paths out of what goes
+    there. Turning it off leaves contact details governed independently by `contact_details` and
+    `scrub_contact_info`.
+  - `personal_agent_read` (default `true` where the policy leaves it to the owner) lets agents of the owner's
+    own read what is published for the whole organization or a group, as quoted data, and nothing of a chat.
+  - `room_full_access` (default `false`; omitted on a managed Host) lets turns started by a teammate's
+    message in a room or chat run in the agent's own conversation with its full files, accounts and tools,
+    and lifts `no_room_sandbox` when seating agents there; external guests stay sandboxed, and
+    `GET /orgs/{org_id}/shield` reflects the active `room_peer` capabilities. If another message (such as the
+    owner's own message) enters a running full-access turn, only what the agent wrote before that message
+    entered may be posted to the room; otherwise nothing is posted and a quiet line (`org.room_not_posted`,
+    or `org.subscription_not_finished` for a subscription without a room) tells the owner. Turning
+    `room_full_access` off, halting a room, or unseating an agent immediately withdraws any queued
+    full-access turn and cancels one waiting without a running process (parked for an account limit,
+    network or retry, or held before launch) without pausing the owner's mailbox; a turn whose process is
+    already running finishes as it does elsewhere without posting to the room. Across a Host restart, any
+    queued, parked or unlaunched full-access turn is withdrawn or cancelled at startup before it can run
+    and a quiet line (`reason: "restart"`) tells the owner; a turn whose process survives the restart
+    continues running with that line and posts nothing to the room.
+  - `org_agents_reach_owner` (default `false`; omitted on a managed Host) lets agents of this organization
+    reach the owner's own things on this computer — location (`/location*`), calendar (`/calendar*`),
+    recordings (`/recordings*`, `pod-recordings`), personal connected accounts (`/connectors*`), the owner's
+    personal agents (respecting provider bindings), and owner routes/tools — while keeping other
+    organizations strictly isolated (`403 other_organization`).
+  `PATCH` changes any of these. The owner in person (from an own confirmed device or local terminal; an
+  unconfirmed or agent-paired device is refused with `403 device_unconfirmed`), or a verified agent of the
+  organization or personal agent in the owner's own turn, applies the change at once (withdrawing matching
+  pending cards). An agent acting outside the owner's own turn — or through an owner's app (`client_control`
+  / `X-Pod-Agent-Action`) — raises an owner-approval card (`asked`, `said.key` `org.ask.change_settings`,
+  accepted only by the owner in person). What the policy decides is `409 org_policy_forbids`;
+  `room_full_access` and `org_agents_reach_owner` on a managed Host are `409 host_is_managed`; unverified
+  callers are `403 owner_only`; a policy that says nothing decides it the strict way, and one that changes
+  holds at once.
 - `POST /agent-org` `{session, org_id}`: which organization an agent works for, `null` for the owner
   alone. Its helpers move with it, and so does its conversation. `{ok, session, org_id, moved}`. An
   agent that asks for a move that would open a conversation to other readers is answered with `asked`,
@@ -6084,9 +6116,11 @@ read, change or run a dashboard or a widget of the owner's or of an agent of the
 changes or runs a dashboard from across the line. In a group call with agents of both sides each is
 told who is there, and of what was said only its own.
 
-Refused to an organization's agent as well, since it is done as the owner or over every agent here:
-`/client-control/*`, `/controller-actions*`, `/devices*`, `/oracle*`, `/paired-devices*`,
-`POST /pairing/issue`, `GET /peers/snapshot` and `/remote-action`; and changes of `/calls*`,
+Refused to an organization's agent as well (unless the owner enabled `org_agents_reach_owner` for that
+organization on a personal Host), since it is done as the owner or over every agent here:
+`/calendar*`, `/client-control/*`, `/controller-actions*`, `/devices*`, `/location*`, `/oracle*`,
+`/paired-devices*`, `POST /pairing/issue`, `GET /peers/snapshot`, `/remote-action`, personal connected
+accounts (`/connectors*`) and owner recordings (`/recordings*`); and changes of `/calls*`,
 `/intentions*`, `/janitor-policy`, `/janitor-runs*`, `/janitors*`, `/modules*`, `/peers*` and
 `POST /agents/import`. It can still ring the owner, as itself (`POST /calls/ring`). Its messages stay
 on this Host.
@@ -6529,10 +6563,10 @@ agent's own change that had not got through becomes an artifact of its own. Wher
 deleted or works for the organization no more, it becomes its owner's: an artifact whose `reference_id` begins
 with `org-kept:`, in a chat they see, which no agent reads.
 
-**What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths,
-always; e-mail addresses and phone numbers unless the organization leaves that to its members and the owner
-keeps them (`GET /orgs/{org_id}/settings`). That holds for everything that goes there, whether the owner or an
-agent wrote it. Passwords are not known, and nothing
+**What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths unless
+the owner turned `scrub_secrets` off (`GET /orgs/{org_id}/settings`, contract 399); e-mail addresses and
+phone numbers unless the organization leaves that to its members and the owner keeps them. That holds for
+everything that goes there, whether the owner or an agent wrote it. Passwords are not known, and nothing
 in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds, by_kind?}` tells it, and the own
 text stays as it was written. The `kinds` are `private_key`, `bearer_token`, `org_token`, `api_secret_key`,
 `github_token`, `slack_token`, `aws_access_key`, `org_invitation` (a link that lets somebody or a device into
@@ -7094,9 +7128,9 @@ also on requests to remove an organization's artifact or change its
 sharing. Those actions go to an owner confirmation card.
 
 What an agent asks the user for, it asks for where it has an app do it, too. `POST /agent-org`,
-`POST /agent-provider`, `PATCH /orgs/{org_id}/profile` and, for what came by a link,
-`POST /artifacts/{id}/share-to-org` answer with `asked` then. What no agent does is refused with the same
-`403`: `PATCH /orgs/{org_id}/settings`, a reader that is taken back, a limit on how often agents answer that
+`POST /agent-provider`, `PATCH /orgs/{org_id}/profile`, `PATCH /orgs/{org_id}/settings` (contract 399)
+and, for what came by a link, `POST /artifacts/{id}/share-to-org` answer with `asked` then. What no agent
+does is refused with the same `403`: a reader that is taken back, a limit on how often agents answer that
 is raised or lifted, a link that is made or ended (`POST /artifacts/{id}/links`,
 `DELETE /artifacts/{id}/links/{link_id}`), for which an agent has its own command, and sharing what an agent
 with a model provider of its own made, which only the user in person does. Use the header on these requests as

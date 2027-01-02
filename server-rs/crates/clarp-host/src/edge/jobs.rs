@@ -519,7 +519,7 @@ async fn cancel_background_job(
     let caller_label = if is_agent {
         let caller = crate::turn_identity::presented(&app, turn_of(&headers)).await?;
         let reader = match &caller {
-            Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+            Some(caller) => crate::bound_privacy::reader_of_agent(&app, &caller.record),
             None => crate::bound_privacy::Reader::Unknown,
         };
         if let Some((member, _)) = &owned
