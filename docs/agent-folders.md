@@ -50,3 +50,18 @@ own tool credentials. Explain required programs and services, how often it runs
 and that its scripts use the user's ordinary tools. Show the exact files before
 sharing and leave personal information out. To add a second copy with a
 different name, append NAME after BACKEND and use a fresh preview.
+
+## Own skills
+
+Claude, Codex, Antigravity ACP, Grok and the OpenCode adapter using a free
+DeepSeek model each used a skill from their own list in paired CLI checks.
+These checks used invented text. They do not mean all models support every
+skill. **Muse is untested** because its subscription was unavailable.
+**Gateway cannot use local skills** because it has no local file tools.
+Both choices stay visible. For agents with skills, add and successful
+cross-engine moves to either return `skill_warning`. Show that text to the
+user. A completed move also records it in the conversation.
+
+The regular profile image limit is 512,000 bytes. Folder files are separate
+from chats and local work. File-inclusive backups include the definitions
+and receipts. A database-only backup does not include these files.

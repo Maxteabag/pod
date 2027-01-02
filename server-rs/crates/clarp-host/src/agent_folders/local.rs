@@ -114,6 +114,9 @@ pub(crate) fn standing(root: &Path, id: &str) -> Option<String> {
         if p.is_symlink() || !p.is_file() {
             return None;
         }
+        if p.metadata().ok()?.len() > package::LIMIT as u64 {
+            return None;
+        }
         let bytes = fs::read(p).ok()?;
         package::plain(&bytes).map(|s| s.trim().to_string())
     };
@@ -149,11 +152,44 @@ pub(crate) fn standing(root: &Path, id: &str) -> Option<String> {
         return None;
     }
     let mut result = format!("Your agent folder is {}.\n{instructions}", dir.display());
+    if dir
+        .join("files")
+        .read_dir()
+        .is_ok_and(|mut files| files.next().is_some())
+    {
+        result.push_str("\nCheck that your scripts work here using sample data. Fix local problems in your own copy. Show your user any proposed changes and wait for approval before sending them anywhere.");
+    }
     if !skills.is_empty() {
         result.push_str("\nYour own skills. Read the relevant SKILL.md before using it.\n");
         result.push_str(&skills.join("\n"));
     }
     Some(result)
+}
+
+fn warning_at(dir: &Path, backend: &str) -> Option<&'static str> {
+    let warning = match backend {
+        "muse" => "This agent’s own skills have not been tested on Muse.",
+        "gateway" => "Gateway has no local file tools and cannot use this agent’s own skills.",
+        _ => return None,
+    };
+    let shelf = dir.join("skills");
+    if dir.is_symlink() || shelf.is_symlink() {
+        return None;
+    }
+    fs::read_dir(shelf)
+        .ok()?
+        .flatten()
+        .any(|file| {
+            file.file_type().is_ok_and(|t| t.is_dir()) && file.path().join("SKILL.md").is_file()
+        })
+        .then_some(warning)
+}
+
+pub(crate) fn warning(root: &Path, id: &str, backend: &str) -> Option<&'static str> {
+    if !package::valid_path(id) || id.contains('/') {
+        return None;
+    }
+    warning_at(&root.join("agent-folders").join(id), backend)
 }
 
 #[cfg(test)]
@@ -183,6 +219,14 @@ mod tests {
                 && own.contains("hills/SKILL.md")
         );
         assert!(standing(&base, "other").is_none());
+        assert!(
+            warning_at(&src, "muse")
+                .unwrap()
+                .contains("not been tested")
+        );
+        assert!(warning_at(&src, "gateway").unwrap().contains("cannot use"));
+        assert!(warning_at(&src, "claude").is_none());
+        assert!(warning_at(&other, "muse").is_none());
         assert!(standing(&base, "../source").is_none());
         fs::remove_dir_all(base).unwrap();
     }

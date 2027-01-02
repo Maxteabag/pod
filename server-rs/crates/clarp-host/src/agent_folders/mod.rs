@@ -2,7 +2,7 @@
 mod definition;
 mod local;
 pub(crate) use definition::{Reviewed, decode, initial};
-pub(crate) use local::{ensure, materialize, standing};
+pub(crate) use local::{ensure, materialize, standing, warning};
 
 use crate::bound_privacy::{self, Reader};
 use crate::edge::{ApiError, App, Principal};
@@ -196,7 +196,9 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
             if !bound_privacy::may_read(&reader, &member.record) {
                 return Err(conflict());
             }
-            return Ok(Json(json!({"session":member.record.session,"agent_id":id})));
+            return Ok(Json(
+                json!({"session":member.record.session,"agent_id":id,"skill_warning":warning(&dir,&id,&member.record.backend)}),
+            ));
         }
     } else {
         if before.is_some() || path.exists() {
@@ -262,5 +264,7 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
         ));
     }
     std::fs::write(done, []).map_err(disk)?;
-    Ok(Json(json!({"session":r.session,"agent_id":id})))
+    Ok(Json(
+        json!({"session":r.session,"agent_id":id,"skill_warning":warning(&dir,&id,&r.backend)}),
+    ))
 }

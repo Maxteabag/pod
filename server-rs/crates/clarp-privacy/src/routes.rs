@@ -93,6 +93,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/proactive-audit", Rows),
     ("/proactive-settings", NoWords),
     ("/agent-conversations", Words(Query)),
+    ("/agent-folders/{session}", Rows),
     ("/agent-file", OwnerOnly(Query)),
     ("/agent-files", OwnerOnly(Query)),
     ("/agent-goal", Words(Query)),
