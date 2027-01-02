@@ -34,8 +34,8 @@ impl BooksSnapshot {
 mod dormant;
 use dormant::BookKindCursor;
 pub use dormant::{
-    CommittedReads, DormantLogMeta, artifact_book, artifacts_with_histories, dormant_after,
-    dormant_before, dormant_delivery, dormant_tail,
+    CommittedReads, DormantLogMeta, artifact_book, dormant_after, dormant_before, dormant_delivery,
+    dormant_tail,
 };
 pub(crate) use dormant::{after_stop, io_error, record_item, records, write_whole};
 

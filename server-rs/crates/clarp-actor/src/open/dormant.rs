@@ -285,16 +285,6 @@ pub fn artifact_book(log: &dyn AgentLog) -> Result<ArtifactBook, ActorError> {
     Ok(artifacts)
 }
 
-/// The same for whoever does not open the agent for it. `None`: no Host that keeps histories ever
-/// wrote in this log.
-pub fn artifacts_with_histories(log: &dyn AgentLog) -> Result<Option<ArtifactBook>, ActorError> {
-    let kept = log.read_after(0, Kinds::only(kind::ARTIFACT_REVISION), 1)?;
-    match kept.is_empty() {
-        true => Ok(None),
-        false => artifact_book(log).map(Some),
-    }
-}
-
 /// A record of one of the agent's books, as an item of its log.
 pub(crate) fn record_item<R: serde::Serialize>(
     kind: u16,

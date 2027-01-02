@@ -269,18 +269,6 @@ pub(super) fn persist_boot_view(
     }
 }
 
-/// The artifacts of an agent that a Host left which kept no histories. It wrote none, and put down
-/// nothing of them that it did not know: not which version is shown, nor what others made of one
-/// that is shared. Where a newer one had been here before, all of that is in the log, and is read
-/// as when the agent is opened. `None`: it cannot be read beside whoever writes it, and the agent
-/// is opened instead.
-fn left_by_an_older_one(setup: &Setup, left: Vec<Artifact>) -> Option<ArtifactBook> {
-    let (dir, codecs) = (&setup.profile.dir, setup.codecs.clone());
-    let log = setup.engine.read_committed(dir, codecs).ok()?;
-    let in_log = clarp_actor::artifacts_with_histories(&*log).ok()?;
-    Some(in_log.unwrap_or_else(|| ArtifactBook::from_parts(left, Vec::new())))
-}
-
 pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootView> {
     let dir = &setup.profile.dir;
     let stamp = log_stamp(dir)?;
@@ -302,7 +290,7 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
     }
     let artifacts = match cache.version {
         BOOT_VIEW_VERSION => ArtifactBook::from_parts(cache.artifacts, cache.revisions),
-        WITHOUT_MEMBERSHIPS => {
+        _ => {
             // A downgrade may have parked these books with a perfectly current stamp but
             // without extra libraries. Even a log without content revisions can have them.
             let log = setup
@@ -311,7 +299,6 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
                 .ok()?;
             clarp_actor::artifact_book(&*log).ok()?
         }
-        _ => left_by_an_older_one(setup, cache.artifacts)?,
     };
     let shown_since = now_ms - JOB_SHOWN_FOR_MS;
     let mut jobs: Vec<Job> = cache
@@ -370,8 +357,9 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
         },
         glanced: false,
     });
-    // Only one start needs to read the older view and rebuild its books.
-    if cache.version != BOOT_VIEW_VERSION {
+    // Keep a sleeping agent’s version two file untouched, as in the history reader.
+    // Upgrade the full goal snapshot in version one and the common version three cache.
+    if is_legacy_v1 || cache.version == WITHOUT_MEMBERSHIPS {
         persist_boot_view(
             dir,
             &setup.record.backend,

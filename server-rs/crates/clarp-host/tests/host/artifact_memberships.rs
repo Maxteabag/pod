@@ -585,7 +585,13 @@ fn one_checklist_edit_promotes_a_remaining_choice_and_clearing_it_goes_home() {
 
 #[test]
 fn version_three_parked_rows_cannot_hide_placements_kept_in_the_log() {
-    let place = Place::new("memberships-boot");
+    for version in [1, 2, 3] {
+        check_parked_rows(version);
+    }
+}
+
+fn check_parked_rows(version: u64) {
+    let place = Place::new(&format!("memberships-boot-{version}"));
     let start = || place.start_in("owner", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
     let host = start();
     let session = setup(&host);
@@ -610,7 +616,28 @@ fn version_three_parked_rows_cannot_hide_placements_kept_in_the_log() {
     });
     drop(host);
     let mut old = read().unwrap();
-    old["version"] = json!(3);
+    // Match the actual closed database. An invalid stamp would force replay even
+    // without the migration, so such a test could pass for the wrong reason.
+    let signature = |file: &std::path::Path| {
+        let meta = std::fs::metadata(file).unwrap();
+        let nanos = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        json!({"len":meta.len(),"mtime_ns":nanos})
+    };
+    let wal = path.with_file_name("log.db-wal");
+    let wal_sig = std::fs::metadata(&wal)
+        .ok()
+        .filter(|m| m.len() > 0)
+        .map(|_| signature(&wal));
+    old["stamp"] = json!({"log":signature(&path.with_file_name("log.db")),"wal":wal_sig});
+    old["version"] = json!(version);
+    if version < 3 {
+        old.as_object_mut().unwrap().remove("revisions");
+    }
     for item in old["artifacts"].as_array_mut().unwrap() {
         item.as_object_mut().unwrap().remove("memberships");
     }
@@ -622,6 +649,11 @@ fn version_three_parked_rows_cannot_hide_placements_kept_in_the_log() {
     );
     assert_eq!(catalog_row(&again, CATALOG, "lib-b")["artifact_count"], 1);
     assert_eq!(revision(&detail(&again)), revision(&added));
+    if version == 2 {
+        assert_eq!(read().unwrap(), old);
+    } else {
+        assert_eq!(read().unwrap()["version"], 4);
+    }
     assert_eq!(
         again.ask("DELETE", "/artifact-libraries/lib-b", None).0,
         200
