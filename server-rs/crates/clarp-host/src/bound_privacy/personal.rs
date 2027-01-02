@@ -19,6 +19,7 @@ fn command(route: &str) -> Option<&'static str> {
         "/agent-profile" => "agent profile",
         "/agent-voice" => "agent voice",
         "/tts/providers" => "voice set",
+        "/transcription-settings" => "transcription settings",
         "/send-settings" => "settings send",
         "/heartbeat/settings" => "settings heartbeat",
         "/agent-heartbeat" => "agent heartbeat",
@@ -83,6 +84,7 @@ async fn admit(
         }
         None if *principal == Principal::Tools
             && super::local_script(app)
+            && (chat || !crate::features::package_control::managed(app))
             && route != "/hotseat/switching" =>
         {
             Reader::Unknown

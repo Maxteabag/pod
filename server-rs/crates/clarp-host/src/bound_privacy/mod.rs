@@ -244,6 +244,16 @@ pub(crate) fn owners_tool(
     call: &crate::tools::ToolCall,
     reader: &Reader,
 ) -> Option<crate::tools::ToolAnswer> {
+    if matches!(call.tool.as_str(), "pod-admin" | "clarp-admin")
+        && matches!(call.argv.as_slice(),[group,verb,..] if group=="transcription" && verb=="settings")
+        && *reader != Reader::Owner
+        && crate::features::package_control::managed(app)
+    {
+        return Some(crate::tools::ToolAnswer::said(
+            TOOL_REFUSED,
+            "organization_managed",
+        ));
+    }
     owners::owners_tool(
         call,
         reader,

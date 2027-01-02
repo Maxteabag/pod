@@ -240,7 +240,7 @@ impl Engine {
             .iter()
             .filter_map(Value::as_object)
             .find(|item| json::string(item, "queue_id") == queue_id || json::string(item, "id") == queue_id)
-            .map(|item| json::string(item, "text"))
+            .map(|item| item.get("edit_text").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| json::string(item, "text")))
             .unwrap_or_default()
     }
 
@@ -487,6 +487,10 @@ impl Engine {
                     })
                 {
                     row["text"] = Value::String(text);
+                    if let Some(saved) = row.as_object_mut() {
+                        saved.remove("edit_text");
+                        saved.remove("edit_note");
+                    }
                 }
                 self.reload_local_queue(&session);
             }

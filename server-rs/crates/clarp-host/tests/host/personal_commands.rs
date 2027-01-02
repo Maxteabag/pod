@@ -117,6 +117,15 @@ fn the_named_commands_change_one_default_and_preview_a_trigger_without_saving() 
 fn a_personal_agent_on_a_managed_host_gets_no_personal_command_privileges() {
     let place = Place::new("managed-commands");
     let at = scene_with(&place, &[("POD_HOST_MODE", "managed")]);
+    for path in [
+        "/send-settings",
+        "/hotseat/switch",
+        "/transcription-settings",
+    ] {
+        for turn in ["", at.turn.as_str()] {
+            assert_eq!(at.from(turn, "POST", path, &json!({})).0, 403, "{path}");
+        }
+    }
     for line in [
         &["jobs", "list"][..],
         &["actions"],

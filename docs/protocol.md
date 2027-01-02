@@ -2196,6 +2196,11 @@ and in the `detail` of the Stop's `agent-state` event. Show this line in place o
 `goals_paused`, `stop_actor`, `stop_actor_verified` and `stop_reason` stay for apps that act on
 them. A Host without the feature sends neither field.
 
+On a Host with `personal_agent_commands`, an item of `GET /turn-queue` edited by an agent or script
+includes `edit_text` for editing and undoing a deletion, and `edit_note` for read-only display beside
+it. The full `text` keeps the replacement, attribution and original together for display. Without
+these optional fields use `text` alone. A user edit removes both fields.
+
 Related: `GET /turn-queue?session=` lists queued turns; `POST /turn-queue/<id>/send`
 releases one. Each item is `{id, text, enqueued_at, synthesize_audio, client_msg_id,
 sent_at, kind}` (the last three from Host contract 115): `sent_at` is ISO,
