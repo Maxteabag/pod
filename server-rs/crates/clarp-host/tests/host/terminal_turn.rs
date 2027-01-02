@@ -86,3 +86,67 @@ fn an_agents_terminal_is_refused_while_a_turn_of_it_runs_and_opens_after() {
         2
     );
 }
+
+#[test]
+fn terminal_only_inherits_a_current_personal_turn_but_always_names_an_organization() {
+    let place = Place::new("terminal-personal");
+    let clock = place.root.join("offset");
+    let tool = place.root.join("claude");
+    let script = [
+        "#!/bin/sh\nif [ -t 0 ]; then\n",
+        "  echo \"terminal: attributed=[${CLARP_PROVIDER_TURN:+yes}] .\"\n",
+        "  read -r line; echo leaving; exit 0\nfi\nread message\n",
+        STAND_IN_ANSWERS,
+    ]
+    .concat();
+    program(&tool, &script);
+    let start = || {
+        place.start_in(
+            ADMIN,
+            &[],
+            &[
+                ("CLARP_CLAUDE_PROGRAM", tool.to_str().unwrap()),
+                ("CLARP_TEST_CLOCK_OFFSET_FILE", clock.to_str().unwrap()),
+            ],
+        )
+    };
+    std::fs::write(&clock, "0").unwrap();
+    let host = start();
+    let mut team = Vec::new();
+    for key in ["new", "recent", "old", "teamnew", "teamrecent", "teamold"] {
+        let made = host.post(
+            "/agents",
+            json!({"name":key,"session":key,"backend":"claude"}),
+        );
+        if !key.ends_with("new") {
+            host.send(key, "hello", "first");
+            wait_for("terminal fixture turn", || host.state(key) == "done");
+        }
+        if key.starts_with("team") {
+            team.push(made["agent"]["agent_id"].as_str().unwrap().to_owned());
+        }
+    }
+    let check = |host: &Host, session: &str, marked: bool| {
+        let screen = ToolScreen::open(host, ADMIN, session);
+        assert_eq!(
+            screen.said("attributed"),
+            if marked { "yes" } else { "" },
+            "{session}"
+        );
+        assert_eq!(screen.leave(), Some(1000));
+    };
+    check(&host, "new", false);
+    check(&host, "recent", true);
+    drop(host);
+    for id in team {
+        let mut r = kept_records(&place, "agent").remove(&id).unwrap();
+        r["org_id"] = json!("test-organization");
+        keep_record(&place, "agent", &id, &r);
+    }
+    let host = start();
+    check(&host, "teamnew", true);
+    check(&host, "teamrecent", true);
+    std::fs::write(&clock, "691200000").unwrap();
+    check(&host, "old", false);
+    check(&host, "teamold", true);
+}
