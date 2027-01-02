@@ -5893,7 +5893,8 @@ agent's answer has a `note` that others wrote it.
   `user_id`. E-mail addresses are not told.
 - `GET /orgs/{org_id}/profile`: `{org_id, profile, can_change}`: what the owner is called there, what they say of
   themselves, and whether the others see a picture of them (`has_avatar`). `PATCH` `{display_name, bio,
-  avatar_base64 | remove_avatar}` changes what is named: `{ok, org_id, changed, profile, taken_out}`. The owner
+  avatar_base64 | remove_avatar}` changes what is named: `{ok, org_id, changed, profile, taken_out}`. `bio` has as
+  many characters at most as the organization's server says, and 280 where it says none (`400 invalid_bio`). The owner
   does it at once. An agent asks them on a card that shows both, the text now and the text after a yes (`asked`,
   `note`), and the yes counts for the profile that it showed alone. It takes the owner's own sign-in:
   `can_change` is `false`, and a change `409 no_member_sign_in`, where the organization was joined with a Host's.

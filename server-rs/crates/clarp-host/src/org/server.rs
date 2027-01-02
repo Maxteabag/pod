@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::{HeaderMap, header};
+use clarp_org::BIO_UNTOLD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -52,20 +53,24 @@ pub(crate) struct Card {
     pub calls: bool,
     /// The largest file it takes.
     pub media_bytes: u64,
+    /// The most characters it takes of what somebody says of themselves.
+    pub bio_chars: usize,
 }
 
 impl Card {
     fn of(card: &Value) -> Self {
         let can = card["capabilities"].as_array();
         let can = |name: &str| can.is_some_and(|all| all.iter().any(|known| known == name));
-        let most = card["limits"]["media_bytes"].as_u64();
+        let most = |of: &str| card["limits"][of].as_u64();
+        let bio = most("bio_chars").and_then(|most| usize::try_from(most).ok());
         Self {
             refs: can("artifact_refs"),
             dms: can("direct_messages"),
             seat_requests: can("seat_requests"),
             people: can("member_profiles"),
             calls: can("calls"),
-            media_bytes: most.unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
+            media_bytes: most("media_bytes").unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
+            bio_chars: bio.unwrap_or(BIO_UNTOLD),
         }
     }
 }

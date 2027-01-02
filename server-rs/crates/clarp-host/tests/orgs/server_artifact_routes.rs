@@ -47,6 +47,9 @@ async fn card(In(world): In<Arc<World>>) -> Answer {
     if !state.before_refs {
         capabilities.extend(["org_events", "artifact_refs"]);
         card["limits"] = json!({ "media_bytes": state.media_most });
+        if let Some(most) = state.bio_most {
+            card["limits"]["bio_chars"] = json!(most);
+        }
     }
     if !state.before_people {
         capabilities.push("member_profiles");

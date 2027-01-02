@@ -2,9 +2,10 @@
 
 use crate::shield::hidden;
 
-/// The most characters of a name, and of what somebody says of themselves.
+/// The most characters of a name.
 const NAME_MOST: usize = 80;
-const BIO_MOST: usize = 280;
+/// The most characters of what somebody says of themselves, where its server does not say.
+pub const BIO_UNTOLD: usize = 280;
 
 /// A name that somebody chose: one line, of which everything can be seen. `None`: it can be none.
 pub fn chosen_name(raw: &str) -> Option<String> {
@@ -13,12 +14,12 @@ pub fn chosen_name(raw: &str) -> Option<String> {
     fits.then(|| name.to_owned())
 }
 
-/// What somebody says of themselves, in lines if they like. It may be nothing. `None`: it is too
-/// long, or something in it cannot be seen.
-pub fn chosen_bio(raw: &str) -> Option<String> {
+/// What somebody says of themselves in `most` characters, in lines if they like. It may be nothing.
+/// `None`: it is too long, or something in it cannot be seen.
+pub fn chosen_bio(raw: &str, most: usize) -> Option<String> {
     let bio = raw.replace("\r\n", "\n").trim().to_owned();
     let unseen = |ch: char| hidden(ch) && !matches!(ch, '\n' | '\t');
-    let fits = bio.chars().count() <= BIO_MOST && !bio.contains(unseen);
+    let fits = bio.chars().count() <= most && !bio.contains(unseen);
     fits.then_some(bio)
 }
 
@@ -41,16 +42,17 @@ mod tests {
     #[test]
     fn what_somebody_says_of_themselves_may_have_lines_and_may_be_nothing() {
         assert_eq!(
-            chosen_bio(" One.\r\n\tTwo. ").as_deref(),
+            chosen_bio(" One.\r\n\tTwo. ", 10).as_deref(),
             Some("One.\n\tTwo.")
         );
-        assert_eq!(chosen_bio("  ").as_deref(), Some(""));
-        assert_eq!(
-            chosen_bio(&"å".repeat(280)).map(|bio| bio.chars().count()),
-            Some(280)
-        );
-        for wrong in ["One.\u{200B}", "One.\rTwo.", &"a".repeat(281)] {
-            assert_eq!(chosen_bio(wrong), None, "{wrong:?}");
+        assert_eq!(chosen_bio("  ", 10).as_deref(), Some(""));
+        for most in [BIO_UNTOLD, 2000] {
+            let long = chosen_bio(&"å".repeat(most), most);
+            assert_eq!(long.map(|bio| bio.chars().count()), Some(most));
+            assert_eq!(chosen_bio(&"a".repeat(most + 1), most), None);
+        }
+        for wrong in ["One.\u{200B}", "One.\rTwo."] {
+            assert_eq!(chosen_bio(wrong, 2000), None, "{wrong:?}");
         }
     }
 }

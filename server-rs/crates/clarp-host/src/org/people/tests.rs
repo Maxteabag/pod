@@ -247,6 +247,27 @@ async fn the_owner_changes_what_they_are_called_at_once() {
     assert_eq!(scene.alice(), ("Alice A.".to_owned(), String::new()));
 }
 
+/// How much that may be is for the organization's server to say.
+#[tokio::test]
+async fn what_somebody_says_of_themselves_is_as_long_as_their_organization_takes() {
+    for (name, told, most) in [
+        ("people-untold", None, 280),
+        ("people-longer", Some(2000), 2000),
+    ] {
+        let scene = Scene::new(name).await;
+        if let Some(told) = told {
+            scene.org.takes_bios_of(told);
+        }
+        let longer = scene.sets("", json!({ "bio": "å".repeat(most + 1) })).await;
+        assert_eq!(refused(&longer), (400, "invalid_bio"));
+        let why = longer.1["message"].as_str().unwrap();
+        assert!(why.contains(&format!("at most {most} characters")), "{why}");
+        let long = "å".repeat(most);
+        done(scene.sets("", json!({ "bio": long })).await);
+        assert_eq!(scene.alice().1, long);
+    }
+}
+
 #[tokio::test]
 async fn what_can_be_no_name_is_refused_before_anybody_is_asked() {
     let scene = Scene::new("people-refused").await;

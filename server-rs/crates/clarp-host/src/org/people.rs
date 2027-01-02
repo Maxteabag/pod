@@ -23,7 +23,7 @@ use super::ask::{self, WAITS};
 use super::members::{Membership, no_member_sign_in};
 use super::routes::{beside, by_others, fields, only, org_of};
 use super::says::{self, Pictured, Profile};
-use super::server::OrgRefusal;
+use super::server::{Card, OrgRefusal};
 use super::who::{Asker, Wants};
 use crate::bound_privacy::{Avatar, Change, Reader};
 use crate::edge::{ApiError, App};
@@ -57,10 +57,12 @@ fn told(person: &Value) -> Value {
     Value::Object(named.collect())
 }
 
-/// Refuses what a server does not do that is from before anybody could be looked up. Blocks.
-fn has_people(org: &Membership) -> Result<(), OrgRefusal> {
-    if org.card()?.people {
-        Ok(())
+/// What its server can do. Refuses what one does not do that is from before anybody could be
+/// looked up. Blocks.
+fn has_people(org: &Membership) -> Result<Card, OrgRefusal> {
+    let card = org.card()?;
+    if card.people {
+        Ok(card)
     } else {
         Err(OrgRefusal::outdated())
     }
@@ -127,7 +129,12 @@ pub(super) struct Words {
 
 impl Words {
     /// Reads what somebody asks for, with what may not leave this computer taken out of it.
-    fn read(asked: &Map<String, Value>, scrub: Scrub) -> Result<(Self, TakenOut), OrgRefusal> {
+    /// `bio_most`: so many characters its server takes of what they say of themselves.
+    fn read(
+        asked: &Map<String, Value>,
+        scrub: Scrub,
+        bio_most: usize,
+    ) -> Result<(Self, TakenOut), OrgRefusal> {
         let (mut words, mut taken_out) = (Self::default(), TakenOut::default());
         let said = asked
             .iter()
@@ -139,9 +146,11 @@ impl Words {
                 "display_name" => words.display_name = Some(name(given, scrub)?),
                 "bio" => {
                     let bio = taken_out.note(scrub.done(given));
-                    let bio = chosen_bio(&bio).ok_or_else(|| {
-                        let why = "What you say of yourself has at most 280 characters, and none \
-                                   that cannot be seen.";
+                    let bio = chosen_bio(&bio, bio_most).ok_or_else(|| {
+                        let why = format!(
+                            "What you say of yourself has at most {bio_most} characters there, \
+                             and none that cannot be seen."
+                        );
                         OrgRefusal::new(400, "invalid_bio", why)
                     });
                     words.bio = Some(bio?);
@@ -219,7 +228,9 @@ async fn change(
     let org = org_of(&app, &org_id)?;
     let in_person = asker.0 == Reader::Owner;
     let asked = fields(&body)?;
-    let (words, taken_out) = Words::read(&asked, org.scrub())?;
+    let of = org.clone();
+    let there = beside(move || has_people(&of)).await?;
+    let (words, taken_out) = Words::read(&asked, org.scrub(), there.bio_chars)?;
     let picture = beside(move || Picture::read(&asked)).await?;
     if words == Words::default() && picture.is_none() {
         let why = "Say what to change: display_name, bio, avatar_base64 or remove_avatar.";
@@ -227,7 +238,6 @@ async fn change(
     }
     let of = org.clone();
     let now = beside(move || {
-        has_people(&of)?;
         // Nobody is asked for what cannot be done then.
         of.joined().device.ok_or_else(no_member_sign_in)?;
         of.server().get("/v1/me")

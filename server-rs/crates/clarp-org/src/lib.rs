@@ -30,7 +30,7 @@ pub use model::{
     BundleFetchOutcome, ModelProfile, OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill,
     OwnerDecides, PolicyBundle, RoutingPolicy,
 };
-pub use people::{chosen_bio, chosen_name};
+pub use people::{BIO_UNTOLD, chosen_bio, chosen_name};
 pub use policy::{EffectivePolicy, ToolDecision};
 pub use room::{
     DEFAULT_MAX_HOPS, Heard, NotTaken, Quiet, RoomMemory, RoomMessage, Seat, Stopped, StoppedBy,

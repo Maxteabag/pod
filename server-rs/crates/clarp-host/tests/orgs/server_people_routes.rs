@@ -166,7 +166,8 @@ async fn change_me(
     if name.is_some_and(|name| name.trim().is_empty() || name.chars().count() > 80) {
         return Err(refused(400, "invalid_display_name"));
     }
-    if bio.is_some_and(|bio| bio.chars().count() > 280) {
+    let most = state.bio_most.unwrap_or(280);
+    if bio.is_some_and(|bio| bio.chars().count() as u64 > most) {
         return Err(refused(400, "invalid_bio"));
     }
     let person = state.people.get_mut(&who.person).unwrap();
@@ -413,6 +414,11 @@ impl OrgServer {
         state.profile_changed(person);
         drop(state);
         self.told();
+    }
+
+    /// Has it take this many characters of what somebody says of themselves, and say so.
+    pub fn takes_bios_of(&self, most: u64) {
+        self.state().bio_most = Some(most);
     }
 
     /// What somebody is called there, and what they say of themselves.

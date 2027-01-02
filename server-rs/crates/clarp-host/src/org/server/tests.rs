@@ -126,9 +126,11 @@ fn a_file_says_which_room_it_was_sent_into_and_when() {
 fn a_card_says_what_its_server_can() {
     let old = Card::of(&json!({ "capabilities": ["rooms", "sse", "artifacts"] }));
     assert_eq!(
-        (old.refs, old.dms, old.media_bytes),
-        (false, false, MEDIA_UNTOLD)
+        (old.refs, old.dms, old.media_bytes, old.bio_chars),
+        (false, false, MEDIA_UNTOLD, 280)
     );
+    let now = Card::of(&json!({ "limits": { "bio_chars": 2000 } }));
+    assert_eq!(now.bio_chars, 2000);
     assert_eq!(Card::of(&Value::Null), old);
     let larger = Card::of(&json!({ "limits": { "media_bytes": MEDIA_MOST * 2 } }));
     assert_eq!(

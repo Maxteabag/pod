@@ -126,6 +126,8 @@ struct State {
     broken: BTreeMap<String, Broken>,
     /// The largest file it takes, in bytes.
     media_most: u64,
+    /// How much somebody says of themselves, in characters, where it says so at all.
+    bio_most: Option<u64>,
     /// What the organization's own stream tells.
     told: Vec<artifacts::OrgTold>,
     /// From where that stream was asked for, each time.
@@ -268,6 +270,7 @@ impl OrgServer {
             calls: BTreeMap::new(),
             broken: BTreeMap::new(),
             media_most: 75 * 1024 * 1024,
+            bio_most: None,
             told: Vec::new(),
             listened: Vec::new(),
             received: Vec::new(),

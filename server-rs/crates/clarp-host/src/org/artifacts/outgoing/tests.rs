@@ -16,6 +16,7 @@ const NOW: Card = Card {
     people: true,
     calls: true,
     media_bytes: 1024,
+    bio_chars: 280,
 };
 const BEFORE: Card = Card { refs: false, ..NOW };
 
