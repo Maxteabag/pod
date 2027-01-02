@@ -102,7 +102,7 @@ fn a_command_between_two_programs_runs() {
 /// Only that it runs is believed at once.
 #[test]
 fn the_last_word_on_a_command_needs_two_looks_that_agree() {
-    use Left::{Ending, Nothing, Runs, Unknown};
+    use Left::{Nothing, Runs, Unknown, Untold};
     let said = |looks: &[Left]| {
         let mut looks = looks.iter().copied();
         let said = agreed(|| looks.next());
@@ -110,12 +110,12 @@ fn the_last_word_on_a_command_needs_two_looks_that_agree() {
         said
     };
     assert_eq!(said(&[Runs]), Some(Runs));
-    for unsure in [Unknown, Nothing, Ending] {
+    for unsure in [Unknown, Nothing, Untold] {
         assert_eq!(said(&[unsure, Runs]), Some(Runs));
         assert_eq!(said(&[unsure]), None, "a look that cannot be taken");
     }
     assert_eq!(said(&[Nothing, Unknown, Unknown]), Some(Unknown));
-    assert_eq!(said(&[Nothing, Ending, Nothing, Nothing]), Some(Nothing));
+    assert_eq!(said(&[Nothing, Untold, Nothing, Nothing]), Some(Nothing));
 }
 
 /// A command that takes its time to end does not keep the computer busy with looks.
@@ -124,7 +124,7 @@ fn there_is_a_pause_between_two_looks_at_a_command_that_is_ending() {
     let mut looks = 0;
     let said = agreed(|| {
         looks += 1;
-        Some(Left::Ending)
+        Some(Left::Untold)
     });
     assert_eq!(said, None);
     let most = SETTLED_WITHIN.as_millis() / AGAIN.as_millis() + 2;
@@ -138,10 +138,11 @@ fn a_process_that_says_nothing_holds_up_no_other() {
     made.process(71, 0, "");
     made.process(72, 0, NAMED);
     let processes = made.read();
-    let all: Vec<Process> = [71, 72]
-        .iter()
-        .map(|pid| Process::read(&made.0, *pid).unwrap())
-        .collect();
+    let all = [71, 72].map(|pid| Process::read(&made.0, pid).unwrap());
+    let all = Listed {
+        all: all.to_vec(),
+        ..Listed::default()
+    };
     let asked = Instant::now();
     assert_eq!(processes.left("task", &made.place(), &all), Left::Runs);
     assert!(asked.elapsed() < SETTLED_WITHIN, "{:?}", asked.elapsed());
@@ -158,6 +159,84 @@ fn an_empty_list_says_nothing_of_a_command() {
     );
     std::fs::remove_dir_all(made.0.join("1")).unwrap();
     assert_eq!(listed.still("task", &made.place()), None);
+}
+
+/// Where a process that is there cannot be read, as by a Host that has no more files to open, it may
+/// be the command's. So a command that is not in the list has neither ended nor is it lost. One
+/// that is in the list runs all the same.
+#[test]
+fn a_command_that_a_list_with_gaps_does_not_show_has_not_ended() {
+    let made = MadeUp::new("gaps");
+    let marks = ["A=1".to_owned()];
+    // A folder in the place of the file is there, and is not to be read.
+    std::fs::create_dir_all(made.0.join("72/stat")).unwrap();
+    assert_eq!(made.read().still("task", &made.place()), None);
+    assert_eq!(made.read().first_look("task", &marks), None);
+    made.process(71, 0, "CLAUDE_CODE_SESSION_ID=another\0");
+    assert_eq!(made.read().still("task", &made.place()), None);
+    made.process(71, 0, NAMED);
+    let runs = Some(Look::Runs(made.place()));
+    assert_eq!(made.read().still("task", &made.place()), runs);
+
+    // One that has ended since it was listed leaves no gap.
+    std::fs::remove_dir(made.0.join("72/stat")).unwrap();
+    std::fs::remove_dir_all(made.0.join("71")).unwrap();
+    let ended = Some(Look::Ended(String::new()));
+    assert_eq!(made.read().still("task", &made.place()), ended);
+    assert_eq!(made.read().first_look("task", &marks), Some(Look::Lost));
+}
+
+/// The same where a process is in the list, and cannot be asked whose it is.
+#[test]
+fn a_command_whose_process_cannot_be_asked_is_not_lost() {
+    let made = MadeUp::new("unasked");
+    made.process(71, 0, "");
+    let environment = made.0.join("71/environ");
+    std::fs::remove_file(&environment).unwrap();
+    std::fs::create_dir(&environment).unwrap();
+    assert_eq!(made.read().still("task", &made.place()), None);
+
+    let output = made.0.join("made-up/tasks/task.output");
+    std::fs::create_dir_all(made.0.join("71/fd")).unwrap();
+    std::os::unix::fs::symlink(&output, made.0.join("71/fd/1")).unwrap();
+    assert_eq!(made.read().first_look("task", &["A=1".to_owned()]), None);
+}
+
+/// The system cuts a long name, and may do so in the middle of a letter.
+#[test]
+fn a_process_with_a_name_that_is_no_text_leaves_no_gap() {
+    let made = MadeUp::new("name");
+    made.process(71, 0, "");
+    let stat = made.0.join("71/stat");
+    let text = std::fs::read(&stat).unwrap();
+    let cut = [b"71 (a\xc3".as_slice(), &text[b"71 (a b".len()..]].concat();
+    std::fs::write(&stat, cut).unwrap();
+    let seen = Listed::read(&made.0).unwrap();
+    assert!(seen.whole() && seen.all.iter().any(|one| one.pid == 71));
+}
+
+/// A process starts the next and ends, while the processes are read.
+#[test]
+fn what_is_started_while_the_processes_are_read_is_in_the_list() {
+    let made = MadeUp::new("meanwhile");
+    made.process(71, 0, "");
+    let stat = made.0.join("71/stat");
+    let ending = std::fs::read_to_string(&stat).unwrap();
+    std::fs::remove_file(&stat).unwrap();
+    let mode = nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR;
+    nix::unistd::mkfifo(&stat, mode).unwrap();
+    let seen = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            use std::io::Write as _;
+            // Opened once the other end is read, and the names have been listed by then.
+            let mut end = std::fs::File::options().write(true).open(&stat).unwrap();
+            made.process(72, 0, NAMED);
+            end.write_all(ending.as_bytes()).unwrap();
+        });
+        Listed::read(&made.0).unwrap()
+    });
+    assert!(seen.all.iter().any(|one| one.pid == 72));
+    assert!(seen.whole());
 }
 
 /// The shell that leads the command ends as it is looked for, and what it started runs on.

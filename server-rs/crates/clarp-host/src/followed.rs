@@ -9,8 +9,9 @@
 //! This is read from `/proc`. Where there is none, no command is found, and each is said to be
 //! lost sight of.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
-use std::io::{Read as _, Seek as _, SeekFrom};
+use std::io::{Error, ErrorKind, Read as _, Seek as _, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -24,6 +25,8 @@ use nix::unistd::Pid;
 const ASKED_TO_END: Duration = Duration::from_secs(5);
 const KILLED_WITHIN: Duration = Duration::from_secs(2);
 const AGAIN: Duration = Duration::from_millis(50);
+/// How often what is new is read at most, for a list of processes to be whole.
+const LISTED_AGAIN: usize = 8;
 
 /// How long a process may be between two states: without an environment, as it is for a moment
 /// while it goes from one program to the next, or ending and not yet dead.
@@ -82,8 +85,9 @@ pub(crate) fn look(visit: &mut Visit, marks: &[String]) {
         return;
     };
     for task in unseen {
-        let look = processes.find(&task, marks).map_or(Look::Lost, Look::Runs);
-        visit.looks.insert(task, look);
+        if let Some(look) = processes.first_look(&task, marks) {
+            visit.looks.insert(task, look);
+        }
     }
 }
 
@@ -102,7 +106,8 @@ pub(crate) fn runs(native: &str, task: &str, place: &Place) -> bool {
 /// Whether something the command detached still hangs on it, as the child of one of its
 /// processes. Claude Code ends a task with everything under it, and this is not to be ended.
 pub(crate) fn detached(native: &str, place: &Place) -> bool {
-    Processes::read(Path::new("/proc"), native).is_none_or(|all| all.detached(place))
+    Processes::read(Path::new("/proc"), native)
+        .is_none_or(|all| !all.seen.whole() || all.detached(place))
 }
 
 /// Whether nothing of the command is left, as soon as that is so within `most`.
@@ -110,7 +115,7 @@ pub(crate) fn gone_within(native: &str, task: &str, place: &Place, most: Duratio
     let until = Instant::now() + most;
     loop {
         let looked = Processes::read(Path::new("/proc"), native);
-        if looked.is_some_and(|all| all.left(task, place, &all.all).is_nothing()) {
+        if looked.is_some_and(|all| all.left(task, place, &all.seen).is_nothing()) {
             return true;
         }
         if Instant::now() >= until {
@@ -124,6 +129,11 @@ pub(crate) fn gone_within(native: &str, task: &str, place: &Place, most: Duratio
 /// within its time. What the command detached is in a session of its own and is left alone.
 /// False: something of it still runs, or nothing says for certain what is its.
 pub(crate) fn end(native: &str, task: &str, place: &Place) -> bool {
+    end_seen(|| Processes::read(Path::new("/proc"), native), task, place)
+}
+
+/// The same, with what reads the processes.
+fn end_seen(mut read: impl FnMut() -> Option<Processes>, task: &str, place: &Place) -> bool {
     let mut of_it = BTreeSet::new();
     for (signal, most) in [
         (Signal::SIGTERM, ASKED_TO_END),
@@ -132,20 +142,22 @@ pub(crate) fn end(native: &str, task: &str, place: &Place) -> bool {
         let until = Instant::now() + most;
         let mut told = BTreeSet::new();
         loop {
-            // Read anew before each signal: the boot, and the start of each process.
-            let Some(processes) = Processes::read(Path::new("/proc"), native) else {
-                return false;
-            };
-            if processes.boot != place.boot {
-                return false;
-            }
-            if processes.left(task, place, &processes.all).is_nothing() {
-                return true;
-            }
-            for one in processes.certain(task, place, &of_it) {
-                of_it.insert((one.pid, one.start));
-                if told.insert((one.pid, one.start)) && one.is_still(&processes.proc) {
-                    let _ = kill(Pid::from_raw(one.pid), signal);
+            // Read anew before each signal: the boot, and the start of each process. Where they
+            // cannot be read now, that is no reason to leave the command half ended.
+            if let Some(processes) = read() {
+                if processes.boot != place.boot {
+                    return false;
+                }
+                if processes.left(task, place, &processes.seen).is_nothing() {
+                    return true;
+                }
+                for one in processes.certain(task, place, &of_it) {
+                    let id = (one.pid, one.start);
+                    of_it.insert(id);
+                    if !told.contains(&id) && one.is_still(&processes.proc) {
+                        told.insert(id);
+                        let _ = kill(Pid::from_raw(one.pid), signal);
+                    }
                 }
             }
             if Instant::now() >= until {
@@ -223,7 +235,75 @@ struct Processes {
     proc: PathBuf,
     native: String,
     boot: String,
+    seen: Listed,
+    /// One of them that is there could not be asked whose it is.
+    unasked: Cell<bool>,
+}
+
+/// The processes that were read. What is in the list is there. That something is not says nothing,
+/// unless the list is whole.
+#[derive(Clone, Default)]
+struct Listed {
     all: Vec<Process>,
+    /// One that is there could not be read, as where this Host has no more files to open.
+    gaps: bool,
+    /// New ones came for as long as it was read. Only the newest can be missing.
+    grows: bool,
+}
+
+impl Listed {
+    /// Reading all takes some milliseconds, in which one may start another and end: so what is new
+    /// is read after that, until nothing is. `None`: there is never no process at all.
+    fn read(proc: &Path) -> Option<Self> {
+        let (mut seen, mut asked) = (Self::default(), BTreeSet::new());
+        for _ in 0..LISTED_AGAIN {
+            seen.grows = false;
+            let Ok(entries) = std::fs::read_dir(proc) else {
+                seen.gaps = true;
+                break;
+            };
+            for entry in entries {
+                let Ok(entry) = entry else {
+                    seen.gaps = true;
+                    continue;
+                };
+                let name = entry.file_name();
+                let pid = name.to_str().and_then(|name| name.parse().ok());
+                let Some(pid) = pid.filter(|pid| asked.insert(*pid)) else {
+                    continue;
+                };
+                seen.grows = true;
+                match Process::read(proc, pid) {
+                    Some(one) => seen.all.push(one),
+                    None => seen.gaps |= is_there_unread(&entry.path()),
+                }
+            }
+            if !seen.grows {
+                break;
+            }
+        }
+        Some(seen).filter(|seen| !seen.all.is_empty())
+    }
+
+    fn whole(&self) -> bool {
+        !self.gaps && !self.grows
+    }
+}
+
+/// Whether a process that was not read is there all the same.
+fn is_there_unread(process: &Path) -> bool {
+    std::fs::read(process.join("stat"))
+        .err()
+        .is_none_or(|why| !is_gone_or_closed(&why))
+}
+
+/// Whether nothing could be read because the process has ended, or is one that this Host may not
+/// read. For any other reason, as that it has no more files to open, it can be read later.
+fn is_gone_or_closed(why: &Error) -> bool {
+    matches!(
+        why.kind(),
+        ErrorKind::NotFound | ErrorKind::PermissionDenied
+    ) || why.raw_os_error() == Some(nix::errno::Errno::ESRCH as i32)
 }
 
 impl Processes {
@@ -233,26 +313,40 @@ impl Processes {
             proc: proc.to_owned(),
             native: native.to_owned(),
             boot: boot.trim().to_owned(),
-            all: Self::listed(proc)?,
+            seen: Listed::read(proc)?,
+            unasked: Cell::new(false),
         })
     }
 
-    /// There is never no process at all: an empty list could not be read.
-    fn listed(proc: &Path) -> Option<Vec<Process>> {
-        Process::scan(proc).filter(|all| !all.is_empty())
+    /// How the command of `task` does, where it was not found before. `None`: it is not in the
+    /// list, and may be missing there.
+    fn first_look(&self, task: &str, marks: &[String]) -> Option<Look> {
+        let found = self.find(task, marks).map(Look::Runs);
+        found.or_else(|| self.tells_all(&self.seen).then_some(Look::Lost))
+    }
+
+    /// Whether nothing of the command can have been missed in this list.
+    fn tells_all(&self, seen: &Listed) -> bool {
+        seen.whole() && !self.unasked.get()
     }
 
     /// Where the command of `task` runs: the session of the first process that writes to its
     /// file. A session led by a process that is none of the command's, as that of Claude Code
     /// itself is, is not the command's own.
     fn find(&self, task: &str, marks: &[String]) -> Option<Place> {
+        // Another may have been first, or lead the session.
+        if self.seen.gaps {
+            return None;
+        }
         let (first, output) = self
+            .seen
             .all
             .iter()
             .filter(|process| process.alive)
             .filter_map(|process| Some((process, self.output(process, task)?)))
             .min_by_key(|(process, _)| process.start)?;
         let leader = self
+            .seen
             .all
             .iter()
             .find(|process| process.pid == first.session && process.alive);
@@ -271,16 +365,16 @@ impl Processes {
             }
             leader => leader,
         };
-        Some(Place {
+        let of_session = |one: &&Process| one.alive && one.session == first.session;
+        let mut members = self.seen.all.iter().filter(of_session);
+        let ours = members.any(|one| self.says(one, marks, until) == Some(true));
+        // What is kept of it is kept for good.
+        (!self.unasked.get()).then(|| Place {
             session: first.session,
             start: leader.map(|leader| leader.start),
             boot: self.boot.clone(),
             output,
-            ours: self
-                .all
-                .iter()
-                .filter(|one| one.alive && one.session == first.session)
-                .any(|one| self.says(one, marks, until) == Some(true)),
+            ours,
         })
     }
 
@@ -289,23 +383,28 @@ impl Processes {
         if place.boot != self.boot {
             return Some(Look::Lost);
         }
-        let mut first = Some(self.all.clone());
+        let mut first = Some(self.seen.clone());
         let left = agreed(|| {
-            let all = first.take().or_else(|| Self::listed(&self.proc))?;
-            Some(self.left(task, place, &all))
+            let seen = first.take().or_else(|| Listed::read(&self.proc))?;
+            Some(self.left(task, place, &seen))
         });
-        left.map(|left| left.look(place))
+        left?.look(place)
     }
 
-    fn left(&self, task: &str, place: &Place, all: &[Process]) -> Left {
+    fn left(&self, task: &str, place: &Place, seen: &Listed) -> Left {
         let of_session = |process: &&Process| process.alive && process.session == place.session;
-        let members: Vec<&Process> = all.iter().filter(of_session).collect();
+        let members: Vec<&Process> = seen.all.iter().filter(of_session).collect();
         // The system gives a number away again only when no session has it any more.
         let leader = members.iter().find(|member| member.pid == place.session);
-        if members.is_empty()
-            || leader.is_some_and(|leader| place.start.is_some_and(|start| leader.start != start))
-        {
+        if leader.is_some_and(|leader| place.start.is_some_and(|start| leader.start != start)) {
             return Left::Nothing;
+        }
+        if members.is_empty() {
+            return if self.tells_all(seen) {
+                Left::Nothing
+            } else {
+                Left::Untold
+            };
         }
         let named = [self.conversation()];
         let now = Instant::now();
@@ -318,7 +417,7 @@ impl Processes {
             return Left::Runs;
         }
         let until = now + SETTLED_WITHIN;
-        let mut left = Left::Ending;
+        let mut left = Left::Untold;
         for said in members
             .iter()
             .filter_map(|one| self.says(one, &named, until))
@@ -328,14 +427,23 @@ impl Processes {
             }
             left = Left::Unknown;
         }
-        left
+        if self.tells_all(seen) {
+            left
+        } else {
+            Left::Untold
+        }
     }
 
     fn detached(&self, place: &Place) -> bool {
-        let of_it = self.all.iter().filter(|one| one.session == place.session);
+        let of_it = self
+            .seen
+            .all
+            .iter()
+            .filter(|one| one.session == place.session);
         let mut under: BTreeSet<i32> = of_it.map(|one| one.pid).collect();
         loop {
             let more: Vec<&Process> = self
+                .seen
                 .all
                 .iter()
                 .filter(|one| one.alive && under.contains(&one.parent) && !under.contains(&one.pid))
@@ -355,7 +463,7 @@ impl Processes {
     fn certain(&self, task: &str, place: &Place, seen: &BTreeSet<(i32, u64)>) -> Vec<Process> {
         let members = || {
             let of_session = |one: &&Process| one.alive && one.session == place.session;
-            self.all.iter().filter(of_session)
+            self.seen.all.iter().filter(of_session)
         };
         let led = members().any(|one| one.pid == place.session && place.start == Some(one.start));
         members()
@@ -386,7 +494,7 @@ impl Processes {
     }
 
     /// Whether the environment of the process has one of these. `None`: the process has ended
-    /// since it was seen, or is about to.
+    /// since it was seen, or is about to; or it could not be asked, which is noted.
     ///
     /// An environment is read piece by piece, and the rest is missing where the process ends or
     /// goes to another program meanwhile. So it has none of these only if it reads the same twice,
@@ -395,7 +503,14 @@ impl Processes {
         let of = self.proc.join(process.pid.to_string()).join("environ");
         let mut before = Vec::new();
         loop {
-            let said = std::fs::read(&of).unwrap_or_default();
+            let said = match std::fs::read(&of) {
+                Ok(said) => said,
+                Err(why) if is_gone_or_closed(&why) => Vec::new(),
+                Err(_) => {
+                    self.unasked.set(true);
+                    return None;
+                }
+            };
             if said
                 .split(|byte| *byte == 0)
                 .any(|one| any.iter().any(|named| one == named.as_bytes()))
@@ -403,7 +518,11 @@ impl Processes {
                 return Some(true);
             }
             // Read after the environment, which a process gives up only once it is ending.
-            let now = Process::read(&self.proc, process.pid)?;
+            let Some(now) = Process::read(&self.proc, process.pid) else {
+                let of = self.proc.join(process.pid.to_string());
+                self.unasked.set(self.unasked.get() || is_there_unread(&of));
+                return None;
+            };
             if now.start != process.start || !now.alive || now.ending {
                 return None;
             }
@@ -424,15 +543,15 @@ impl Processes {
 /// moment apart. `None`: they do not within the time, or one could not be taken.
 ///
 /// This makes a wrong last word rare, and does not rule it out: a command of which nothing stays,
-/// only processes that each start the next and end about as fast as the list is read, can be
-/// missed by both looks.
+/// only processes that each start the next and end within about a millisecond, can be missed by
+/// both looks.
 fn agreed(mut look: impl FnMut() -> Option<Left>) -> Option<Left> {
     let until = Instant::now() + SETTLED_WITHIN;
     let mut before = look()?;
     while before != Left::Runs {
         std::thread::sleep(AGAIN);
         let left = look()?;
-        if left == before && left != Left::Ending {
+        if left == before && left != Left::Untold {
             return Some(left);
         }
         if left != Left::Runs && Instant::now() >= until {
@@ -447,8 +566,9 @@ fn agreed(mut look: impl FnMut() -> Option<Left>) -> Option<Left> {
 enum Left {
     Runs,
     Nothing,
-    /// What was seen of it has ended since, or is about to, and may have started another.
-    Ending,
+    /// What was seen does not tell. It has ended since, or is about to, and may have started
+    /// another; or the list is not whole.
+    Untold,
     /// The session's number is in use, and nothing says by whom.
     Unknown,
 }
@@ -458,11 +578,12 @@ impl Left {
         matches!(self, Self::Nothing)
     }
 
-    fn look(&self, place: &Place) -> Look {
+    fn look(&self, place: &Place) -> Option<Look> {
         match self {
-            Self::Runs => Look::Runs(place.clone()),
-            Self::Nothing | Self::Ending => Look::Ended(last_lines(Path::new(&place.output))),
-            Self::Unknown => Look::Lost,
+            Self::Runs => Some(Look::Runs(place.clone())),
+            Self::Nothing => Some(Look::Ended(last_lines(Path::new(&place.output)))),
+            Self::Unknown => Some(Look::Lost),
+            Self::Untold => None,
         }
     }
 }
@@ -497,197 +618,5 @@ mod between_tests;
 
 #[cfg(test)]
 #[cfg(target_os = "linux")]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-    use std::process::{Child, Command, Stdio};
-
-    struct Started {
-        /// A conversation of its own: each look is among all the processes there are, and the
-        /// tests run beside each other.
-        native: String,
-        child: Child,
-        root: PathBuf,
-    }
-
-    impl Started {
-        /// A command as Claude Code starts one: it leads a session of its own, and writes to
-        /// the file of its task, `task`.
-        fn new(name: &str, script: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("followed-{name}-{}", std::process::id()));
-            let native = format!("made-up-{name}-{}", std::process::id());
-            let tasks = root.join(&native).join("tasks");
-            std::fs::create_dir_all(&tasks).unwrap();
-            let output = std::fs::File::create(tasks.join("task.output")).unwrap();
-            let child = Command::new("setsid")
-                .args(["bash", "-c", script])
-                .current_dir(&root)
-                .env("CLAUDE_CODE_SESSION_ID", &native)
-                .stdin(Stdio::null())
-                .stderr(output.try_clone().unwrap())
-                .stdout(output)
-                .spawn()
-                .unwrap();
-            Self {
-                native,
-                child,
-                root,
-            }
-        }
-
-        fn place(&self) -> Place {
-            let until = Instant::now() + Duration::from_secs(10);
-            loop {
-                let found = Processes::read(Path::new("/proc"), &self.native)
-                    .unwrap()
-                    .find("task", &[]);
-                if let Some(place) = found.filter(|place| {
-                    place.session.to_string() == self.child.id().to_string()
-                        && place.output.starts_with(self.root.to_str().unwrap())
-                }) {
-                    return place;
-                }
-                assert!(Instant::now() < until, "the command was not found");
-                std::thread::sleep(Duration::from_millis(20));
-            }
-        }
-
-        fn looked(&self, place: &Place) -> Look {
-            let session = clarp_kernel::provider_tasks::Session::default();
-            let mut visit = session.visit(self.native.clone());
-            visit.tasks.insert("task".into(), Some(place.clone()));
-            look(&mut visit, &[]);
-            visit.looks.remove("task").unwrap()
-        }
-
-        fn say(&self, word: &str) {
-            std::fs::write(self.root.join(word), "").unwrap();
-        }
-    }
-
-    impl Drop for Started {
-        fn drop(&mut self) {
-            let _ = Command::new("pkill")
-                .args(["-KILL", "-s", &self.child.id().to_string()])
-                .output();
-            let _ = self.child.wait();
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
-
-    #[test]
-    fn a_command_runs_until_nothing_of_it_is_left() {
-        let wait = |word: &str| format!("until [ -e {word} ]; do sleep 0.05; done");
-        let script = format!(
-            "setsid sleep 30 & ({}; echo password=made-up; echo the last) & {}; echo the first",
-            wait("child"),
-            wait("shell")
-        );
-        let mut command = Started::new("left", &script);
-        let place = command.place();
-        assert_eq!(command.looked(&place), Look::Runs(place.clone()));
-
-        // Its shell ends, and what the shell started runs on.
-        command.say("shell");
-        command.child.wait().unwrap();
-        assert_eq!(command.looked(&place), Look::Runs(place.clone()));
-        let again = Processes::read(Path::new("/proc"), &command.native)
-            .unwrap()
-            .still("task", &place);
-        assert_eq!(again, Some(Look::Runs(place.clone())));
-
-        // What it detached is not waited for.
-        command.say("child");
-        let until = Instant::now() + Duration::from_secs(10);
-        let last = loop {
-            match command.looked(&place) {
-                Look::Ended(last) => break last,
-                Look::Runs(_) if Instant::now() < until => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                other => panic!("{other:?}"),
-            }
-        };
-        assert_eq!(last, "the first\npassword=[redacted]\nthe last");
-
-        // Another boot, or a number that another process has: nothing of it is known.
-        let other = Place {
-            boot: "another".into(),
-            ..place.clone()
-        };
-        assert_eq!(command.looked(&other), Look::Lost);
-        let mine = Process::read(Path::new("/proc"), std::process::id().try_into().unwrap());
-        let taken = Place {
-            session: mine.unwrap().session,
-            start: None,
-            ..place
-        };
-        assert_eq!(command.looked(&taken), Look::Lost);
-        assert!(
-            !end(&command.native, "task", &taken),
-            "nothing of it is ours to end"
-        );
-    }
-
-    #[test]
-    fn a_command_is_the_agents_own_where_a_process_of_the_host_started_it() {
-        let command = Started::new("own", "MADE_UP_MARK=one exec sleep 30");
-        let place = command.place();
-        assert!(!place.ours);
-        let marks = |said: &str| vec!["ELSE=1".to_owned(), format!("MADE_UP_MARK={said}")];
-        let ours = |said: &str| find(&command.native, "task", &marks(said)).unwrap().ours;
-        let until = Instant::now() + Duration::from_secs(10);
-        while !ours("one") && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert!(ours("one") && !ours("on") && !ours("other"));
-    }
-
-    #[test]
-    fn what_was_being_ended_when_the_host_went_is_ended_by_the_next_one() {
-        let script = "trap '' TERM; touch ready; while true; do sleep 0.1; done";
-        let command = Started::new("noted", script);
-        let place = command.place();
-        let until = Instant::now() + Duration::from_secs(10);
-        while !command.root.join("ready").exists() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let ending = Ending {
-            native: command.native.clone(),
-            task: "task".into(),
-            place: place.clone(),
-        };
-        let noted = ending.note(&command.root).unwrap();
-        std::fs::write(command.root.join(format!("{NOTED}broken.json")), "{").unwrap();
-        end_noted(&command.root);
-        let until = Instant::now() + ASKED_TO_END + Duration::from_secs(10);
-        while noted.exists() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        assert!(!noted.exists());
-        assert!(matches!(command.looked(&place), Look::Ended(_)));
-    }
-
-    #[test]
-    fn what_is_ended_is_gone_with_its_children_and_what_it_detached_is_not() {
-        let script = "setsid sleep 31 & echo $! > detached; \
-             (trap '' TERM; while true; do sleep 0.1; done) & touch ready; sleep 30";
-        let command = Started::new("end", script);
-        let place = command.place();
-        let until = Instant::now() + Duration::from_secs(10);
-        while !command.root.join("ready").exists() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert!(
-            detached(&command.native, &place),
-            "seen while it hangs on the command"
-        );
-        assert!(end(&command.native, "task", &place));
-        assert!(matches!(command.looked(&place), Look::Ended(_)));
-        let detached = std::fs::read_to_string(command.root.join("detached")).unwrap();
-        let pid = detached.trim().parse().unwrap();
-        let left = Process::read(Path::new("/proc"), pid);
-        assert!(left.is_some_and(|left| left.alive), "the detached one");
-        let _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
-    }
-}
+#[path = "followed_tests.rs"]
+mod tests;
