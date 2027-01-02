@@ -496,6 +496,10 @@ fn artifact_sync_memberships_find_an_archived_maker_through_an_extra_library() {
     host.post("/agent-archive", json!({"session":author,"archived":true}));
     drop(host);
     let host = place.start();
+    // The listener opens before the roster is ready. Until then sync must answer retry.
+    wait_for("the restarted Host to finish recovery", || {
+        host.get("/host/start")["stage"] == "started"
+    });
     let query = json!({"memberships":true,"recent":{},"libraries":{"include_agents":false}});
     let answer = host.post(SYNC, query.clone());
     assert_eq!(
