@@ -544,3 +544,66 @@ fn a_revision_of_the_roster_counts_for_its_list_and_its_process_only() {
         assert_eq!(answer["agents"][0]["muted"], true, "{answer}");
     }
 }
+
+#[test]
+fn a_jobs_validator_follows_the_applied_page_across_deltas_and_removals() {
+    const TAG: &str = "x-pod-page-validator";
+    let place = Place::new("jobs-page-validator");
+    let host = start_with_jobs(&place, &many(102));
+    let session = host.new_agent("Builder");
+    let (phone, _) = pair(&host, "Phone", "full");
+    let (other, _) = pair(&host, "Other", "full");
+    let poll = |token: &str, rev: u64, tag: &str| {
+        let path = format!("{JOBS}?after_revision={rev}");
+        fetch(&host, token, "GET", &path, &[("If-None-Match", tag)], b"")
+    };
+    let body = |r: &Fetched| serde_json::from_slice::<Value>(&r.body).unwrap();
+    let rev = |r: &Fetched| body(r)["revision"].as_u64().unwrap();
+    let first = fetch(
+        &host,
+        &phone,
+        "GET",
+        &format!("{JOBS}?after_revision=0"),
+        &[],
+        b"",
+    );
+    assert_eq!(body(&first)["full"], true);
+    assert!(body(&first)["ended_next"].is_string());
+    assert!(first.header(TAG).starts_with("W/\""));
+    assert_eq!(first.header("etag"), "");
+    let quiet = poll(&phone, rev(&first), first.header(TAG));
+    assert_eq!((quiet.status, quiet.body.len()), (304, 0));
+    assert_eq!(quiet.header("etag"), first.header(TAG));
+    for miss in [
+        poll(&other, rev(&first), first.header(TAG)),
+        poll(&phone, 0, first.header(TAG)),
+        poll(&phone, rev(&first), "*"),
+    ] {
+        assert_eq!(body(&miss)["full"], true);
+    }
+    let handle = bg(&host, &place, &[&session, "job-upsert", "new", "k", "New"]);
+    let changed = poll(&phone, rev(&first), first.header(TAG));
+    assert_eq!(body(&changed)["delta"], true);
+    assert_eq!(ids(&body(&changed)["jobs"]), ["new"]);
+    assert_ne!(changed.header(TAG), first.header(TAG));
+    assert_eq!(poll(&phone, rev(&changed), changed.header(TAG)).status, 304);
+    bg(&host, &place, &[&session, "job-finish", &handle]);
+    let shifted = poll(&phone, rev(&changed), changed.header(TAG));
+    assert_ne!(body(&shifted)["ended_next"], body(&changed)["ended_next"]);
+    assert_eq!(body(&shifted)["removed"], json!(["old-099"]));
+    assert_eq!(poll(&phone, rev(&shifted), shifted.header(TAG)).status, 304);
+    let older = format!(
+        "{JOBS}?ended_before={}",
+        body(&shifted)["ended_next"].as_str().unwrap()
+    );
+    let next = fetch(
+        &host,
+        &phone,
+        "GET",
+        &older,
+        &[("If-None-Match", shifted.header(TAG))],
+        b"",
+    );
+    assert_eq!(next.status, 200);
+    assert_eq!(next.header(TAG), "");
+}

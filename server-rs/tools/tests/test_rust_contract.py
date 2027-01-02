@@ -140,6 +140,7 @@ def test_optional_features_keep_their_introduction_contract():
             "room_answer_limit",
             "org_follow_limit",
             "answered_card_words",
+            "background_jobs_page_validator",
         },
         357: {"host_words"},
         382: {"function_plugins"},

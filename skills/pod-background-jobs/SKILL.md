@@ -66,6 +66,12 @@ the worker's PID. `job-finish` and `job-fail` stay fenced to the registered
 worker. A job whose recorded worker PID has exited is failed automatically
 (`worker_vanished`) without waiting for the heartbeat timeout.
 
+Full-access app clients on Hosts advertising `background_jobs_page_validator` (383)
+can keep the `X-Pod-Page-Validator` from a successful `/background-jobs?after_revision=N`
+read with the complete page after applying the response. Send it as `If-None-Match`
+with that page’s `revision` on the same connection. A 304 keeps the page. Without
+the feature or a usable page, read as before. The worker commands above are unchanged.
+
 ## Unavailable status is not cancellation
 
 `job-active` returns **0** for confirmed active ownership, **1** for a
