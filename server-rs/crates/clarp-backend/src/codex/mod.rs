@@ -21,6 +21,7 @@
 //! (and an `error` line) and exits with 1. An item of type `error` is not a failure: it is
 //! Codex remarking on its own configuration, and it is left out.
 
+mod finals;
 mod interpreter;
 #[cfg(test)]
 mod tests;
