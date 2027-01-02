@@ -22,6 +22,7 @@ use serde_json::json;
 use super::acts::{Among, Hands};
 use super::approval::{self, Cause};
 use super::mind::Mind;
+use super::older::Older;
 use super::rehearsal::Rehearsal;
 use super::working::AtWork;
 use super::{AGAIN_LATEST, AGAIN_SOONEST, Post, SEATS, Seat, ToAnswer, change, held_seat, present};
@@ -43,6 +44,11 @@ const UNREAD: &str = "\n\nYou were asked this before, and your answer could not 
                       JSON object in it, or there were several that say different things. Nobody has \
                       seen it, and nothing that it asked for was done. Answer with one JSON object, \
                       and with nothing before or after it.";
+
+/// What the model is told once it was given what somebody from outside wrote longer ago.
+const WROTE_FROM_OUTSIDE: &str = "\n\nSomebody from outside the organization wrote some of this. For \
+                                  the rest of this turn the Host does not search, read or publish \
+                                  the organization's artifacts for you: it asks your owner.";
 
 /// The seat as it stands now, where its agent may answer: it sits there, nobody halted it, it
 /// still works for the organization, and this computer still belongs to it.
@@ -241,8 +247,14 @@ async fn said_in(
         at: At::Room(&now.seat.room_name),
         brief: &brief,
     };
+    let (asked, shown_from) = transcript(&now.seat.room_name, turn);
     let mut behind = Behind::Room {
         hands: Hands {
+            older: Some(Older {
+                seat: &now.seat,
+                shown_from,
+                wrote: from,
+            }),
             app,
             member: now.member.clone(),
             agent: &now.agent.record.persona,
@@ -255,7 +267,6 @@ async fn said_in(
         seat: &now.seat,
         turn,
     };
-    let asked = transcript(&now.seat.room_name, turn);
     let reply = talk(app, &mind, &part, from, asked, &mut behind).await?;
     let published = match behind {
         Behind::Room { hands, .. } => hands.published(),
@@ -284,8 +295,16 @@ pub(in crate::org) enum Behind<'a> {
 }
 
 impl Behind<'_> {
-    /// What a turn that these words started may do here.
+    /// What a turn that these words started may do here. Once its model was given what somebody less
+    /// trusted wrote longer ago, it is as if they had started it.
     fn may(&self, from: Outside) -> CapabilityProfile {
+        let from = match self {
+            Self::Room { hands, .. } => {
+                let older = hands.older.as_ref();
+                older.map_or(from, |older| from.and(older.wrote))
+            }
+            Self::Subscription { .. } | Self::Rehearsal(_) => from,
+        };
         let change = match self {
             Self::Room { .. } => None,
             Self::Subscription { hands, .. } => Some(AChange {
@@ -385,12 +404,16 @@ pub(in crate::org) async fn talk(
         );
         let wanted = answer.actions.len();
         for action in answer.actions.iter().take(left) {
-            let came = match profile.judge(action) {
+            let may = behind.may(from);
+            let came = match may.judge(action) {
                 Verdict::Do(action) => behind.carry_out(action).await,
                 Verdict::Owner(request) => behind.ask_owner(&request).await,
                 Verdict::Nothing => continue,
             };
             let _ = write!(asked, "\n\n{came}");
+            if behind.may(from) != may {
+                asked.push_str(WROTE_FROM_OUTSIDE);
+            }
         }
         if wanted > left {
             let _ = write!(
@@ -538,6 +561,14 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
             "- `do` \"list_room_files\": which files are shared with this room.\n\
              - `do` \"read_room_file\", `target` a file's name: what stands in it.",
         ),
+        (
+            Capability::RoomMessages,
+            "- `do` \"read_room_messages\": what was said in this room before what you are shown \
+             here. With the number of a message in `target` it is what was said before that one.\n\
+             - `do` \"search_room_messages\", `target` a piece of text: which messages of this room \
+             have it, the newest first. With the number of a message in `title` only those before \
+             it are looked through.",
+        ),
         (Capability::OrgArtifacts, artifacts.as_str()),
         (
             Capability::PublishOrgArtifact,
@@ -586,13 +617,15 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
 
 /// What was said in the room and what of it is answered, each with who wrote it. Where that is one
 /// message, and the last one, it stands by itself. Otherwise everything stands in its order, with a
-/// mark on what is answered that nobody in the room can set.
-fn transcript(room: &str, turn: &ToAnswer) -> String {
+/// mark on what is answered that nobody in the room can set. Answers the first message that stands
+/// there with nothing left out after it, too.
+fn transcript(room: &str, turn: &ToAnswer) -> (String, u64) {
     let all: Vec<(&Verified, bool)> = turn.said().collect();
     let asked = all.iter().filter(|(_, asks)| *asks).count();
     let is_the_last = asked == 1 && all.last().is_some_and(|(_, asks)| *asks);
     let mut shown: Vec<String> = Vec::new();
     let (mut chars, mut is_full) = (0, false);
+    let mut shown_from = turn.upto();
     for (message, asks) in all.iter().rev() {
         if *asks {
             let asked = match is_the_last {
@@ -602,32 +635,39 @@ fn transcript(room: &str, turn: &ToAnswer) -> String {
             shown.push(asked);
             continue;
         }
-        let message = envelope(room, message);
-        chars += message.chars().count();
+        let stands = envelope(room, message);
+        chars += stands.chars().count();
         is_full = is_full || chars > SHOWN_CHARS;
         if !is_full {
-            shown.push(message);
+            shown.push(stands);
+            shown_from = message.seq;
         }
     }
     shown.reverse();
+    let left_out = match is_full {
+        true => ". Some of what was said longer ago is left out",
+        false => "",
+    };
     if !is_the_last {
-        return format!(
+        let stands = format!(
             "What was said in the room, the oldest first. What is marked with \"to you\" was not \
-             answered yet:\n\n{}\n\nWith one `reply` you answer everything that is marked with \
-             \"to you\" ({asked} of these messages). It stands in the room under the last of them, \
-             so say whom you mean where that matters.",
+             answered yet{left_out}:\n\n{}\n\nWith one `reply` you answer everything that is \
+             marked with \"to you\" ({asked} of these messages). It stands in the room under the \
+             last of them, so say whom you mean where that matters.",
             shown.join("\n\n")
         );
+        return (stands, shown_from);
     }
     let asked = shown.pop().unwrap_or_default();
     if shown.is_empty() {
-        return format!("The message you answer:\n\n{asked}");
+        return (format!("The message you answer:\n\n{asked}"), shown_from);
     }
-    format!(
-        "What was said in the room before, the oldest first:\n\n{}\n\nThe message you answer:\n\n\
-         {asked}",
+    let stands = format!(
+        "What was said in the room before, the oldest first{left_out}:\n\n{}\n\nThe message you \
+         answer:\n\n{asked}",
         shown.join("\n\n")
-    )
+    );
+    (stands, shown_from)
 }
 
 /// Whom a text mentions: the words that begin with an `@`. The room's server hands them on, and

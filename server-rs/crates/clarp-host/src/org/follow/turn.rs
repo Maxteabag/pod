@@ -565,6 +565,7 @@ impl Now {
             brief: &self.of.brief,
         };
         let hands = Hands {
+            older: None,
             app,
             member: self.org.clone(),
             agent: self.persona(),

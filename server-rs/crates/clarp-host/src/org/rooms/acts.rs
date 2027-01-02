@@ -8,6 +8,7 @@ use std::sync::Arc;
 use clarp_org::{RoomAction, TakenOut, quoted};
 use serde_json::{Value, json};
 
+use super::older::Older;
 use super::{Seat, files, seat_in};
 use crate::agent::Unavailable;
 use crate::edge::App;
@@ -20,6 +21,8 @@ use crate::org::server::OrgRefusal;
 const RESULT_CHARS: usize = 40_000;
 /// How much it is given of what the turn is about.
 const ABOUT_CHARS: usize = 160_000;
+/// Why no messages are read in a turn that is in no room.
+const NO_ROOM: &str = "this turn is in no room.";
 /// How many artifacts a search tells of. What it leaves out it counts.
 const FOUND_MOST: usize = 100;
 
@@ -97,6 +100,8 @@ pub(in crate::org) struct Hands<'a> {
     pub agent_id: &'a str,
     pub among: Among,
     pub about: Option<About>,
+    /// What was said before in the room the turn is in, where it is in one.
+    pub older: Option<Older<'a>>,
     /// What went out in this turn, as it went out, each with the artifact it is in.
     pub done: Vec<(String, RoomAction)>,
 }
@@ -118,6 +123,20 @@ impl Hands<'_> {
                 let what = format!("read_room_file {name}");
                 (what, self.read_file(name).await)
             }
+            RoomAction::ReadMessages { before } => (
+                "read_room_messages".to_string(),
+                match &mut self.older {
+                    Some(older) => older.read(&self.member, before).await,
+                    None => Err(NO_ROOM.to_string()),
+                },
+            ),
+            RoomAction::SearchMessages { words, before } => (
+                "search_room_messages".to_string(),
+                match &mut self.older {
+                    Some(older) => older.search(&self.member, &words, before).await,
+                    None => Err(NO_ROOM.to_string()),
+                },
+            ),
             RoomAction::SearchArtifacts { words } => (
                 "search_org_artifacts".to_string(),
                 self.search(&words).await,

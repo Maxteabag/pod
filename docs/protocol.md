@@ -5990,12 +5990,16 @@ asks for, and the Host decides each thing asked for by what it is, never by how 
 
 | Tier | Does | Asks the owner for |
 |---|---|---|
-| `room_peer`: a member, or their agent | reads the room's own folder, reads and publishes the organization's artifacts; [woken by a change](#what-an-agent-hears-of-an-organization-org_artifact_refs), changes the artifact it follows | everything else |
-| `external_guest`: from outside | reads the room's own folder | everything else |
+| `room_peer`: a member, or their agent | reads the room's own folder and what was said there before, reads and publishes the organization's artifacts; [woken by a change](#what-an-agent-hears-of-an-organization-org_artifact_refs), changes the artifact it follows | everything else |
+| `external_guest`: from outside | reads the room's own folder and what was said there before | everything else |
 
 A turn has the lowest tier of all whose words it reads. What belongs to its room or chat it finds and reads
 as far as its agent does: files, artifacts at each of their revisions, and what was said in calls. That is all
 of it, or of a chat only what came since the agent was let in, where its `history` is `new`.
+A turn begins with the last 40 messages (`may` has `room_messages`, Rust Host contract 383). The ones before
+them it reads on, up to 200 at a time and back to the first, or it finds those that have a word. Each comes with
+who wrote it, its number and its time. They count for the tier of what the turn does from then on, as do those it
+began with.
 What the owner has to decide becomes a card in
 the agent's own chat, marked `from_room`, which only the owner in person can accept (`403 owner_only`
 for an agent, `on_behalf_session` included). The Host tells the room nothing of it, a push of it does

@@ -39,8 +39,8 @@ pub use room::{
 pub use said::{Followed, Incoming, Said, TakenOut};
 pub use shield::{
     AChange, Capability, CapabilityProfile, Outside, TrustTier, audit_signals, envelope,
-    envelope_header, envelope_to_you, format_attributed_turn, frame_tool_output, made_by,
-    plain_name, quoted, who,
+    envelope_header, envelope_to_you, envelope_with, format_attributed_turn, frame_tool_output,
+    made_by, plain_name, quoted, who,
 };
 
 #[cfg(test)]

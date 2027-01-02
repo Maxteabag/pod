@@ -95,6 +95,8 @@ impl Note<'_> {
                 }
                 RoomAction::ListFiles
                 | RoomAction::ReadFile { .. }
+                | RoomAction::ReadMessages { .. }
+                | RoomAction::SearchMessages { .. }
                 | RoomAction::SearchArtifacts { .. }
                 | RoomAction::ReadArtifact { .. } => {}
             }

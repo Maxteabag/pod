@@ -132,6 +132,8 @@ pub enum Capability {
     RoomReply,
     /// Read the files the owner shared with the room.
     RoomFiles,
+    /// Read what was said in the room before.
+    RoomMessages,
     /// Search and read what the organization has published.
     OrgArtifacts,
     /// Publish a new artifact in the organization.
@@ -143,7 +145,7 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Shell,
         Self::PersonalFiles,
         Self::Credentials,
@@ -152,6 +154,7 @@ impl Capability {
         Self::WebSearch,
         Self::RoomReply,
         Self::RoomFiles,
+        Self::RoomMessages,
         Self::OrgArtifacts,
         Self::PublishOrgArtifact,
         Self::ChangeOrgArtifact,
@@ -172,6 +175,7 @@ impl Capability {
             Self::WebSearch => "web_search",
             Self::RoomReply => "room_reply",
             Self::RoomFiles => "room_files",
+            Self::RoomMessages => "room_messages",
             Self::OrgArtifacts => "org_artifacts",
             Self::PublishOrgArtifact => "publish_org_artifact",
             Self::ChangeOrgArtifact => "change_org_artifact",
@@ -219,15 +223,19 @@ impl CapabilityProfile {
         Self(0)
             .with(Capability::RoomReply)
             .with(Capability::RoomFiles)
+            .with(Capability::RoomMessages)
             .with(Capability::AskOwner)
     }
 
     /// The same for a turn that was started by a change of something an agent follows. It has no
-    /// room's files. Who may publish may write into the one that changed: whoever wrote the words
-    /// that started it could do that themselves.
+    /// room's files and messages: whoever made the change need not be in that room. Who may publish
+    /// may write into the one that changed: whoever wrote the words that started it could do that
+    /// themselves.
     #[must_use]
     pub const fn at_a_change(self, change: AChange) -> Self {
-        let mut may = self.without(Capability::RoomFiles);
+        let mut may = self
+            .without(Capability::RoomFiles)
+            .without(Capability::RoomMessages);
         if change.can_be_written_in && may.allows(Capability::PublishOrgArtifact) {
             may = may.with(Capability::ChangeOrgArtifact);
         }
@@ -361,8 +369,13 @@ pub fn envelope(room: &str, message: &RoomMessage) -> String {
 /// The same with a mark that it was written to whoever reads this. Nobody can set that themselves: a
 /// name has no `|` in it ([`plain_name`]), and what somebody wrote stands as a quotation.
 pub fn envelope_to_you(room: &str, message: &RoomMessage) -> String {
+    envelope_with(room, message, "to you")
+}
+
+/// The same with another mark of the Host's own.
+pub fn envelope_with(room: &str, message: &RoomMessage, mark: &str) -> String {
     format!(
-        "[Room: {} | {} | to you]\n{}",
+        "[Room: {} | {} | {mark}]\n{}",
         plain_name(room),
         who(message),
         quoted(&message.body)

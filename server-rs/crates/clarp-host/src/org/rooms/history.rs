@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::org::server::{OrgRefusal, Server};
 
 /// The most messages the server gives at once.
-const PAGE: usize = 500;
+pub(super) const PAGE: usize = 500;
 
 /// One page of a room's messages.
 struct Page {
@@ -58,7 +58,7 @@ pub(super) fn since(
 
 /// Reads a room from its end, or from before `before`, towards its beginning, for as long as
 /// `goes_on` with each page. `false`: its server knows no such way.
-fn back(
+pub(super) fn back(
     server: &Server,
     room_id: &str,
     mut before: Option<u64>,

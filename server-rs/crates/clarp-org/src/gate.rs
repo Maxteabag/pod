@@ -107,6 +107,15 @@ pub enum RoomAction {
     ReadFile {
         name: String,
     },
+    /// What was said in the room before this message. `None`: before what the model was shown.
+    ReadMessages {
+        before: Option<u64>,
+    },
+    /// Which messages of the room have this text, of those before this one where one is named.
+    SearchMessages {
+        words: String,
+        before: Option<u64>,
+    },
     SearchArtifacts {
         words: String,
     },
@@ -172,6 +181,20 @@ impl CapabilityProfile {
             // A name that leads out of the room's folder is not a room file.
             "read_room_file" => room_file_name(target)
                 .map(|name| (Capability::RoomFiles, RoomAction::ReadFile { name })),
+            // What is no number names no message: where it was read from the model is told.
+            "read_room_messages" => Some((
+                Capability::RoomMessages,
+                RoomAction::ReadMessages {
+                    before: target.parse().ok(),
+                },
+            )),
+            "search_room_messages" if !target.is_empty() => Some((
+                Capability::RoomMessages,
+                RoomAction::SearchMessages {
+                    words: target.to_string(),
+                    before: asked.title.trim().parse().ok(),
+                },
+            )),
             "search_org_artifacts" => Some((
                 Capability::OrgArtifacts,
                 RoomAction::SearchArtifacts {

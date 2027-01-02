@@ -90,6 +90,12 @@ impl Rehearsal {
                      this room."
                 ),
             },
+            RoomAction::ReadMessages { .. } => {
+                "[read_room_messages]\nNothing was said here before that.".to_string()
+            }
+            RoomAction::SearchMessages { .. } => "[search_room_messages]\nNo message that you can \
+                                                  read here has this text."
+                .to_string(),
             RoomAction::SearchArtifacts { words } => {
                 format!("[search_org_artifacts]\n{}", none_found(&words))
             }

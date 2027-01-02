@@ -25,7 +25,7 @@ const WITHIN: Duration = Duration::from_secs(60 * 60);
 
 /// What an agent reads of a room in one turn: what was said there, and what of it it is to answer.
 #[derive(Debug, Clone, Default)]
-pub(super) struct ToAnswer {
+pub(in crate::org) struct ToAnswer {
     /// By its place in the room, as the questions are.
     said: BTreeMap<u64, Verified>,
     asked: BTreeMap<u64, Asks>,

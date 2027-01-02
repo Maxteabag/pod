@@ -60,6 +60,7 @@ fn a_change_starts_no_turn_that_can_do_more_than_who_made_it() {
                 "{change:?}"
             );
             assert!(!may.allows(Capability::RoomFiles) && !may.allows(Capability::WebSearch));
+            assert!(!may.allows(Capability::RoomMessages));
             assert_eq!(may.allows(Capability::RoomReply), in_a_room);
             let writes = from == Outside::Member && can_be_written_in;
             assert_eq!(
@@ -446,6 +447,28 @@ fn an_artifact_is_read_at_the_revision_that_is_named() {
         let id = "art_1".to_string();
         let read = Verdict::Do(RoomAction::ReadArtifact { id, revision });
         assert_eq!(profile.judge(&asked), read, "{title}");
+    }
+}
+
+/// Where a room is read on from is a message's number. What is no number names none.
+#[test]
+fn a_room_is_read_on_from_the_message_that_is_named() {
+    let asks = |name: &str, target: &str, title: &str| Asked {
+        name: name.into(),
+        target: target.into(),
+        title: title.into(),
+        content: String::new(),
+    };
+    for from in Outside::ALL {
+        let profile = from.capabilities();
+        for (named, before) in [("", None), (" 12 ", Some(12)), ("the first one", None)] {
+            let read = Verdict::Do(RoomAction::ReadMessages { before });
+            assert_eq!(profile.judge(&asks("read_room_messages", named, "")), read);
+            let words = "the plan".to_string();
+            let found = Verdict::Do(RoomAction::SearchMessages { words, before });
+            let asked = asks("search_room_messages", "the plan", named);
+            assert_eq!(profile.judge(&asked), found);
+        }
     }
 }
 
