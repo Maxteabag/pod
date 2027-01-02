@@ -1,0 +1,18 @@
+{
+  "as": "carol-host",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/devices/dev_carol_phone",
+    "headers": {
+      "Pod-By-Agent": "agent-carol",
+      "Pod-Turn": "owner"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "last_app",
+      "message": "this would sign them out of the last app that may read their direct messages"
+    }
+  }
+}

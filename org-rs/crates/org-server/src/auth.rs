@@ -291,8 +291,9 @@ async fn revoke_device(
             }
             Ok(out)
         };
+        let all_out = || devices::signed_out_by(conn, &principal, &owner_user_id, all_out);
         let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
-            devices::signed_out_by(conn, &principal, &owner_user_id, all_out)
+            devices::leaving_an_app(conn, &principal, &owner_user_id, all_out)
         })?;
         record_audit(
             conn,

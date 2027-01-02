@@ -168,7 +168,8 @@ async fn patch_user(
         let mut result = json!({});
         let guest = role != old_role && role == Role::ExternalGuest;
         if req.active == Some(false) {
-            result["counts"] = offboard::disable(conn, &state, Some(&actor), &id)?;
+            let disable = || offboard::disable(conn, &state, Some(&actor), &id);
+            result["counts"] = org_core::devices::leaving_an_app(conn, &actor, &id, disable)?;
             result["ok"] = json!(true);
         }
         if role != old_role {

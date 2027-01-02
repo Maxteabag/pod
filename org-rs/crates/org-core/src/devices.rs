@@ -197,6 +197,38 @@ impl SignedOut {
     }
 }
 
+/// Does this to the sign-ins of a member. Where an agent on a Host of their own says so, they keep an
+/// app that may read their direct messages: without one nobody but an administrator could let them in
+/// again, and that Host would still be theirs.
+pub fn leaving_an_app<T>(
+    conn: &Connection,
+    who: &Principal,
+    user_id: &str,
+    act: impl FnOnce() -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    let is_on_host = who.by.as_ref().is_some_and(|by| by.host_id.is_some());
+    let may_lose_it = is_on_host && who.user_id == user_id && has_app(conn, user_id)?;
+    let done = act()?;
+    if may_lose_it && !has_app(conn, user_id)? {
+        return Err(ApiError::conflict(
+            "last_app",
+            "this would sign them out of the last app that may read their direct messages",
+        ));
+    }
+    Ok(done)
+}
+
+/// Whether the member is signed in to an app that may read their direct messages.
+fn has_app(conn: &Connection, user_id: &str) -> Result<bool, ApiError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT 1 FROM devices d WHERE d.user_id = ?1 AND d.revoked = 0 AND d.kind = 'app'
+         AND d.private_from_ms IS NOT NULL
+         AND EXISTS (SELECT 1 FROM tokens t WHERE t.device_id = d.id AND t.revoked = 0
+                     AND t.expires_at > ?2)",
+    )?;
+    Ok(stmt.exists(params![user_id, now_ms()])?)
+}
+
 /// Does what signs a device or a Host of this member out. Where somebody else says so, and only an
 /// administrator can, whoever comes with such a token later is told that, and not who it was.
 pub fn signed_out_by<T>(

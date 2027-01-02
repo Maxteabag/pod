@@ -45,6 +45,8 @@ pub async fn member_profiles(wire: &mut Wire) {
     wire.exchange("user-role-may-not").await;
     wire.exchange("me-settings-by-agent").await;
     wire.exchange("me-settings-by-agent-asks").await;
+    wire.name("dev_carol_phone", &carol.device);
+    wire.exchange("me-device-last-app").await;
 
     wire.exchange("me-new").await;
     wire.exchange("me-patch").await;

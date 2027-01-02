@@ -274,3 +274,47 @@ async fn a_host_lets_nobody_in_and_one_that_does_not_work_for_its_owner_changes_
         org.read(path, &beside).await.refused(403, "host_may_not");
     }
 }
+
+/// Without an app they could not even sign that Host out.
+#[tokio::test]
+async fn no_agent_on_a_host_signs_its_owner_out_of_their_last_app() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let erin = org.join(&carol, "erin", json!({"role":"org_admin"})).await;
+    let phone = org.again(&carol, "erin", "erin phone", "app").await;
+    org.approve(&erin, &phone).await.is(200);
+    // One that waits reads nothing, and so it is no app to go on with.
+    let waiting = org.again(&carol, "erin", "erin tablet", "app").await;
+    let host = org.host(&erin).await;
+    let by_agent = |method: &'static str, path: String| {
+        let ask = org.ask(method, &path, &host).header("pod-turn", "owner");
+        ask.header("pod-by-agent", "agent-erin").json(json!(null))
+    };
+    let device = |id: &str, more: &str| format!("/v1/devices/{id}{more}");
+    let both = format!("?also={}", phone.device);
+    for path in [
+        device(&erin.device, &both),
+        device(&erin.device, &format!("{both}&stolen=true")),
+    ] {
+        let refused = by_agent("DELETE", path).await;
+        refused.refused(409, "last_app");
+    }
+    by_agent("DELETE", device(&phone.device, "")).await.is(200);
+    by_agent("DELETE", device(&erin.device, ""))
+        .await
+        .refused(409, "last_app");
+    let account = format!("/v1/users/{}", erin.id);
+    let gone = org.ask("PATCH", &account, &host);
+    let gone = gone.header("pod-by-agent", "agent-erin");
+    let gone = gone
+        .header("pod-turn", "owner")
+        .json(json!({"active":false}));
+    gone.await.refused(409, "last_app");
+    org.read(ME, &erin).await.is(200);
+    by_agent("DELETE", device(&waiting.device, ""))
+        .await
+        .is(200);
+    // She does it herself in the app.
+    let path = device(&erin.device, "");
+    org.ask("DELETE", &path, &erin).send("").await.is(200);
+}
