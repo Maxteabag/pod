@@ -239,7 +239,10 @@ pub fn codex_sessions(
 /// Read the newest turn's model and last request together. Stop at its turn_context
 /// even if it has no usage, so an earlier turn cannot supply a stale measurement.
 /// Memory is bounded by a block plus the longest line, even for long tool runs.
-pub(crate) fn codex_turn(rollout: &Path) -> Option<(Option<String>, Option<u64>)> {
+pub(crate) fn codex_turn(
+    rollout: &Path,
+    mut observe: impl FnMut(&[u8]),
+) -> Option<(Option<String>, Option<u64>)> {
     use std::io::{Read as _, Seek as _, SeekFrom};
 
     let mut file = std::fs::File::open(rollout).ok()?;
@@ -266,6 +269,7 @@ pub(crate) fn codex_turn(rollout: &Path) -> Option<(Option<String>, Option<u64>)
                 partial.reverse();
                 &partial
             };
+            observe(line);
             let row = turn_record(line, context.is_none());
             partial.clear();
             let Some(row) = row else { continue };

@@ -1,6 +1,6 @@
 //! The Codex adapter against what Codex really printed.
 //!
-//! The fixtures are four turns recorded from codex-cli 0.167.1 on 15 Nov 2026, started the way
+//! The first four fixtures are turns recorded from codex-cli 0.167.1 on 15 Nov 2026, started the way
 //! the Host starts them (`codex exec --json`, the message on standard input): one that runs a
 //! shell command and answers, the next turn of the same thread, one that fails because its
 //! model does not exist, and one that was ended by a signal while its command ran. The threads'
@@ -248,4 +248,90 @@ fn the_live_items_of_two_turns_of_a_thread_never_share_an_id() {
         "{first:?} {second:?}"
     );
     assert_eq!(live_ids(302, "codex-0.167.1-tool.jsonl"), first);
+}
+
+// Captured from codex-cli 0.180.0 exec --json resume with a synthetic Responses
+// server. The thread ID was replaced and a model metadata warning omitted.
+// Legacy history emitted item_1 and item_2 for one native message. With two
+// intentional identical finals it emitted three items, or two on paginated history.
+#[test]
+fn exec_recovery_keeps_one_reply_per_native_final() {
+    use clarp_kernel::live::Glimpse;
+    use std::fs;
+    let stream = include_str!("fixtures/codex-0.180.0-legacy.jsonl");
+    let sessions =
+        std::env::temp_dir().join(format!("clarp-codex-recovery-{}", std::process::id()));
+    fs::create_dir(&sessions).unwrap();
+    let path = sessions.join(format!("rollout-2027-01-02T04-42-40-{THREAD}.jsonl"));
+    let start = "2027-01-02T04:42:40Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    let run = |history: &str, events: &str| {
+        fs::write(&path, history).unwrap();
+        let mut reader = CodexInterpreter::reading(3, "m1", Some(sessions.clone()));
+        let mut out = Vec::new();
+        for (i, line) in events.lines().enumerate() {
+            reader.on_record(
+                &Record {
+                    t: start + i as i64 * 250,
+                    entry: Entry::Out(line.to_owned()),
+                },
+                &mut out,
+            );
+        }
+        let ids = out
+            .iter()
+            .filter_map(|signal| match signal {
+                Signal::Reply(r) => Some(r.id.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            out.iter()
+                .filter(|s| matches!(s, Signal::Glimpse(Glimpse::Message { .. })))
+                .count(),
+            ids.len()
+        );
+        assert_eq!(
+            out.iter().filter(|s| matches!(s, Signal::Answered)).count(),
+            1
+        );
+        assert!(out.contains(&Signal::Total {
+            tokens_in: 101,
+            tokens_out: 7
+        }));
+        ids
+    };
+
+    // Only fields used from the paired rollout.
+    let context = r#"{"type":"turn_context","payload":{"turn_id":"turn-a","model":"demo"}}"#;
+    let message = r#"{"type":"event_msg","payload":{"type":"agent_message","phase":"final_answer","message":"The parcel is ready."}}
+{"type":"response_item","payload":{"type":"message","id":"msg_test_0","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"The parcel is ready."}]},"metadata":{"retained_source":{"id":{"message_id":"msg_test_0","turn_id":"turn-a"}}}}"#;
+    let done = r#"{"timestamp":"2027-01-02T04:42:40.795Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-a","last_agent_message":"The parcel is ready."}}"#;
+    let one = [context, message, done].join("\n");
+    let second = message.replace("msg_test_0", "msg_test_1");
+    let two = [context, message, &second, done].join("\n");
+    let both = ["r-m1-item_1", "r-m1-item_2"];
+    assert_eq!(run(&two, stream), both);
+    assert_eq!(run(&one.replace(done, ""), stream), both);
+    assert_eq!(run(&one.replace("2027-01-02", "2027-01-01"), stream), both);
+    let wrong = one.replace(message, &message.replace("turn-a", "turn-b"));
+    assert_eq!(run(&wrong, stream), both);
+    assert_eq!(
+        run(&one, &stream.replacen("final_answer", "commentary", 1)),
+        both
+    );
+    assert_eq!(
+        run(&one, &stream.replace("item_", "msg_")),
+        both.map(|id| id.replace("item_", "msg_"))
+    );
+    assert_eq!(run(&one, stream), ["r-m1-item_1"]);
+    let final_item = stream.lines().nth(3).unwrap();
+    let three = stream.replace(
+        final_item,
+        &format!("{final_item}\n{}", final_item.replace("item_2", "item_3")),
+    );
+    assert_eq!(run(&two, &three), both);
+    fs::remove_dir_all(sessions).unwrap();
 }

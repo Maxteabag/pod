@@ -88,6 +88,7 @@ pub struct CodexInterpreter {
     /// The tool calls of this turn, by Codex's item id.
     tools: BTreeMap<String, ToolCall>,
     activity: Option<Activity>,
+    finals: super::finals::Finals,
     /// Codex said the turn is complete.
     completed: bool,
     /// What Codex said went wrong.
@@ -162,6 +163,7 @@ impl CodexInterpreter {
             name: name.to_string(),
             tools: BTreeMap::new(),
             activity: None,
+            finals: super::finals::Finals::default(),
             completed: false,
             failure: None,
             stderr: ErrorTail::default(),
@@ -342,8 +344,12 @@ impl CodexInterpreter {
     /// What one of Codex's events means, once it may be taken.
     fn take(&mut self, event: &Value, t: i64, out: &mut Vec<Signal>) {
         let kind = text_of(&event["type"]);
+        if kind != "turn.completed" {
+            self.flush_final(t, out);
+        }
         match kind {
             "thread.started" => {
+                self.finals.started = Some(t);
                 let thread = text_of(&event["thread_id"]).trim();
                 if !thread.is_empty() {
                     self.thread = Some(thread.to_string());
@@ -354,18 +360,34 @@ impl CodexInterpreter {
             }
             "turn.started" => self.moved(Activity::Thinking, out),
             step @ ("item.started" | "item.updated" | "item.completed") => {
-                self.on_item(step, &event["item"], t, out);
+                if step != "item.completed" || !self.finals.hold(&event["item"]) {
+                    self.on_item(step, &event["item"], t, out);
+                }
             }
             "turn.completed" => {
                 self.completed = true;
                 // The model that answered: what the rollout's context of the turn says.
+                let mut check = self.finals.check(t);
                 let (model, context) = self
                     .sessions
                     .as_deref()
                     .zip(self.thread.as_deref())
                     .and_then(|(sessions, thread)| crate::past::codex_rollout(sessions, thread))
-                    .and_then(|rollout| crate::past::codex_turn(&rollout))
+                    .and_then(|rollout| {
+                        crate::past::codex_turn(&rollout, |line| {
+                            if let Some(proof) = &mut check
+                                && proof.observe(line).is_none()
+                            {
+                                check = None;
+                            }
+                        })
+                    })
                     .unwrap_or_default();
+                if check.is_some_and(|proof| proof.recovered) {
+                    self.finals.take();
+                } else {
+                    self.flush_final(t, out);
+                }
                 if let Some(model) = model {
                     out.push(Signal::Model(model));
                 }
@@ -604,11 +626,20 @@ impl CodexInterpreter {
         }
     }
 
-    fn on_exit(&mut self, code: Option<i32>, signal: Option<i32>, out: &mut Vec<Signal>) {
+    fn flush_final(&mut self, t: i64, out: &mut Vec<Signal>) {
+        if let Some(item) = self.finals.take() {
+            self.on_item("item.completed", &item, t, out);
+        }
+    }
+
+    fn on_exit(&mut self, t: i64, code: Option<i32>, signal: Option<i32>, out: &mut Vec<Signal>) {
         if self.ended {
             return;
         }
         self.judged_at_exit(out);
+        if !self.bound.as_ref().is_some_and(|bound| bound.halted) {
+            self.flush_final(t, out);
+        }
         self.ended = true;
         // A tool that still runs when the process goes is left as it is: what becomes of
         // it follows from how the turn ended, which is the Host's to say.
@@ -655,7 +686,7 @@ impl Interpreter for CodexInterpreter {
             Entry::Out(line) => self.on_line(line, record.t, out),
             Entry::Err(line) => self.stderr.push(line),
             Entry::Shim(ShimEvent::Exited { code, signal }) => {
-                self.on_exit(*code, *signal, out);
+                self.on_exit(record.t, *code, *signal, out);
             }
             Entry::Shim(_) | Entry::Hook { .. } => {}
         }
