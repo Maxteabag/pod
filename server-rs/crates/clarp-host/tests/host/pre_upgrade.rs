@@ -168,9 +168,14 @@ fn the_copy_includes_committed_wal_pages_and_excludes_an_unfinished_write() {
             not(any(target_arch = "sparc", target_arch = "sparc64"))
         )
     ))]
-    if shares_blocks(&place, &db) {
-        for copy in [&a, &b] {
-            assert!(free_pages(copy) > 0, "{} is no clone", copy.display());
+    {
+        let clones = shares_blocks(&place, &db);
+        #[cfg(target_os = "macos")]
+        assert!(clones, "the macOS clone probe failed for the live log");
+        if clones {
+            for copy in [&a, &b] {
+                assert!(free_pages(copy) > 0, "{} is no clone", copy.display());
+            }
         }
     }
     assert_eq!(numbers(&data), "1,2,3,4");
@@ -178,6 +183,13 @@ fn the_copy_includes_committed_wal_pages_and_excludes_an_unfinished_write() {
     assert_eq!(numbers(&data), "1,2,3");
     restore(&place, &a, &data);
     assert_eq!(numbers(&data), "1,2");
+    // Write directly so the successful test leaves evidence in the workflow log.
+    #[cfg(target_os = "macos")]
+    writeln!(
+        std::io::stderr().lock(),
+        "macOS shared the live log in both snapshots and restored only committed WAL rows"
+    )
+    .unwrap();
 }
 
 /// VACUUM INTO leaves a fault in the list of free pages behind, and a clone carries it along.
