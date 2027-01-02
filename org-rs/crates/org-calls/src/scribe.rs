@@ -27,6 +27,8 @@ const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// How long it waits after the first try that failed. It doubles, up to the longest.
 const RETRY_MS: i64 = 5_000;
 const RETRY_MOST_MS: i64 = 600_000;
+/// How often it looks whether somebody has made room on the disk.
+const ROOM_MS: i64 = 60_000;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -221,6 +223,12 @@ fn claim(
         Phase::Capture if kept.call.admits_scribe() => {
             errands.extend(store::put_out(conn, call_id)?);
             (0, now)
+        }
+        // What was recorded is there until somebody has made room, and the database keeps its own.
+        Phase::Assemble if !recording::fits(state, call_id) => {
+            conn.prepare_cached("UPDATE call_jobs SET due_ms = ?2 WHERE call_id = ?1")?
+                .execute(params![call_id, now + ROOM_MS])?;
+            return Ok(None);
         }
         Phase::Assemble => {
             // One that dies of it is not given it again at once.

@@ -217,31 +217,38 @@ pub async fn run(state: AppState) {
 
 /// The time of these recordings is over. Both are told, and the files go with the sweep.
 fn expire(state: &AppState, now: i64) -> Result<(), ApiError> {
-    const OVER: &str = "SELECT call_id FROM call_recordings
-                        WHERE state IN ('processing', 'ready') AND expires_at <= ?1";
-    let any = |conn: &Connection| Ok(conn.prepare_cached(OVER)?.exists([now])?);
-    if !state.db.with_conn(any)? {
-        return Ok(());
-    }
-    state.db.write(|conn| {
-        let mut stmt = conn.prepare_cached(OVER)?;
+    let over = state.db.with_conn(|conn| {
+        let mut stmt = conn.prepare_cached(
+            "SELECT call_id FROM call_recordings
+             WHERE state IN ('processing', 'ready') AND expires_at <= ?1",
+        )?;
         let over = stmt.query_map([now], |row| row.get(0))?;
-        for call_id in over.collect::<Result<Vec<String>, _>>()? {
+        Ok(over.collect::<Result<Vec<String>, _>>()?)
+    })?;
+    for call_id in over {
+        let told = state.db.write(|conn| {
             if let Some(mut kept) = store::find(conn, &call_id)? {
                 // Time alone does it.
                 store::change_after(conn, state, &mut kept, now, |_| Ok(()))?;
             }
+            Ok(())
+        });
+        match told {
+            Ok(()) => {
+                state.org_events.send_replace(());
+            }
+            // One that cannot be read holds up no other.
+            Err(err) => complain_of(&err),
         }
-        Ok(())
-    })?;
-    state.org_events.send_replace(());
+    }
     Ok(())
 }
 
 /// Deletes the recordings whose time is over, and what is on the disk of any that nobody is to have:
 /// of calls of which there is none any more, or that this server does not know.
 pub fn sweep(state: &AppState) -> Result<(), ApiError> {
-    expire(state, now_ms())?;
+    let now = now_ms();
+    expire(state, now)?;
     let audio = state.call_audio.as_ref();
     let Some(entries) = audio.and_then(|dir| std::fs::read_dir(dir).ok()) else {
         return Ok(());
@@ -256,10 +263,11 @@ pub fn sweep(state: &AppState) -> Result<(), ApiError> {
             let needed = conn
                 .prepare_cached(
                     "SELECT 1 FROM calls c LEFT JOIN call_recordings r ON r.call_id = c.id
-                     WHERE c.id = ?1 AND (r.state IN ('processing', 'ready')
-                         OR c.state IN ('ringing', 'connecting', 'active'))",
+                     WHERE c.id = ?1
+                       AND (r.state IN ('processing', 'ready') AND r.expires_at > ?2
+                            OR c.state IN ('ringing', 'connecting', 'active'))",
                 )?
-                .exists([call_id])?;
+                .exists(params![call_id, now])?;
             Ok(needed)
         })?;
         if !needed {

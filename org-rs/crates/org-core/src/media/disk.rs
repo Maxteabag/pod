@@ -15,6 +15,12 @@ const WAITS_FOR: Duration = Duration::from_secs(3600);
 /// And for how long before that. Nobody may mean to send it.
 const BEGINS_IN: Duration = Duration::from_secs(5 * 60);
 
+/// What is left all the same of what stays free, where something that had its room before is still to
+/// come. That is where a backup has its copy, and it would stop what was begun before it.
+fn left_to_begun(stays: u64) -> u64 {
+    stays / 4
+}
+
 /// What stays free on a disk of this size: a gigabyte for the database, and as much as the largest
 /// file has, for a backup may copy one after the other onto the same disk. On a small disk it is a
 /// tenth of it.
@@ -85,6 +91,11 @@ impl Room {
     pub fn has(&self, bytes: u64) -> bool {
         self.free > self.stays + bytes.min(self.stays)
     }
+
+    /// Whether so much fits of what was begun while there was room for it.
+    pub fn fits_begun(&self, bytes: u64) -> bool {
+        self.free > left_to_begun(self.stays).saturating_add(bytes)
+    }
 }
 
 /// A file on its way in.
@@ -150,14 +161,15 @@ impl Disk {
     }
 
     /// Fails where there is no room for these bytes of a file. One that was promised it may use up
-    /// some of what stays free. That is where a backup has its copy, and it would stop files that
-    /// had their room before. One that lost its room has it again with these, if all of it fits.
+    /// some of what stays free. One that lost its room has it again with these, if all of it fits.
     pub fn take(&self, name: &str, arrived: u64, more: u64) -> io::Result<()> {
         let mut coming = self.coming();
         let Room { free, stays, .. } = self.room()?;
         let end = arrived + more;
         match coming.get(name) {
-            Some(file) if file.has_room() && end <= file.bytes => check(more, free, stays / 4)?,
+            Some(file) if file.has_room() && end <= file.bytes => {
+                check(more, free, left_to_begun(stays))?;
+            }
             file => {
                 let left = file.map_or(0, Coming::left);
                 check(more.max(left), free, stays + promised(&coming))?;
@@ -220,6 +232,14 @@ mod tests {
         // A small disk would never have room for what a large one has to have.
         assert!(has(201, 9_999) && !has(200, 9_999));
         assert!(!room(0, 0).has(0));
+    }
+
+    #[test]
+    fn what_was_begun_may_take_some_of_what_stays_free() {
+        let fits = |free, bytes| room(1_000, free).fits_begun(bytes);
+        assert!(fits(26, 0) && !fits(25, 0));
+        assert!(fits(426, 400) && !fits(425, 400));
+        assert!(!room(0, 0).fits_begun(0));
     }
 
     /// On a large disk a tenth of it would be more than anybody has to hear of.

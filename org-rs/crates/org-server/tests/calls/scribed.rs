@@ -560,6 +560,29 @@ async fn nothing_is_recorded_on_a_disk_that_is_full() {
     assert_eq!(s.transcript(&id).await.0, "waiting");
 }
 
+/// The files take more room than what was recorded, and that is there until they are whole.
+#[tokio::test]
+async fn nothing_is_put_together_on_a_disk_that_is_full() {
+    let mut s = Scene::new().await;
+    let id = s.agreed().await;
+    let run = s.records(&id).await;
+    s.act(&s.alice, &id, "end", json!({})).await.is(200);
+    let captured = json!({ "run": run["run"] });
+    s.scribe(&format!("/{id}/captured"), captured).await.is(200);
+    let audio = s.audio.clone();
+    s.records_in("/proc".into());
+    for _ in 0..3 {
+        assert_eq!(s.job().await, Value::Null);
+        s.pass(60_000);
+    }
+    assert_eq!(s.recording(&id).await["state"], "processing");
+    // Somebody made room, and nothing else is needed.
+    s.records_in(audio);
+    let job = s.job().await;
+    assert_eq!(job["phase"], "assemble", "{job}");
+    s.saves(&job, json!({})).await;
+}
+
 #[tokio::test]
 async fn nobody_is_there_to_record_and_that_is_said() {
     let s = Scene::new().await;

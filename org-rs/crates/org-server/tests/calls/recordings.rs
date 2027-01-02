@@ -215,6 +215,24 @@ async fn after_seven_days_it_is_gone_and_the_text_stays() {
     assert_eq!(s.transcript(&played).await.0, "ready");
 }
 
+/// Somebody may go back from a later version, which wrote down a word that this one does not know.
+#[tokio::test]
+async fn a_call_that_cannot_be_read_goes_after_seven_days_and_so_do_the_others() {
+    let s = Scene::new().await;
+    let strange = s.played().await;
+    s.pass(60_000);
+    let other = s.played().await;
+    let each = [&strange, &other].map(|id| s.keeps_audio_of(id));
+    s.org.sql(&format!(
+        "UPDATE calls SET end_reason = 'a_later_word' WHERE id = '{strange}'"
+    ));
+    let mut his = s.org.listen(EVENTS, &s.bob, "").await.opened().await;
+    s.pass(KEPT);
+    org_calls::sweep(&s.org.state).unwrap();
+    assert!(each.iter().all(|dir| !dir.exists()));
+    assert_eq!(his.next("call_updated").await.data["call_id"], other);
+}
+
 #[tokio::test]
 async fn whoever_was_cut_off_is_missing_from_it() {
     let s = Scene::new().await;

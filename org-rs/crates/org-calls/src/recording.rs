@@ -272,6 +272,22 @@ pub(crate) fn size(state: &AppState, call: &Call) -> Option<u64> {
     each.collect::<Option<Vec<_>>>().and_then(|_| size(None))
 }
 
+/// Whether there is room to put it together. The files of both and of each take at most twice what is
+/// there until then.
+pub(crate) fn fits(state: &AppState, call_id: &str) -> bool {
+    let found = directory(state, call_id).and_then(|dir| std::fs::read_dir(dir).ok());
+    let mut bytes = 0;
+    for part in found.into_iter().flatten().flatten() {
+        // What a run that died had begun is deleted before anything is written.
+        let is_begun = part.path().extension().is_some_and(|kind| kind == "new");
+        if let (false, Ok(part)) = (is_begun, part.metadata()) {
+            bytes += 2 * part.len();
+        }
+    }
+    let room = state.room_for_calls();
+    room.is_none_or(|room| room.fits_begun(bytes))
+}
+
 /// Takes what was recorded off the disk. What cannot be deleted now is tried again by the sweep.
 pub(crate) fn forget(state: &AppState, call_id: &str) {
     let Some(dir) = directory(state, call_id) else {

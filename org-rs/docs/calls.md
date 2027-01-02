@@ -123,7 +123,7 @@ A call is recorded only if both people have said yes, and both see it all the wh
 
 **The text** is for the two of them to add, or for an agent of theirs, made by whatever they choose. It stays when the recording goes. It belongs to the direct message, and administrators cannot read it.
 
-**Room on the disk.** An hour of a call takes about 200 MB until it is deleted. So with an hour of calls every day there are about 1.5 GB at any time. Recordings leave as much of the disk free as [files that members send](container.md), for the database may be on the same one. Where less is free, calls go on without a recording, and both people see that. It begins again when there is room. Administrators [are told](../../contract/org/SPEC.md#what-needs-an-administrator) well before that.
+**Room on the disk.** An hour of a call takes about 200 MB until it is deleted. So with an hour of calls every day there are about 1.5 GB at any time. Recordings leave as much of the disk free as [files that members send](container.md), for the database may be on the same one. Where less is free, calls go on without a recording, and both people see that. It begins again when there is room. What was recorded by then is put together as long as a quarter of that stays free all the same. Otherwise it waits, and nobody can play it until there is room. Administrators [are told](../../contract/org/SPEC.md#what-needs-an-administrator) well before that.
 
 **Without recordings.** Set `call_transcription` to `off` in the policy. Nobody is asked any more then, and you need to start only the two others:
 
