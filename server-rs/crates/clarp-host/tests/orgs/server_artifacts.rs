@@ -819,6 +819,14 @@ impl OrgServer {
         done.unwrap_or_else(|why| panic!("{}", why.1))
     }
 
+    /// Has it not know any more who made the versions of an artifact.
+    pub fn forgets_who_made(&self, id: &str) {
+        let mut state = self.state();
+        for one in &mut state.artifacts.get_mut(id).unwrap().revisions {
+            one["updated_by"] = Value::Null;
+        }
+    }
+
     /// Has an artifact be gone.
     pub fn removes(&self, person: &str, id: &str) {
         let done = self.state().removes(

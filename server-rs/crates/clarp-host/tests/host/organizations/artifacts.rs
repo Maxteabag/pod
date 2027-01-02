@@ -757,6 +757,89 @@ fn an_agent_takes_from_others_at_once_only_what_its_owner_tells_it_to() {
     assert_eq!(alice.cards("agent-alice").len(), 1);
 }
 
+/// Whoever is let in reads every version that is there. So an agent asks in its owner's own turn
+/// too, where others had a part in one of them, and where it cannot be known that they had none.
+/// What they made of it when it was shared before is not there any more.
+#[test]
+fn an_agent_asks_before_somebody_new_reads_what_others_once_made_of_it() {
+    let alpha = OrgServer::start(ALPHA);
+    let alice = Computer::new("artifacts-handed-on");
+    joins(&alice, &alpha, &alpha.person("alice", "admin"));
+    for person in ["bob", "carol"] {
+        alpha.person(person, "member");
+    }
+    alice.agent("agent-alice", Some(ALPHA));
+    let shares = || {
+        let id = alice.writes("agent-alice", "One.");
+        let there = alice.shares("agent-alice", &id);
+        (id, there)
+    };
+    let [over, again, anew, apart] = [(); 4].map(|()| {
+        let (id, there) = shares();
+        alpha.revise("usr-bob", &there, "Two, by bob.");
+        wait_for("his words", || alice.text_of(&id) == "Two, by bob.");
+        id
+    });
+    // Her agent's words stand in all of them again. His are still there in the first. In the second
+    // she shared them anew herself. In the last the two do not go together, and nobody has chosen.
+    for id in [&again, &anew] {
+        alice.org(&["artifact", "unshare", id]).done();
+    }
+    alice
+        .org(&["artifact", "share", &again, "--org", ALPHA])
+        .done();
+    for id in [&over, &again] {
+        alice.rewrites("agent-alice", id, "Three.");
+        let sync = org(&["sync", id, "--over"]);
+        alice.run("agent-alice", &sync).done();
+    }
+    alice.rewrites("agent-alice", &anew, "Three.");
+    alice.shares("agent-alice", &anew);
+    alice.rewrites("agent-alice", &apart, "Three.");
+    alice.stands(&apart, "conflict", 2);
+    for id in [&over, &again, &anew, &apart] {
+        assert_eq!(alice.text_of(id), "Three.");
+    }
+    // What he writes in the next one has not come here yet. In the last two he writes nothing: of
+    // one of them it is not known there who made it, and of the other nothing is answered.
+    let [unheard, unknown, unanswered] = [(); 3].map(|()| shares());
+    alpha.holds("/v1/events");
+    alpha.cut();
+    alpha.revise("usr-bob", &unheard.1, "Two, by bob.");
+    alpha.forgets_who_made(&unknown.1);
+    let versions = format!("GET /v1/artifacts/{}/revisions", unanswered.1);
+    alpha.loses_then_holds(&versions, "/v1/events");
+
+    let all = [
+        &over,
+        &again,
+        &anew,
+        &apart,
+        &unheard.0,
+        &unknown.0,
+        &unanswered.0,
+    ];
+    let sharing = |what: &str, whom: &str| {
+        let commands = all.map(|id| org(&["sharing", id, what, whom]));
+        alice.runs("agent-alice", &commands.each_ref().map(Vec::as_slice))
+    };
+    for told in sharing("--scope", "private") {
+        assert_eq!(told.out["changed"], true, "{told:?}");
+    }
+    let told = sharing("--with", "usr-carol:view");
+    let asked: Vec<bool> = told
+        .iter()
+        .map(|told| told.out["asked"].is_object())
+        .collect();
+    assert_eq!(
+        asked,
+        [true, true, false, true, true, true, true],
+        "{told:?}"
+    );
+    assert_eq!(told[2].out["changed"], true, "{told:?}");
+    assert_eq!(alice.text_of(&unheard.0), "One.");
+}
+
 #[test]
 fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
     let (alpha, beta) = (OrgServer::start(ALPHA), OrgServer::start(BETA));

@@ -6214,7 +6214,9 @@ organization's id, or the one the artifact has on this computer:
   how it stands now beside its code. From an agent it is a question to its owner that names the artifact and
   every person (`asked`), also where it is narrowed. In [the owner's own turn](#the-line-between-them) an agent
   does it at once. Where somebody can read it by that who could not, or change it who might not, that holds only
-  for what the agent could share for the first time: it is on this computer, and nobody else had a part in it.
+  for what the agent could share for the first time: it is on this computer, and nobody else had a part in any
+  version of it there, for whoever is let in reads them all. Where its server does not say who made one of them,
+  or does not answer that, it is a question too.
   One that is not on this computer is called what its server calls it; where that cannot be had, nobody is asked
   (`409 title_unknown`, or why the server did not answer).
 - `POST /orgs/{org_id}/pull` `{artifact_id}`, `{room_id}`, `{all: true}` or nothing: what is new since the

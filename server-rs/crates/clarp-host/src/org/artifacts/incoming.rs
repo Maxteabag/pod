@@ -41,6 +41,34 @@ pub(super) struct Revision {
     pub restored_from: Option<u64>,
 }
 
+/// Who made which of so many pages of an artifact's revisions, from the last one back, and whether
+/// those were all.
+pub(super) fn pages(
+    server: &Server,
+    artifact_id: &str,
+    most: usize,
+) -> Result<(BTreeMap<u64, Value>, bool), OrgRefusal> {
+    let path = format!("/v1/artifacts/{artifact_id}/revisions?limit=100");
+    let mut all = BTreeMap::new();
+    let mut before = None;
+    for _ in 0..most {
+        let from = before.map_or_else(String::new, |before| format!("&before={before}"));
+        let said = server.get(&format!("{path}{from}"))?;
+        let known = all.len();
+        for row in said["revisions"].as_array().into_iter().flatten() {
+            if let Some(revision) = row["revision"].as_u64() {
+                all.insert(revision, row.clone());
+            }
+        }
+        before = all.keys().next().copied();
+        let more = said["has_more"] == true;
+        if !more || all.len() == known {
+            return Ok((all, !more));
+        }
+    }
+    Ok((all, false))
+}
+
 /// Whose change one is told as here that this one made there: somebody else's is told by their
 /// name.
 pub(super) fn author(by: &InOrg, user_id: &str) -> Author {
@@ -88,25 +116,7 @@ impl Source<'_> {
 
     /// The same of so many pages of them, from the last one back, and whether those were all.
     pub(super) fn pages(&self, most: usize) -> Result<(BTreeMap<u64, Value>, bool), OrgRefusal> {
-        let mut all = BTreeMap::new();
-        let mut before = None;
-        for _ in 0..most {
-            let from = before.map_or_else(String::new, |before| format!("&before={before}"));
-            let said = self
-                .server
-                .get(&self.at(&format!("/revisions?limit=100{from}")))?;
-            let known = all.len();
-            for row in said["revisions"].as_array().into_iter().flatten() {
-                if let Some(revision) = row["revision"].as_u64() {
-                    all.insert(revision, row.clone());
-                }
-            }
-            before = all.keys().next().copied();
-            if said["has_more"] != true || all.len() == known {
-                return Ok((all, true));
-            }
-        }
-        Ok((all, false))
+        pages(self.server, self.artifact_id, most)
     }
 
     /// Reads one revision. `before` is what was sent there last, or read from there: a server that

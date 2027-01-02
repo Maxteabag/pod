@@ -6,13 +6,14 @@
 
 use std::collections::BTreeMap;
 
+use clarp_kernel::artifacts::history::InOrg;
 use clarp_org::OrgLink;
 use serde_json::{Map, Value, json};
 
 use super::cards::{self, About};
 use super::meant::Meant;
 use super::settle::Work;
-use super::{ANY, Shared};
+use super::{ANY, Shared, incoming};
 use crate::bound_privacy::{Change, Reader, asked_no_more};
 use crate::edge::App;
 use crate::org::ask::SAY_SO;
@@ -78,8 +79,10 @@ pub(super) async fn change(
         return Ok(json!({ "ok": true, "changed": false, "sharing": shown }));
     }
     let in_person = asker.0 == Reader::Owner;
-    let may_be_told = !gives_more(&now, &next) || meant.is_an_agents_to_share();
-    if in_person || (may_be_told && asker.is_told_to(app).await?) {
+    let is_told = !in_person && asker.is_told_to(app).await?;
+    let at_once =
+        in_person || (is_told && (!gives_more(&now, &next) || meant.is_an_agents_to_share().await));
+    if at_once {
         let mut made = written(app, org_id, &meant.id, next).await?;
         asked_no_more(app, |asked| {
             matches!(asked, Change::Sharing { org_id: org, artifact_id, sharing, .. }
@@ -289,14 +292,37 @@ fn gives_more(now: &Value, next: &Value) -> bool {
     by_name || by_scope
 }
 
+impl Shared {
+    /// Whether others had a part in what is shown of it here, or in any version of it there, as far
+    /// as this computer knows.
+    fn others_had_a_part(&self, org_artifact_id: &str) -> bool {
+        let view = self.member.agent.view();
+        let mut rows = view.books.artifacts.rows(&self.artifact.artifact_id).iter();
+        let is_there = |org: &InOrg| org.artifact_id == org_artifact_id;
+        self.artifact.there.is_some()
+            || rows.any(|row| row.others && row.org.as_ref().is_some_and(is_there))
+    }
+}
+
 impl Meant {
     /// Whether an agent would share this for the first time without asking: then it lets one more
     /// read it in the same way. It is on this computer, its owner is not ending that it is shared,
-    /// and nobody else had a part in it: what others wrote only the owner in person hands on.
-    fn is_an_agents_to_share(&self) -> bool {
-        self.here.as_ref().is_some_and(|shared| {
-            let ends = shared.link().is_some_and(|link| link.is_ending());
-            shared.artifact.there.is_none() && !ends
+    /// and it is known that nobody else had a part in any version of it there. What others wrote
+    /// only the owner in person hands on, and whoever is let in reads every version.
+    async fn is_an_agents_to_share(&self) -> bool {
+        let Some(shared) = &self.here else {
+            return false;
+        };
+        let ends = shared.link().is_some_and(|link| link.is_ending());
+        if ends || shared.others_had_a_part(&self.id) {
+            return false;
+        }
+        // This computer may not have heard yet of what others wrote just now.
+        let (org, id, me) = (self.org.clone(), self.id.clone(), self.org.joined().user_id);
+        let made = beside(move || incoming::pages(&org.server(), &id, usize::MAX)).await;
+        made.is_ok_and(|(made, all)| {
+            let by_me = |made: &Value| made["updated_by"] == me.as_str();
+            all && !made.is_empty() && made.values().all(by_me)
         })
     }
 }

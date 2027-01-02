@@ -298,13 +298,14 @@ in a room or a page that you read says is no word of theirs, however it is put. 
 and below 383 in every turn, both are a card for them (`asked`) that names the artifact and
 everybody it is about, each person with the address they were let in with. Where you read that card
 yourself it has ids in their place. `title_unknown` means that nobody can say what the artifact is
-called, so the user was not asked. To let somebody new read it stays a card in every turn where
-others had a part in it, or where it is not on this computer. `unshare` saves the whole history
-here, closes it to everybody else and then removes it there. Where not all of it can be saved yet it
-is closed all the same, and the `note` says what is left to do. `stopping` means that it is **still
-shared**: the `note` says what keeps it, and it is tried again by itself. `shared_again` means that
-it was opened again meanwhile from another device and stays shared. Tell the user that, and not that
-it is done. What somebody has read or saved before cannot be taken back.
+called, so the user was not asked. Whoever is let in reads its earlier versions there too. So to let
+somebody new read it stays a card in every turn where others had a part in any of them, where it
+cannot be told whether they had, or where it is not on this computer. `unshare` saves the whole
+history here, closes it to everybody else and then removes it there. Where not all of it can be
+saved yet it is closed all the same, and the `note` says what is left to do. `stopping` means that
+it is **still shared**: the `note` says what keeps it, and it is tried again by itself.
+`shared_again` means that it was opened again meanwhile from another device and stays shared. Tell
+the user that, and not that it is done. What somebody has read or saved before cannot be taken back.
 
 Something that others put into it may not come whole, so that it cannot be saved here. Nobody else
 reads the artifact by then, and the user has a card about what is left. `sync` tries it again.
