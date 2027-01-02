@@ -1,9 +1,8 @@
 import { TooltipArea } from "../tooltip.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ChromeText } from "../theme.slint";
+import { ChromeText, Look, Palette } from "../theme.slint";
 import { Design } from "../design.slint";
-import { Palette } from "../theme.slint";
 
 // i18n-screen: launch
 
@@ -110,8 +109,8 @@ export component CheckPill inherits Rectangle {
     accessible-checked: root.checked;
     accessible-action-default => { root.toggled(); }
     row := HorizontalLayout {
-        padding-left: Space.small;
-        padding-right: Space.normal;
+        padding-left: Look.pill-icon-pad(Grid.u15, Grid.u8);
+        padding-right: Look.pill-text-pad(Space.normal, root.border-radius, Grid.u15);
         spacing: Space.normal;
         Rectangle {
             width: Grid.u8;

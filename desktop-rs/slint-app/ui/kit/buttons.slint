@@ -98,8 +98,10 @@ export component IconTextButton inherits LiquidControl {
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
 
     row := HorizontalLayout {
-        padding-left: Space.medium;
-        padding-right: Space.gutter;
+        padding-left: root.icon.width > 0
+            ? Look.pill-icon-pad(root.height, Grid.u7)
+            : Look.pill-text-pad(Space.medium, root.border-radius, root.height);
+        padding-right: Look.pill-text-pad(Space.medium, root.border-radius, root.height);
         spacing: Space.small;
         alignment: center;
         if root.icon.width > 0: Image {
@@ -149,6 +151,7 @@ export component TextButton inherits LiquidControl {
     in property <bool> plain;
     // The arrow keys of the page around it are on this button.
     in property <bool> keyboard-selected;
+    in property <length> corner-radius: Look.r-control;
     callback clicked();
 
     // In a narrow action row a translated caption can need a line of
@@ -161,7 +164,7 @@ export component TextButton inherits LiquidControl {
     min-width: Math.min(root.width-limit, Math.max(root.chat ? Grid.u36 * ChatText.scale : 0px,
         label.preferred-width + (root.chat ? 2 * root.pad : Grid.u12)));
     horizontal-stretch: 0;
-    border-radius: Look.r-control;
+    border-radius: root.corner-radius;
     border-width: Grid.pixel;
     border-color: root.keyboard-selected ? Palette.chrome-text : !root.enabled ? Palette.rule
         : root.primary ? Palette.accent

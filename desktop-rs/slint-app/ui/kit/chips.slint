@@ -44,8 +44,10 @@ export component RemovableFilter inherits Rectangle {
     accessible-label: root.label;
     accessible-action-default => { root.remove(); }
     row := HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
+        padding-left: root.icon.width > 0
+            ? Look.pill-icon-pad(Grid.u12, ChromeText.note)
+            : Look.pill-text-pad(Space.normal, root.border-radius, Grid.u12);
+        padding-right: Look.pill-icon-pad(Grid.u12, ChromeText.small);
         spacing: Space.small;
         cross-axis-alignment: center;
         if root.icon.width > 0: Image {
@@ -112,8 +114,10 @@ export component Chip inherits Rectangle {
     accessible-action-default => { root.clicked(); }
 
     row := HorizontalLayout {
-        padding-left: root.pad-x;
-        padding-right: root.pad-x;
+        padding-left: root.key != ""
+            ? Look.pill-icon-pad(root.chip-height, ChromeText.micro)
+            : Look.pill-text-pad(root.pad-x, root.border-radius, root.chip-height);
+        padding-right: Look.pill-text-pad(root.pad-x, root.border-radius, root.chip-height);
         spacing: Space.small;
         alignment: center;
         if root.key != "": Text {
@@ -163,8 +167,12 @@ export component Badge inherits Rectangle {
     background: root.fg.with-alpha(0.14);
 
     badge-row := HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
+        padding-left: root.show-icon
+            ? Look.pill-icon-pad(Grid.u11, ChromeText.note)
+            : root.dot
+                ? Look.pill-icon-pad(Grid.u11, Grid.u3)
+                : Look.pill-text-pad(Space.normal, root.border-radius, Grid.u11);
+        padding-right: Look.pill-text-pad(Space.normal, root.border-radius, Grid.u11);
         spacing: Space.small;
         alignment: center;
         if root.show-icon: Image { source: root.icon; width: ChromeText.note; height: ChromeText.note; colorize: root.fg; accessible-role: none; }

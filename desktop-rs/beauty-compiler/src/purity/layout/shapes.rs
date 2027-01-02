@@ -405,6 +405,13 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     {
         report("a nested queue action needs inset corners inside the capsule");
     }
+    if component == "CallPill"
+        && ty == "TextButton"
+        && get("corner-radius").as_deref()
+            != Some("Look.inner-radius(Grid.u11,Grid.u25,Grid.optical7)")
+    {
+        report("nested call pill actions need inset corners matching the call pill frame");
+    }
     if ty == "FocusRing" {
         if let Some(edge) = outer("border-radius")
             && !get("border-radius").is_some_and(|r| r == edge || r == "parent.border-radius")
