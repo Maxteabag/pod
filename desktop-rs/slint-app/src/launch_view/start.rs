@@ -135,7 +135,7 @@ pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str
         // i18n: Profile, Relaunch opens on the connected computer
         let hint = tr!("Switch to this agent’s computer to relaunch it.");
         if overlay_is(app, "profile") {
-            crate::profile_view::close(app, window);
+            crate::profile_view::leave(app, window);
         }
         app.engine.borrow_mut().report_error(&hint);
         pump_now(app);

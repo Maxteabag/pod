@@ -20,27 +20,24 @@ pub(crate) struct Below {
 impl Below {
     /// Something opens over what is there now.
     pub(crate) fn now(app: &App, window: &AppWindow) -> Self {
-        let overlay = app.overlay.borrow().clone();
-        match overlay.as_str() {
-            publications_view::OVERLAY => publications_view::put_aside(),
-            "profile" => Self::dialog(None, profile_view::resume),
-            _ => Self::about_people(app, window).unwrap_or_else(|| Self {
-                dialog: None,
-                panel: Some(overlay).filter(|name| matches!(name.as_str(), "report" | block_view::OVERLAY)),
-                on_panel: window.get_artifact_panel_focused(),
-                region: keyboard_region(app, window),
-            }),
-        }
+        Self::a_dialog(app, window).unwrap_or_else(|| Self {
+            dialog: None,
+            panel: Some(app.overlay.borrow().clone()).filter(|name| matches!(name.as_str(), "report" | block_view::OVERLAY)),
+            on_panel: window.get_artifact_panel_focused(),
+            region: keyboard_region(app, window),
+        })
     }
 
-    /// The same where a dialog about people or about sharing is open, and
-    /// None where none is.
-    pub(crate) fn about_people(app: &App, window: &AppWindow) -> Option<Self> {
+    /// The same where a dialog is open that gives its state away, and None
+    /// where none is.
+    pub(crate) fn a_dialog(app: &App, window: &AppWindow) -> Option<Self> {
         let overlay = app.overlay.borrow().clone();
         match overlay.as_str() {
             share_view::OVERLAY => Some(share_view::put_aside(app, window)),
             account_view::OVERLAY => Some(account_view::put_aside()),
             person::OVERLAY => Some(person::put_aside()),
+            publications_view::OVERLAY => Some(publications_view::put_aside()),
+            _ if profile_view::owns(app) => Some(profile_view::put_aside(app)),
             _ => None,
         }
     }

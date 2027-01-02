@@ -108,7 +108,7 @@ pub(crate) fn give_back(app: &App, window: &AppWindow) -> bool {
 }
 
 /// The page closes for what it leads to.
-fn leave(app: &App, window: &AppWindow) {
+fn make_way(app: &App, window: &AppWindow) {
     let below = BELOW.take();
     close(app, window);
     below.leave(app, window);
@@ -411,7 +411,7 @@ fn go(id: Option<&str>, place: Place) {
         if key.as_ref().is_some_and(Option::is_none) {
             return;
         }
-        leave(app, window);
+        make_way(app, window);
         organizations::visit(app, window, key.flatten().as_ref(), place);
     });
 }

@@ -7,7 +7,7 @@ use clarp_presenter::profile::{self as presenter, name_of, text_value};
 use serde_json::Value;
 use slint::ComponentHandle;
 
-use super::{STATE, close, fill, history_pane, open_at, open_file_url, session};
+use super::{STATE, close, fill, history_pane, leave, open_at, open_file_url, session};
 use crate::{App, AppWindow, ProfileBridge, commands, people_view, pump_now};
 
 fn with_session(act: impl FnOnce(&Rc<App>, &AppWindow, &str)) {
@@ -53,8 +53,7 @@ pub fn wire(window: &AppWindow) {
                 return;
             }
             let Some(pane) = history_pane(app, session) else { return };
-            STATE.with(|s| s.borrow_mut().below.clear());
-            close(app, window);
+            leave(app, window);
             if window.get_surface() != "chats" {
                 commands::run(app, window, "chats");
             }

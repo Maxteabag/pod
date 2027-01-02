@@ -38,8 +38,7 @@ const PAGE_ROWS: i32 = 8;
 struct Panel {
     session: String,
     selected: String,
-    from_profile: bool,
-    /// The dialog about people that it was opened over.
+    /// The dialog that it was opened over.
     below: Option<Below>,
     returning: bool,
     shown: Vec<Publication>,
@@ -169,12 +168,11 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
     if session.is_empty() || session.starts_with("pair:") {
         return;
     }
-    let from_profile = *app.overlay.borrow() == "profile";
     let below = if is_open(app) {
         // Another list takes its place.
         PANEL.with_borrow_mut(|panel| panel.below.take())
     } else {
-        Below::about_people(app, window)
+        Below::a_dialog(app, window)
     };
     PANEL.with(|p| {
         let mut panel = p.borrow_mut();
@@ -184,7 +182,6 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
         panel.session = session.to_owned();
         panel.kind = None;
         panel.armed_delete = None;
-        panel.from_profile = from_profile;
         panel.below = below;
         panel.returning = false;
         panel.viewer.clear();
@@ -209,19 +206,13 @@ pub fn close(app: &App, window: &AppWindow) {
         close_image(window);
         return;
     }
-    let from_profile = PANEL.with(|p| {
-        let mut panel = p.borrow_mut();
+    PANEL.with_borrow_mut(|panel| {
         panel.armed_delete = None;
         panel.returning = false;
-        std::mem::take(&mut panel.from_profile)
     });
     crate::model_sync::clear_model_rc(&bridge.get_rows(), |m| bridge.set_rows(m));
     crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
-    if from_profile && !crate::profile_view::session().is_empty() {
-        crate::profile_view::resume(app, window);
-    } else {
-        commands::close_overlay(app, window);
-    }
+    commands::close_overlay(app, window);
 }
 
 pub fn give_back(app: &App, window: &AppWindow, closed: &str) -> bool {

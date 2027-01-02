@@ -16,6 +16,11 @@ thread_local! {
     static FOR: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
 }
 
+/// The agent that they are for: what to open them with again.
+pub(crate) fn agent() -> (String, String) {
+    FOR.with_borrow(Clone::clone)
+}
+
 /// Opens `session`'s voices over whatever dialog is showing.
 pub fn open(app: &Rc<App>, window: &AppWindow, session: &str, name: &str) {
     if session.is_empty() {

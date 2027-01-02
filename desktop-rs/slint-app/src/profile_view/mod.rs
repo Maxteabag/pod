@@ -19,6 +19,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 #[allow(unused_imports)]
 pub use clarp_presenter::profile::{SECTIONS, Shown, Stop, file_path, moved, section, stops};
 
+use crate::commands::Below;
 use crate::model_sync::sync_strings;
 use crate::{
     App, AppWindow, NamedItem, NotifyChoice, PlanItem, ProfileArtifact, ProfileBridge, ProfileInfo,
@@ -26,10 +27,12 @@ use crate::{
 };
 
 /// The overlays this group owns.
-const OWNED: &[&str] = &["profile", "voices", "orchestrator"];
+pub(crate) const OWNED: &[&str] = &["profile", "voices", "orchestrator"];
 
+mod aside;
 mod wire;
 
+pub(crate) use aside::{leave, put_aside, uncover};
 pub use wire::wire;
 
 #[derive(Default)]
@@ -38,6 +41,8 @@ pub(super) struct State {
     pane: String,
     /// The dialogs below the one shown, to return to.
     below: Vec<String>,
+    /// The dialog that is not one of these, and that all of them lie over.
+    under: Option<Below>,
     /// The region that had the keyboard when the profile opened.
     origin: &'static str,
     pub(super) model_ids: Vec<String>,
@@ -53,14 +58,15 @@ thread_local! {
 /// Shows `name`, keeping the dialog it opens over to return to.
 pub fn show(app: &App, window: &AppWindow, name: &str) {
     let current = app.overlay.borrow().clone();
-    STATE.with(|s| {
-        let mut state = s.borrow_mut();
-        if current.is_empty() || !OWNED.contains(&current.as_str()) {
+    if !owns(app) {
+        let under = Below::a_dialog(app, window);
+        STATE.with_borrow_mut(|state| {
             state.below.clear();
-        } else if current != name {
-            state.below.push(current);
-        }
-    });
+            state.under = under;
+        });
+    } else if current != name {
+        STATE.with_borrow_mut(|state| state.below.push(current));
+    }
     commands::open_overlay(app, window, name);
 }
 
@@ -75,12 +81,7 @@ pub fn close(app: &App, window: &AppWindow) {
     }
     let below = STATE.with(|s| s.borrow_mut().below.pop());
     match below {
-        Some(name) => {
-            commands::open_overlay(app, window, &name);
-            if name == "profile" {
-                hold_keyboard(window);
-            }
-        }
+        Some(name) => aside::again(app, window, &name),
         None => commands::close_overlay(app, window),
     }
     window.global::<ProfileBridge>().set_confirm("".into());
@@ -190,12 +191,6 @@ pub fn open_publications(window: &AppWindow, filter: i32) {
     let publications = window.global::<crate::PublicationsBridge>();
     publications.invoke_open(session().into());
     publications.invoke_choose_filter(filter);
-}
-
-pub fn resume(app: &App, window: &AppWindow) {
-    commands::open_overlay(app, window, "profile");
-    hold_keyboard(window);
-    app.refresh(&[Change::Profile]);
 }
 
 fn step_choice(window: &AppWindow, id: &str, step: i32, round: bool) {

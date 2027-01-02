@@ -6,7 +6,7 @@ use crate::commands::{self, Below};
 use crate::{App, AppWindow};
 
 /// The gallery is closed, and what it was opened over is there again. False
-/// where that was no dialog about people.
+/// where that was no dialog.
 pub(crate) fn uncover(app: &App, window: &AppWindow) -> bool {
     close_image(window);
     let below = PANEL.with_borrow_mut(|panel| panel.below.take());
