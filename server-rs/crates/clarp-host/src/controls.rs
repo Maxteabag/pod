@@ -92,6 +92,25 @@ impl MutationCaller {
     }
 }
 
+/// The authority of a local personal agent ends at the operation. Keep
+/// the signed identity and the original reader for any data it touches.
+pub(crate) async fn personal_turn(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+) -> Result<Option<Reader>, ApiError> {
+    if principal.device_id().is_some() || crate::coordination::from_a_peer(headers) {
+        return Ok(None);
+    }
+    let Some(member) = crate::turn_identity::presented(app, turn_of(headers)).await? else {
+        return Ok(None);
+    };
+    if member.record.org_id.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(Reader::agent(&member.record)))
+}
+
 /// Who asks what the owner may do, by a route of the Host: the owner, where `owner` says it is
 /// they (`Ok("user")`), or an agent as [`acting`] lets one (`Ok("agent:<session>")`). Anybody
 /// else is told `refusal`. A paired device never asks as an agent.

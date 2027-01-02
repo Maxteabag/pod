@@ -1,13 +1,26 @@
-//! Owner-only handoff. A legacy timer is never scheduled by the import path.
+//! Function data transfer. A legacy timer is never scheduled by the import path.
 use super::*;
 
-pub(super) async fn export(Owner(app, _): Owner, Path(id): Path<String>) -> Reply {
+pub(super) async fn export(Operator(app, _, by): Operator, Path(id): Path<String>) -> Reply {
     access(&app, move |app, db| {
-        let s = load(db, &id)?;
+        let mut s = load(db, &id)?;
         if s.revision == 0 {
             return Err(missing());
         }
+        // A notebook can have been withheld before this caller began.
+        // Recompute eligibility and exclude all withheld material from
+        // the agent's copy. The owner's stored data is unchanged.
+        let personal = by.agent_id().is_some();
+        if personal {
+            s.memory.narrow(app, &s.options);
+        }
         let mut out = s.memory.export(app, s.since);
+        if personal {
+            out["withheld_notebooks"] = json!([]);
+            if let Some(rows) = out["pending_wakes"].as_object_mut() {
+                rows.retain(|_, row| row["held"] == false);
+            }
+        }
         out["revision"] = json!(s.revision);
         out["enabled"] = json!(s.enabled);
         out["digest"] = json!(s.digest);
@@ -18,7 +31,7 @@ pub(super) async fn export(Owner(app, _): Owner, Path(id): Path<String>) -> Repl
 }
 
 pub(super) async fn release(
-    Owner(app, _): Owner,
+    Operator(app, ..): Operator,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Reply {

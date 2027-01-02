@@ -435,7 +435,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, rest)) if command == "schedule" => {
             comms::schedule(app, call, rest, owner_token).await
         }
-        Some((command, rest)) if command == "janitor" => janitor::janitor(app, call, rest).await,
+        Some((command, rest)) if command == "janitor" => {
+            janitor::janitor(app, call, rest, owner_token).await
+        }
         Some((command, rest)) if command == "trigger" => janitor::trigger(app, rest).await,
         Some((command, rest)) if command == "location" => misc::location(app, rest).await,
         Some((command, rest)) if command == "calendar" => misc::calendar(app, rest),

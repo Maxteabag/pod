@@ -188,3 +188,10 @@ An older editor can echo the unchanged interval and an empty scope. It cannot
 replace the actual exclusions, schedule or instructions. Use the function
 settings for those. A stale edit needs a fresh inspection. Personal agents use these same controls and history.
 Limited devices and peers have no access.
+
+A personal agent uses its ordinary signed turn automatically. A user message
+in that turn is unnecessary. Schedules, goals, delayed messages and jobs can
+all start such a turn. The standard turn proof remains valid for seven days
+after a turn ends. If that proof expires, run the command again from a fresh
+turn of the same personal agent. A tool token alone cannot identify whose
+agent it is. Private content that the agent may not read stays withheld.
