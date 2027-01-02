@@ -9,46 +9,30 @@ use serde_json::{json, Value};
 /// The question to whoever makes this change, and the same in parts. `None`: it opens nothing.
 ///
 /// With `addresses` another address or issuer counts too, and otherwise only that people are asked about
-/// less before something is written there. `policy_of` is the connector of which only that is changed.
+/// less before something is written there. `id` is the connector that the route names.
 pub(super) fn opened(
     db: &Connection,
-    policy_of: Option<&str>,
+    change: &str,
+    id: &str,
     body: &[u8],
     addresses: bool,
 ) -> Result<Option<(String, Value)>, ApiError> {
-    let said: Value = serde_json::from_slice(body).unwrap_or_default();
-    let all: Vec<&Value> = match said["connectors"].as_array() {
-        Some(all) => all.iter().collect(),
-        None => vec![&said],
-    };
     let (mut asks, mut about) = (Vec::new(), Vec::new());
-    for one in all {
-        let Some(id) = policy_of.or_else(|| one["id"].as_str()) else {
-            continue;
-        };
-        let before = stored(db, id)?;
-        let now = match policy_of {
-            Some(_) => before.clone().map(|before| ConnectorConfig {
-                require_approval_for_writes: one["require_approval_for_writes"] != false,
-                ..before
-            }),
-            None => serde_json::from_value(one.clone()).ok(),
-        };
-        // The broker refuses what is no connector, and one that is not there.
-        let Some(now) = now else { continue };
+    for now in changed(db, change, id, body)? {
+        let before = stored(db, &now.id)?;
         let before = before.as_ref();
         let moves = before.is_none_or(|old| (&old.url, &old.issuer) != (&now.url, &now.issuer));
-        if unasked(&now, before).is_none() && !(moves && addresses) {
-            continue;
-        }
         // At another address all of it is new.
         let may = unasked(&now, before.filter(|_| !moves));
+        if may.is_none() && !(moves && addresses) {
+            continue;
+        }
         let from = if moves { "" } else { "from now on " };
-        let may = may.map(|may| format!(", and {from}let them {may} there without asking"));
-        let leads = since(leads(&now), before.map(leads));
-        asks.push(format!("{} {leads}{}", quoted(id), may.unwrap_or_default()));
+        let may = may.map(|may| format!(", and {from}let them {may}"));
+        let (id, leads) = (quoted(&now.id), since(leads(&now), before.map(leads)));
+        asks.push(format!("{id} {leads}{}", may.unwrap_or_default()));
         about.push(json!({
-            "id": id,
+            "id": now.id,
             "url": now.url,
             "issuer": now.issuer,
             "require_approval_for_writes": now.require_approval_for_writes,
@@ -65,6 +49,34 @@ pub(super) fn opened(
     let asks = asks.join("; ");
     let question = format!("Let everybody's agents use this connector: {asks}?");
     Ok(Some((question, json!({ "connectors": about }))))
+}
+
+/// The connectors as they are to be. The route says what the broker reads of the request, and only
+/// that is read here. What it refuses is left out.
+fn changed(
+    db: &Connection,
+    change: &str,
+    id: &str,
+    body: &[u8],
+) -> Result<Vec<ConnectorConfig>, ApiError> {
+    let said: Value = serde_json::from_slice(body).unwrap_or_default();
+    let read = |one: &Value| serde_json::from_value(one.clone()).ok();
+    Ok(match change {
+        "connector.update" => read(&said).into_iter().collect(),
+        "connector.apply" => {
+            let all = said["connectors"].as_array().into_iter().flatten();
+            all.filter_map(read).collect()
+        }
+        "connector.policy" => {
+            let asks = said["require_approval_for_writes"] != false;
+            let with = |old: ConnectorConfig| ConnectorConfig {
+                require_approval_for_writes: asks,
+                ..old
+            };
+            stored(db, id)?.map(with).into_iter().collect()
+        }
+        _ => Vec::new(),
+    })
 }
 
 fn stored(db: &Connection, id: &str) -> Result<Option<ConnectorConfig>, ApiError> {
@@ -86,15 +98,18 @@ fn leads(connector: &ConnectorConfig) -> String {
 }
 
 /// What agents do there now without asking, and did not before. At a new one they ask about all of it.
+/// A tool that is named for that stays named, so it counts also while they ask about nothing.
 fn unasked(now: &ConnectorConfig, before: Option<&ConnectorConfig>) -> Option<String> {
-    if before.is_some_and(|old| !old.require_approval_for_writes) {
-        return None;
-    }
-    if !now.require_approval_for_writes {
-        return Some("write".to_string());
-    }
+    let asks = now.require_approval_for_writes;
+    let asked = before.is_none_or(|old| old.require_approval_for_writes);
+    let writes = (asked && !asks).then(|| "write there without asking".to_string());
     let is_known = |tool: &&String| before.is_some_and(|old| old.read_only_tools.contains(tool));
     let more = now.read_only_tools.iter().filter(|tool| !is_known(tool));
-    let more = listed("tool", more.map(|tool| whole(tool)).collect())?;
-    Some(format!("use {more}"))
+    let more = listed("tool", more.map(|tool| whole(tool)).collect());
+    let more = more.map(|more| match asks {
+        true => format!("use {more} there without asking"),
+        false => format!("use {more} there without asking, also when they have to ask there again"),
+    });
+    let all = [writes, more].into_iter().flatten().collect::<Vec<_>>();
+    (!all.is_empty()).then(|| all.join(", and "))
 }

@@ -350,6 +350,15 @@ async fn a_question_says_where_it_leads_and_what_it_was_until_now() {
             json!({"require_approval_for_writes":false}),
             at_plans("write"),
         ),
+        // Nobody is asked there now, and about this one nobody would be afterwards.
+        (
+            "PUT",
+            "/v1/connectors/plans",
+            json!({"id":"plans","url":"https://plans.example.test/mcp",
+                "require_approval_for_writes":false,"read_only_tools":["drop","move","search",&long]}),
+            at_plans("use the tool “drop”")
+                .replace('?', ", also when they have to ask there again?"),
+        ),
         (
             "POST",
             "/v1/invites",
@@ -371,6 +380,50 @@ async fn a_question_says_where_it_leads_and_what_it_was_until_now() {
         let done = asks().await;
         assert!(done.status < 300, "{path}: {}", done.json());
     }
+}
+
+/// The route says what of a request counts, and nothing else that stands in it hides that.
+#[tokio::test]
+async fn whatever_opens_a_connector_is_asked_about_in_every_form_of_it() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let host = org.host(&carol).await;
+    let connector = |id: &str, at: &str, asks: bool| {
+        json!({"id":id,"url":format!("https://{at}.example.test/mcp"),
+            "require_approval_for_writes":asks})
+    };
+    let both =
+        json!({"connectors":[connector("plans", "plans", true),connector("open", "open", false)]});
+    org.post("/v1/connectors/apply", &carol, both).await.is(200);
+    let before = org.get("/v1/connectors", &carol).await;
+    let policy = "/v1/connectors/plans/policy";
+    let hides = |with: Value| json!({"require_approval_for_writes":false,"connectors":with});
+    let mut names_one = connector("open", "open", false);
+    names_one["read_only_tools"] = json!(["delete_all"]);
+    for (method, path, body) in [
+        ("POST", policy, hides(json!([]))),
+        (
+            "POST",
+            policy,
+            hides(json!([{"require_approval_for_writes":true}])),
+        ),
+        ("PUT", "/v1/connectors/open", names_one),
+        // Whoever signs in at the new address was never asked there.
+        (
+            "PUT",
+            "/v1/connectors/open",
+            connector("open", "elsewhere", false),
+        ),
+    ] {
+        let sends = |who: &Person, turn: &str| {
+            let ask = org.ask(method, path, who).header("pod-turn", turn);
+            ask.header("pod-by-agent", "agent-carol").json(body.clone())
+        };
+        let by_itself = sends(&carol, "other").await;
+        by_itself.refused(403, "agents_may_not");
+        card(&sends(&host, "owner").await);
+    }
+    assert_eq!(org.get("/v1/connectors", &carol).await, before);
 }
 
 /// Whoever asks wrote some of the words in the question.

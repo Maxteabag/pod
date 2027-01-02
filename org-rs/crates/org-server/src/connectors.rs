@@ -90,12 +90,10 @@ impl Caller {
     /// Whether the owner of an agent has said yes to this. What it opens for everybody's agents takes
     /// that, from a Host in an app of theirs.
     fn has_a_yes(&self, db: &Connection, who: &Principal) -> std::result::Result<bool, ApiError> {
-        let Some(by) = &who.by else {
+        let (Some(by), Some(Task::Change(change))) = (&who.by, self.task) else {
             return Ok(true);
         };
-        let is_policy = matches!(self.task, Some(Task::Change("connector.policy")));
-        let policy_of = is_policy.then_some(self.id.as_str());
-        let opened = opened::opened(db, policy_of, &self.body, by.host_id.is_some())?;
+        let opened = opened::opened(db, change, &self.id, &self.body, by.host_id.is_some())?;
         let Some((question, about)) = opened else {
             return Ok(by.turn == Turn::Owner);
         };
