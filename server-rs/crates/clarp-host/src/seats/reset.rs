@@ -185,6 +185,7 @@ async fn ledger(app: &App, tool: &str) -> Option<Ledger> {
     if kept.reset_ledger_unreadable {
         return None;
     }
+    switching::refills(app, tool, kept);
     Some(kept.resets.get(tool).cloned().unwrap_or_default())
 }
 
@@ -209,11 +210,11 @@ async fn keep(app: &App, tool: &str, ledger: Ledger) -> bool {
         app.fleet.unkept(KIND, &why);
         // A refused intent must not leak into a later unrelated desk write.
         // After launch a lost receipt instead means we must hold the lane.
-        let prior = previous.unwrap_or_default();
-
-        kept.resets.insert(tool.to_owned(), prior);
+        kept.resets
+            .insert(tool.to_owned(), previous.unwrap_or_default());
         return false;
     }
+    switching::refills(app, tool, kept);
     true
 }
 

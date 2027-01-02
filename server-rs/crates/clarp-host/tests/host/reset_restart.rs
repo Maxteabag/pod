@@ -330,3 +330,113 @@ esac
         );
     }
 }
+
+/// A banked reset can leave the account and its advertised deadline unchanged.
+/// Only a matching receipt followed by a fresh quota read can wake this chat.
+#[test]
+fn codex_refill_of_the_active_login_finishes_the_parked_turn_without_a_switch() {
+    let place = Place::new("codex-refill");
+    let command = place.root.join("refill");
+    let reader = place.root.join("reader");
+    let backend = place.root.join("backend");
+    let config = place.root.join("config");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("config.toml"),
+        format!(
+            "[agents]\ncodex_reset_command = [\"{}\"]\n",
+            command.display()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        place.root.join("end"),
+        (now_ms() / 1000 + 5 * 86400).to_string(),
+    )
+    .unwrap();
+    program(
+        &reader,
+        r#"#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+case "$1" in
+  list) echo '{"accounts":[]}' ;;
+  codex)
+    used=1
+    if [ -f spent ]; then
+        used=0.1
+        if [ "$2" = --json ]; then touch fresh; else touch checked-login; fi
+    fi
+    printf '{"accounts":[{"alias":"current","is_active":true,"usage":{"worst_used":%s,"windows":[{"label":"codex primary weekly","used":%s,"reset":%s}]}}]}\n' "$used" "$used" "$(cat end)" ;;
+  *) touch unexpected; exit 1 ;;
+esac
+"#,
+    );
+    program(
+        &command,
+        r#"#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+cat >/dev/null
+echo redeemed >> spent
+echo '{"status":"redeemed","verified":true,"account":"current"}'
+"#,
+    );
+    program(
+        &backend,
+        r#"#!/bin/sh
+[ "$1" = exec ] || exit 0
+cd "$(dirname "$0")" || exit 1
+cat >/dev/null
+echo attempt >> turns
+echo '{"type":"thread.started","thread_id":"00000000-0000-7000-8000-000000001157"}'
+echo '{"type":"turn.started"}'
+if [ ! -f fresh ]; then
+    echo '{"type":"turn.failed","error":{"message":"You have hit your usage limit. Try again later."}}'
+    exit 1
+fi
+echo '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"done"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}'
+"#,
+    );
+    let host = place.start_in(
+        "",
+        &[
+            "--accounts",
+            "select",
+            "--config",
+            config.to_str().unwrap(),
+            "--seats-tool",
+            reader.to_str().unwrap(),
+            "--janitors-checked-every-ms",
+            "100",
+        ],
+        &[
+            ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+            ("CLARP_CODEX_PROGRAM", backend.to_str().unwrap()),
+        ],
+    );
+    super::config_named::wait_for_quota(&host, "codex");
+    host.post(
+        "/agents",
+        json!({"session":"scan","name":"scan","backend":"codex"}),
+    );
+    let job = host.post(
+        "/janitors",
+        json!({"session":"scan","template_id":"account-hotseat"}),
+    );
+    host.post(
+        "/janitors/scan/enabled",
+        json!({"enabled":true,"expected_revision":job["janitor"]["revision"]}),
+    );
+    wait_for("the refilled login to finish the original chat", || {
+        host.state("waiting") == "done" && place.root.join("checked-login").exists()
+    });
+    assert!(!place.root.join("unexpected").exists());
+    assert_eq!(
+        fs::read_to_string(place.root.join("spent")).unwrap(),
+        "redeemed\n"
+    );
+    assert_eq!(
+        fs::read_to_string(place.root.join("turns")).unwrap(),
+        "attempt\nattempt\n"
+    );
+}

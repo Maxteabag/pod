@@ -192,6 +192,12 @@ impl Service {
         }
     }
 
+    pub(crate) fn refills(self: &Arc<Self>, ledger: &clarp_kernel::banked_reset::Ledger) {
+        if self.hotseat.get().is_some() && self.selected() {
+            self.told(|pool, now| ((), pool.hotseat_refills(ledger, now)));
+        }
+    }
+
     pub(crate) fn switched_to(self: &Arc<Self>, alias: &str) {
         self.told(|pool, now| ((), pool.hotseat_switched(alias, now)));
     }
