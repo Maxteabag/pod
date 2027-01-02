@@ -985,3 +985,6 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 
 #[path = "plugins_review.rs"]
 mod review;
+
+#[path = "follow_up_move.rs"]
+mod move_trial;
