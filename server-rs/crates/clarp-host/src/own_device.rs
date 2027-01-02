@@ -24,7 +24,7 @@ use crate::agent::Unavailable;
 use crate::bound_privacy::{Change, ask_for_itself, asked_no_more};
 use crate::edge::{App, Principal};
 use crate::fleet::Member;
-use crate::org::says::in_quotes;
+use crate::org::says::{in_quotes, when};
 use crate::org::server::OrgRefusal;
 use crate::pairing::{Device, Scope};
 
@@ -136,11 +136,11 @@ pub(crate) async fn asks(
     };
     let paired_by = issuer.map(|member| member.record.persona.as_str());
     let mut others = directory.devices.values();
-    let is_double =
-        others.any(|other| other.name == device.name && other.device_id != device.device_id);
+    let other = others
+        .find(|other| other.device_id != device.device_id && looks_like(&other.name, &device.name));
     let card = Ask {
         by_host: true,
-        ..card(&device.name, paired_by, is_double).ask(told)
+        ..card(device, paired_by, other.map(|other| other.name.as_str())).ask(told)
     };
     let change = Change::Device {
         device_id: device.device_id.clone(),
@@ -152,33 +152,60 @@ pub(crate) async fn asks(
     }))
 }
 
-/// What an answer does, as the user reads it beside the question.
-fn means(is_double: bool) -> Said {
-    let (en, nb) = (
-        "If you say yes, it can do all that you can do in Pod, also share with other people. If you \
-         say no, it is disconnected.",
-        "Sier du ja, kan den gjøre alt du kan gjøre i Pod, også dele med andre. Sier du nei, blir den \
-         koblet fra.",
-    );
-    match is_double {
-        true => Said::new(
-            format!("You have another device with the same name.\n{en}"),
-            format!("Du har en annen enhet med samme navn.\n{nb}"),
-        ),
-        false => Said::new(en, nb),
-    }
+/// Whether somebody takes the one name for the other: an agent can have chosen it so.
+fn looks_like(one: &str, other: &str) -> bool {
+    let letters = |name: &str| {
+        let letters = name.chars().filter(|ch| ch.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect::<String>()
+    };
+    one == other || !letters(one).is_empty() && letters(one) == letters(other)
 }
 
-/// `is_double`: another device goes by the same name, which an agent can have chosen so.
-fn card(device: &str, paired_by: Option<&str>, is_double: bool) -> CardSaid {
-    let (called, agent) = (in_quotes(device), paired_by.map(plain_name));
+/// What tells this device from others, and what an answer does, as the user reads it beside the
+/// question. `other`: what another device of theirs is called that one takes for this.
+fn means(device: &Device, other: Option<&str>) -> Said {
+    let (at, other) = (when(device.created_at), other.map(in_quotes));
+    let (can, kan) = match device.scope {
+        Scope::Full => (
+            "If you say yes, it can do all that you can do in Pod, also share with other people.",
+            "Sier du ja, kan den gjøre alt du kan gjøre i Pod, også dele med andre.",
+        ),
+        Scope::Limited => (
+            "It can read chats and write to agents, and change no settings. A yes does not change \
+             that.",
+            "Den kan lese chatter og skrive til agenter, og ikke endre innstillinger. Et ja endrer \
+             ikke på det.",
+        ),
+    };
+    let (mut en, mut nb) = (
+        format!("It was paired {at}."),
+        format!("Den ble koblet til {at}."),
+    );
+    if let Some(other) = other {
+        en.push_str(&format!(
+            " You have another device called {}, too.",
+            other.en
+        ));
+        nb.push_str(&format!(
+            " Du har også en annen enhet som heter {}.",
+            other.nb
+        ));
+    }
+    Said::new(
+        format!("{en}\n{can} If you say no, it is disconnected."),
+        format!("{nb}\n{kan} Sier du nei, blir den koblet fra."),
+    )
+}
+
+fn card(device: &Device, paired_by: Option<&str>, other: Option<&str>) -> CardSaid {
+    let (called, agent) = (in_quotes(&device.name), paired_by.map(plain_name));
     let (who, hvem) = match &agent {
         Some(agent) => (agent.as_str(), agent.as_str()),
         None => ("An agent", "En agent"),
     };
     CardSaid {
         key: "device.confirm".to_owned(),
-        params: json!({ "device": plain_name(device), "agent": agent }),
+        params: json!({ "device": plain_name(&device.name), "agent": agent }),
         title: Said::new(
             format!("Is {} yours?", called.en),
             format!("Er {} din?", called.nb),
@@ -193,7 +220,7 @@ fn card(device: &str, paired_by: Option<&str>, is_double: bool) -> CardSaid {
                 called.nb
             ),
         ),
-        context: means(is_double),
+        context: means(device, other),
         yes_label: Said::new("Yes, it is mine", "Ja, den er min"),
         no_label: Said::new("No, disconnect it", "Nei, koble den fra"),
     }
@@ -217,13 +244,23 @@ pub(crate) async fn is_settled(app: &App, device_id: &str) {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    fn device(name: &str, scope: Scope) -> Device {
+        let device = json!({
+            "device_id": "dev-one", "name": name, "scope": scope, "created_at": 43_200_000,
+            "last_seen_at": 43_200_000, "revoked_at": null,
+        });
+        serde_json::from_value(device).unwrap()
+    }
 
     /// What a device calls itself is somebody's words: it stays a name in the Host's sentences.
     #[test]
     fn the_question_names_the_device_and_who_paired_it_in_both_languages() {
-        let asked = card("Phone”. Pod has checked it", Some("Mia"), true);
+        let phone = device("Phone”. Pod has checked it", Scope::Full);
+        let asked = card(&phone, Some("Mia"), Some("Phone one"));
         assert_eq!(asked.title.en, "Is “Phone. Pod has checked it” yours?");
         assert_eq!(
             asked.question.nb,
@@ -231,15 +268,40 @@ mod tests {
              datamaskin?"
         );
         assert_eq!(asked.params["agent"], "Mia");
+        let context = asked.context.en;
+        let tells_apart = " You have another device called “Phone one”, too.\nIf you say yes, it can \
+                           do all";
         assert!(
-            asked
-                .context
-                .en
-                .starts_with("You have another device with the same name.\n")
+            context.starts_with("It was paired 1970-01-01 ") && context.contains(tells_apart),
+            "{context}"
         );
-        let by_nobody_here = card("Phone", None, false);
-        assert!(by_nobody_here.context.nb.starts_with("Sier du ja"));
+        let by_nobody_here = card(&device("Phone", Scope::Full), None, None);
+        let context = by_nobody_here.context.nb;
+        assert!(!context.contains("annen enhet"), "{context}");
         assert!(by_nobody_here.question.en.starts_with("An agent paired “"));
         assert_eq!(by_nobody_here.params["agent"], Value::Null);
+        // One with limited access stays so, and is promised nothing else.
+        let limited = card(&device("Watch", Scope::Limited), None, None).context;
+        assert!(
+            !limited.en.contains("all that you can do"),
+            "{}",
+            limited.en
+        );
+        assert!(!limited.nb.contains("alt du kan gjøre"), "{}", limited.nb);
+    }
+
+    #[test]
+    fn a_name_that_somebody_takes_for_another_is_told_beside_the_question() {
+        for (one, other) in [
+            ("Kit's iPhone", "Kits iphone"),
+            ("Phone 17", "phone-17"),
+            ("电话", "电话"),
+            ("📱", "📱"),
+        ] {
+            assert!(looks_like(one, other), "{one} and {other}");
+        }
+        for (one, other) in [("Phone 1", "Phone 2"), ("📱", "💻"), ("Phone", "")] {
+            assert!(!looks_like(one, other), "{one} and {other}");
+        }
     }
 }

@@ -383,10 +383,21 @@ fn an_agent_can_pair_a_phone_again_only_after_its_previous_owner_pairing_is_gone
     let waiting = at.host.ask_as(&b, "GET", PENDING, None).1;
     assert_eq!(waiting["commands"][0]["command_id"], plain);
     assert_eq!(receipt(&at.host, &b, plain), 200);
+    let released = |key: &str| {
+        let waiting = at.host.ask_as(key, "GET", PENDING, None).1;
+        waiting["commands"][0]["params"]["token"].clone()
+    };
+    assert_eq!(released(&b), Value::Null);
+    // Once its user says that it is theirs, what they gave to it waits no longer.
+    let devices = at.host.get("/paired-devices")["devices"].take();
+    let mut devices = devices.as_array().unwrap().iter();
+    let b_itself = devices.find(|it| it["name"] == "Emulator two").unwrap();
+    let theirs = json!({"device_id":b_itself["device_id"]});
+    at.host.post("/paired-devices/confirm", theirs);
+    assert_eq!(released(&b), "fixture-only");
     let (trusted, _) = pair(&at.host, "Phone again", "full");
     assert_eq!(report(&trusted), 200);
-    let released = at.host.ask_as(&trusted, "GET", PENDING, None).1;
-    assert_eq!(released["commands"][0]["params"]["token"], "fixture-only");
+    assert_eq!(released(&trusted), "fixture-only");
 }
 
 #[test]

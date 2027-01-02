@@ -132,9 +132,12 @@ fn private_fields(action: &str) -> &'static [&'static str] {
 // The receiving device gets the original until it sends a receipt. The
 // persisted terminal row, inspection and any waiter use the same view.
 // A device can run ordinary commands without receiving credentials
-// entrusted by the user to an earlier pairing.
-fn waits_for_owner(device: &Device, from_user: bool, command: &Value) -> bool {
-    carries_private(command) && (!device.reported || from_user && device.paired_by_agent)
+// entrusted by the user to an earlier pairing. Its row says who paired it
+// when it last reported. Its user may have said since that it is theirs.
+fn waits_for_owner(app: &App, device: &Device, from_user: bool, command: &Value) -> bool {
+    let is_theirs = |key: &String| crate::edge::paired_by_the_user(app, key);
+    let by_an_agent = || device.paired_by_agent && !device.sign_in.as_ref().is_some_and(is_theirs);
+    carries_private(command) && (!device.reported || from_user && by_an_agent())
 }
 
 fn carries_private(command: &Value) -> bool {
@@ -251,7 +254,7 @@ pub(super) async fn receipt(
             return Err(bad("invalid_device_state"));
         }
         let registration = device(&app, &entry.device).await?;
-        if waits_for_owner(&registration, entry.source.is_none(), &cmd) {
+        if waits_for_owner(&app, &registration, entry.source.is_none(), &cmd) {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
                 "This command is waiting for the user's pairing.",
@@ -378,7 +381,7 @@ async fn enqueue(
             "params":params,"actor":request.actor,"created_at_ms":now,"status":"pending",
             "result":null,"error":null,"applied_at_ms":null});
         let registration = super::device(&app, device).await?;
-        let hold = waits_for_owner(&registration, request.source.is_none(), &command);
+        let hold = waits_for_owner(&app, &registration, request.source.is_none(), &command);
         let sign_in = registration.sign_in;
         let connection = carries_private(&command);
         // Before an upgraded app reports its key, ordinary owner actions
@@ -513,7 +516,7 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
         .filter(|e| e.pending && e.device == device_id)
     {
         let cmd = record(app, &e.id).await?;
-        if waits_for_owner(&device, e.source.is_none(), &cmd) {
+        if waits_for_owner(app, &device, e.source.is_none(), &cmd) {
             continue;
         }
         if e.source.is_some() {

@@ -47,6 +47,13 @@ pub(crate) fn in_quotes(called: &str) -> Said {
     Said::new(format!("“{called}”"), format!("«{called}»"))
 }
 
+/// When something was, by this computer's clock. It is read the same in both languages.
+pub(crate) fn when(at_ms: i64) -> String {
+    let at = jiff::Timestamp::from_millisecond(at_ms).unwrap_or_default();
+    let at = at.to_zoned(jiff::tz::TimeZone::system());
+    at.strftime("%Y-%m-%d %H:%M").to_string()
+}
+
 /// What somebody calls themselves, where it is a name: whoever gave none goes by the address they
 /// were let in by.
 fn a_name(called: &str) -> Option<&str> {
