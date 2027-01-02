@@ -170,6 +170,7 @@ struct TokenRow {
     device_id: Option<String>,
     host_id: Option<String>,
     revoked: i64,
+    ended_by: Option<String>,
     expires_at: i64,
     /// Nobody has used it yet, and the refresh token before it may be shown again.
     new: bool,
@@ -207,7 +208,8 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
     let now = now_ms();
     let token_row: Option<TokenRow> = conn
         .prepare_cached(
-            "SELECT kind, user_id, device_id, host_id, revoked, expires_at, follows IS NOT NULL
+            "SELECT kind, user_id, device_id, host_id, revoked, ended_by, expires_at,
+                    follows IS NOT NULL
              FROM tokens WHERE token_hash = ?1",
         )?
         .query_row(params![token_hash], |row| {
@@ -217,8 +219,9 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 device_id: row.get(2)?,
                 host_id: row.get(3)?,
                 revoked: row.get(4)?,
-                expires_at: row.get(5)?,
-                new: row.get(6)?,
+                ended_by: row.get(5)?,
+                expires_at: row.get(6)?,
+                new: row.get(7)?,
             })
         })
         .optional()?;
@@ -229,6 +232,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
         device_id,
         host_id,
         revoked,
+        ended_by,
         expires_at,
         new,
     }) = token_row
@@ -237,10 +241,9 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
     };
 
     if revoked != 0 || expires_at <= now {
-        return Err(ApiError::unauthorized(
-            "token_revoked_or_expired",
-            "token is revoked or expired",
-        ));
+        let message = "token is revoked or expired";
+        let over = ApiError::unauthorized("token_revoked_or_expired", message);
+        return Err(over.with("signed_out_by", ended_by));
     }
     if new {
         renewal::arrived(conn, &token_hash)?;

@@ -5,7 +5,8 @@
     "path": "/v1/rooms/room_alice_bob/agents/seat_asked/answer",
     "body": {
       "answer": "yes",
-      "history": "new"
+      "history": "new",
+      "host_id": "hst_alice"
     }
   },
   "response": {

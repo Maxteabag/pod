@@ -26,8 +26,9 @@ An exchange:
   has approved, and `alice-old` one whose app has not said what it is. `alice-host` is her Host with
   its Host token, with an agent of hers in the conversation (in `agent-feed-v1`, `agent-alice-2` is
   one that is not), and `alice-host-session` that Host with a sign-in of its member. `alice-host-new`
-  is another Host of hers, and `alice-host-managed` one that the organization runs. `alice-iphone` is
-  a device that she let in herself. `bob-host` is the Host of bob. `carol` owns the organization and
+  is another Host of hers, `alice-host-old` one that an administrator has signed out, and
+  `alice-host-managed` one that the organization runs. `alice-iphone` is a device that she let in
+  herself. `bob-host` is the Host of bob. `carol` owns the organization and
   is in none of these conversations. `dave` is a member in `calls-v1`, and an external guest
   elsewhere. `erin` administers the organization and does not own it (in `calls-v1` she is a member
   who has just joined), and `carol-host-session` is a Host with a sign-in of its owner. `nobody` sends

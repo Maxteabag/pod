@@ -18,6 +18,8 @@ pub struct Shown {
     pub device_id: Option<String>,
     has_run_out: bool,
     revoked: bool,
+    /// Who signed the device out, where that was not the member.
+    pub ended_by: Option<String>,
     used: bool,
     /// The refresh token that it was given for, until something that was given for that is used.
     follows: Option<String>,
@@ -53,8 +55,8 @@ pub enum Renewal {
 pub fn shown(conn: &Connection, hash: &str) -> Result<Option<Shown>, ApiError> {
     let found = conn
         .prepare_cached(
-            "SELECT user_id, device_id, expires_at <= ?2, revoked, used, follows FROM tokens
-             WHERE token_hash = ?1 AND kind = 'refresh'",
+            "SELECT user_id, device_id, expires_at <= ?2, revoked, used, follows, ended_by
+             FROM tokens WHERE token_hash = ?1 AND kind = 'refresh'",
         )?
         .query_row(params![hash, now_ms()], |row| {
             Ok(Shown {
@@ -65,6 +67,7 @@ pub fn shown(conn: &Connection, hash: &str) -> Result<Option<Shown>, ApiError> {
                 revoked: row.get(3)?,
                 used: row.get(4)?,
                 follows: row.get(5)?,
+                ended_by: row.get(6)?,
             })
         })
         .optional()?;

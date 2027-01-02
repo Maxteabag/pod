@@ -190,8 +190,11 @@ async fn what_an_agent_asked_for_goes_along_and_is_answered_there() {
         (&moved["seat_id"], &moved["host_managed"]),
         (&asked["seat_id"], &json!(true))
     );
-    let yes = json!({"answer":"yes"});
-    answer(&two, alice, &asked, yes).await.is(200);
+    // A yes to the one that stood there before is none to this one.
+    let yes = |host: &Person| json!({"answer":"yes","host_id":host.device});
+    let late = answer(&two, alice, &asked, yes(&new)).await;
+    late.refused(409, "seat_moved");
+    answer(&two, alice, &asked, yes(&managed)).await.is(200);
     two.say(alice, "hello").await;
     assert_eq!(two.history(&managed, "").await, ["hello"]);
     for host in [&old, &new] {

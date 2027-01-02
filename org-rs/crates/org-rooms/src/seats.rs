@@ -590,6 +590,8 @@ async fn look(
 struct Answer {
     answer: String,
     history: Option<String>,
+    /// The Host that stood in the question.
+    host_id: Option<String>,
 }
 
 async fn answer(
@@ -621,6 +623,14 @@ async fn answer(
         }
         if yes {
             acts::only_if_asked(conn, &who, &SEAT)?;
+            // An agent may go on from another one while its owner looks at the question.
+            let shown = req.host_id.as_deref();
+            if shown.is_some_and(|shown| shown != seat.host_id) {
+                return Err(ApiError::conflict(
+                    "seat_moved",
+                    "this agent asks from another Host by now",
+                ));
+            }
             let says = History::named(req.history.as_deref())?;
             let history = History::chosen(says, Some(&seat))?;
             let start = Start::of(conn, &room_id, &room, history)?;

@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/agents/seat_moved/answer",
+    "body": {
+      "answer": "yes",
+      "host_id": "hst_alice_new"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "seat_moved",
+      "message": "this agent asks from another Host by now"
+    }
+  }
+}

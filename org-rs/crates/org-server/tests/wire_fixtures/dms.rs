@@ -187,7 +187,9 @@ pub async fn all_her_agents_read(wire: &mut Wire) {
     wire.exchange("me-host-delete").await;
     let other = wire.org.host(&alice).await;
     wire.name("hst_alice_old", &other.device);
+    wire.sign_in("alice-host-old", &other);
     wire.exchange("user-host-delete").await;
+    wire.exchange("me-signed-out").await;
     let invited = json!({"agents_read_chats":"invited"});
     let ask = wire.org.ask("PATCH", "/v1/me/settings", &alice);
     ask.json(invited).await.is(200);
@@ -360,6 +362,7 @@ pub async fn an_agent_goes_on_elsewhere(wire: &mut Wire) {
             "agent-move-seat-exists",
             "agent-move-asks",
             "agent-move-answer-lost",
+            "agent-answer-moved",
         ],
     )
     .await;

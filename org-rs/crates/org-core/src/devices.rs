@@ -197,6 +197,30 @@ impl SignedOut {
     }
 }
 
+/// Does what signs a device or a Host of this member out. Where somebody else says so, and only an
+/// administrator can, whoever comes with such a token later is told that, and not who it was.
+pub fn signed_out_by<T>(
+    conn: &Connection,
+    person: &Principal,
+    user_id: &str,
+    sign_out: impl FnOnce() -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    if person.user_id == user_id {
+        return sign_out();
+    }
+    let note = |by: Option<&str>| {
+        conn.execute(
+            "UPDATE tokens SET ended_by = ?2 WHERE user_id = ?1 AND revoked = 0",
+            params![user_id, by],
+        )
+    };
+    note(Some("administrator"))?;
+    let out = sign_out()?;
+    // What is still good was not meant.
+    note(None)?;
+    Ok(out)
+}
+
 /// Signs a device out. One that it let in stays, and so does a Host that was approved on it: an old
 /// phone is given away, and the computer goes on. Such a Host goes
 /// - with a device that was [stolen](sign_out_stolen) or never let in. Whoever has that could have

@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_me_updated;
 use org_core::settings::DECIDE;
-use org_core::{acts, hosts, record_audit, ApiError, AppState, Principal};
+use org_core::{acts, devices, hosts, record_audit, ApiError, AppState, Principal};
 use org_rooms::telling_of_agents;
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -86,7 +86,9 @@ fn end(
     host_id: &str,
 ) -> Result<(), ApiError> {
     let sign_out = || hosts::sign_out(conn, user_id, host_id);
-    let computer = telling_of_agents(conn, org_id, user_id, sign_out)?;
+    let computer = telling_of_agents(conn, org_id, user_id, || {
+        devices::signed_out_by(conn, person, user_id, sign_out)
+    })?;
     let said = json!({"target_user_id": user_id, "revoked_device_id": computer});
     record_audit(
         conn,

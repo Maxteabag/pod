@@ -247,8 +247,10 @@ async fn an_administrator_signs_out_a_single_computer_of_a_member() {
     let out = org.ask("DELETE", &path, &erin).send("").await;
     assert_eq!(out.status, 204);
     assert_eq!(events.next("me_updated").await.data["change"], "hosts");
+    // It learns that somebody else ended it, and the log alone knows who.
     let gone = org.read("/v1/me", &lost).await;
     gone.refused(401, "token_revoked_or_expired");
+    assert_eq!(gone.json()["signed_out_by"], "administrator");
     for who in [&alice, &stays] {
         org.read("/v1/me", who).await.is(200);
     }
@@ -273,8 +275,29 @@ async fn an_administrator_signs_out_a_single_computer_of_a_member() {
     refused.refused(403, "owner_required");
     let out = org.ask("DELETE", &path, &carol).send("").await;
     assert_eq!(out.status, 204);
+    let gone = org.read("/v1/me", &own).await;
+    gone.refused(401, "token_revoked_or_expired");
+    assert_eq!(gone.json()["signed_out_by"], Value::Null);
     let nobody = org.read("/v1/users/usr_nobody/hosts", &erin).await;
     nobody.refused(404, "user_not_found");
+
+    // A phone is told the same, and the computer that was approved on it goes on. When its member signs
+    // that one out afterwards, nobody else did.
+    let desktop = org.second(&carol, &alice, "alice").await;
+    let phone = format!("/v1/devices/{}", alice.device);
+    org.ask("DELETE", &phone, &erin).send("").await.is(200);
+    let (read, renewed) = (org.read(ME, &alice).await, org.renew(&alice, "app").await);
+    read.refused(401, "token_revoked_or_expired");
+    renewed.refused(401, "refresh_token_revoked");
+    for gone in [read, renewed] {
+        assert_eq!(gone.json()["signed_out_by"], "administrator");
+    }
+    org.read(ME, &stays).await.is(200);
+    let path = format!("/v1/me/hosts/{}", stays.device);
+    org.ask("DELETE", &path, &desktop).send("").await.is(204);
+    let gone = org.read(ME, &stays).await;
+    gone.refused(401, "token_revoked_or_expired");
+    assert_eq!(gone.json()["signed_out_by"], Value::Null);
 }
 
 /// Anybody can begin to sign in, and what they say of themselves is kept until they are done.

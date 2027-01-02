@@ -1,0 +1,15 @@
+{
+  "as": "alice-host-old",
+  "request": {
+    "method": "GET",
+    "path": "/v1/me"
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "error": "token_revoked_or_expired",
+      "message": "token is revoked or expired",
+      "signed_out_by": "administrator"
+    }
+  }
+}

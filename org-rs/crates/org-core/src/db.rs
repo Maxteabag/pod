@@ -489,6 +489,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE room_messages ADD COLUMN written_by_agent TEXT",
         // The refresh token that this one was given for, until something given for that is used.
         "ALTER TABLE tokens ADD COLUMN follows TEXT",
+        // Who ended it, where that was not the member: `administrator`.
+        "ALTER TABLE tokens ADD COLUMN ended_by TEXT",
     ];
     add_columns(conn, &alters)?;
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;

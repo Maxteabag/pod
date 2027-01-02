@@ -184,7 +184,8 @@ async fn refresh_token(
             Renewal::Tokens(tokens, again) => (tokens, again),
             Renewal::Over => {
                 let message = "refresh token is revoked or expired";
-                return Err(ApiError::unauthorized("refresh_token_revoked", message));
+                let over = ApiError::unauthorized("refresh_token_revoked", message);
+                return Err(over.with("signed_out_by", shown.ended_by));
             }
             Renewal::UsedTwice => {
                 // Nobody can tell which of the two is the member, so it is as if it were stolen.
@@ -279,16 +280,19 @@ async fn revoke_device(
                 return Err(ApiError::not_found("device_not_found", "device not found"));
             }
         }
-        let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
-            let sign_out = |id: &str| match stolen {
-                true => devices::sign_out_stolen(conn, &owner_user_id, id, said_on),
-                false => devices::sign_out(conn, &owner_user_id, id),
-            };
+        let sign_out = |id: &str| match stolen {
+            true => devices::sign_out_stolen(conn, &owner_user_id, id, said_on),
+            false => devices::sign_out(conn, &owner_user_id, id),
+        };
+        let all_out = || {
             let mut out = sign_out(&device_id)?;
             for id in &also {
                 out.add(id.to_string(), sign_out(id)?);
             }
             Ok(out)
+        };
+        let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
+            devices::signed_out_by(conn, &principal, &owner_user_id, all_out)
         })?;
         record_audit(
             conn,
