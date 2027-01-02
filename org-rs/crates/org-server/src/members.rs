@@ -168,11 +168,9 @@ async fn patch_user(
         if req.active == Some(false) {
             result["counts"] = offboard::disable(conn, &state, &actor.user_id, &id)?;
             result["ok"] = json!(true);
-        } else if guest {
-            retire::suspend(conn, &state, &id)?;
         }
         if role != old_role {
-            update_memberships(conn, &id, &role)?;
+            update_memberships(conn, &state, &id, &role)?;
         }
         conn.execute(
             "UPDATE users SET role = ?1, active = ?2 WHERE id = ?3",
@@ -206,7 +204,12 @@ async fn patch_user(
     Ok(Json(result))
 }
 
-pub(crate) fn update_memberships(conn: &Connection, id: &str, role: &Role) -> Result<(), ApiError> {
+pub(crate) fn update_memberships(
+    conn: &Connection,
+    state: &AppState,
+    id: &str,
+    role: &Role,
+) -> Result<(), ApiError> {
     match role {
         Role::ExternalGuest => {
             pod_oauth::offboard(conn, id)?;
@@ -224,6 +227,7 @@ pub(crate) fn update_memberships(conn: &Connection, id: &str, role: &Role) -> Re
                 "DELETE FROM device_auth_sessions WHERE approved_by_user_id = ?1",
                 [id],
             )?;
+            retire::suspend(conn, state, id)?;
         }
         Role::Member => {
             conn.execute(

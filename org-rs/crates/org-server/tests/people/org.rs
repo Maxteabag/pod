@@ -254,7 +254,6 @@ impl Org {
         self.post(&path, by, json!({})).await
     }
 
-    /// A Host of this person, with its own token. `device` is the ID of the Host.
     /// A Host that the organization runs for this person. They have signed it in.
     pub async fn managed(&self, admin: &Person, person: &Person) -> Person {
         let made = json!({"id":"hst_managed","user_id":person.id,"host_name":"host-managed",
@@ -270,6 +269,7 @@ impl Org {
         }
     }
 
+    /// A Host of this person, with its own token. `device` is the ID of the Host.
     pub async fn host(&self, person: &Person) -> Person {
         let nobody = Person::nobody();
         let start = json!({"host_name":"host-example","mode":"personal"});

@@ -304,29 +304,40 @@ async fn an_administrator_signs_out_a_single_computer_of_a_member() {
     assert_eq!(gone.json()["signed_out_by"], Value::Null);
 }
 
-/// What an administrator does to a Host without signing it out is no secret to it either.
+/// What an administrator does that ends a sign-in by the way is no secret to that either.
 #[tokio::test]
-async fn a_host_learns_that_an_administrator_has_ended_it() {
-    let org = Org::memory();
-    let carol = org.found("carol").await;
-    let alice = org.join(&carol, "alice", json!({})).await;
-    let (managed, own) = (org.managed(&carol, &alice).await, org.host(&alice).await);
-    let account = format!("/v1/users/{}", alice.id);
+async fn whatever_an_administrator_ends_is_told_so() {
     let guest = json!({"role":"external_guest"});
-    for (method, path, body, host) in [
+    for (method, path, body, ends) in [
         (
             "DELETE",
             "/v1/managed-hosts/hst_managed",
             json!(null),
-            managed,
+            [false, false, true],
         ),
-        ("PATCH", &*account, guest, own),
+        ("PATCH", "/v1/users/ALICE", guest, [false, true, true]),
+        (
+            "POST",
+            "/v1/users/ALICE/offboard",
+            json!({}),
+            [true, true, true],
+        ),
     ] {
-        org.read(ME, &host).await.is(200);
-        org.ask(method, path, &carol).json(body).await.is(200);
-        let gone = org.read(ME, &host).await;
-        gone.refused(401, "token_revoked_or_expired");
-        assert_eq!(gone.json()["signed_out_by"], "administrator", "{path}");
+        let org = Org::memory();
+        let carol = org.found("carol").await;
+        let alice = org.join(&carol, "alice", json!({})).await;
+        let (own, managed) = (org.host(&alice).await, org.managed(&carol, &alice).await);
+        let there = path.replace("ALICE", &alice.id);
+        org.ask(method, &there, &carol).json(body).await.is(200);
+        for (who, ends) in [&alice, &own, &managed].into_iter().zip(ends) {
+            let read = org.read(ME, who).await;
+            if !ends {
+                read.is(200);
+                continue;
+            }
+            read.refused(401, "token_revoked_or_expired");
+            assert_eq!(read.json()["signed_out_by"], "administrator", "{path}");
+        }
     }
 }
 

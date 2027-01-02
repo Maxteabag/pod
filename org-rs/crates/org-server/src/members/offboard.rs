@@ -34,7 +34,7 @@ pub(crate) fn disable(
         [id],
     )?;
     let tokens = conn.execute(
-        "UPDATE tokens SET revoked=1 WHERE user_id=?1 AND revoked=0",
+        "UPDATE tokens SET revoked=1, ended_by='administrator' WHERE user_id=?1 AND revoked=0",
         [id],
     )?;
     let approvals = conn.execute(

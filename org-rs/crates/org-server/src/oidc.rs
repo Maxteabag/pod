@@ -610,8 +610,7 @@ async fn oidc_callback(
 
         // Synchronize group memberships from IdP group_claim (never for external_guest).
         if final_role == Role::ExternalGuest {
-            crate::managed_hosts::retire::suspend(conn, &state, &user_id)?;
-            crate::members::update_memberships(conn, &user_id, &final_role)?;
+            crate::members::update_memberships(conn, &state, &user_id, &final_role)?;
         } else {
             // Preserve grants attached to memberships that did not change.
             let mut retained = Vec::new();
