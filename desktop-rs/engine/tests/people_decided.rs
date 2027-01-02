@@ -370,7 +370,7 @@ fn what_waited_goes_as_from_whoever_wrote_it() {
     desk.people.acts_for(None);
     desk.until("and the last one is refused", |people| rows(people, &bob).iter().any(|row| row.delivery_failed));
     let refused = rows(&desk.people, &bob).iter().find(|row| row.delivery_failed).unwrap();
-    assert_eq!((refused.text.as_str(), refused.delivery_error.as_str()), ("Unasked", "You don’t let your agents do this."));
+    assert_eq!((refused.text.as_str(), refused.delivery_error.as_str()), ("Unasked", "Your agent has to ask you first."));
     let row = refused.id.clone();
     desk.people.retry(&bob, &row);
     desk.until("the person wants it all the same", |_| on_server(&org, "bob").len() == 5);
