@@ -291,7 +291,7 @@ fn notices(
 ) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
         "SELECT type, user_id, ts_ms, said_json FROM dm_notices
-         WHERE room_id = ?1 AND (user_id != ?2 OR type = 'shared') AND ts_ms >= ?3
+         WHERE room_id = ?1 AND (user_id != ?2 OR type IN ('shared', 'agent_left')) AND ts_ms >= ?3
          ORDER BY ts_ms DESC, rowid DESC LIMIT ?4",
     )?;
     let notices = stmt.query_map(params![room_id, reader, since.ms, LINES], |row| {

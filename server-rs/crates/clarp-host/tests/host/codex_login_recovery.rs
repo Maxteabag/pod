@@ -5,7 +5,13 @@ use super::*;
 fn login(place: &Place, member: &str, generation: u8) {
     let path = sealed::home(&place.root).join(".codex");
     std::fs::create_dir_all(&path).unwrap();
-    let claims = json!({"sub":member,"exp":4102444800_i64,"iat":generation,
+    // The second membership needs renewal when Codex first runs on it.
+    let expires = if member == "second" {
+        1
+    } else {
+        4102444800_i64
+    };
+    let claims = json!({"sub":member,"exp":expires,"iat":generation,
         "https://api.openai.com/auth":{"chatgpt_user_id":member,"chatgpt_account_id":"workspace"}});
     let data = clarp_kernel::python::b64encode(claims.to_string().as_bytes());
     let jwt = format!(
@@ -64,8 +70,23 @@ fn a_refusal_from_a_previous_login_retries_only_its_own_thread() {
         wait_for("the old login to start the attempt", || {
             place.root.join(format!("holding-case{i}")).exists()
         });
-        login(&place, member, i as u8 + 2);
-        std::fs::write(place.root.join(format!("release-case{i}")), "").unwrap();
+        let release = place.root.join(format!("release-case{i}"));
+        if i == 0 {
+            std::fs::write(release, "").unwrap();
+            wait_for("the losing lane to wait for the write", || {
+                host.get("/agents/snapshot")["agents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|agent| {
+                        agent["session"] == "retry" && agent["live_activity"]["state"] == "limited"
+                    })
+            });
+            login(&place, member, i as u8 + 2);
+        } else {
+            login(&place, member, i as u8 + 2);
+            std::fs::write(release, "").unwrap();
+        }
         wait_for("the same turn to answer", || {
             assert!(noted(&place, "interrupts").is_empty(), "{reason}");
             host.state("retry") == "done" && noted(&place, "answered").lines().any(|s| s == word)

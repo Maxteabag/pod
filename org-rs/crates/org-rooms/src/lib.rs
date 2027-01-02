@@ -15,7 +15,7 @@ pub use rooms::{all, listed};
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use org_core::media::MAX_MEDIA_BYTES;
+use org_core::people::BIO_CHARS;
 use org_core::{ApiError, AppState};
 use serde_json::{json, Value};
 
@@ -48,13 +48,17 @@ async fn get_peer_card(
         "artifact_refs",
         "artifact_copies",
         "media",
+        "media_uploads",
         "org_events",
         "event_subscriptions",
         "pull",
         "signed_bundles",
         "member_profiles",
+        "stolen_devices",
         "direct_messages",
+        "agent_working",
         "room_scope",
+        "seat_requests",
     ];
     // What the operator has to set up first.
     if state.push.is_some() {
@@ -73,7 +77,7 @@ async fn get_peer_card(
         "public_key": state.signing_key.public_key_b64(),
         "protocol_version": "1",
         "capabilities": capabilities,
-        "limits": {"media_bytes": MAX_MEDIA_BYTES},
+        "limits": {"media_bytes": state.max_file_bytes, "bio_chars": BIO_CHARS},
     })))
 }
 

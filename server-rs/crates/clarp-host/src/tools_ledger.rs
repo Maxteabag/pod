@@ -23,7 +23,7 @@ enum CallLedgerEntry {
 const CALL_LEDGER_MAX: usize = 4096;
 const CALL_LEDGER_TTL: Duration = Duration::from_secs(15 * 60);
 
-fn valid_call_id(id: &str) -> bool {
+pub(super) fn valid_call_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && id

@@ -320,6 +320,46 @@ fn a_run_of_the_goal_keeper_is_out_for_as_long_as_its_turns_may_take() {
         .to_string();
     assert!(book.claim_run(&run, &host, T0));
 
+    // The worker that owns a demand run does not survive a Host restart.
+    // Keep its request identity, but admit another request immediately.
+    let mut restarted = book.clone();
+    restarted.recover_interrupted_demand(T0 + 1);
+    assert_eq!(restarted.runs[&run].claim_finished_at, Some(T0 + 1));
+    assert!(!restarted.claim_run(&run, &host, T0 + 2));
+    assert_eq!(
+        restarted
+            .request_run(role, &json!("goals"))
+            .unwrap()
+            .unwrap()["status"],
+        "cancelled"
+    );
+    let settled = restarted.clone();
+    restarted.recover_interrupted_demand(T0 + 3);
+    assert_eq!(restarted, settled);
+    assert!(
+        restarted
+            .begin_run(role, &json!("more"), None, None, &host, T0 + 4)
+            .unwrap()
+            .is_some()
+    );
+
+    // A failed check followed by a restart during the next one must
+    // not raise the alert for consecutive failures.
+    let mut mixed = book.clone();
+    assert!(
+        mixed
+            .complete_run(&run, "failed", None, "check failed", None, &host, T0 + 1)
+            .unwrap()
+    );
+    let second = mixed
+        .begin_run(role, &json!("second"), None, None, &host, T0 + 2)
+        .unwrap()
+        .unwrap();
+    assert!(mixed.claim_run(second["run_id"].as_str().unwrap(), &host, T0 + 2));
+    mixed.recover_interrupted_demand(T0 + 3);
+    mixed.reconcile_attention(&host, T0 + 3);
+    assert!(mixed.pending_attention(&host, false).is_empty());
+
     let turn_over = T0 + demand::TURN_WITHIN_MS;
     assert_eq!(book.recover_expired(turn_over), 0);
     assert!(book.is_current(&run, &host, turn_over));

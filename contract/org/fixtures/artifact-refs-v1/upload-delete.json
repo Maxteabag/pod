@@ -1,0 +1,10 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/media/uploads/upl_lecture"
+  },
+  "response": {
+    "status": 204
+  }
+}

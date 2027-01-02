@@ -855,3 +855,34 @@ async fn one_that_cannot_be_read_just_now_waits_alone() {
     let order: Vec<bool> = read.iter().map(|one| one.asked.contains(&ids[1])).collect();
     assert_eq!(order, [false, false, true]);
 }
+
+/// One that was moved to another computer is woken here by nothing that it follows. What is new is
+/// read once it is back.
+#[tokio::test]
+async fn one_that_was_moved_away_is_woken_here_by_nothing_until_it_is_back() {
+    let scene = Scene::new("follow-moved").await;
+    let id = scene
+        .org
+        .publish("usr-bob", "org", "The plan", &plan("Friday"));
+    scene.answers(|_, _| says("The day moved."));
+    scene.follows(json!({ "artifact_id": id })).await;
+    scene.stays_at(0).await;
+
+    let member = scene.host.app.member(HERS).unwrap();
+    let to = clarp_kernel::agent_moves::Target {
+        host: "another-host".into(),
+        id: "another-server".into(),
+    };
+    member.agent.set_move(Some(to)).await.unwrap();
+    scene.org.revise("usr-bob", &id, &plan("Monday"));
+    scene.stays_at(0).await;
+
+    member.agent.set_move(None).await.unwrap();
+    scene.org.revise("usr-bob", &id, &plan("Tuesday"));
+    let read = scene.reads(1).await.remove(0);
+    assert!(
+        read.asked.contains("from revision 1 to revision 3"),
+        "{}",
+        read.asked
+    );
+}

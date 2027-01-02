@@ -9,7 +9,7 @@ mod gateway;
 mod idp_groups;
 mod live;
 pub mod managed_hosts;
-mod media;
+pub mod media;
 mod members;
 pub mod oidc;
 mod operator_target;

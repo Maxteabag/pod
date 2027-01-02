@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::backup::{BackupDbEntry, copy_file_private, load_manifest, sha256_file};
+use super::backup::{BackupDbEntry, load_manifest, sha256_file};
 
 /// What tells a live database apart from itself after any write: SQLite writes a transaction to
 /// the database file or its write-ahead log, and either changes that file's time or size. The
@@ -35,7 +35,10 @@ impl FileState {
     #[cfg(unix)]
     fn of(path: &Path, now_s: i64) -> std::io::Result<Option<Self>> {
         use std::os::unix::fs::MetadataExt as _;
-        let meta = std::fs::metadata(path)?;
+        let meta = std::fs::symlink_metadata(path)?;
+        if !meta.is_file() {
+            return Ok(None);
+        }
         let state = Self {
             device: meta.dev(),
             inode: meta.ino(),
@@ -53,8 +56,21 @@ impl FileState {
 }
 
 impl SourceState {
+    pub(super) fn without_wal(&self) -> bool {
+        self.wal.is_none()
+    }
+
+    #[cfg(unix)]
+    pub(super) fn is_source(&self, meta: &std::fs::Metadata) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        self.database.device == meta.dev() && self.database.inode == meta.ino()
+    }
+
     /// The database's state now, or `None` when it cannot be told apart from a later one.
     pub(super) fn of(database: &Path) -> Option<Self> {
+        if !super::shared::no_journal(database) {
+            return None;
+        }
         let now_s = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
@@ -62,7 +78,8 @@ impl SourceState {
         let mut wal_path = database.as_os_str().to_owned();
         wal_path.push("-wal");
         let wal_path = PathBuf::from(wal_path);
-        let wal = match std::fs::metadata(&wal_path) {
+        let wal = match std::fs::symlink_metadata(&wal_path) {
+            Ok(meta) if !meta.is_file() => return None,
             Ok(meta) if meta.len() == 0 => None,
             Ok(_) => Some(FileState::of(&wal_path, now_s).ok()??),
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
@@ -97,6 +114,7 @@ impl PreviousBackup {
             .collect();
         dirs.sort();
         dirs.into_iter().rev().find_map(|dir| {
+            let dir = std::fs::canonicalize(dir).ok()?;
             let manifest = load_manifest(&dir).ok()?;
             let databases = manifest
                 .databases
@@ -115,16 +133,19 @@ impl PreviousBackup {
         rel: &Path,
         live: &SourceState,
         dst: &Path,
+        clones: bool,
     ) -> Option<BackupDbEntry> {
         let entry = self.databases.get(rel.to_str()?)?;
         if entry.source.as_ref() != Some(live) || entry.integrity != "ok" {
             return None;
         }
         let from = self.dir.join(rel);
-        if !std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_file()) {
+        if std::fs::canonicalize(&from).ok()? != from
+            || !std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_file())
+        {
             return None;
         }
-        let whole = copy_file_private(&from, dst).is_ok()
+        let whole = super::shared::reuse(&from, dst, live, clones)
             && sha256_file(dst)
                 .is_ok_and(|(bytes, sha256)| bytes == entry.bytes && sha256 == entry.sha256);
         if !whole {

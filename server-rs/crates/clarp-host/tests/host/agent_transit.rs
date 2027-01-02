@@ -1052,3 +1052,238 @@ fn transit_preserves_chat_list_promotion() {
     });
     eprintln!("cold A={a1} cold B={b2} audit-only={empty} A@t4={a4}");
 }
+
+/// What the fleet keeps of an agent, read and changed while no Host runs.
+fn stored(setting: &Setting, session: &str, change: impl FnOnce(&mut Value)) -> Value {
+    use rusqlite::params;
+    let fleet = rusqlite::Connection::open(setting.place.root.join("data/fleet.db")).unwrap();
+    let mut rows = fleet
+        .prepare("SELECT key, value FROM kv WHERE tbl='agent'")
+        .unwrap();
+    let (key, mut record) = rows
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })
+        .unwrap()
+        .map(|row| {
+            let (key, value) = row.unwrap();
+            (key, serde_json::from_slice::<Value>(&value).unwrap())
+        })
+        .find(|(_, record)| record["session"] == session)
+        .unwrap();
+    let before = record.clone();
+    change(&mut record);
+    if record != before {
+        fleet
+            .execute(
+                "UPDATE kv SET value=?2 WHERE tbl='agent' AND key=?1",
+                params![key, serde_json::to_vec(&record).unwrap()],
+            )
+            .unwrap();
+    }
+    record
+}
+
+/// An agent that moved from Claude to Codex, with its Host stopped.
+fn moved_to_codex(setting: &Setting, name: &str) -> String {
+    let host = setting.start();
+    let made = host.post(
+        "/agents",
+        json!({"name": name, "backend": "claude", "model": "opus"}),
+    );
+    let session = made["session"].as_str().unwrap().to_string();
+    talked(&host, &session);
+    let ask = json!({"session": session, "backend": "codex", "model": "gpt-5.5",
+                     "effort": "high", "request_id": "first-move"});
+    let done = transit(&host, ask);
+    assert_eq!(done["phase"], "done", "{done}");
+    host.kill();
+    session
+}
+
+/// As a Host leaves it that stops between the log's write of a move and the fleet's.
+fn not_followed(record: &mut Value) {
+    record["backend"] = json!("claude");
+    record["model"] = json!("opus");
+    record["effort"] = json!("");
+    record.as_object_mut().unwrap().remove("backend_set_at_ms");
+}
+
+/// The tool, the model and the effort in a record or a row.
+fn runs_on(of: &Value) -> [&str; 3] {
+    ["backend", "model", "effort"].map(|key| of[key].as_str().unwrap_or(""))
+}
+
+fn host_words(host: &Host, session: &str) -> Vec<String> {
+    let said = host.conversation(session).into_iter();
+    said.filter(|(role, _)| role == "system")
+        .map(|(_, text)| text)
+        .collect()
+}
+
+#[test]
+fn a_record_that_missed_a_move_follows_the_log() {
+    let setting = Setting::new("agent-transit-missed");
+    let session = moved_to_codex(&setting, "Missed");
+    stored(&setting, &session, not_followed);
+    let host = setting.start();
+    wait_for("the record to follow", || {
+        runs_on(&row(&host, &session)) == ["codex", "gpt-5.5", "high"]
+    });
+    // A later move begins where the agent is.
+    let ask = json!({"session": session, "backend": "claude", "model": "",
+                     "request_id": "back"});
+    let done = transit(&host, ask);
+    assert_eq!(done["phase"], "done", "{done}");
+    host.kill();
+    let kept = stored(&setting, &session, |_| ());
+    assert_eq!(kept["backend"], "claude", "{kept}");
+}
+
+#[test]
+fn what_was_chosen_after_a_move_stands_though_the_log_says_the_move() {
+    let setting = Setting::new("agent-transit-chosen");
+    let session = moved_to_codex(&setting, "Chosen");
+
+    // A plain change of model is in the record alone: the log keeps what the move chose.
+    let host = setting.start();
+    let call = json!({
+        "tool": "pod-admin",
+        "argv": ["model", "default", "--effort", "low", "--session", session],
+        "cwd": setting.place.root.display().to_string(),
+        "env": {},
+    });
+    let set = host.post("/tools/run", call);
+    assert_eq!(set["exit"], 0, "{set}");
+    host.kill();
+    let host = setting.start();
+    host.send(&session, "Which model?", "bc-2");
+    wait_for("Codex's answer", || {
+        let said = host.conversation(&session);
+        said.iter()
+            .any(|(_, text)| text.starts_with("Codex heard:"))
+    });
+    wait_for("the turn to end", || row(&host, &session)["busy"] == false);
+    host.kill();
+    let kept = stored(&setting, &session, |_| ());
+    assert_eq!(runs_on(&kept), ["codex", "", "low"], "{kept}");
+
+    // And a tool set in the record after the move is the newer one.
+    stored(&setting, &session, |record| {
+        not_followed(record);
+        record["backend_set_at_ms"] = json!(4_102_444_800_000_i64);
+    });
+    let host = setting.start();
+    let by_claude = || {
+        let said = host.conversation(&session).into_iter();
+        said.filter(|(_, text)| text.starts_with("Heard:")).count()
+    };
+    let before = by_claude();
+    host.send(&session, "Which tool?", "bc-3");
+    wait_for("Claude's answer", || by_claude() > before);
+    host.kill();
+    let kept = stored(&setting, &session, |_| ());
+    assert_eq!(runs_on(&kept), ["claude", "opus", ""], "{kept}");
+}
+
+#[test]
+fn the_record_of_an_agent_that_lives_elsewhere_stays_as_it_was() {
+    let setting = Setting::new("agent-transit-elsewhere");
+    let session = moved_to_codex(&setting, "Elsewhere");
+    let there = json!({"session": session,
+                       "moved_to": {"host": "Destination", "id": "other-host-id"}});
+    let host = setting.start();
+    host.post("/agent-moved", there.clone());
+    host.kill();
+    stored(&setting, &session, not_followed);
+    let host = setting.start();
+    // The agent answers this once it is open, and the fleet the next after all it was told.
+    host.post("/agent-moved", there);
+    host.post("/agent-mute", json!({"session": session, "muted": true}));
+    host.kill();
+    let kept = stored(&setting, &session, |_| ());
+    assert_eq!(runs_on(&kept), ["claude", "opus", ""], "{kept}");
+}
+
+/// What the tool sends to move an agent to Codex, the same each time it asks.
+fn move_call(setting: &Setting, session: &str, call_id: &str) -> Value {
+    json!({
+        "tool": "pod-admin",
+        "argv": ["agent", "transit", "--session", session, "--backend", "codex",
+                 "--model", "gpt-5.5", "--effort", "high"],
+        "cwd": setting.place.root.display().to_string(),
+        "env": {},
+        "call_id": call_id,
+    })
+}
+
+#[test]
+fn a_move_asked_for_again_after_a_restart_is_done_already() {
+    let setting = Setting::new("agent-transit-again");
+    let host = setting.start();
+    let made = host.post(
+        "/agents",
+        json!({"name": "Again", "backend": "claude", "model": "opus"}),
+    );
+    let session = made["session"].as_str().unwrap().to_string();
+    talked(&host, &session);
+    let call = move_call(&setting, &session, "call-move-1");
+    let first = host.post("/tools/run", call.clone());
+    assert_eq!(first["exit"], 0, "{first}");
+    let done = |answer: &Value| {
+        assert_eq!(answer["exit"], 0, "{answer}");
+        let state: Value = serde_json::from_str(answer["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(state["phase"], "done", "{state}");
+        assert_eq!(state["backend"], "codex", "{state}");
+    };
+
+    // The answer was lost with the Host.
+    host.kill();
+    let host = setting.start();
+    done(&host.post("/tools/run", call.clone()));
+    // So it is where the Host stopped before its record followed the log.
+    host.kill();
+    stored(&setting, &session, not_followed);
+    let host = setting.start();
+    done(&host.post("/tools/run", call));
+    assert_eq!(runs_on(&row(&host, &session)), ["codex", "gpt-5.5", "high"]);
+    let said = host_words(&host, &session);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Now on Codex"), "{said:?}");
+    assert_eq!(setting.rollouts().len(), 1);
+
+    // Another call for what the agent runs on already is refused as ever.
+    let other = host.post("/tools/run", move_call(&setting, &session, "call-move-2"));
+    assert_eq!(other["exit"], 1, "{other}");
+    assert!(
+        other.to_string().contains("same_backend_and_model"),
+        "{other}"
+    );
+}
+
+#[test]
+fn a_change_of_model_that_stopped_before_its_row_is_done_when_asked_for_again() {
+    use sha2::{Digest, Sha256};
+    let setting = Setting::new("agent-transit-model-again");
+    let session = moved_to_codex(&setting, "Model");
+    // As a Host leaves it that stops between the record's write of the change and its row.
+    stored(&setting, &session, |record| {
+        let name = json!([record["agent_id"], "model-1"]).to_string();
+        let name = Sha256::digest(name);
+        let name = name.iter().take(12).map(|byte| format!("{byte:02x}"));
+        record["tuned_by"] = json!(format!("agent-transit-{}", name.collect::<String>()));
+        record["effort"] = json!("low");
+    });
+    let ask = json!({"session": session, "backend": "codex", "model": "gpt-5.5",
+                     "effort": "low", "request_id": "model-1"});
+    for _ in 0..2 {
+        let host = setting.start();
+        let done = transit(&host, ask.clone());
+        assert_eq!(done["phase"], "done", "{done}");
+        assert_eq!(runs_on(&row(&host, &session)), ["codex", "gpt-5.5", "low"]);
+        // The move's row, and one of the change.
+        let said = host_words(&host, &session);
+        assert_eq!(said.len(), 2, "{said:?}");
+        host.kill();
+    }
+}

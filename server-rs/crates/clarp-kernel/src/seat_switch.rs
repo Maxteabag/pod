@@ -41,7 +41,7 @@ fn percent(used: &Value) -> Option<i64> {
     )
 }
 
-fn spec(model: &str) -> Option<(String, String)> {
+pub(crate) fn spec(model: &str) -> Option<(String, String)> {
     let model = model.trim();
     let lower = casefold(model);
     for label in ["Fable", "Opus", "Sonnet", "Haiku"] {
@@ -121,13 +121,14 @@ pub fn parse(tool: &str, body: &Value) -> Vec<Seat> {
         if tool == "codex" {
             if !truthy(&usage["error"]) {
                 seat.weekly_used = Some(codex_weekly_used(usage));
-                seat.remaining = if truthy(&usage["blocked"]) {
-                    Some(0)
-                } else if usage["usable"] == false {
-                    None
-                } else {
-                    percent(&usage["worst_used"])
-                };
+                seat.remaining =
+                    if truthy(&usage["blocked"]) || usage["worst_used"].as_f64() == Some(1.0) {
+                        Some(0)
+                    } else if usage["usable"] == false {
+                        None
+                    } else {
+                        percent(&usage["worst_used"])
+                    };
             } else {
                 seat.weekly_used = Some(None);
             }

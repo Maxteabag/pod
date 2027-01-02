@@ -25,6 +25,10 @@ const ASKED_TO_END: Duration = Duration::from_secs(5);
 const KILLED_WITHIN: Duration = Duration::from_secs(2);
 const AGAIN: Duration = Duration::from_millis(50);
 
+/// How long a process may be between two states: without an environment, as it is for a moment
+/// while it goes from one program to the next, or ending and not yet dead.
+const SETTLED_WITHIN: Duration = Duration::from_secs(1);
+
 /// How much of the end of an output file is read, and how much of that is told.
 const READ_BYTES: u64 = 64 * 1024;
 const TOLD_LINES: usize = 12;
@@ -55,14 +59,31 @@ pub(crate) fn look(visit: &mut Visit, marks: &[String]) {
     let Some(processes) = Processes::read(Path::new("/proc"), &visit.native) else {
         return;
     };
+    let mut unseen = Vec::new();
     for (task, place) in &visit.tasks {
         let look = match place {
             Some(place) => processes.still(task, place),
-            None => Some(processes.find(task, marks).map_or(Look::Lost, Look::Runs)),
+            None => processes.find(task, marks).map(Look::Runs),
         };
-        if let Some(look) = look {
-            visit.looks.insert(task.clone(), look);
+        match look {
+            Some(look) => {
+                visit.looks.insert(task.clone(), look);
+            }
+            None if place.is_none() => unseen.push(task.clone()),
+            None => {}
         }
+    }
+    if unseen.is_empty() {
+        return;
+    }
+    // Lost is the last word on a command, and one look is not enough for it.
+    std::thread::sleep(AGAIN);
+    let Some(processes) = Processes::read(Path::new("/proc"), &visit.native) else {
+        return;
+    };
+    for task in unseen {
+        let look = processes.find(&task, marks).map_or(Look::Lost, Look::Runs);
+        visit.looks.insert(task, look);
     }
 }
 
@@ -230,13 +251,21 @@ impl Processes {
             .all
             .iter()
             .find(|process| process.pid == first.session && process.alive);
-        if first.session < 2
-            || leader.is_some_and(|leader| {
-                self.output(leader, task).is_none() && !self.of_conversation(leader)
-            })
-        {
+        if first.session < 2 {
             return None;
         }
+        let until = Instant::now() + SETTLED_WITHIN;
+        let leader = match leader {
+            Some(leader) if self.output(leader, task).is_none() => {
+                match self.says(leader, &[self.conversation()], until) {
+                    Some(true) => Some(leader),
+                    Some(false) => return None,
+                    // It ends just now, and what it started runs on.
+                    None => None,
+                }
+            }
+            leader => leader,
+        };
         Some(Place {
             session: first.session,
             start: leader.map(|leader| leader.start),
@@ -245,24 +274,22 @@ impl Processes {
             ours: self
                 .all
                 .iter()
-                .any(|one| one.alive && one.session == first.session && self.says(one, marks)),
+                .filter(|one| one.alive && one.session == first.session)
+                .any(|one| self.says(one, marks, until) == Some(true)),
         })
     }
 
-    /// How the command found at `place` does. `None`: the processes could not be read.
+    /// How the command found at `place` does. `None`: that cannot be told yet.
     fn still(&self, task: &str, place: &Place) -> Option<Look> {
         if place.boot != self.boot {
             return Some(Look::Lost);
         }
-        match self.left(task, place, &self.all) {
-            Left::Nothing => {}
-            left => return Some(left.look(place)),
-        }
-        // A process that starts another and ends while the list is read can be missed with it.
-        Some(
-            self.left(task, place, &Process::scan(&self.proc)?)
-                .look(place),
-        )
+        let mut listed = Some(self.all.clone());
+        let left = agreed(|| {
+            let all = listed.take().or_else(|| Process::scan(&self.proc))?;
+            Some(self.left(task, place, &all))
+        });
+        left.map(|left| left.look(place))
     }
 
     fn left(&self, task: &str, place: &Place, all: &[Process]) -> Left {
@@ -275,11 +302,26 @@ impl Processes {
         {
             return Left::Nothing;
         }
-        let certain = leader.is_some_and(|leader| place.start == Some(leader.start))
+        if leader.is_some_and(|leader| place.start == Some(leader.start))
             || members
                 .iter()
-                .any(|member| self.output(member, task).is_some() || self.of_conversation(member));
-        if certain { Left::Runs } else { Left::Unknown }
+                .any(|member| self.output(member, task).is_some())
+        {
+            return Left::Runs;
+        }
+        let until = Instant::now() + SETTLED_WITHIN;
+        let named = [self.conversation()];
+        let mut left = Left::Ending;
+        for said in members
+            .iter()
+            .filter_map(|one| self.says(one, &named, until))
+        {
+            if said {
+                return Left::Runs;
+            }
+            left = Left::Unknown;
+        }
+        left
     }
 
     fn detached(&self, place: &Place) -> bool {
@@ -313,7 +355,7 @@ impl Processes {
             .filter(|one| {
                 led || seen.contains(&(one.pid, one.start))
                     || self.output(one, task).is_some()
-                    || self.of_conversation(one)
+                    || self.says(one, &[self.conversation()], Instant::now()) == Some(true)
             })
             .copied()
             .collect()
@@ -331,29 +373,74 @@ impl Processes {
         })
     }
 
-    /// Whether the process was started by a command of this conversation: Claude Code names the
-    /// conversation in the environment of each.
-    fn of_conversation(&self, process: &Process) -> bool {
-        self.says(
-            process,
-            &[format!("CLAUDE_CODE_SESSION_ID={}", self.native)],
-        )
+    /// What the environment of each process has that a command of this conversation started.
+    fn conversation(&self) -> String {
+        format!("CLAUDE_CODE_SESSION_ID={}", self.native)
     }
 
-    /// Whether the environment of the process has one of these.
-    fn says(&self, process: &Process, any: &[String]) -> bool {
+    /// Whether the environment of the process has one of these. `None`: the process has ended
+    /// since it was seen, or is about to.
+    ///
+    /// An environment is read piece by piece, and the rest is missing where the process ends or
+    /// goes to another program meanwhile. So it has none of these only if it reads the same twice,
+    /// and is not empty; or does not until then.
+    fn says(&self, process: &Process, any: &[String], until: Instant) -> Option<bool> {
         let of = self.proc.join(process.pid.to_string()).join("environ");
-        std::fs::read(of).is_ok_and(|environment| {
-            environment
+        let mut before = Vec::new();
+        loop {
+            let said = std::fs::read(&of).unwrap_or_default();
+            if said
                 .split(|byte| *byte == 0)
                 .any(|one| any.iter().any(|named| one == named.as_bytes()))
-        })
+            {
+                return Some(true);
+            }
+            // Read after the environment, which a process gives up only once it is ending.
+            let now = Process::read(&self.proc, process.pid)?;
+            if now.start != process.start || !now.alive || now.ending {
+                return None;
+            }
+            if (!said.is_empty() && said == before) || Instant::now() >= until {
+                return Some(false);
+            }
+            if said.is_empty() {
+                std::thread::sleep(AGAIN);
+            }
+            before = said;
+        }
     }
 }
 
+/// What is left of a command, as these looks say one after the other. That it runs is said at the
+/// first that sees it. Anything else is the last word on the command, and a process that starts
+/// another and ends while the list is read can be missed with it: so two looks have to agree, a
+/// moment apart. `None`: they do not within the time, or one could not be taken.
+fn agreed(mut look: impl FnMut() -> Option<Left>) -> Option<Left> {
+    let until = Instant::now() + SETTLED_WITHIN;
+    let mut before = look()?;
+    while before != Left::Runs {
+        // What is ending is gone in no time, and what it started is to be seen before that ends.
+        if before != Left::Ending {
+            std::thread::sleep(AGAIN);
+        }
+        let left = look()?;
+        if left == before && left != Left::Ending {
+            return Some(left);
+        }
+        if left != Left::Runs && Instant::now() >= until {
+            return None;
+        }
+        before = left;
+    }
+    Some(before)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Left {
     Runs,
     Nothing,
+    /// What was seen of it has ended since, or is about to, and may have started another.
+    Ending,
     /// The session's number is in use, and nothing says by whom.
     Unknown,
 }
@@ -366,7 +453,7 @@ impl Left {
     fn look(&self, place: &Place) -> Look {
         match self {
             Self::Runs => Look::Runs(place.clone()),
-            Self::Nothing => Look::Ended(last_lines(Path::new(&place.output))),
+            Self::Nothing | Self::Ending => Look::Ended(last_lines(Path::new(&place.output))),
             Self::Unknown => Look::Lost,
         }
     }
@@ -394,6 +481,11 @@ fn last_lines(output: &Path) -> String {
     let skipped = last.chars().count().saturating_sub(TOLD_CHARS);
     last.chars().skip(skipped).collect()
 }
+
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+#[path = "followed_between_tests.rs"]
+mod between_tests;
 
 #[cfg(test)]
 #[cfg(target_os = "linux")]

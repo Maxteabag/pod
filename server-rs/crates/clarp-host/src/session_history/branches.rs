@@ -492,6 +492,7 @@ async fn whole(
         reader: crate::bound_privacy::Reader::Owner,
         branched_by: by,
         on_top: true,
+        ..edge::Making::default()
     };
     let mut made = match edge::make_agent_as(app, &asked, &making).await {
         Ok(made) => made,

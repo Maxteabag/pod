@@ -7,14 +7,19 @@
       "If-Match": "\"2\""
     },
     "body": {
-      "bio": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "bio": {
+        "$repeat": [
+          "a",
+          2001
+        ]
+      }
     }
   },
   "response": {
     "status": 400,
     "body": {
       "error": "invalid_bio",
-      "message": "a bio has at most 280 characters, and no hidden ones"
+      "message": "a bio has at most 2000 characters, and no hidden ones"
     }
   }
 }

@@ -35,6 +35,25 @@ CREATE TABLE IF NOT EXISTS media_uploads (
     PRIMARY KEY (media_id, user_id)
 );
 
+-- Files that come in pieces, until nobody has asked for them for a while. The answer that one is whole
+-- may have been lost, so the row stays for as long. What has arrived is beside the other files.
+CREATE TABLE IF NOT EXISTS file_uploads (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    -- What a Host began is its own, and not its owner's.
+    host_id TEXT,
+    -- What whoever sends it calls it.
+    client_upload_id TEXT NOT NULL,
+    room_id TEXT,
+    content_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    -- Once it is whole.
+    media_id TEXT,
+    touched_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS file_uploads_by_name
+    ON file_uploads(user_id, COALESCE(host_id, ''), client_upload_id);
+
 -- The artifacts that show them, or did at an earlier revision.
 CREATE TABLE IF NOT EXISTS artifact_media (
     media_id TEXT NOT NULL REFERENCES media_blobs(id) ON DELETE CASCADE,

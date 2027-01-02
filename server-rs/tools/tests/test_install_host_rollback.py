@@ -246,6 +246,39 @@ def test_judge_says_how_long_is_left(machine):
     assert os.stat(machine.releases / "steady").st_mode & 0o077 == 0
 
 
+def test_pre_upgrade_python_fallback_rebuilds_a_log_with_a_bad_freelist(machine):
+    builds(machine, "a")
+    data = machine.share / "data"
+    db = data / "agents/example/log.db"
+    db.parent.mkdir(parents=True)
+    conn = sqlite3.connect(db)
+    conn.executescript("""
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE t(id INTEGER PRIMARY KEY, body BLOB);
+        INSERT INTO t VALUES (1, zeroblob(65536)), (2, zeroblob(65536));
+        DELETE FROM t WHERE id=2;
+    """)
+    conn.close()
+    raw = bytearray(db.read_bytes())
+    free = int.from_bytes(raw[36:40], "big")
+    assert free > 0
+    raw[36:40] = (free + 1).to_bytes(4, "big")
+    db.write_bytes(raw)
+
+    machine.install("a")
+    manifest, = (data / "backups").glob("pre-upgrade-*/manifest.json")
+    entry, = json.loads(manifest.read_text())["databases"]
+    snapshot = manifest.parent / "agents/example/log.db"
+    assert hashlib.sha256(snapshot.read_bytes()).hexdigest() == entry["sha256"]
+    conn = sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)
+    try:
+        assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert conn.execute("SELECT id FROM t").fetchall() == [(1,)]
+    finally:
+        conn.close()
+    assert db.read_bytes() == raw
+
+
 def test_pre_upgrade_db_backup_snapshots_stores_and_retains_last_three(machine):
     builds(machine, "abcd")
     data = machine.share / "data"

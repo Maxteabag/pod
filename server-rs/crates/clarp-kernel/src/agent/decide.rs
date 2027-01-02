@@ -480,7 +480,15 @@ impl Agent {
                         work.running(turn, now_ms);
                         Outcome::Completed
                     }
-                    (None, RunOutcome::Failed { reason }) => Outcome::failed(reason),
+                    (None, RunOutcome::Failed { reason }) => {
+                        let outcome = Outcome::failed(reason);
+                        // So did one that was stopped for its model provider: refused before its
+                        // start, it ends as `StartFailed`.
+                        if outcome.refused_for_its_provider() {
+                            work.running(turn, now_ms);
+                        }
+                        outcome
+                    }
                     (None, RunOutcome::Stopped { by }) => Outcome::stopped(Control::by(by)),
                     (None, RunOutcome::Interrupted { reason }) => Outcome::Interrupted { reason },
                 };

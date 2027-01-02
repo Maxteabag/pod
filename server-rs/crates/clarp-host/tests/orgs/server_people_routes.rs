@@ -294,6 +294,10 @@ impl State {
 
     /// The owner of an agent said this to its request: from when on it reads the chat, or no.
     fn answered(&mut self, room_id: &str, agent: &str, yes: Option<&'static str>) {
+        if yes.is_none() && !self.before_answers {
+            self.ends(room_id, |asks| asks == agent, "declined");
+            return;
+        }
         let asked = self.asked.get_mut(room_id).unwrap();
         let at = asked.iter().position(|seat| seat.agent == agent).unwrap();
         let seat = asked.remove(at);
@@ -465,6 +469,23 @@ impl OrgServer {
         std::thread::sleep(std::time::Duration::from_millis(2));
         self.state().answered(room_id, agent, yes);
         self.told();
+    }
+
+    /// The owner of an agent takes its request away in an app of theirs, without an answer.
+    pub fn takes_away(&self, room_id: &str, agent: &str) {
+        self.state().ends(room_id, |asks| asks == agent, "removed");
+        self.told();
+    }
+
+    /// The other one of the two has left the organization: nobody can be let into the chat any more.
+    pub fn takes_nobody_in(&self, room_id: &str) {
+        self.state().ends(room_id, |_| true, "removed");
+        self.told();
+    }
+
+    /// Has it be a server from before a Host was told what became of what its agents asked for.
+    pub fn before_answers(&self) {
+        self.state().before_answers = true;
     }
 
     /// Has whoever is asked for an agent say yes at once, before the Host that asked for it hears

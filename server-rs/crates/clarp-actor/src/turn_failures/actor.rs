@@ -327,6 +327,7 @@ impl Actor {
         self.forget_live();
         out.changed.status = true;
         out.changed.conversation = true;
+        out.unrun.extend(self.unrun(turn));
         self.carry_out(effects, &mut out, now_ms)?;
         if let Some(note) =
             self.maybe_cut_short_note(turn, &origin, was_stopping, was_stopped_by_shim, &cut_seqs)?
@@ -369,6 +370,41 @@ impl Actor {
             }
         }
         seqs
+    }
+
+    /// The message of the turn that just ended, where another agent sent it and the turn failed
+    /// before its tool was ever started. Other agents' messages the turn had taken into its
+    /// prompt are not over with it: each has a turn of its own now (`Agent::give_back`), and is
+    /// told of when that one ends.
+    pub(crate) fn unrun(&self, turn: TurnId) -> Option<Unrun> {
+        let last = self.recorder.agent().last()?;
+        let Outcome::Failed { reason, .. } = &last.outcome else {
+            return None;
+        };
+        if last.id != turn || !last.never_ran || !matches!(last.origin, Origin::Agent { .. }) {
+            return None;
+        }
+        let message = self.message_at(last.message_seq).ok()?;
+        let sender = message.sender?.agent_id;
+        // The reason as the row under the message says it.
+        let marker = format!("marker-{}", message.id);
+        let row = self.recorder.log().find(&marker).ok().flatten();
+        let said = row.and_then(|item| match Entry::from_item(&item) {
+            Ok(Some(Entry::Notice(notice))) => Some(notice.text),
+            _ => None,
+        });
+        let why = said
+            .as_deref()
+            .and_then(|said| clarp_kernel::requests::unrun_reason("failed", false, Some(said)))
+            .unwrap_or(reason);
+        Some(Unrun {
+            why: why.to_owned(),
+            message_id: message.id,
+            sender,
+            sent_at_ms: last.accepted_at_ms,
+            trace_id: message.trace_id,
+            text: message.text,
+        })
     }
 
     /// Builds ONE automated note to take up a turn cut short by a restart or external kill

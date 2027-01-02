@@ -126,6 +126,10 @@ pub struct SessionRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CreateAgentRequest {
     pub name: String,
+    /// The id the Host gives it, where it chose one before it makes the agent. Never read from
+    /// a request and never shown: nobody names an agent's id but the Host.
+    #[serde(skip)]
+    pub agent_id: Option<String>,
     /// A disposable agent, excluded from the Host's experience watcher.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test: Option<bool>,

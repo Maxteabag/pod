@@ -15,10 +15,11 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::body::Bytes;
+use clarp_actor::Unrun;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 
-use crate::fleet::Directory;
+use crate::fleet::{AgentRecord, Directory};
 
 mod reserved;
 #[cfg(test)]
@@ -119,6 +120,10 @@ pub struct Hub {
     availability_woken: tokio::sync::Notify,
     /// Wakes the janitors' runner: what it looks at of an agent moved (`crate::janitors::run`).
     runner_woken: tokio::sync::Notify,
+    /// The agents' messages that never ran and whose senders are not told yet, each with the
+    /// agent it was for (`crate::unrun`).
+    unrun: Mutex<Vec<(AgentRecord, Unrun)>>,
+    unrun_woken: tokio::sync::Notify,
     /// The same account observation serves both agent reads and live availability.
     pub(crate) availability_quota: watch::Sender<Arc<crate::quota::Rows>>,
     /// The numbers its events may have, reserved on disk (`Reserved`); none for a hub of a test.
@@ -166,6 +171,8 @@ impl Hub {
             availability_moved: Mutex::default(),
             availability_woken: tokio::sync::Notify::new(),
             runner_woken: tokio::sync::Notify::new(),
+            unrun: Mutex::default(),
+            unrun_woken: tokio::sync::Notify::new(),
             availability_quota: watch::Sender::new(Arc::new(crate::quota::Rows::unasked())),
             reserved: None,
             event_numbers_ready: watch::Sender::new(true),
@@ -336,6 +343,28 @@ impl Hub {
     /// Resolves when an agent moved ([`Hub::runner_moved`]) since this last resolved.
     pub(crate) async fn runner_wait(&self) {
         self.runner_woken.notified().await;
+    }
+
+    /// A message another agent sent this one never ran: its sender is to be told. Does not wait.
+    pub(crate) fn never_ran(&self, recipient: &AgentRecord, unrun: Unrun) {
+        self.unrun
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((recipient.clone(), unrun));
+        self.unrun_woken.notify_one();
+    }
+
+    /// The messages that never ran since this last answered ([`Hub::never_ran`]), once there
+    /// are any.
+    pub(crate) async fn unrun_wait(&self) -> Vec<(AgentRecord, Unrun)> {
+        loop {
+            let unrun =
+                std::mem::take(&mut *self.unrun.lock().unwrap_or_else(PoisonError::into_inner));
+            if !unrun.is_empty() {
+                return unrun;
+            }
+            self.unrun_woken.notified().await;
+        }
     }
 
     /// The Host is stopping, with what every event stream is sent before it ends.

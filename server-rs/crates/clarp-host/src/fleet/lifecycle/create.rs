@@ -11,6 +11,12 @@ impl Fleet {
         catalogue: &VoiceCatalogue,
         branch: Option<&crate::session_history::branches::Branch>,
     ) -> Result<AgentRecord, NotMade> {
+        // Asked for again, and made the first time.
+        if let Some(id) = &request.agent_id
+            && let Some(made) = self.members.iter().find(|m| &m.record.agent_id == id)
+        {
+            return Ok(made.record.clone());
+        }
         if let Some(branch) = branch {
             // Validate again on the single writer. A reset, move or provider change
             // during paging must never give an old transcript to a new identity.
@@ -325,7 +331,7 @@ impl Fleet {
             None => (ids::uuid(), branch.and_then(|b| b.by.clone())),
         };
         let record = AgentRecord {
-            agent_id: ids::hex(8),
+            agent_id: request.agent_id.unwrap_or_else(|| ids::hex(8)),
             session,
             persona,
             backend,

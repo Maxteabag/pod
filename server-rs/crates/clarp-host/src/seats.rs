@@ -92,6 +92,11 @@ const BUSY_APART: Duration = Duration::from_millis(50);
 /// What is kept with the fleet: the seats as the strict answer tells them, and the desk.
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
+    /// Preserve this stop across ordinary inventory and switch writes.
+    #[serde(default)]
+    reset_ledger_unreadable: bool,
+    #[serde(default)]
+    reset_pause_until_ms: Option<i64>,
     #[serde(default)]
     seats: Seats,
     #[serde(default)]
@@ -121,14 +126,33 @@ struct State {
     under_way: Option<watch::Receiver<Option<bool>>>,
 }
 
+fn read_desk(omitted: bool, data: Option<&[u8]>) -> Kept {
+    if !omitted {
+        let Some(data) = data else {
+            return Kept::default();
+        };
+        if let Ok(read) = serde_json::from_slice(data) {
+            return read;
+        }
+    }
+    Kept {
+        reset_ledger_unreadable: true,
+        ..Kept::default()
+    }
+}
+
 impl State {
     /// What is kept: read from the fleet the first time. `None` where the fleet cannot be
     /// asked: nothing is known then, and nothing may be written over.
     async fn kept(&mut self, app: &App) -> Option<&mut Kept> {
         if self.kept.is_none() {
-            let written = app.fleet.kept(KIND, KEPT.to_string()).await.ok()?;
-            let read = written.and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok());
-            let mut kept = read.unwrap_or_default();
+            // A corrupt book is moved to desk.unreadable on startup.
+            // The original key then looks absent to an ordinary lookup.
+            let mut kept = match app.fleet.judged(KIND, KEPT.to_string()).await.ok()? {
+                crate::kept::Found::Read(bytes) => read_desk(false, Some(&bytes)),
+                crate::kept::Found::Unfit => read_desk(true, None),
+                crate::kept::Found::Absent => Kept::default(),
+            };
             // Whose reading a kept reading is, is told by a digest under a key of this
             // Host's own, drawn once.
             if !kept.seats.has_salt() {
@@ -136,7 +160,14 @@ impl State {
             }
             self.kept = Some(kept);
         }
-        self.kept.as_mut()
+        let kept = self.kept.as_mut()?;
+        if let Some(message) = kept.update_reset_pause(app.clock.now_ms()) {
+            if let Ok(data) = serde_json::to_vec(kept) {
+                app.fleet.keep_said(KIND, KEPT.into(), Some(data)).await;
+            }
+            eprintln!("clarp-host: {message}");
+        }
+        Some(kept)
     }
 }
 

@@ -82,6 +82,8 @@ pub(super) enum To {
     /// Whoever may read this artifact when it is told.
     Readers(String),
     These(BTreeSet<String>),
+    /// One person alone, and the Host of theirs that asked them for something.
+    Owner(String),
 }
 
 /// Who asks: a person, and whether by a Host of theirs.
@@ -355,6 +357,7 @@ impl State {
                     && since.is_none_or(|since| since.is_ok_and(|since| message > since.seq))
             }
             To::Readers(id) => self.readable(by, id).is_ok(),
+            To::Owner(person) => by.person == person,
         }
     }
 

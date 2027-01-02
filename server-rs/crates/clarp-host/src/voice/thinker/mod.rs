@@ -156,6 +156,7 @@ impl Thinker {
             number: self.spoken.fetch_add(1, Ordering::Relaxed) + 1,
             heard: Mutex::default(),
             closed: watch::Sender::new(false),
+            ready: Mutex::default(),
             claimed: OnceLock::new(),
         });
         if let Some(before) = lock(&self.newest).replace(next.clone()) {
@@ -184,6 +185,15 @@ impl Thinker {
         }
         let segments = segments.into_iter().map(|segment| (segment.seq, segment));
         heard.segments.extend(segments);
+        if heard.brief.reading.is_some() || !heard.brief.receipts.is_empty() {
+            // Preserve the latest preview alongside the older evidence, without
+            // rebuilding all the receipts for each word.
+            let words = heard.words();
+            if let Some(ready) = lock(&utterance.ready).as_mut() {
+                ready["revision"] = revision.into();
+                ready["words"] = words.into();
+            }
+        }
         if !std::mem::replace(&mut heard.thinking, true) {
             drop(heard);
             tokio::spawn(runner::drive(app.clone(), self.clone(), utterance.clone()));
@@ -322,6 +332,9 @@ pub(crate) struct Utterance {
     heard: Mutex<Heard>,
     /// The words were sent, or others began.
     closed: watch::Sender<bool>,
+    // Only the handoff lives behind this lock. The reader prepares it
+    // before swapping it in. Neither inspection nor model work holds it.
+    ready: Mutex<Option<Value>>,
     claimed: OnceLock<Option<Value>>,
 }
 
@@ -331,21 +344,29 @@ impl Utterance {
     pub fn claim(&self) -> Option<Value> {
         let taken = self.claimed.get_or_init(|| {
             self.close();
-            let heard = self.heard.try_lock().ok()?;
-            let brief = &heard.brief;
-            let nothing = brief.reading.is_none() && brief.receipts.is_empty();
-            (!nothing).then(|| {
-                let mut taken = brief.snapshot(heard.stream.revision);
-                taken["words"] = heard.words().into();
-                taken["read"] = heard
-                    .evidence
-                    .iter()
-                    .map(|(revision, words)| json!({"revision": revision, "words": words}))
-                    .collect();
-                taken
-            })
+            lock(&self.ready).take()
         });
         taken.clone()
+    }
+
+    /// Called under the writer's heard lock, before a result is visible
+    /// in the timeline. A send racing publication takes one complete version.
+    fn publish(&self, heard: &Heard) {
+        let mut next = heard.brief.snapshot(heard.stream.revision);
+        next["words"] = heard.words().into();
+        next["read"] = heard
+            .evidence
+            .iter()
+            .map(|(revision, words)| json!({"revision": revision, "words": words}))
+            .collect();
+        let previous = {
+            let mut ready = lock(&self.ready);
+            if self.is_closed() {
+                return;
+            }
+            ready.replace(next)
+        };
+        drop(previous);
     }
 
     /// In short, what goes on, without a word of what was said or found: the names of the tools
@@ -444,6 +465,7 @@ impl Utterance {
             ));
         }
         heard.brief.reading = Some(reading);
+        self.publish(&heard);
         Ok(())
     }
 }

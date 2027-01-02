@@ -8301,6 +8301,81 @@ fn the_waiting_messages_of_several_agents_are_one_turn_that_settles_every_one() 
     }
 }
 
+/// A message of another agent's whose turn could not be started is told of with its reason,
+/// whether the Host found the folder gone or the shim did. Where the turn held several agents'
+/// messages, each has a turn of its own after that, and is told of when that one ends and not
+/// before. The user's message is nobody else's to hear of.
+#[test]
+fn every_agent_whose_message_never_ran_is_to_be_told_why() {
+    let gone = clarp_spool::folder_missing("/work/helper", false);
+    for by_the_shim in [false, true] {
+        let mut world = World::new("agents-unrun");
+        let mut actor = world.open();
+        world.send(&mut actor, "u-1", "go", Admission::Queue);
+        for (id, by) in [("u-2", "a-ivy"), ("u-3", "a-oak")] {
+            agent_says(&mut world, &mut actor, &from_agent(id, by, "done"));
+        }
+        // The turn that `out` starts cannot be started.
+        let fail = |world: &mut World, actor: &mut Actor, out: &Outputs| {
+            let order = r121_launch(out).cloned().expect("a turn starts");
+            let now = world.tick();
+            if !by_the_shim {
+                return actor
+                    .launch_failed(order.turn, order.attempt, &gone, now)
+                    .unwrap();
+            }
+            let error = gone.clone();
+            let entry = Line::Shim(ShimEvent::SpawnFailed { error });
+            let mut spool = SpoolWriter::create(&order.spool).unwrap();
+            spool.append(&Record { t: now, entry }).unwrap();
+            actor.spool_changed(now).unwrap()
+        };
+        let why = "This agent's folder /work/helper no longer exists. Recreate it, or make a new \
+                   agent in another folder, then send the message again.";
+        world.says(1, "One.");
+        world.exits(1, Some(0), None);
+        let now = world.tick();
+        let mut out = actor.spool_changed(now).unwrap();
+        assert!(out.unrun.is_empty());
+        for (id, by) in [("u-2", "a-ivy"), ("u-3", "a-oak")] {
+            out = fail(&mut world, &mut actor, &out);
+            let told: Vec<_> = out
+                .unrun
+                .iter()
+                .map(|one| (&*one.message_id, &*one.sender, &*one.text, &*one.why))
+                .collect();
+            assert_eq!(told, [(id, by, "done", why)], "by the shim: {by_the_shim}");
+        }
+
+        let now = world.tick();
+        let (_, out) = actor
+            .send(&message("u-4", "mine"), Admission::Queue, now)
+            .unwrap();
+        assert!(fail(&mut world, &mut actor, &out).unrun.is_empty());
+    }
+}
+
+/// A launch refused for the agent's own model provider is told of like any other that never ran,
+/// and a goal that looks for its request by itself finds the same reason.
+#[test]
+fn a_message_refused_for_the_provider_is_told_of_with_its_reason() {
+    let mut world = World::new("provider-unrun");
+    let mut actor = world.open();
+    let said = from_agent("u-1", "a-ivy", "done");
+    let now = world.tick();
+    let (_, out) = actor.send(&said, Admission::Queue, now).unwrap();
+    let order = r121_launch(&out).cloned().expect("a turn starts");
+    let refused = clarp_kernel::failures::provider_mismatch("the home names another provider");
+    let now = world.tick();
+    let out = actor
+        .launch_failed(order.turn, order.attempt, &refused, now)
+        .unwrap();
+    let told: Vec<_> = out.unrun.iter().map(|one| one.why.as_str()).collect();
+    assert_eq!(told, [refused.as_str()]);
+    let found = actor.unrun_request("u-1", "a-ivy").unwrap();
+    assert_eq!(found.as_deref(), Some(refused.as_str()));
+}
+
 /// What may not be read in one answer is not read in one prompt, and one message alone is given
 /// as it always was.
 #[test]

@@ -426,7 +426,8 @@ pub(super) async fn schedule(
                 return refused(&format!("HTTP 400: {why}"));
             }
             let enabled = !parsed.flags.contains("--disabled");
-            let made = desk.create(app, (&session, &name, &cron, &prompt), enabled);
+            let id = call.name_of("schedule", &session, 16);
+            let made = desk.create(app, (&session, &name, &cron, &prompt), enabled, id);
             match made.await {
                 Ok(Ok(made)) => ToolAnswer::printed(
                     0,

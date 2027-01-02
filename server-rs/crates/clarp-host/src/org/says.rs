@@ -12,6 +12,8 @@ use clarp_kernel::turn_error::Said;
 use clarp_org::plain_name;
 use serde_json::{Value, json};
 
+use super::rooms::End;
+
 pub(crate) use asked::{
     People, Person, Pictured, Place, Profile, Readers, alike, changes_profile, changes_readers,
     changes_readers_by_name, does_without, ends_sharing, moves, named, reads,
@@ -84,22 +86,50 @@ impl Line {
 /// The owner let an agent into their chat with somebody. `person` is who that is, where their
 /// server says it.
 pub(super) fn let_in(agent: &str, person: Option<&str>) -> Line {
-    let person = person.filter(|name| !name.trim().is_empty());
-    let (agent, person) = (plain_name(agent), person.map(plain_name));
-    let text = match &person {
-        Some(person) => Said::new(
-            format!("You let {agent} into the chat with {person}."),
-            format!("Du slapp {agent} inn i chatten med {person}."),
+    about_a_chat("org.let_in", (agent, person), |agent, chat| {
+        Said::new(
+            format!("You let {agent} into {}.", chat.en),
+            format!("Du slapp {agent} inn i {}.", chat.nb),
+        )
+    })
+}
+
+/// An agent does not come into the chat it asked its owner for, and how that came.
+pub(super) fn not_let_in(agent: &str, person: Option<&str>, how: End) -> Line {
+    let key = match how {
+        End::Refused => "org.not_let_in",
+        End::Gone => "org.request_gone",
+    };
+    about_a_chat(key, (agent, person), |agent, chat| match how {
+        End::Refused => Said::new(
+            format!("You did not let {agent} into {}.", chat.en),
+            format!("Du slapp ikke {agent} inn i {}.", chat.nb),
         ),
-        None => Said::new(
-            format!("You let {agent} into the chat it asked for."),
-            format!("Du slapp {agent} inn i chatten den ba om."),
+        End::Gone => Said::new(
+            format!("{agent} no longer asks to come into {}.", chat.en),
+            format!("{agent} ber ikke lenger om å komme inn i {}.", chat.nb),
+        ),
+    })
+}
+
+/// Something about an agent and a chat of its owner's with this person.
+fn about_a_chat(
+    key: &'static str,
+    (agent, person): (&str, Option<&str>),
+    words: impl Fn(&str, &Said) -> Said,
+) -> Line {
+    let (agent, person) = (plain_name(agent), name(person));
+    let chat = match person.as_str() {
+        "" => Said::new("the chat it asked for", "chatten den ba om"),
+        person => Said::new(
+            format!("the chat with {person}"),
+            format!("chatten med {person}"),
         ),
     };
     Line {
-        key: "org.let_in",
-        params: json!({ "agent": agent, "person": person.unwrap_or_default() }),
-        text,
+        key,
+        text: words(&agent, &chat),
+        params: json!({ "agent": agent, "person": person }),
     }
 }
 
@@ -207,6 +237,33 @@ mod tests {
             let line = let_in("Otto", nobody);
             assert_eq!(line.text(), "You let Otto into the chat it asked for.");
             assert_eq!(line.said()["params"]["person"], "");
+        }
+    }
+
+    #[test]
+    fn a_line_says_who_was_not_let_in_and_how_that_came() {
+        for (how, key, en, nb) in [
+            (
+                End::Refused,
+                "org.not_let_in",
+                "You did not let Otto into the chat with Anna.",
+                "Du slapp ikke Otto inn i chatten med Anna.",
+            ),
+            (
+                End::Gone,
+                "org.request_gone",
+                "Otto no longer asks to come into the chat with Anna.",
+                "Otto ber ikke lenger om å komme inn i chatten med Anna.",
+            ),
+        ] {
+            let said = json!({
+                "key": key,
+                "params": { "agent": "Otto", "person": "Anna" },
+                "text": { "en": en, "nb": nb },
+            });
+            assert_eq!(not_let_in("Otto", Some("Anna"), how).said(), said);
+            let line = not_let_in("Otto", None, how);
+            assert!(line.text().contains("the chat it asked for"), "{line:?}");
         }
     }
 

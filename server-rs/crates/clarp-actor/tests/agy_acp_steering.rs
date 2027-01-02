@@ -370,7 +370,7 @@ fn acp_retirement_replays_a_legacy_shim_before_launching_queued_work() {
             },
             native,
             None,
-            "",
+            (String::new(), ""),
             world.tick(),
         )
         .unwrap();

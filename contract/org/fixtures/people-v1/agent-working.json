@@ -1,0 +1,14 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/agents/seat_asked/working",
+    "body": {
+      "working": true,
+      "until_ms": 1767225630000
+    }
+  },
+  "response": {
+    "status": 204
+  }
+}

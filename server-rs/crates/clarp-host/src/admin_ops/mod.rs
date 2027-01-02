@@ -6,6 +6,7 @@ mod history;
 mod pictures;
 pub(crate) mod readiness;
 mod restore;
+mod shared;
 mod unchanged;
 
 #[cfg(test)]

@@ -23,6 +23,26 @@ BEGIN SELECT RAISE(ABORT, 'dm_members_fixed'); END;
 CREATE TRIGGER IF NOT EXISTS dm_pair_changed BEFORE UPDATE ON dm_pairs
 BEGIN SELECT RAISE(ABORT, 'dm_members_fixed'); END;
 
+-- An agent that has left stays in the conversation as a line, whoever sent it away.
+CREATE TRIGGER IF NOT EXISTS dm_agent_left AFTER UPDATE OF state ON room_agents
+WHEN OLD.state = 'active' AND NEW.state = 'removed'
+BEGIN
+    INSERT INTO dm_notices (room_id, user_id, type, ts_ms, said_json)
+    VALUES (NEW.room_id, NEW.owner_user_id, 'agent_left', NEW.removed_at, json_object(
+        'seat_id', NEW.id, 'agent_name', NEW.agent_name, 'history', NEW.history,
+        'joined_at_ms', coalesce(NEW.joined_at, NEW.created_at)));
+END;
+-- Nothing lets a Host into the room whose agent is not let in, or not any more. So it hears by itself
+-- that something became of it, and nobody else hears that.
+CREATE TRIGGER IF NOT EXISTS dm_agent_out AFTER UPDATE OF state ON room_agents
+WHEN OLD.state IN ('requested', 'active') AND NEW.state IN ('declined', 'removed')
+BEGIN
+    INSERT INTO org_events (event_type, room_id, at_ms, audience_user_id, audience_host_id, data_json)
+    VALUES ('dm_updated', NEW.room_id, CAST(unixepoch('subsec') * 1000 AS INTEGER),
+        NEW.owner_user_id, NEW.host_id, json_object(
+        'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'),
+        'room_id', NEW.room_id, 'change', 'agents'));
+END;
 -- Whoever leaves takes their agents along, and the other one is told.
 CREATE TRIGGER IF NOT EXISTS dm_person_left AFTER DELETE ON room_members
 WHEN (SELECT kind FROM rooms WHERE id = OLD.room_id) = 'dm'
@@ -34,6 +54,13 @@ BEGIN
     VALUES ('dm_updated', OLD.room_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), json_object(
         'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'),
         'room_id', OLD.room_id, 'change', 'closed'));
+END;
+-- Nobody can say yes to an agent of the other one then, so its request is over as well.
+CREATE TRIGGER IF NOT EXISTS dm_requests_over AFTER DELETE ON room_members
+WHEN (SELECT kind FROM rooms WHERE id = OLD.room_id) = 'dm'
+BEGIN
+    UPDATE room_agents SET state = 'removed', removed_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+    WHERE room_id = OLD.room_id AND state = 'requested';
 END;
 -- Whoever is no member any more, or only a guest, is in none. An identity provider writes this too.
 CREATE TRIGGER IF NOT EXISTS dm_person_away AFTER UPDATE OF active, role ON users

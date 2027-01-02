@@ -181,6 +181,7 @@ impl Fleet {
             bound_as(&request, &backend, Some(&before))?;
         let record = AgentRecord {
             persona,
+            backend_set_at_ms: Some(self.now_ms()),
             backend,
             cwd,
             model,

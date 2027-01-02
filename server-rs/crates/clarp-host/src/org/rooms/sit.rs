@@ -15,7 +15,7 @@ use tokio::sync::MutexGuard;
 use super::places::{self, Held, Left};
 use super::two::{self, History, LetIn, NOT_LET_IN};
 use super::{
-    AGAIN_LATEST, AGAIN_SOONEST, SEATS, Seat, files, held_seat, history, mind, no_such_room,
+    AGAIN_LATEST, AGAIN_SOONEST, SEATS, Seat, ended, files, held_seat, history, mind, no_such_room,
     seat_key, stream, works_there,
 };
 use crate::agent::Unavailable;
@@ -250,7 +250,8 @@ async fn sits_down(
     for wish in other {
         rows.push(Left::asked(wish).row()?);
     }
-    let no_longer = asked.iter().map(|_| (ASKED, key.clone())).collect();
+    let mut no_longer = vec![ended::gone(&key)];
+    no_longer.extend(asked.iter().map(Wish::gone));
     app.fleet.change_together(rows, no_longer).await?;
     drop(one);
     stream::follow(app, &seat.org_id, &seat.room_id);
@@ -287,6 +288,11 @@ impl Wish {
     pub(super) fn key(&self) -> String {
         seat_key(&self.org_id, &self.room_id, &self.agent_id)
     }
+
+    /// The record of it, once nobody waits for an answer any more.
+    pub(super) fn gone(&self) -> (&'static str, String) {
+        (ASKED, self.key())
+    }
 }
 
 /// What the agents of this computer wait for.
@@ -305,18 +311,7 @@ pub(super) async fn wishes_in(app: &App, org_id: &str) -> Result<Vec<Wish>, Unav
     Ok(wishes)
 }
 
-/// Whether an agent has asked to come into this chat, and was not let in yet.
-pub(super) async fn is_waiting(
-    app: &App,
-    (org_id, room_id): (&str, &str),
-    agent_id: &str,
-) -> Result<bool, Unavailable> {
-    Ok(wish_for(app, &seat_key(org_id, room_id, agent_id))
-        .await?
-        .is_some())
-}
-
-async fn wish_for(app: &App, key: &str) -> Result<Option<Wish>, Unavailable> {
+pub(super) async fn wish_for(app: &App, key: &str) -> Result<Option<Wish>, Unavailable> {
     let kept = app.fleet.kept_book(ASKED, key.to_owned()).await?;
     Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()))
 }
@@ -339,7 +334,7 @@ pub(super) async fn wait(app: &App, org: &Arc<Membership>, wish: &Wish) -> Resul
         for before in before.iter().filter(|it| it.seat_id != wish.seat_id) {
             rows.push(Left::asked(before).row()?);
         }
-        let again = vec![Left::asked(wish).gone()];
+        let again = vec![Left::asked(wish).gone(), ended::gone(&wish.key())];
         app.fleet.change_together(rows, again).await?;
     }
     let_in_meanwhile(app, org, Some(wish.room_id.clone()));
@@ -357,13 +352,14 @@ pub(super) async fn stop_asking(
     gone.retain(which);
     let left = gone.iter().map(|wish| Left::asked(wish).row());
     let left = left.collect::<Result<_, _>>()?;
-    let keys = gone.iter().map(|wish| (ASKED, wish.key())).collect();
+    let keys = gone.iter().map(Wish::gone).collect();
     app.fleet.change_together(left, keys).await?;
     Ok(gone)
 }
 
 /// Has those sit down that asked to come into a chat and were let in since: into this one, or into
-/// whichever they asked for. What agents have left there is given back.
+/// whichever they asked for. Those whose request ended otherwise are told so. What agents have left
+/// there is given back.
 pub(super) fn let_in_meanwhile(app: &App, org: &Arc<Membership>, room_id: Option<String>) {
     let (app, org) = (app.clone(), org.clone());
     tokio::spawn(async move {
@@ -382,6 +378,11 @@ pub(super) fn let_in_meanwhile(app: &App, org: &Arc<Membership>, room_id: Option
     });
 }
 
+/// An agent goes on waiting, and why that is not because nobody has answered.
+fn says_why(org_id: &str, why: &OrgRefusal) {
+    eprintln!("clarp-host: an agent waits for a chat of {org_id}: {why}");
+}
+
 async fn look(app: &App, org: &Arc<Membership>, room_id: Option<&str>) -> Result<(), OrgRefusal> {
     let org_id = org.org_id();
     for wish in wishes_in(app, &org_id).await? {
@@ -393,17 +394,26 @@ async fn look(app: &App, org: &Arc<Membership>, room_id: Option<&str>) -> Result
         };
         let found = match entered(app, org, &wish.room_id, &agent.record).await {
             Ok(found) => found,
-            // Its owner has not said yes, or has said no: of that its server tells nobody here.
-            Err(why) if why.code == NOT_LET_IN => continue,
+            // Its owner has not said yes. Whether they said no is another question.
+            Err(why) if why.code == NOT_LET_IN => {
+                match ended::look(app, org, &wish).await {
+                    Err(why) if why.passing() => return Err(why),
+                    Err(why) => says_why(&org_id, &why),
+                    Ok(()) => {}
+                }
+                continue;
+            }
             Err(why) if why.passing() => return Err(why),
             Err(why) => {
-                eprintln!("clarp-host: an agent waits for a chat of {org_id}: {why}");
+                says_why(&org_id, &why);
                 continue;
             }
         };
         let one = app.org.rooms().changing.lock().await;
-        // It may sit there by now, or ask for it no more.
-        let Some(wish) = wish_for(app, &wish.key()).await? else {
+        // It may sit there by now, or ask for it no more, or have been moved away before that yes.
+        let wish = wish_for(app, &wish.key()).await?;
+        let Some(wish) = wish.filter(|wish| works_there(app, &wish.agent_id, &org_id).is_some())
+        else {
             continue;
         };
         let as_asked = (Terms::default(), Some(wish));

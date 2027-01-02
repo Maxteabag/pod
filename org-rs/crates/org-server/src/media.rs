@@ -12,7 +12,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{stream, StreamExt};
 use org_core::auth::Session;
-use org_core::media::{Received, MAX_MEDIA_BYTES};
+use org_core::media::Received;
 use org_core::rooms::{self, Kind};
 use org_core::{artifacts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -21,6 +21,9 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::SeekFrom;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+mod uploads;
+pub use uploads::run;
 
 const READ_BYTES: usize = 256 * 1024;
 /// Names the room that a file was sent to, and says when that was.
@@ -31,6 +34,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/media", post(upload))
         .route("/v1/media/{id}", get(download))
+        .merge(uploads::router())
 }
 
 pub(crate) struct Media {
@@ -43,6 +47,22 @@ pub(crate) struct Media {
     created_at: i64,
     /// Whether an artifact shows it, or did once.
     shown: bool,
+}
+
+impl Media {
+    /// What whoever sent it is told of it.
+    fn said(&self) -> Value {
+        let mut said = json!({
+            "media_id": self.id,
+            "sha256": self.sha256,
+            "size_bytes": self.size_bytes,
+            "content_type": self.content_type,
+        });
+        if let Some(room) = &self.room_id {
+            said["room_id"] = json!(room);
+        }
+        said
+    }
 }
 
 pub(crate) fn not_found() -> ApiError {
@@ -175,10 +195,14 @@ fn authorize_upload(
 
 /// What the bytes are sent as, and served as from then on.
 fn content_type(headers: &HeaderMap) -> Result<String, ApiError> {
-    let Some(value) = headers.get(CONTENT_TYPE) else {
-        return Ok("application/octet-stream".to_string());
-    };
-    let value = value.to_str().unwrap_or_default().trim();
+    match headers.get(CONTENT_TYPE) {
+        Some(value) => media_type(value.to_str().unwrap_or_default()),
+        None => Ok("application/octet-stream".to_string()),
+    }
+}
+
+fn media_type(value: &str) -> Result<String, ApiError> {
+    let value = value.trim();
     let essence = value.split(';').next().unwrap_or_default().trim();
     let is_token = |part: &str| {
         let allowed = |b: u8| b.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&b);
@@ -204,12 +228,23 @@ fn content_type(headers: &HeaderMap) -> Result<String, ApiError> {
     Ok(value.to_string())
 }
 
-fn too_large() -> ApiError {
-    ApiError::new(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        "media_too_large",
-        format!("a file has at most {MAX_MEDIA_BYTES} bytes"),
-    )
+/// How long the body is, as its sender says.
+pub(crate) fn declared_length(headers: &HeaderMap) -> Option<u64> {
+    let length = headers.get(CONTENT_LENGTH)?;
+    length.to_str().ok()?.parse().ok()
+}
+
+pub(crate) fn incomplete() -> ApiError {
+    ApiError::bad_request("incomplete_upload", "the body ended before it was complete")
+}
+
+fn empty() -> ApiError {
+    ApiError::bad_request("empty_media", "a file has at least one byte")
+}
+
+fn too_large(most: u64) -> ApiError {
+    let message = format!("a file has at most {most} bytes");
+    ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "media_too_large", message).with("max_bytes", most)
 }
 
 /// The ID of these bytes as a file of this type. The same bytes sent before have one already.
@@ -302,6 +337,24 @@ fn send_to_room(
     Ok(id)
 }
 
+/// Makes these bytes one of the files, of the room if they were sent to one. The answer is the ID.
+fn keep(
+    conn: &Connection,
+    state: &AppState,
+    principal: &Principal,
+    received: Received,
+    content_type: &str,
+    room: Option<&str>,
+) -> Result<String, ApiError> {
+    let id = match room {
+        Some(room) => send_to_room(conn, principal, &received, content_type, room)?,
+        None => send(conn, principal, &received, content_type)?,
+    };
+    // Before the commit, so that there is never a name without its file.
+    state.media.keep(received)?;
+    Ok(id)
+}
+
 #[derive(Deserialize)]
 struct UploadQuery {
     /// The room that the file is for. Only those who read the room can open it.
@@ -322,51 +375,34 @@ async fn upload(
         authorize_upload(conn, &principal, room)
     })?;
     let content_type = content_type(&headers)?;
-    let declared = headers
-        .get(CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok()?.parse::<u64>().ok());
-    if declared.is_some_and(|length| length > MAX_MEDIA_BYTES) {
-        return Err(too_large());
+    let declared = declared_length(&headers);
+    let most = state.max_file_bytes;
+    if declared.is_some_and(|length| length > most) {
+        return Err(too_large(most));
     }
 
-    let mut upload = state.media.receive()?;
+    let mut upload = state.media.receive(declared)?;
     let mut body = body.into_data_stream();
     while let Some(chunk) = body.next().await {
-        let chunk = chunk.map_err(|_| {
-            ApiError::bad_request("incomplete_upload", "the body ended before it was complete")
-        })?;
-        if upload.size_bytes + chunk.len() as u64 > MAX_MEDIA_BYTES {
-            return Err(too_large());
+        let chunk = chunk.map_err(|_| incomplete())?;
+        if upload.size_bytes + chunk.len() as u64 > most {
+            return Err(too_large(most));
         }
         upload.write(&chunk).await?;
     }
     if upload.size_bytes == 0 {
-        return Err(ApiError::bad_request("empty_media", "the body is empty"));
+        return Err(empty());
     }
     let received = upload.finish().await?;
 
-    // The same answer whether the bytes were there already or not: that somebody else sent them
-    // is not for the caller to know.
-    let mut answer = json!({
-        "sha256": received.sha256,
-        "size_bytes": received.size_bytes,
-        "content_type": content_type,
-    });
-    let id = session.write(&state.db, |conn, principal| {
+    session.write(&state.db, |conn, principal| {
         authorize_upload(conn, &principal, room)?;
-        let id = match room {
-            Some(room) => send_to_room(conn, &principal, &received, &content_type, room)?,
-            None => send(conn, &principal, &received, &content_type)?,
-        };
-        // Before the commit, so that there is never a name without its file.
-        state.media.keep(received)?;
-        Ok(id)
-    })?;
-    answer["media_id"] = json!(id);
-    if room.is_some() {
-        answer["room_id"] = json!(room);
-    }
-    Ok((StatusCode::CREATED, Json(answer)))
+        let id = keep(conn, &state, &principal, received, &content_type, room)?;
+        // The same answer whether the bytes were there already or not: that somebody else sent them
+        // is not for the caller to know.
+        let said = load(conn, &id)?.ok_or_else(not_found)?.said();
+        Ok((StatusCode::CREATED, Json(said)))
+    })
 }
 
 /// Removes the row of a file that nobody refers to any more: no artifact, no sender and no member

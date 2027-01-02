@@ -3,11 +3,14 @@
 use super::org::{Events, Org, Person, Reply, EVENTS};
 use super::phones::{with_phones, Phones};
 use super::sfu::{self, Sfu};
+use axum::body::{Body, Bytes};
+use futures_util::stream;
 use org_core::calls::Locality;
 use org_core::{now_ms, AppState};
 use regex::{Captures, Regex};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -31,6 +34,8 @@ const EXAMPLES: [&str; 3] = ["message", "ETag", "sha256"];
 const EXACT: [&str; 1] = ["artifact-refs-v1"];
 /// The first moment of 2026 in the examples. Whatever is this large is a time.
 const TIME: i64 = 1_600_000_000_000;
+/// In what pieces a file of an example is made.
+const PIECE: u64 = 64 * 1024;
 /// A push says in seconds until when it is of use.
 const TIME_S: &str = "expiration";
 
@@ -83,8 +88,8 @@ impl Wire {
     /// The examples of a directory, in an organization of their own.
     pub fn new(dir: &str) -> Self {
         let (org, phones) = organization();
-        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|inv|code|sub|after|before|cursor|\
-                   pod_rt";
+        let ids = "usr|dev|org|room|msg|art|med|upl|call|seat|hst|inv|code|sub|after|before|\
+                   cursor|pod_rt";
         let mut wire = Self {
             dir: fixtures().join(dir),
             exact: EXACT.contains(&dir),
@@ -195,7 +200,15 @@ impl Wire {
             self.used.insert(name.to_string());
             ask.send(std::fs::read(self.dir.join(name)).unwrap()).await
         } else if let Some(length) = request["bytes"].as_u64() {
-            ask.send(vec![0; length as usize]).await
+            // Made as they are read. Of a file that is too large nobody reads any.
+            let zeros = (0..length.div_ceil(PIECE)).map(move |n| {
+                let piece = PIECE.min(length - n * PIECE);
+                Ok::<_, Infallible>(Bytes::from(vec![0; piece as usize]))
+            });
+            let zeros = Body::from_stream(stream::iter(zeros));
+            ask.header("content-length", &length.to_string())
+                .send(zeros)
+                .await
         } else if request["body"].is_null() {
             ask.send("").await
         } else {

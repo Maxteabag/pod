@@ -312,8 +312,13 @@ impl Desk {
                 }
             }
             let mut book: Book = serde_json::from_value(whole).unwrap_or_default();
-            if kept_whole {
-                keep(app, None, &mut book, Default::default()).await?;
+            // The first read is serialized with every admission. Publish
+            // the book only after the failed runs and their claims and
+            // schedules are durable together, also on a legacy migration.
+            let before = (!kept_whole).then(|| book.clone());
+            book.recover_interrupted_demand(app.clock.now_ms());
+            if before.as_ref() != Some(&book) {
+                keep(app, before.as_ref(), &mut book, Default::default()).await?;
             }
             self.mirror(&book);
             *held = Some(book);
@@ -444,7 +449,8 @@ impl Desk {
                         let amended = app.fleet.amend_any(agent_id.clone(), tool).await?;
                         not_amended(app, amended);
                     }
-                    (agent_id, Amend::Tune { model, effort })
+                    let row = None;
+                    (agent_id, Amend::Tune { model, effort, row })
                 }
             };
             let amended = app.fleet.amend_any(agent_id, amend).await?;

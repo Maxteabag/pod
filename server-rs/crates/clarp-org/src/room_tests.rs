@@ -292,3 +292,31 @@ fn the_owners_halt_is_the_owners_to_lift() -> Tested {
     assert_eq!(kept, memory);
     Ok(())
 }
+
+#[test]
+fn an_agent_that_is_away_goes_on_with_the_room_and_answers_nothing_of_it() -> Tested {
+    let org = Org::new()?;
+    let handles = handles();
+    let seat = seat(&handles);
+    let mut memory = RoomMemory::default();
+    let away = Heard::Quiet(Quiet::Away);
+    assert_eq!(
+        memory.overhears(&org.says(message(1, "when?"))?, &seat),
+        away
+    );
+    // However often agents ask it, they have had no answer of its.
+    for seq in 2..8 {
+        assert_eq!(memory.overhears(&org.says(by_agent(seq, 0))?, &seat), away);
+    }
+    assert_eq!((memory.after_seq, memory.to_agents), (7, 0));
+    let back = memory.hears(&org.says(by_agent(8, 0))?, &seat);
+    assert_eq!(back, Heard::Answer { hop: 2 });
+
+    assert_eq!(
+        memory.overhears(&org.says(message(9, "/stop"))?, &seat),
+        Heard::Stop
+    );
+    let back = memory.hears(&org.says(message(10, "and now?"))?, &seat);
+    assert_eq!(back, Heard::Quiet(Quiet::Stopped));
+    Ok(())
+}

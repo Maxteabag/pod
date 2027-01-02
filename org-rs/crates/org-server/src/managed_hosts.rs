@@ -8,9 +8,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use org_core::auth::device_not_approved;
 use org_core::{
-    now_ms, random_token_hex, record_audit, sha256_hex, validate_outbound_url, ApiError, AppState,
-    ManagedHostPublic, Principal, HOST_TOKEN_TTL_MS,
+    devices, hosts, now_ms, random_token_hex, record_audit, sha256_hex, validate_outbound_url,
+    ApiError, AppState, ManagedHostPublic, Principal, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -410,6 +411,18 @@ fn assignment(
             "host_inactive",
             "Host credential is inactive",
         ));
+    }
+    // A computer that is a Host itself does not get at what the agents of this one read, also where
+    // the member has let it in.
+    let is_closed = match devices::waits(conn, principal)? {
+        true => hosts::is_private(conn, &principal.user_id, &host.id)?,
+        false => {
+            principal.private_from_ms.is_none()
+                && hosts::reads_chats(conn, &principal.user_id, &host.id)?
+        }
+    };
+    if is_closed {
+        return Err(device_not_approved());
     }
     let (url, token, mode): (String, String, String) = conn.query_row(
             "SELECT host_url, host_token_enc, host_mode FROM managed_hosts WHERE id = ?1 AND org_id = ?2 AND disabled=0",

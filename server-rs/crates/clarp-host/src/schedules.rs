@@ -217,6 +217,7 @@ impl Desk {
         app: &App,
         (named, name, cron, prompt): (&str, &str, &str, &str),
         enabled: bool,
+        new_id: String,
     ) -> Result<Result<Value, String>, Unavailable> {
         let directory = app.fleet.directory();
         let by_id = || {
@@ -238,7 +239,6 @@ impl Desk {
             prompt,
             enabled,
         };
-        let new_id = ids::hex(16);
         self.ask(app, |schedules, now| {
             let made = schedules.create(&made, &new_id, now);
             made.map(|schedule| json!(schedule))
@@ -302,13 +302,13 @@ pub fn run(app: &App) {
     tokio::spawn(async move {
         let desk = app.schedules.clone();
         let mut wait = every;
-        let mut peers = crate::request_tool::PeerWaits::default();
+        let mut peers = crate::peer_waits::PeerWaits::default();
         loop {
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 () = desk.wake.notified() => {}
             }
-            let waits = crate::request_tool::settle_failed_waits(&app, &mut peers).await;
+            let waits = crate::peer_waits::settle_failed_waits(&app, &mut peers).await;
             desk.run(&app).await;
             crate::turn_retry::run_due(&app).await;
             let (schedule, retry) = (desk.next_due().await, desk.retries.at());
@@ -373,6 +373,7 @@ impl SchedulesPort for App {
                 self,
                 (&input.session, &input.name, &input.cron, &input.prompt),
                 input.enabled,
+                ids::hex(16),
             )
             .await
         })

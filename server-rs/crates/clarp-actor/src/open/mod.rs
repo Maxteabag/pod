@@ -548,6 +548,7 @@ impl Actor {
             listener_heartbeat: None,
             login_check: None,
             login_retry: None,
+            login_recheck: None,
             pool: None,
             stopped_for_pool: None,
             pool_asked: false,

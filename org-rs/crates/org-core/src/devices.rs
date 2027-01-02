@@ -1,7 +1,7 @@
 //! The devices that a member signs in on. Each says what holds it, a person's app or a Host, and
 //! is allowed to read direct messages from some moment on, or not at all until the member says so
 //! on a device that they already use.
-use crate::auth::{issue_device_tokens, UNKNOWN_DEVICE};
+use crate::auth::issue_device_tokens;
 use crate::{now_ms, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -147,14 +147,24 @@ pub fn declare(conn: &Connection, device_id: &str, kind: DeviceKind) -> Result<(
 pub struct SignedOut {
     /// Whether the device was signed in until now.
     pub was_in: bool,
-    /// The Hosts that were approved on it, and are not signed in by another one.
+    /// The Hosts that went with it, and are not signed in by another one.
     pub hosts: Vec<String>,
 }
 
-/// Signs a device out, and with it each Host that was approved on it: whoever held the device could
-/// approve one, and that one would keep the member's access for a year. A Host of which nobody knows
-/// on which device that was goes with any of them.
-pub fn sign_out(conn: &Connection, user_id: &str, device_id: &str) -> Result<SignedOut, ApiError> {
+/// Signs a device out. A Host that was approved on it stays in: an old phone is given away, and the
+/// computer goes on. It goes
+/// - with a device that is `stolen` or was never let in. Whoever has that could have approved one,
+///   which would keep the member's access for a year.
+/// - with one that has not said that it is an app. A computer that joins approves itself on a device
+///   of its own.
+///
+/// What the app on it was given for itself goes in any case.
+pub fn sign_out(
+    conn: &Connection,
+    user_id: &str,
+    device_id: &str,
+    stolen: bool,
+) -> Result<SignedOut, ApiError> {
     let devices = conn.execute(
         "UPDATE devices SET revoked = 1 WHERE id = ?1 AND revoked = 0",
         [device_id],
@@ -163,14 +173,19 @@ pub fn sign_out(conn: &Connection, user_id: &str, device_id: &str) -> Result<Sig
         "UPDATE tokens SET revoked = 1 WHERE device_id = ?1 AND revoked = 0",
         [device_id],
     )?;
+    // While a Host of the organization has no key of its own, each app has a token for it.
     let mut stmt = conn.prepare_cached(
         "UPDATE tokens SET revoked = 1 WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
-         AND approved_by_device_id IN (?2, ?3) RETURNING host_id",
+         AND approved_by_device_id = ?2
+         AND (?3 OR EXISTS (SELECT 1 FROM devices WHERE id = ?2
+                            AND (kind != 'app' OR private_from_ms IS NULL))
+              OR host_id IN (SELECT id FROM managed_hosts WHERE host_token_enc = ''))
+         RETURNING host_id",
     )?;
-    let approved = stmt.query_map([user_id, device_id, UNKNOWN_DEVICE], |row| row.get(0))?;
-    let approved = approved.collect::<Result<BTreeSet<String>, _>>()?;
+    let gone = stmt.query_map(params![user_id, device_id, stolen], |row| row.get(0))?;
+    let gone = gone.collect::<Result<BTreeSet<String>, _>>()?;
     let mut hosts = Vec::new();
-    for host in approved {
+    for host in gone {
         // One that the organization runs may have a token for each device of the member.
         if !crate::hosts::is_signed_in(conn, user_id, &host)? {
             crate::hosts::forget(conn, &host)?;
@@ -218,6 +233,15 @@ fn described(conn: &Connection, principal: &Principal, id: &str) -> Result<Value
 
 fn not_found() -> ApiError {
     ApiError::not_found("device_not_found", "device not found")
+}
+
+/// Whether the device that the caller is on waits for the member to let it in. A computer that is a
+/// Host reads no direct messages by its device, and may have been let in all the same.
+pub fn waits(conn: &Connection, who: &Principal) -> Result<bool, ApiError> {
+    let waits = conn
+        .prepare_cached("SELECT private_from_ms IS NULL FROM devices WHERE id = ?1")?
+        .query_row([&who.device_id], |row| row.get(0))?;
+    Ok(waits)
 }
 
 /// Lets a device of the caller read what the one they are on reads. What is closed to that one it

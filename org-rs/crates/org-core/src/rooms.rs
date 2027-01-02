@@ -2,6 +2,7 @@
 //! asks here: its messages and events, its files and artifacts, its agents and its calls. A direct
 //! message has a rule of its own, in which neither a role nor a group has any say.
 use crate::auth::{app_update_required, device_not_approved, Session};
+use crate::db::add_columns;
 use crate::devices::DeviceKind;
 use crate::{get_meta_conn, now_ms, set_meta_conn, settings, ApiError, Principal};
 use axum::http::StatusCode;
@@ -287,6 +288,10 @@ pub fn last_seq(conn: &Connection, room_id: &str) -> Result<i64, ApiError> {
     Ok(seq)
 }
 
+/// How often agents answer each other in a room before a person has to say something, where nobody
+/// chose another number for it. Without any, two of them could go on for ever.
+pub const MAX_HOPS: i64 = 20;
+
 /// The one room of two people, and whether it was made just now. The writer is reserved, so of two
 /// who ask at once the second finds the room of the first.
 pub fn open_dm(conn: &Connection, by: &str, with: &str) -> Result<(String, bool), ApiError> {
@@ -301,8 +306,8 @@ pub fn open_dm(conn: &Connection, by: &str, with: &str) -> Result<(String, bool)
     let room_id = format!("room_{}", uuid::Uuid::new_v4().simple());
     conn.execute(
         "INSERT INTO rooms (id, name, kind, group_slug, max_hops, stopped, created_by, created_at)
-         VALUES (?1, 'Direct message', 'dm', NULL, 2, 0, ?2, ?3)",
-        params![room_id, by, now_ms()],
+         VALUES (?1, 'Direct message', 'dm', NULL, ?4, 0, ?2, ?3)",
+        params![room_id, by, now_ms(), MAX_HOPS],
     )?;
     conn.execute(
         "INSERT INTO dm_pairs (user_a, user_b, room_id) VALUES (?1, ?2, ?3)",
@@ -317,13 +322,37 @@ pub fn open_dm(conn: &Connection, by: &str, with: &str) -> Result<(String, bool)
     Ok((room_id, true))
 }
 
+/// Ends what agents ask for in conversations that the other person has left. Nobody can let them in
+/// any more. The database does that when somebody leaves, and did not always do it.
+pub(crate) fn end_requests(conn: &Connection) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE room_agents SET state = 'removed', removed_at = ?1
+         WHERE state = 'requested' AND room_id IN (
+             SELECT p.room_id FROM dm_pairs p WHERE 2 > (
+                 SELECT count(*) FROM room_members m
+                 WHERE m.room_id = p.room_id AND m.user_id IN (p.user_a, p.user_b)))",
+        [now_ms()],
+    )?;
+    Ok(())
+}
+
 const PAIRED: &str = "dm_pairs_made";
+const HOPS_RAISED: &str = "room_hops_raised";
 
 /// Takes over the direct rooms from before there were pairs. The newest between two members is
 /// theirs. Any other keeps the people it has and takes no new ones, for to turn it into another
 /// kind of room would open it to more.
 pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
     conn.execute_batch(include_str!("rooms.sql"))?;
+    add_columns(
+        conn,
+        &[
+            // What a line in a direct message says beside whom it is about.
+            "ALTER TABLE dm_notices ADD COLUMN said_json TEXT",
+            // When the agent was let in. NULL: not yet, or before this was written down.
+            "ALTER TABLE room_agents ADD COLUMN joined_at INTEGER",
+        ],
+    )?;
     if get_meta_conn(conn, PAIRED)?.is_none() {
         conn.execute_batch(
             "UPDATE rooms SET group_slug = NULL WHERE kind = 'dm' AND group_slug IS NOT NULL;
@@ -351,6 +380,13 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
                            WHERE g.user_id = u.id AND scope = 'group:' || s.slug)));",
         )?;
         set_meta_conn(conn, PAIRED, "1")?;
+    }
+    if get_meta_conn(conn, HOPS_RAISED)?.is_none() {
+        // So many had every room that nobody chose a number for. Where somebody chose the same one,
+        // that is written down nowhere, and it goes up as well.
+        let sql = "UPDATE rooms SET max_hops = ?1 WHERE max_hops = 2";
+        conn.execute(sql, [MAX_HOPS])?;
+        set_meta_conn(conn, HOPS_RAISED, "1")?;
     }
     // Last, for they would refuse what is put right above.
     conn.execute_batch(include_str!("dm_guards.sql"))?;

@@ -1,0 +1,16 @@
+{
+  "as": "alice-computer",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/devices/dev_alice_computer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "revoked_host_ids": [
+        "hst_alice_computer"
+      ]
+    }
+  }
+}

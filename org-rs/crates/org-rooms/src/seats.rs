@@ -3,10 +3,10 @@
 //! agents did, so a Host that says nothing of an agent can only ask.
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::events::record_dm_updated;
+use org_core::events::{record_dm_updated, Passing};
 use org_core::people::agent_name;
 use org_core::rooms::{self, dm_required, last_seq, person_in, room_access, Kind, RoomAccess};
 use org_core::settings::SEAT;
@@ -20,7 +20,8 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/v1/rooms/{id}/agents", get(list).post(invite))
         .route("/v1/rooms/{id}/agents/request", post(request_route))
         .route("/v1/rooms/{id}/agents/{seat}/answer", post(answer))
-        .route("/v1/rooms/{id}/agents/{seat}", delete(remove))
+        .route("/v1/rooms/{id}/agents/{seat}/working", post(working))
+        .route("/v1/rooms/{id}/agents/{seat}", get(look).delete(remove))
 }
 
 /// A place for an agent in a direct message.
@@ -38,6 +39,7 @@ pub(crate) struct Seat {
     from_ms: i64,
     state: String,
     created_at: i64,
+    joined_at: Option<i64>,
     removed_at: Option<i64>,
     removed_by: Option<String>,
 }
@@ -46,7 +48,7 @@ pub(crate) struct Seat {
 const COLUMNS: &str = "s.id, s.room_id, s.owner_user_id,
     (SELECT display_name FROM users WHERE id = s.owner_user_id), s.host_id,
     EXISTS (SELECT 1 FROM managed_hosts WHERE id = s.host_id), s.agent_name, s.history,
-    s.from_seq, s.from_ms, s.state, s.created_at, s.removed_at, s.removed_by";
+    s.from_seq, s.from_ms, s.state, s.created_at, s.joined_at, s.removed_at, s.removed_by";
 
 impl Seat {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -63,8 +65,9 @@ impl Seat {
             from_ms: row.get(9)?,
             state: row.get(10)?,
             created_at: row.get(11)?,
-            removed_at: row.get(12)?,
-            removed_by: row.get(13)?,
+            joined_at: row.get(12)?,
+            removed_at: row.get(13)?,
+            removed_by: row.get(14)?,
         })
     }
 
@@ -113,6 +116,7 @@ impl Seat {
             "from_ms": self.from_ms,
             "state": self.state,
             "created_at": self.created_at,
+            "joined_at": self.joined_at,
             "removed_at": self.removed_at,
             "removed_by": self.removed_by,
         })
@@ -290,9 +294,16 @@ impl Start {
 /// Lets the agent of a request in.
 fn activate(conn: &Connection, seat_id: &str, start: &Start) -> Result<(), ApiError> {
     conn.execute(
-        "UPDATE room_agents SET state = 'active', history = ?2, from_seq = ?3, from_ms = ?4
+        "UPDATE room_agents SET state = 'active', history = ?2, from_seq = ?3, from_ms = ?4,
+                                joined_at = ?5
          WHERE id = ?1",
-        params![seat_id, start.history.as_str(), start.seq, start.ms],
+        params![
+            seat_id,
+            start.history.as_str(),
+            start.seq,
+            start.ms,
+            now_ms()
+        ],
     )?;
     Ok(())
 }
@@ -309,8 +320,8 @@ fn insert(
     let id = format!("seat_{}", uuid::Uuid::new_v4().simple());
     conn.execute(
         "INSERT INTO room_agents (id, room_id, owner_user_id, host_id, agent_name, history,
-                                  from_seq, from_ms, state, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                  from_seq, from_ms, state, created_at, joined_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, iif(?9 = 'active', ?10, NULL))",
         params![
             id,
             room_id,
@@ -487,6 +498,31 @@ async fn request_route(
     Ok((status, Json(seat.described())))
 }
 
+/// Says to the Host of an agent what became of its request: a yes, a no, or that it is gone. Nothing
+/// may have let that Host in, so it is told no more than this, and everybody else has the list.
+async fn look(
+    State(state): State<AppState>,
+    session: Session,
+    Path((room_id, seat_id)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let seat = session.read(&state.db, |conn, who| {
+        rooms::kind_of(conn, &room_id)?.ok_or_else(rooms::not_found)?;
+        let its_own = |seat: &Seat| {
+            who.host_id.as_ref() == Some(&seat.host_id)
+                && !who.is_runner
+                && seat.owner_user_id == who.user_id
+        };
+        let seat = Seat::load(conn, &room_id, &seat_id)?.filter(its_own);
+        seat.ok_or_else(not_found)
+    })?;
+    Ok(Json(json!({
+        "seat_id": seat.id,
+        "room_id": seat.room_id,
+        "agent_name": seat.agent_name,
+        "state": seat.state,
+    })))
+}
+
 #[derive(Debug, Deserialize)]
 struct Answer {
     answer: String,
@@ -546,6 +582,50 @@ async fn answer(
     Ok(Json(seat.described()))
 }
 
+#[derive(Debug, Deserialize)]
+struct Work {
+    working: bool,
+    /// By when its Host says it again, if the agent is still at it.
+    until_ms: Option<i64>,
+}
+
+/// Passes on to the two people that an agent is at work, or has ended. Nothing of it is kept.
+async fn working(
+    State(state): State<AppState>,
+    session: Session,
+    Path((room_id, seat_id)): Path<(String, String)>,
+    Json(work): Json<Work>,
+) -> Result<StatusCode, ApiError> {
+    let to = session.read(&state.db, |conn, who| {
+        room_access(conn, &who, &room_id)?;
+        let host = own_host(conn, &who)?;
+        let its_own = |seat: &Seat| {
+            seat.is_active() && seat.host_id == host && seat.owner_user_id == who.user_id
+        };
+        let seat = Seat::load(conn, &room_id, &seat_id)?.filter(its_own);
+        seat.ok_or_else(not_found)?;
+        let peer = rooms::peer(conn, &room_id, &who.user_id)?;
+        let peer = peer.map(|peer| peer.user_id);
+        Ok([Some(who.user_id), peer].into_iter().flatten().collect())
+    })?;
+    let data = json!({
+        "org_id": state.org_id,
+        "room_id": room_id,
+        "seat_id": seat_id,
+        "working": work.working,
+        "until_ms": work.until_ms,
+        "ts_ms": now_ms(),
+    });
+    // Where nobody listens, there is nobody to tell.
+    let _ = state.passing.send(Passing {
+        room_id,
+        to,
+        event_type: "agent_working",
+        data,
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Either of the two sends an agent away, and so does the Host that it is of.
 async fn remove(
     State(state): State<AppState>,
@@ -577,7 +657,15 @@ async fn remove(
         let seen = |seat: &Seat| own(seat) || (who.host_id.is_none() && !seat.is_requested());
         let seat = found.filter(seen).ok_or_else(not_found)?;
         if !seat.is_active() && !seat.is_requested() {
-            return Ok(seat);
+            // A Host learns that it is over, and not who ended it or when.
+            return Ok(match who.host_id {
+                Some(_) => Seat {
+                    removed_at: None,
+                    removed_by: None,
+                    ..seat
+                },
+                None => seat,
+            });
         }
         let who = match who.host_id {
             Some(_) => who,

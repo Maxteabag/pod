@@ -49,12 +49,28 @@ pub async fn alice_shares_a_podcast(wire: &mut Wire) {
     }
     has_file(wire, "med_episode_two", "audio/mpeg", vec![0; 5000]).await;
     has_file(wire, "med_episode_three", "audio/mpeg", vec![0; 6000]).await;
+    let alice = wire.person("alice").clone();
+    let lecture =
+        json!({"content_type":"audio/mpeg","bytes":8000,"client_upload_id":"lecture.mp3"});
+    let lecture = wire.org.post("/v1/media/uploads", &alice, lecture).await;
+    wire.name("upl_lecture", &text(&lecture.is(201)["upload_id"]));
     all(
         wire,
         &[
             "peer-card",
             "media-upload",
             "media-too-large",
+            "upload-begin",
+            "upload-piece",
+            "upload-gap",
+            "upload-begin-again",
+            "upload-name-used",
+            "upload-too-many-bytes",
+            "upload-not-yours",
+            "upload",
+            "upload-whole",
+            "upload-whole-again",
+            "upload-delete",
             "artifact-create",
         ],
     )

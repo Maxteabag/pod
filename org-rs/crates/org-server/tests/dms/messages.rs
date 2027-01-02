@@ -193,8 +193,8 @@ async fn a_stop_halts_the_agents_and_not_the_people() {
     let host = org.host(alice).await;
     two.seat(alice, &host, "agent-alice", "new").await;
     let agent = |hops: i64| json!({"body":"x","from_agent":"agent-alice","hop_count":hops});
-    two.post(&host, agent(2)).await.is(201);
-    two.post(&host, agent(3))
+    two.post(&host, agent(20)).await.is(201);
+    two.post(&host, agent(21))
         .await
         .refused(409, "hop_limit_exceeded");
     let mut told = org.listen(&two.path("/events"), bob, "").await;

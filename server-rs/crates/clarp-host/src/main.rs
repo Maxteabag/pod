@@ -259,6 +259,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
     steps.mark("fleet");
     for pool in &pools {
         pool.attach(fleet.clone());
+        pool.watch_seats(seats.clone());
     }
     let limits: Arc<clarp_host::quota::Desk> = Arc::default();
     for pool in &pools {

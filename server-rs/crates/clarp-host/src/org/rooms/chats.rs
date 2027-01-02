@@ -12,12 +12,14 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 
+use super::ended::{self, End};
 use super::places::{self, Held};
 use super::routes::{about, shown};
 use super::say::Saying;
 use super::sit::{self, Terms, Wish, may_sit, sit};
 use super::two::{self, History, listed};
 use super::{Seat, no_such_room, seat_in, told_to, valid_room_id};
+use crate::agent::Unavailable;
 use crate::edge::{ApiError, App};
 use crate::fleet::AgentRecord;
 use crate::org::members::Membership;
@@ -27,8 +29,18 @@ use crate::org::who::{Asker, Wants};
 
 /// What is said of a request that waits.
 const WAITS: &str = "The owner of this agent is asked in their Pod app whether it may come into \
-                     that chat. Once they say yes it sits there by itself, on these terms, and is \
-                     told so: there is nothing to do until then.";
+                     that chat. It is told what they answer: there is nothing to do until then. \
+                     Once they say yes it sits there by itself, on these terms.";
+
+/// The same where its server tells a computer nothing of a no.
+const WAITS_FOR_A_YES: &str = "The owner of this agent is asked in their Pod app whether it may \
+                               come into that chat. Once they say yes it sits there by itself, on \
+                               these terms, and is told so: there is nothing to do until then. Of \
+                               a no it is told nothing: this organization's server does not say it.";
+
+/// What stands beside such a request for as long as it waits.
+const MAY_BE_REFUSED: &str = "Its owner may have said no to this by now: this organization's server \
+                              does not tell a computer of that. Do not ask them to accept it.";
 
 /// What is said beside it of what the agent reads there then. Its owner chooses that with the yes.
 const ASKS_FOR_ALL: &str = "It reads the whole chat then, from before it came too: what both \
@@ -61,6 +73,14 @@ pub(super) enum Whom {
 }
 
 impl Whom {
+    /// Whether this is the one they mean. `with` is who it is with, where that is known.
+    pub(super) fn is(&self, room_id: &str, with: Option<&str>) -> bool {
+        match self {
+            Self::Person(user_id) => with == Some(user_id),
+            Self::Room(named) => room_id == named,
+        }
+    }
+
     fn read(asked: &Map<String, Value>) -> Result<Self, OrgRefusal> {
         let (person, room) = (text(asked, "user_id"), text(asked, "room_id"));
         match (person.is_empty(), room.is_empty()) {
@@ -78,8 +98,8 @@ impl Whom {
 // ---- which there are -----------------------------------------------------------------------------
 
 /// `GET /orgs/{org_id}/dms`: the chats between two people that agents of this computer were let
-/// into, and what its agents wait for. An agent is told of those it sits in, and of what it asked
-/// for itself. What was written there is read in the chat.
+/// into, what its agents wait for, and what they asked for and did not get. An agent is told of
+/// those it sits in, and of what it asked for itself. What was written there is read in the chat.
 async fn list(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -88,7 +108,11 @@ async fn list(
     asker.may(&app, Wants::Out(&org_id))?;
     let org = org_of(&app, &org_id)?;
     let agent_id = asker.0.agent_id();
-    let chats = beside(move || listed(&org)?.ok_or_else(OrgRefusal::outdated)).await?;
+    let listed = move || {
+        let chats = listed(&org)?.ok_or_else(OrgRefusal::outdated)?;
+        Ok((chats, org.card()?.seat_requests))
+    };
+    let (chats, hears_of_a_no) = beside(listed).await?;
     let seats = told_to(&app, &org_id, agent_id)
         .await
         .map_err(OrgRefusal::from)?;
@@ -105,8 +129,15 @@ async fn list(
             (Some(_), None) => {}
         }
     }
-    let waiting = waiting(&app, &org_id, agent_id).await?;
-    let said = json!({ "org_id": org_id, "dms": rows, "waiting": waiting });
+    let mut waiting = waiting(&app, &org_id, agent_id).await?;
+    for one in waiting.iter_mut().filter(|_| !hears_of_a_no) {
+        one["note"] = json!(MAY_BE_REFUSED);
+    }
+    let refused = ended::told_to(&app, &org_id, agent_id).await;
+    let refused = refused.map_err(OrgRefusal::from)?;
+    let said = json!({
+        "org_id": org_id, "dms": rows, "waiting": waiting, "refused": refused,
+    });
     Ok(Json(by_others(&asker, said)))
 }
 
@@ -166,7 +197,9 @@ async fn waiting(
 /// `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief, history}`: has the
 /// owner of an agent be asked whether it may come into their chat with somebody. It sits there once
 /// they say yes, and at once where it was let in before. It asks to read the whole chat, or with
-/// `history` `new` what comes from then on. What it then reads is theirs to choose.
+/// `history` `new` what comes from then on. What it then reads is theirs to choose. An agent whose
+/// last request for it ended with a no hears that as well: they are asked again, and only it can
+/// know whether they wanted that.
 async fn open(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -213,6 +246,13 @@ async fn open(
         said["seat"] = shown(&app, &seat);
         return Ok(Json(said).into_response());
     }
+    // By the chat it is, however it was asked for before and is now.
+    let chat = Whom::Room(place.room_id.clone());
+    let before = ended::of(&app, &org_id, &chat, &record.agent_id).await;
+    let before = before.map_err(OrgRefusal::from)?;
+    let again = before
+        .filter(|_| asker.0.agent_id().is_some())
+        .map(|before| asks_again(before, &org_id, &place.room_id));
     let wish = Wish {
         org_id,
         room_id: place.room_id,
@@ -229,8 +269,25 @@ async fn open(
         History::All => ASKS_FOR_ALL,
         History::New => ASKS_FOR_NEW,
     };
-    said["note"] = json!(format!("{WAITS} {reads}"));
+    let waits = match place.hears_of_a_no {
+        true => WAITS,
+        false => WAITS_FOR_A_YES,
+    };
+    let note = [Some(format!("{waits} {reads}")), again];
+    said["note"] = json!(note.into_iter().flatten().collect::<Vec<_>>().join(" "));
     Ok((StatusCode::ACCEPTED, Json(said)).into_response())
+}
+
+/// What an agent is told that asks for a chat again which it was not let into before.
+fn asks_again(before: End, org_id: &str, room_id: &str) -> String {
+    let before = match before {
+        End::Refused => "They had said no to this before",
+        End::Gone => "The request before this one was taken away without an answer",
+    };
+    format!(
+        "{before}, and they are asked anew now. If they have not told you to ask again, take it back \
+         at once: pod-admin org dm remove --org {org_id} --room {room_id}."
+    )
 }
 
 /// The place an agent has in a chat, or would have.
@@ -242,6 +299,8 @@ struct Place {
     /// Who the chat is with, where the agent was asked for by that.
     with: Option<String>,
     is_in: bool,
+    /// Its server tells this computer of a no as well.
+    hears_of_a_no: bool,
 }
 
 /// Has the organization's server ask the owner of an agent for it. To ask again asks nobody twice.
@@ -252,7 +311,8 @@ fn asks_in(
     agent: &str,
     history: History,
 ) -> Result<Place, OrgRefusal> {
-    if !org.card()?.dms {
+    let card = org.card()?;
+    if !card.dms {
         return Err(OrgRefusal::outdated());
     }
     let server = org.server();
@@ -277,6 +337,7 @@ fn asks_in(
         name: seat["agent_name"].as_str().unwrap_or(agent).to_owned(),
         with,
         is_in: seat["state"] == "active",
+        hears_of_a_no: card.seat_requests,
     })
 }
 
@@ -324,9 +385,9 @@ async fn chat_of(
 ) -> Result<String, OrgRefusal> {
     let of = org.clone();
     let chats = beside(move || listed(&of)?.ok_or_else(OrgRefusal::outdated)).await?;
-    let is_it = |chat: &&Value| match &whom {
-        Whom::Person(user_id) => chat["peer"]["user_id"] == user_id.as_str(),
-        Whom::Room(room_id) => chat["room_id"] == room_id.as_str(),
+    let is_it = |chat: &&Value| {
+        let room_id = chat["room_id"].as_str().unwrap_or_default();
+        whom.is(room_id, chat["peer"]["user_id"].as_str())
     };
     let room_id = chats
         .iter()
@@ -348,11 +409,32 @@ async fn chat_of(
         Whom::Room(_) => "invite",
     };
     let mut why = two::not_let_in();
-    why.message = format!(
-        "{} is in no such chat. Its owner is asked for that with: pod-admin org dm {ask} {with}.",
-        agent.persona
-    );
+    let org_id = org.org_id();
+    let how = match asked_for(app, &org_id, &whom, &agent.agent_id).await? {
+        Some(how) => how.to_owned(),
+        None => format!("Its owner is asked for that with: pod-admin org dm {ask} {with}."),
+    };
+    why.message = format!("{} is in no such chat. {how}", agent.persona);
     Err(why)
+}
+
+/// What became of it that an agent asked to come into this chat, in words for it. `None`: it did
+/// not ask for that.
+pub(super) async fn asked_for(
+    app: &App,
+    org_id: &str,
+    whom: &Whom,
+    agent_id: &str,
+) -> Result<Option<&'static str>, Unavailable> {
+    let mut wishes = sit::wishes_in(app, org_id).await?.into_iter();
+    let waits = wishes
+        .any(|wish| wish.agent_id == agent_id && whom.is(&wish.room_id, wish.with.as_deref()));
+    if waits {
+        let waits = "Its owner was asked for that and has not said yes. There is nothing to do until \
+                     they do.";
+        return Ok(Some(waits));
+    }
+    Ok(ended::of(app, org_id, whom, agent_id).await?.map(End::note))
 }
 
 /// The text that goes with a message, as it is to be published. What it is called is its title.

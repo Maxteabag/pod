@@ -1,0 +1,14 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/media/uploads/upl_interview"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "upload_id": "upl_interview",
+      "received": 4500
+    }
+  }
+}

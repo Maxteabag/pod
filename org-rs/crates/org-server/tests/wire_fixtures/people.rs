@@ -86,11 +86,10 @@ pub async fn member_profiles(wire: &mut Wire) {
     wire.sign_in("alice-new", &new);
     wire.name("dev_alice_new", &new.device);
     wire.exchange("me-start-fresh-refused").await;
-    for device in [&alice.device, &wire.real("dev_alice_desktop").to_string()] {
-        let path = format!("/v1/devices/{device}");
-        let ask = wire.org.ask("DELETE", &path, &new);
-        ask.send("").await.is(200);
-    }
+    wire.exchange("me-device-sign-out").await;
+    let path = format!("/v1/devices/{}", wire.real("dev_alice_desktop"));
+    let ask = wire.org.ask("DELETE", &path, &new);
+    ask.send("").await.is(200);
     wire.exchange("me-start-fresh").await;
 
     // Her phone is gone, and the new device goes on with the profile.

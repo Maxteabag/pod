@@ -335,6 +335,53 @@ impl Book {
         Ok(Some(shown))
     }
 
+    /// Only while opening the book, before any new request can be admitted.
+    /// A demand claim belongs to a task in the old Host. Its task cannot
+    /// finish the request after a restart, even if an agent it asked is
+    /// still running. Scheduled turns have their own durable recovery.
+    pub fn recover_interrupted_demand(&mut self, now_ms: i64) {
+        const WHY: &str = "The Host restarted before this check finished.";
+        for run in self.runs.values_mut().filter(|r| answers_a_request(r)) {
+            if run.claimed_at.is_some() {
+                // A pause or edit can already have cancelled the run.
+                run.claim_finished_at.get_or_insert(now_ms);
+            }
+            if !run.out() {
+                continue;
+            }
+            // Host shutdown interrupted the check. It is not evidence that
+            // the job failed or that its owner needs to change a setting.
+            run.cut_off(now_ms);
+            run.error = WHY.into();
+            run.activity_summary = WHY.into();
+            run.demand_result = Some(json!({
+                "status":"cancelled", "reason":"host_restarted", "summary":WHY
+            }));
+            let Some(config) = self
+                .configs
+                .get_mut(&run.agent_id)
+                .filter(|c| c.generation == run.generation)
+            else {
+                continue;
+            };
+            config.last_run_at = Some(now_ms);
+            config.last_error = WHY.into();
+            config.updated_at = now_ms;
+            if config.template_id == super::SEATS_JOB {
+                // Both providers share a claim. Each one must read afresh,
+                // including the provider whose check was blocked by this run.
+                for tool in ["claude", "codex"] {
+                    let key = format!("account-switch/{}/{tool}", run.agent_id);
+                    if let Some(p) = self.progress.get_mut(&key)
+                        && p.generation == run.generation
+                    {
+                        p.next_run_at = None;
+                    }
+                }
+            }
+        }
+    }
+
     /// Gives up every run that answers a request and was not finished in its time.
     /// Answers how many.
     pub fn recover_expired(&mut self, now_ms: i64) -> usize {

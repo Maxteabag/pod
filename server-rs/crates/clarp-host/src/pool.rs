@@ -36,6 +36,7 @@ pub struct Service {
     pending_selection: std::sync::atomic::AtomicBool,
     login_lock: Option<std::path::PathBuf>,
     pool: Mutex<Pool>,
+    hotseat: OnceLock<(Arc<crate::seats::Desk>, tokio::runtime::Handle)>,
     clock: Arc<dyn Clock + Send + Sync>,
     /// The way to the agents, once there are agents.
     fleet: OnceLock<FleetHandle>,
@@ -84,6 +85,7 @@ impl Service {
         };
         Arc::new(Self {
             login_lock,
+            hotseat: OnceLock::new(),
             pending_selection: std::sync::atomic::AtomicBool::new(false),
             tool,
             command,
@@ -179,6 +181,19 @@ impl Service {
             };
             ((), effects)
         });
+    }
+
+    /// The Codex pool without an owner command gets its answers from
+    /// Hotseat after a switch and when an exhausted window resets.
+    pub fn watch_seats(&self, desk: Arc<crate::seats::Desk>) {
+        if self.tool == "codex" && self.command.is_empty() {
+            self.hotseat
+                .get_or_init(|| (desk, tokio::runtime::Handle::current()));
+        }
+    }
+
+    pub(crate) fn switched_to(self: &Arc<Self>, alias: &str) {
+        self.told(|pool, now| ((), pool.hotseat_switched(alias, now)));
     }
 
     /// Gives the pool the way to the agents.
@@ -383,6 +398,16 @@ impl Service {
 
     fn ask(self: &Arc<Self>, models: Vec<String>) {
         let service = self.clone();
+        if let Some((desk, runtime)) = self.hotseat.get() {
+            let desk = desk.clone();
+            runtime.spawn(async move {
+                desk.codex_for_waiters(|body| {
+                    service.told(|pool, now| ((), pool.hotseat_answer(body, now)))
+                })
+                .await;
+            });
+            return;
+        }
         let spawned = std::thread::Builder::new()
             .name(format!("{}-accounts-selector", self.tool))
             .spawn(move || {

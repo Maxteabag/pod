@@ -55,6 +55,8 @@ pub async fn two_people_talk(wire: &mut Wire) {
         wire,
         &[
             "media-upload",
+            "upload-in-room-begin",
+            "upload-in-room-whole",
             "artifact-create",
             "artifact-dm-scope-required",
             "artifacts-in-room",
@@ -80,6 +82,8 @@ pub async fn two_people_talk(wire: &mut Wire) {
         &[
             "me-host",
             "agent-request",
+            "agent-state",
+            "agent-state-not-found",
             "agent-answer",
             "agent-answer-again",
             "agent-invite",
@@ -87,14 +91,19 @@ pub async fn two_people_talk(wire: &mut Wire) {
             "agent-invite-by-host",
             "message-by-agent",
             "message-agent-seat-required",
+            "agent-working",
+            "agent-working-by-person",
             "agents",
             "media-in-room",
             "agent-remove",
+            "agent-remove-over",
+            "dms-list-agent-left",
             "dms-list-host",
         ],
     )
     .await;
     wire.heard("event-dm-updated-agents").await;
+    wire.heard("event-agent-working").await;
 }
 
 pub async fn nobody_else_does(wire: &mut Wire) {
@@ -131,6 +140,20 @@ pub async fn nobody_else_does(wire: &mut Wire) {
         ],
     )
     .await;
+
+    // She says no to an agent, and its Host hears of it.
+    let (alice, host) = (wire.person("alice"), wire.person("alice-host"));
+    let agents = format!("/v1/rooms/{}/agents", wire.real("room_alice_carol"));
+    let asked = json!({"agent_name":"agent-alice-2"});
+    let request = format!("{agents}/request");
+    let asked = wire.org.post(&request, host, asked).await.is(201);
+    let seat = text(&asked["seat_id"]);
+    let answer = format!("{agents}/{seat}/answer");
+    let no = json!({"answer":"no"});
+    wire.org.post(&answer, alice, no).await.is(200);
+    wire.name("seat_declined", &seat);
+    wire.exchange("agent-state-declined").await;
+    wire.heard("event-dm-updated-agents-host").await;
 }
 
 /// alice opens her chats to all of her agents, and thinks better of it.
@@ -163,14 +186,22 @@ pub async fn all_her_agents_read(wire: &mut Wire) {
 
 /// The Host of alice was signed in on that phone, so its agent goes with it. The next device of
 /// hers begins anew, and bob is told so.
-pub async fn a_phone_is_lost(wire: &mut Wire) {
-    let alice = wire.person("alice").clone();
-    let path = format!("/v1/devices/{}", alice.device);
+pub async fn a_phone_is_stolen(wire: &mut Wire) {
     let new = wire.person("alice-new").clone();
-    wire.org.ask("DELETE", &path, &new).send("").await.is(200);
+    wire.exchange("me-device-stolen").await;
     wire.org.post(FRESH, &new, json!({})).await.is(200);
     wire.exchange("dms-list-new-device").await;
     wire.heard("event-dm-updated-device").await;
+
+    // A computer of hers leaves by itself, and is a device of its own.
+    let carol = wire.person("carol").clone();
+    let computer = wire.org.again(&carol, "alice", "alice computer", "host");
+    let computer = computer.await;
+    wire.sign_in("alice-computer", &computer);
+    wire.name("dev_alice_computer", &computer.device);
+    let host = wire.org.host(&computer).await;
+    wire.name("hst_alice_computer", &host.device);
+    wire.exchange("me-device-sign-out-host").await;
 }
 
 pub async fn one_of_them_leaves(wire: &mut Wire) {

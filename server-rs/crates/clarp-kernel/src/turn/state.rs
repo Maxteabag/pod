@@ -273,7 +273,9 @@ impl Starting {
             id: self.id,
             message_seq: self.message_seq,
             origin: self.origin,
-            never_ran: !self.ran_before && launch_failure(&outcome),
+            // A tool that ran and was stopped for its model provider had moved the turn on.
+            never_ran: !self.ran_before
+                && (launch_failure(&outcome) || outcome.refused_for_its_provider()),
             outcome,
             accepted_at_ms: self.accepted_at_ms,
             started_at_ms: Some(self.started_at_ms),

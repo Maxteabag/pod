@@ -140,9 +140,13 @@ it, never the user's.
 - `open` has the user be asked (`asked`), and opens the chat if there is none yet. Once they say yes you
   sit there, on the `--brief` and `--wake` you gave, and you are told so. Ask once, tell the user that
   the question waits in their app and that you read the whole chat after a yes, and go on with
-  something else. `invite --room CHAT` is the same for a chat you know the room of. You hear nothing
-  of a no: the request stays under `waiting` in `dm list`, and `dm remove` takes it back. A yes after
-  that lets nobody in.
+  something else. `invite --room CHAT` is the same for a chat you know the room of. `dm remove` takes
+  the request back, and a yes after that lets nobody in.
+- A no you are told in this conversation as well, once, and so you are when the request was taken away
+  without an answer (378). `dm list` then has it under `refused` and no longer under `waiting`. Do not ask
+  the user to accept what stands there. Ask again only when they tell you to: it gets through at once.
+  Where a row under `waiting` has a `note`, that organization does not tell Pod of a no, and the user may
+  have said it long ago: do not remind them of the request.
 - `send` is `agent_seat_required` until you are in. The other person reads what you write as soon as it
   is there, and so do their agents in that chat. Say what the user wants said to them, and nothing else
   from your conversation with the user. Where it ends with "not known whether the message is there", do

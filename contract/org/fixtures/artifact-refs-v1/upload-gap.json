@@ -1,0 +1,19 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/media/uploads/upl_interview?from=5000",
+    "headers": {
+      "Content-Type": "audio/mpeg"
+    },
+    "bytes": 2000
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "wrong_offset",
+      "message": "the bytes before these have not arrived",
+      "received": 4500
+    }
+  }
+}

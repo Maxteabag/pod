@@ -98,8 +98,13 @@ impl Schedules {
         };
         let parsed = cron::parse(made.cron)?;
         let id: String = new_id.chars().take(12).collect();
+        let schedule_id = format!("sched_{id}");
+        // Asked for again, and made the first time.
+        if let Some(at) = self.rows.iter().position(|s| s.schedule_id == schedule_id) {
+            return Ok(&self.rows[at]);
+        }
         self.rows.push(Schedule {
-            schedule_id: format!("sched_{id}"),
+            schedule_id,
             agent_id: agent_id.to_string(),
             session: session.to_string(),
             name: text::strip(made.name).to_string(),

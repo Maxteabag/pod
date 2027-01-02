@@ -37,9 +37,10 @@ fn ms(value: &Value) -> Option<i64> {
 }
 
 /// The windows of one account of a hotseat read, each as (used fraction, reset in ms).
-fn windows(tool: &str, row: &Value) -> Option<Vec<(f64, Option<i64>)>> {
+fn windows(tool: &str, row: &Value, model: Option<&str>) -> Option<Vec<(f64, Option<i64>)>> {
     let usage = &row["usage"];
     if !usage.is_object()
+        || crate::python::truthy(&row["cached"])
         || crate::python::truthy(&row["error"])
         || crate::python::truthy(&usage["error"])
         || crate::python::truthy(&usage["degraded"])
@@ -49,32 +50,73 @@ fn windows(tool: &str, row: &Value) -> Option<Vec<(f64, Option<i64>)>> {
     let mut out = Vec::new();
     if tool == "codex" {
         for window in usage["windows"].as_array()? {
-            out.push((window["used"].as_f64()?, ms(&window["reset"])));
+            if window["label"]
+                .as_str()
+                .and_then(|label| crate::seats::codex_kind("codex", label))
+                .is_some_and(|(kind, _)| kind == "7d")
+            {
+                out.push((window["used"].as_f64()?, ms(&window["reset"])));
+            }
         }
     } else {
         for (used, reset) in [("used_5h", "reset_5h"), ("used_7d", "reset_7d")] {
+            if used == "used_7d"
+                && (usage["extra_usage_enabled"] == true
+                    || matches!(
+                        usage["overage_status"].as_str(),
+                        Some("allowed" | "allowed_warning")
+                    ))
+            {
+                continue;
+            }
             out.push((usage[used].as_f64()?, ms(&usage[reset])));
         }
         for scoped in usage["scoped"].as_array().into_iter().flatten() {
-            if let Some(used) = scoped["used"].as_f64() {
-                out.push((used, ms(&scoped["reset"])));
+            if let Some((wanted, _)) = model.and_then(crate::seat_switch::spec)
+                && scoped["model"]
+                    .as_str()
+                    .and_then(crate::seat_switch::spec)
+                    .is_some_and(|(name, _)| name == wanted)
+            {
+                out.push((scoped["used"].as_f64()?, ms(&scoped["reset"])));
             }
         }
     }
-    (!out.is_empty()).then_some(out)
+    (!out.is_empty() && out.iter().all(|(used, _)| (0.0..=1.0).contains(used))).then_some(out)
 }
 
 /// When each account of a hotseat read gets room back by itself: the latest reset of the
 /// windows that block it. `None` for the whole read when an account cannot be read, has room
 /// now (no reset is due at all), or has a blocking window whose reset is unknown or past.
 pub fn natural_resets(tool: &str, body: &Value, now_ms: i64) -> Option<BTreeMap<String, i64>> {
+    natural_resets_for(tool, body, now_ms, None)
+}
+
+/// A separate model limit can only block a request for that same model.
+/// Codex grants reset the main weekly window alone.
+pub fn natural_resets_for(
+    tool: &str,
+    body: &Value,
+    now_ms: i64,
+    model: Option<&str>,
+) -> Option<BTreeMap<String, i64>> {
+    if body["quota_read"] == false || crate::python::truthy(&body["error"]) {
+        return None;
+    }
     let rows = body["accounts"]
         .as_array()
         .filter(|rows| !rows.is_empty())?;
     let mut back = BTreeMap::new();
     for row in rows {
         let alias = row["alias"].as_str()?.to_string();
-        let blocked: Vec<Option<i64>> = windows(tool, row)?
+        if alias.is_empty() || back.contains_key(&alias) {
+            return None;
+        }
+        let limits = windows(tool, row, model)?;
+        if tool == "codex" && limits.iter().any(|(used, _)| *used < SPENT) {
+            return None;
+        }
+        let blocked: Vec<Option<i64>> = limits
             .into_iter()
             .filter(|(used, _)| *used >= SPENT)
             .map(|(_, reset)| reset)
@@ -110,6 +152,8 @@ pub struct Receipt {
     pub grant: Option<String>,
     pub resets_left: Option<i64>,
     pub needs_reconcile: bool,
+    /// The tool returned an explicit unverified answer without claiming a spend.
+    pub no_claim: bool,
 }
 
 const ALLOWED: [&str; 12] = [
@@ -151,6 +195,7 @@ pub fn receipt(ran: bool, printed: &str, saved: &[String], reconcile_only: bool)
         && spent_statuses.contains(&status)
         && account.is_some_and(|account| saved.iter().any(|alias| alias == account));
     let claimed = matches!(status, "redeemed" | "reconciled");
+    let no_claim = status == "unverified" && ran && account.is_none();
     let status = if !ALLOWED.contains(&status) || !ran || (claimed && !verified) {
         "unverified"
     } else {
@@ -164,6 +209,7 @@ pub fn receipt(ran: bool, printed: &str, saved: &[String], reconcile_only: bool)
         status: status.into(),
         verified,
         claimed,
+        no_claim,
         account: account.filter(|_| verified).map(str::to_string),
         grant: said
             .get("grant_id")
@@ -172,13 +218,51 @@ pub fn receipt(ran: bool, printed: &str, saved: &[String], reconcile_only: bool)
             .map(str::to_string),
         resets_left: left,
         needs_reconcile: matches!(status, "unverified" | "cancelled")
-            || (reconcile_only && !(verified || status == "no_pending")),
+            || (reconcile_only && !verified),
     }
+}
+
+/// Only the owner command knows which grant to use. A modern command
+/// proposes a specific account before the Host authorizes the write.
+/// A legacy command might spend on any account in the original reading.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Attempt {
+    pub id: String,
+    pub command_id: [u8; 32],
+    pub models: Vec<String>,
+    pub model: Option<String>,
+    pub windows: BTreeMap<String, i64>,
+    pub account: Option<String>,
+    pub started: i64,
+    #[serde(default)]
+    pub no_claim: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Recheck {
+    attempt: Attempt,
+    next: i64,
+    delay: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Hold {
+    pub id: String,
+    pub until: i64,
+    pub unknown: bool,
+    pub since: i64,
+    pub model: Option<String>,
 }
 
 /// What the switcher keeps of one tool's reset lane, across restarts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ledger {
+    #[serde(default)]
+    pub pending: Option<Attempt>,
+    #[serde(default)]
+    pub holds: BTreeMap<String, Hold>,
+    #[serde(default)]
+    pub checks: BTreeMap<String, Recheck>,
     /// When resets were claimed spent, within the last 24 hours.
     #[serde(default)]
     pub redeemed: Vec<i64>,
@@ -204,7 +288,7 @@ pub fn refused(ledger: &Ledger, cap: Option<u32>, now_ms: i64) -> Option<&'stati
     if now_ms < ledger.next_at {
         return Some("cooldown");
     }
-    if ledger.needs_reconcile {
+    if ledger.pending.is_some() || ledger.legacy_pending() {
         return Some("reconcile_first");
     }
     let spent = ledger
@@ -218,69 +302,179 @@ pub fn refused(ledger: &Ledger, cap: Option<u32>, now_ms: i64) -> Option<&'stati
 
 /// Whether an earlier attempt is to be reconciled now.
 pub fn reconcile_due(ledger: &Ledger, now_ms: i64) -> bool {
-    ledger.needs_reconcile && now_ms >= ledger.next_at && ledger.attempts < MAX_RECONCILE_ATTEMPTS
-}
-
-/// What the owner and the told sessions must hear of a call, beyond a spent reset: said once
-/// each, when it happens (the Python lane's `attention_required`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Attention {
-    /// The tool claims a reset was spent and it could not be verified: it is reconciled
-    /// before anything else.
-    Unverified,
-    /// Reconciliation gave up after [`MAX_RECONCILE_ATTEMPTS`]: the lane refuses
-    /// (`reconcile_first`) until someone looks.
-    GaveUp,
+    // A ledger written by an older Host may already be at its former
+    // retry ceiling. That does not rule out a read under the new protocol.
+    (ledger.pending.is_some() || ledger.legacy_pending()) && now_ms >= ledger.next_at
 }
 
 impl Ledger {
-    /// Takes in what one call came to, and says what the owner must hear of it.
-    pub fn after(
-        &mut self,
-        receipt: &Receipt,
-        reconcile_only: bool,
-        now_ms: i64,
-    ) -> Option<Attention> {
-        self.redeemed.retain(|at| now_ms - DAY_MS < *at);
-        // A reconciliation finishes the attempt before it: a spend it already counted is not
-        // counted again.
-        if !reconcile_only {
-            self.counted = false;
-        }
-        if receipt.claimed && !self.counted {
-            self.redeemed.push(now_ms);
-            self.counted = true;
-        }
-        self.needs_reconcile = receipt.needs_reconcile;
-        self.attempts = if reconcile_only && receipt.needs_reconcile {
-            self.attempts + 1
+    // Older Hosts don't know about account-specific holds. Leave the old
+    // reconciliation stop in place for them until every hold has ended.
+    fn protect_holds(&mut self) {
+        self.needs_reconcile = !self.holds.is_empty();
+        self.attempts = if self.needs_reconcile {
+            MAX_RECONCILE_ATTEMPTS
         } else {
             0
         };
-        let backoff = 1i64 << self.attempts.saturating_sub(1).min(6);
-        self.next_at = now_ms + CHECK_INTERVAL_MS * backoff;
-        if self.needs_reconcile && reconcile_only && self.attempts == MAX_RECONCILE_ATTEMPTS {
-            Some(Attention::GaveUp)
-        } else if !reconcile_only && receipt.claimed && !receipt.verified {
-            Some(Attention::Unverified)
-        } else {
-            None
-        }
     }
-}
 
-/// What the owner and the told sessions hear when a call needs someone.
-pub fn told_attention(tool: &str, attention: Attention) -> String {
-    let name = if tool == "codex" { "Codex" } else { "Claude" };
-    match attention {
-        Attention::Unverified => format!(
-            "Hotseat's {name} reset tool says it spent a banked reset, but that could not be \
-             verified. Nothing more is spent until it is reconciled."
-        ),
-        Attention::GaveUp => format!(
-            "Hotseat could not reconcile an earlier {name} banked reset after \
-             {MAX_RECONCILE_ATTEMPTS} tries. No {name} reset is spent until someone looks."
-        ),
+    pub fn begin(&mut self, attempt: Attempt) {
+        self.pending = Some(attempt);
+        self.needs_reconcile = true;
+        self.counted = false;
+        self.attempts = 0;
+        self.next_at = 0;
+    }
+
+    /// Complete just this attempt. Spending and an unknown outcome both
+    /// count once, on the day of the original call, even after a restart.
+    pub fn settle(&mut self, reply: &Receipt, checking: bool, now: i64) {
+        let Some(mut attempt) = self.pending.take() else {
+            return;
+        };
+        self.next_at = now + CHECK_INTERVAL_MS;
+        let unknown = !reply.verified
+            && if checking {
+                reply.status != "not_spent" && !(attempt.no_claim && reply.status == "no_pending")
+            } else {
+                reply.needs_reconcile
+            };
+        self.redeemed.retain(|at| *at > now - DAY_MS);
+        if (reply.claimed || (unknown && checking))
+            && !self.counted
+            && attempt.started > now - DAY_MS
+        {
+            self.redeemed.push(attempt.started);
+            self.counted = true;
+        }
+        if unknown && !checking {
+            // Timeout or a lost response. Only a read can follow.
+            attempt.no_claim = reply.no_claim;
+            self.pending = Some(attempt);
+            return;
+        }
+        if unknown || reply.verified {
+            let affected = attempt.account.as_ref().or(reply.account.as_ref());
+            for (account, until) in &attempt.windows {
+                if *until > now && affected.is_none_or(|name| name == account) {
+                    self.holds.insert(
+                        account.clone(),
+                        Hold {
+                            id: attempt.id.clone(),
+                            until: *until,
+                            since: now,
+                            unknown,
+                            model: attempt.model.clone(),
+                        },
+                    );
+                }
+            }
+        }
+        if unknown && self.holds.values().any(|h| h.id == attempt.id) {
+            self.checks.insert(
+                attempt.id.clone(),
+                Recheck {
+                    attempt,
+                    next: self.next_at,
+                    delay: CHECK_INTERVAL_MS,
+                },
+            );
+        }
+        self.protect_holds();
+    }
+
+    /// Rechecks are reads only. They have their own clock and never occupy
+    /// the spend slot while another account can serve a different need.
+    pub fn to_check(&self, now: i64) -> Option<&Attempt> {
+        if let Some(pending) = &self.pending {
+            return (self.next_at <= now).then_some(pending);
+        }
+        self.checks
+            .values()
+            .filter(|c| {
+                c.next <= now
+                    && self
+                        .holds
+                        .values()
+                        .any(|h| h.id == c.attempt.id && h.until > now)
+            })
+            .min_by_key(|c| c.next)
+            .map(|c| &c.attempt)
+    }
+
+    pub fn looked_again(&mut self, attempt: &Attempt, reply: &Receipt, now: i64) -> bool {
+        let Some(check) = self.checks.get_mut(&attempt.id) else {
+            return false;
+        };
+        if check.attempt != *attempt {
+            return false;
+        }
+        if !reply.verified && reply.status != "not_spent" {
+            check.delay = check.delay.saturating_mul(2);
+            check.next = now.saturating_add(check.delay);
+            return true;
+        }
+        self.checks.remove(&attempt.id);
+        if !reply.verified
+            && let Some(pos) = self.redeemed.iter().position(|at| *at == attempt.started)
+        {
+            self.redeemed.remove(pos);
+        }
+        self.holds.retain(|name, h| {
+            if h.id != attempt.id {
+                return true;
+            }
+            if reply.account.as_ref() != Some(name) || !reply.verified {
+                return false;
+            }
+            h.unknown = false;
+            h.since = now;
+            true
+        });
+        self.protect_holds();
+        true
+    }
+
+    /// Unknown spends stay fenced until the original window rolls over.
+    /// A confirmed refill can also end the need, but only on a later read.
+    pub fn release(&mut self, tool: &str, body: &Value, read_started: i64) -> bool {
+        if self.pending.is_some() || self.holds.is_empty() {
+            return false;
+        }
+        let before = self.holds.len();
+        self.holds.retain(|account, hold| {
+            if hold.until <= read_started {
+                return false;
+            }
+            if hold.unknown
+                || read_started <= hold.since
+                || body["quota_read"] == false
+                || crate::python::truthy(&body["error"])
+            {
+                return true;
+            }
+            let mut rows = body["accounts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|r| r["alias"] == account.as_str());
+            let Some(row) = rows.next() else { return true };
+            rows.next().is_some()
+                || row["usage"]["usable"] == false
+                || row["usage"]["blocked"] == true
+                || !windows(tool, row, hold.model.as_deref())
+                    .is_some_and(|ws| ws.iter().all(|(used, _)| *used < SPENT))
+        });
+        self.checks
+            .retain(|id, _| self.holds.values().any(|h| h.id == *id));
+        self.protect_holds();
+        before != self.holds.len()
+    }
+
+    /// A pre-upgrade unverified spend has no saved account inventory.
+    pub fn legacy_pending(&self) -> bool {
+        self.pending.is_none() && self.holds.is_empty() && self.needs_reconcile
     }
 }
 
@@ -312,196 +506,4 @@ pub fn told(tool: &str, receipt: &Receipt, natural_ms: Option<i64>, now_ms: i64)
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    const NOW: i64 = 1_800_000_000_000;
-    const H: i64 = 3_600_000;
-
-    fn codex(accounts: &[(&str, f64, i64)]) -> Value {
-        json!({"accounts": accounts.iter().map(|(alias, used, back)| json!({
-            "alias": alias,
-            "usage": {"windows": [
-                {"label": "weekly", "used": used, "reset": (NOW + back) as f64 / 1000.0},
-                {"label": "5h", "used": 0.1, "reset": (NOW + H) as f64 / 1000.0},
-            ]},
-        })).collect::<Vec<_>>()})
-    }
-
-    #[test]
-    fn the_owners_48_hours_47_refuses_and_49_spends() {
-        assert!(!due(
-            "codex",
-            &codex(&[("a", 1.0, 47 * H), ("b", 1.0, 100 * H)]),
-            NOW
-        ));
-        assert!(due(
-            "codex",
-            &codex(&[("a", 1.0, 49 * H), ("b", 1.0, 100 * H)]),
-            NOW
-        ));
-    }
-
-    #[test]
-    fn an_account_with_room_or_unreadable_means_no_reset_is_due() {
-        assert!(!due(
-            "codex",
-            &codex(&[("a", 0.5, 100 * H), ("b", 1.0, 100 * H)]),
-            NOW
-        ));
-        let mut body = codex(&[("a", 1.0, 100 * H), ("b", 1.0, 100 * H)]);
-        body["accounts"][1]["usage"] = json!({"error": "auth"});
-        assert!(!due("codex", &body, NOW));
-        assert!(!due("codex", &json!({"accounts": []}), NOW));
-    }
-
-    #[test]
-    fn claude_counts_every_blocking_window_of_every_seat() {
-        let seat = |alias: &str, week: f64, back: i64| {
-            json!({"alias": alias, "usage": {
-                "used_5h": 0.2, "reset_5h": (NOW + H) / 1000,
-                "used_7d": week, "reset_7d": (NOW + back) / 1000,
-                "scoped": [{"model": "Fable", "used": 1.0, "reset": (NOW + back) / 1000}]}})
-        };
-        let body = json!({"accounts": [seat("ai1", 1.0, 72 * H), seat("ai2", 1.0, 60 * H)]});
-        assert!(due("claude", &body, NOW));
-        let back = natural_resets("claude", &body, NOW).unwrap();
-        assert_eq!(back["ai2"], NOW + 60 * H);
-        let soon = json!({"accounts": [seat("ai1", 1.0, 72 * H), seat("ai2", 1.0, 40 * H)]});
-        assert!(!due("claude", &soon, NOW));
-    }
-
-    #[test]
-    fn the_cap_and_the_reconciliation_hold_new_requests() {
-        let mut ledger = Ledger::default();
-        assert_eq!(refused(&ledger, Some(1), NOW), None);
-        assert_eq!(refused(&ledger, Some(0), NOW), Some("off"));
-        let spent = receipt(
-            true,
-            r#"{"status":"redeemed","verified":true,"account":"b","resets_left":2}"#,
-            &["a".into(), "b".into()],
-            false,
-        );
-        assert!(spent.verified && spent.claimed && !spent.needs_reconcile);
-        ledger.after(&spent, false, NOW);
-        assert_eq!(
-            refused(&ledger, Some(1), NOW + 11 * 60_000),
-            Some("daily_cap")
-        );
-        assert_eq!(refused(&ledger, Some(2), NOW + 11 * 60_000), None);
-        assert_eq!(refused(&ledger, Some(1), NOW + 25 * H), None);
-        // A claimed spend that could not be verified counts, and is reconciled before any other.
-        let unsure = receipt(
-            true,
-            r#"{"status":"redeemed","verified":false,"account":"b"}"#,
-            &["b".into()],
-            false,
-        );
-        assert!(unsure.claimed && !unsure.verified && unsure.needs_reconcile);
-        let mut ledger = Ledger::default();
-        ledger.after(&unsure, false, NOW);
-        assert_eq!(ledger.redeemed.len(), 1);
-        assert_eq!(
-            refused(&ledger, Some(5), NOW + 11 * 60_000),
-            Some("reconcile_first")
-        );
-        assert!(reconcile_due(&ledger, NOW + 11 * 60_000));
-        let settled = receipt(
-            true,
-            r#"{"status":"reconciled","verified":true,"account":"b"}"#,
-            &["b".into()],
-            true,
-        );
-        ledger.after(&settled, true, NOW + 11 * 60_000);
-        assert!(!ledger.needs_reconcile);
-        assert_eq!(
-            ledger.redeemed.len(),
-            1,
-            "the reconciled spend is not counted twice"
-        );
-    }
-
-    #[test]
-    fn an_unverified_spend_is_told_once_and_a_reconciliation_that_gives_up_holds_the_lane() {
-        let saved = ["b".to_string()];
-        let unsure = receipt(
-            true,
-            r#"{"status":"redeemed","verified":false,"account":"b"}"#,
-            &saved,
-            false,
-        );
-        let mut ledger = Ledger::default();
-        assert_eq!(
-            ledger.after(&unsure, false, NOW),
-            Some(Attention::Unverified)
-        );
-        let still = receipt(false, "", &saved, true);
-        let mut at = NOW;
-        let mut told = Vec::new();
-        for _ in 0..MAX_RECONCILE_ATTEMPTS {
-            at = ledger.next_at;
-            assert!(reconcile_due(&ledger, at));
-            told.push(ledger.after(&still, true, at));
-        }
-        assert_eq!(
-            told.iter().filter(|said| said.is_some()).count(),
-            1,
-            "{told:?}"
-        );
-        assert_eq!(told.last(), Some(&Some(Attention::GaveUp)));
-        // No more tries, and nothing new is asked for, however long it waits.
-        assert!(!reconcile_due(&ledger, at + 100 * H));
-        assert_eq!(
-            refused(&ledger, Some(5), at + 100 * H),
-            Some("reconcile_first")
-        );
-        assert!(told_attention("codex", Attention::GaveUp).contains("until someone looks"));
-    }
-
-    #[test]
-    fn a_receipt_that_names_no_saved_account_or_failed_is_not_verified() {
-        let foreign = receipt(
-            true,
-            r#"{"status":"redeemed","verified":true,"account":"x"}"#,
-            &["a".into()],
-            false,
-        );
-        assert!(!foreign.verified && foreign.status == "unverified" && foreign.needs_reconcile);
-        let timeout = receipt(false, "", &["a".into()], false);
-        assert!(timeout.needs_reconcile);
-        let wait = receipt(
-            true,
-            r#"{"status":"cooldown","verified":false,"reason":"natural_reset_within_48h"}"#,
-            &[],
-            false,
-        );
-        assert_eq!(wait.status, "cooldown");
-        assert!(!wait.needs_reconcile && !wait.claimed);
-        let none = receipt(
-            true,
-            r#"{"status":"no_pending","verified":false}"#,
-            &[],
-            true,
-        );
-        assert!(!none.needs_reconcile);
-    }
-
-    #[test]
-    fn the_owner_is_told_which_account_which_grant_and_when_its_own_reset_would_have_come() {
-        let spent = Receipt {
-            status: "redeemed".into(),
-            verified: true,
-            claimed: true,
-            account: Some("ai2".into()),
-            grant: Some("fable-launch".into()),
-            resets_left: Some(0),
-            needs_reconcile: false,
-        };
-        let text = told("claude", &spent, Some(NOW + 60 * H), NOW);
-        assert!(
-            text.contains("ai2") && text.contains("fable-launch") && text.contains("60 h"),
-            "{text}"
-        );
-    }
-}
+mod tests;

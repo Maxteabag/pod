@@ -9,7 +9,7 @@ use axum::Router;
 use futures_util::stream::{self, Stream};
 use org_core::artifacts::Access;
 use org_core::auth::Session;
-use org_core::events::{last_place, ACCESS_CHANGED, ARTIFACT_DELETED, ME_UPDATED};
+use org_core::events::{last_place, Passing, ACCESS_CHANGED, ARTIFACT_DELETED, ME_UPDATED};
 use org_core::people::MEMBER_UPDATED;
 use org_core::{artifacts, rooms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::convert::Infallible;
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 use tokio::time::timeout;
 
 /// How long a stream goes without looking whether its session still holds. The look also finds
@@ -51,6 +51,8 @@ pub(crate) struct Logged {
     at_ms: Option<i64>,
     /// The only one who hears it.
     audience: Option<String>,
+    /// The only Host of theirs that does. They themselves do not.
+    audience_host: Option<String>,
     pub data: String,
 }
 
@@ -76,6 +78,12 @@ impl Logged {
     }
 
     fn is_for(&self, conn: &Connection, reader: &Principal) -> Result<bool, ApiError> {
+        if let Some(host) = &self.audience_host {
+            // Nothing may let it into the room. It knows of that one, for its agent was there or
+            // asked to be.
+            let is_it = reader.host_id.as_ref() == Some(host) && !reader.is_runner;
+            return Ok(is_it && self.audience.as_ref() == Some(&reader.user_id));
+        }
         if let Some(member) = &self.audience {
             // What somebody may still do with an artifact, and what they decided for themselves, is
             // for their Hosts to know too. Anything else is only for the devices that are theirs.
@@ -137,7 +145,7 @@ pub(crate) fn look(
 ) -> Result<Next, ApiError> {
     let mut stmt = conn.prepare_cached(
         "SELECT seq, event_type, artifact_id, room_id, message_seq, at_ms, audience_user_id,
-                data_json
+                audience_host_id, data_json
          FROM org_events WHERE seq > ?1 ORDER BY seq LIMIT ?2",
     )?;
     let mut rows = stmt.query(params![place, PASSED_OVER])?;
@@ -151,7 +159,8 @@ pub(crate) fn look(
             message_seq: row.get(4)?,
             at_ms: row.get(5)?,
             audience: row.get(6)?,
-            data: row.get(7)?,
+            audience_host: row.get(7)?,
+            data: row.get(8)?,
         };
         let seq = event.seq;
         if let Some(event) = tell(event)? {
@@ -170,10 +179,22 @@ struct Feed {
     /// The last event that was told or passed over.
     place: i64,
     changed: watch::Receiver<()>,
+    passing: broadcast::Receiver<Passing>,
     opened: bool,
 }
 
 impl Feed {
+    /// Whether this is for somebody themselves, who reads the room. `None`: the stream is over.
+    fn hears(&self, passing: &Passing) -> Option<bool> {
+        if self.only.is_some() || !passing.to.contains(&self.reader) {
+            return Some(false);
+        }
+        let hears = self.session.read(&self.state.db, |conn, reader| {
+            Ok(reader.is_person() && rooms::entered(conn, &reader, &passing.room_id)?.is_some())
+        });
+        hears.ok()
+    }
+
     async fn next(&mut self) -> Option<Event> {
         if !self.opened {
             // A client that is cut off before the first event has a place to go on from too.
@@ -208,7 +229,20 @@ impl Feed {
                     tokio::task::yield_now().await;
                 }
                 Next::Nothing => {
-                    let _ = timeout(IDLE_RECHECK, self.changed.changed()).await;
+                    let waits = timeout(IDLE_RECHECK, async {
+                        tokio::select! {
+                            _ = self.changed.changed() => None,
+                            passing = self.passing.recv() => passing.ok(),
+                        }
+                    });
+                    let Ok(Some(passing)) = waits.await else {
+                        continue;
+                    };
+                    if self.hears(&passing)? {
+                        // It has no place in the log to go on from.
+                        let told = Event::default().event(passing.event_type);
+                        return Some(told.data(passing.data.to_string()));
+                    }
                 }
             }
         }
@@ -227,7 +261,7 @@ async fn stream_events(
         .or(query.after_seq);
     let only = query.subscription.map(Which::named);
     // Before the log is read, so that nothing is added unnoticed.
-    let changed = state.org_events.subscribe();
+    let (changed, passing) = (state.org_events.subscribe(), state.passing.subscribe());
     let (reader, place) = session.read(&state.db, |conn, reader| {
         if let Some(which) = &only {
             subscriptions::of(conn, &reader, which)?.ok_or_else(subscriptions::not_found)?;
@@ -245,6 +279,7 @@ async fn stream_events(
         only,
         place,
         changed,
+        passing,
         opened: false,
     };
     let events = stream::unfold(feed, |mut feed| async move {

@@ -221,12 +221,12 @@ pub(crate) fn decision_notice(
     let session = text(&artifact["session"]);
     let persona = or(text(&artifact["agent_name"]), "Clarp".to_string());
     // How it is answered, where it may be answered from a notification; empty where what it
-    // asks is withheld.
-    // A banner cannot show the full arguments. Open the card before
-    // offering an action and never put private arguments in a push.
-    let connector = artifact["payload"]["oauth_connector"].is_string();
-    let options = if connector { Vec::new() } else { options };
-    let response_type = if withheld.is_some() || connector {
+    // asks is withheld. Neither a connector's arguments nor how somebody is reached goes into a
+    // push: where the card says more, it is opened before anything is answered.
+    let says_more = artifact["payload"]["oauth_connector"].is_string()
+        || by_name.is_some_and(|told| decision["question"] != told.question.en);
+    let options = if says_more { Vec::new() } else { options };
+    let response_type = if withheld.is_some() || says_more {
         String::new()
     } else {
         text(&decision["response_type"])

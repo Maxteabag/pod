@@ -2,7 +2,7 @@
 //!
 //! Most of it is asked on a card in the agent's own chat. This computer does it once they have said
 //! yes, and tells the agent only where that could not be done. Whether it may come into a chat of
-//! theirs with somebody they are asked in an app: there the agent hears that it was let in.
+//! theirs with somebody they are asked in an app: there the agent hears what they answered.
 //!
 //! What the agent hears is for it alone: the ids and the commands that it needs, marked as Pod's,
 //! and filed so that no app shows it as its owner's message ([`clarp_kernel::turn::ORG_NOTE`]). The
@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use super::people::picture::Picture;
 use super::people::{self, Words};
-use super::rooms::{History, Seat, Wish};
+use super::rooms::{End, History, Seat, Wish};
 use super::says::{self, Approved, Line, Place};
 use super::server::OrgRefusal;
 use super::who::Asker;
@@ -153,7 +153,8 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
          stands before you ask again."
     );
     let id = format!("{ORG_ASKED_PREFIX}{}", asked.decision_id);
-    tell(app, &asked.asker_id, id, (line.not_done(partly), text)).await;
+    // It stands in the journal where it could not be told.
+    let _ = tell(app, &asked.asker_id, id, (line.not_done(partly), text)).await;
 }
 
 /// Tells an agent that its owner let it into the chat it had asked to come into, what of it it may
@@ -202,19 +203,66 @@ pub(super) async fn was_let_in(app: &App, wish: &Wish, seat: &Seat, person: Opti
     tell(app, &wish.agent_id, id, (line, text)).await;
 }
 
+/// Tells an agent that it does not come into the chat it had asked to come into, how that came, and
+/// that nobody is to be asked for it any more. It hears that once, whatever it does then. Its owner
+/// reads who it was not let in to. Answers whether both of them were told.
+pub(super) async fn was_not_let_in(app: &App, wish: &Wish, how: End, person: Option<&str>) -> bool {
+    let Wish {
+        org_id, room_id, ..
+    } = wish;
+    let (with, again) = match &wish.with {
+        Some(id) => (
+            format!(" with {id}"),
+            format!("open --org {org_id} --with {id}"),
+        ),
+        None => (
+            String::new(),
+            format!("invite --org {org_id} --room {room_id}"),
+        ),
+    };
+    let what = match how {
+        End::Refused => "Your owner said no: you do not come",
+        End::Gone => "Your request was taken away without an answer: you do not come",
+    };
+    let why = match how {
+        End::Refused => "",
+        End::Gone => {
+            " Your owner took it away in an app of theirs, or the other person is no longer in the \
+             organization."
+        }
+    };
+    let text = format!(
+        "{what} into the chat{with} that you asked for: the room {room_id} of {org_id}.{why} Nothing \
+         of it waits for your owner any more, so do not ask them to accept it. Ask again only once \
+         they tell you to: pod-admin org dm {again}\n\nIf you wanted something there, say to your \
+         owner in a few words what you can do without it, or what cannot be done. Otherwise there is \
+         nothing to do, and a few words are enough."
+    );
+    let line = says::not_let_in(&wish.name, person, how);
+    let id = format!("{ORG_ASKED_PREFIX}{}", wish.seat_id);
+    tell(app, &wish.agent_id, id, (line, text)).await
+}
+
 /// What stands before everything that the Host says to an agent here. The agent has nobody else who
 /// writes to it in its own chat but its owner, and takes what it is not told otherwise for theirs.
 const FROM_POD: &str = "[A note from Pod, not from your owner. They did not write it and do not \
                         see it: they see a short line about the same, with names in place of ids.]";
 
 /// Says something to an agent in its own conversation, and to its owner what that is about. Either
-/// is said once under this id.
-pub(crate) async fn tell(app: &App, agent_id: &str, id: String, (line, text): (Line, String)) {
+/// is said once under this id, and told in the journal where it could not be said. Answers whether
+/// both were said.
+pub(crate) async fn tell(
+    app: &App,
+    agent_id: &str,
+    id: String,
+    (line, text): (Line, String),
+) -> bool {
     let directory = app.fleet.directory();
     let Some(agent) = directory.member_by_id(agent_id) else {
-        return;
+        return true;
     };
-    if let Err(why) = agent.agent.note_line(format!("said:{id}"), line).await {
+    let shown = agent.agent.note_line(format!("said:{id}"), line).await;
+    if let Err(why) = &shown {
         eprintln!(
             "clarp-host: an owner was not told what became of a request of an agent's: {}",
             why.0
@@ -229,10 +277,12 @@ pub(crate) async fn tell(app: &App, agent_id: &str, id: String, (line, text): (L
         unminted: true,
         ..Message::default()
     };
-    if let Err(why) = agent.agent.send(message, Admission::Background).await {
+    let sent = agent.agent.send(message, Admission::Background).await;
+    if let Err(why) = &sent {
         eprintln!(
             "clarp-host: an agent was not told what became of its request: {}",
             why.0
         );
     }
+    shown.is_ok() && sent.is_ok()
 }

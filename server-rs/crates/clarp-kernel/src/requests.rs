@@ -72,7 +72,51 @@ pub fn unrun_reason<'a>(status: &str, started: bool, notice: Option<&'a str>) ->
             .map_or(notice, |(_, detail)| detail);
         return Some(detail.trim()).filter(|detail| !detail.is_empty());
     }
-    (!started).then_some("its queued message ended failed and was never run")
+    (!started).then_some(NEVER_RAN)
+}
+
+/// Why a message never ran, where no more is known of it or may be said.
+pub const NEVER_RAN: &str = "its queued message ended failed and was never run";
+
+/// What kind of reason this is, for who may not read the agent the message was for: neither its
+/// folder nor what its tool said.
+pub fn unrun_kind(why: &str) -> &'static str {
+    match crate::turn_error::code_of("", why) {
+        "folder_missing" => "its folder no longer exists",
+        "tool_missing" => "its tool is not installed, or not in a version that can be run",
+        "provider_mismatch" => "its tool would have run on another model provider than its own",
+        _ => "its tool could not be started",
+    }
+}
+
+/// What the agent that sent a message is told where it never ran: to whom it went, why (where
+/// that may be said), and which one it was: `sent`, when and under which trace id, and its own
+/// words, where they were kept.
+pub fn unrun_text(
+    recipient: &Who<'_>,
+    sent: (&str, Option<&str>),
+    text: Option<&str>,
+    why: Option<&str>,
+) -> String {
+    let Who { persona, session } = recipient;
+    let why = why.map_or_else(String::new, |why| format!("\n\nWhy: {why}"));
+    let (at, trace) = sent;
+    let trace = trace.map_or_else(String::new, |trace| format!(", trace_id {trace}"));
+    let began = text.map_or_else(String::new, |text| {
+        let text = crate::python::first(text.trim(), 600);
+        format!(" It began: \u{ab}{text}\u{bb}")
+    });
+    format!(
+        "Your message to {persona} ({session}) was never run: {persona} has read nothing of it, \
+         and no answer will come.{why}\n\nThe message was sent at {at}{trace}.{began}"
+    )
+}
+
+/// The request a message was sent for, by its id.
+pub fn request_of(message_id: &str) -> Option<&str> {
+    message_id
+        .strip_prefix("u-peer-req-")
+        .filter(|id| is_request_id(id))
 }
 
 /// What the agent that is asked is told: the request, and how to answer it.
