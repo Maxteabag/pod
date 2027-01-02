@@ -1,5 +1,6 @@
 //! Inspecting what an organization room/subscription turn said in the agent's own conversation
-//! before any other message entered or interrupted that turn, and retiring orphaned full-access
+//! before any other message entered or interrupted that turn, cancelling queued or non-running
+//! live full-access turns without pausing the owner's mailbox, and retiring orphaned full-access
 //! room/subscription turns when an agent reopens after a Host restart.
 
 use super::*;
@@ -9,6 +10,12 @@ const ROOM_PREFIX: &str = "u-org-room-";
 const FOLLOW_ROOM_PREFIX: &str = "u-org-follow-room-";
 const FOLLOW_OWN_PREFIX: &str = "u-org-follow-own-";
 const FOLLOW_LEGACY_PREFIX: &str = "u-org-follow-";
+
+#[derive(Clone, Copy)]
+enum RestartedState {
+    NotRunning,
+    Running,
+}
 
 fn is_org_room_message(message: &Message) -> bool {
     matches!(&message.origin, Origin::Trigger { name } if name == "automation")
@@ -43,9 +50,120 @@ impl Actor {
             .then_some(TurnId(turn)))
     }
 
-    /// Withdraws queued full-access organization room/subscription turns when an agent opens
-    /// after a Host restart (before any turn can launch) and leaves a quiet note for the owner
-    /// for any queued or live full-access turn whose Host waiter was lost in the restart.
+    /// Withdraws a queued message by its filed `message_id`, or cancels it if it is the live
+    /// turn without a running tool process (`Parked`, or `Starting` deferred / held before launch)
+    /// without pausing the owner's mailbox. A turn whose process already runs is left alone.
+    pub fn withdraw_message(
+        &mut self,
+        message_id: &str,
+        held_turn: Option<TurnId>,
+        by: &str,
+        now_ms: i64,
+    ) -> Result<(bool, Outputs), ActorError> {
+        if let Some(turn) = self.waiting_turn_for(message_id)? {
+            return self.withdraw(turn, by, now_ms);
+        }
+        let Some(item) = self.recorder.log().find(message_id)? else {
+            return Ok((false, Outputs::default()));
+        };
+        let Some(turn_num) = item.turn else {
+            return Ok((false, Outputs::default()));
+        };
+        let cancel = match self.recorder.agent().live() {
+            Some(Turn::Parked(parked)) if parked.id.0 == turn_num => {
+                Some((parked.id, parked.message_seq))
+            }
+            Some(Turn::Starting(starting))
+                if starting.id.0 == turn_num
+                    && (self.deferred.is_some_and(|(t, ..)| t == starting.id)
+                        || held_turn == Some(starting.id)
+                        || self.held_for_an_account) =>
+            {
+                Some((starting.id, starting.message_seq))
+            }
+            _ => None,
+        };
+        match cancel {
+            Some((turn, message_seq)) => self.cancel_unstarted(turn, message_seq, by, now_ms),
+            None => Ok((false, Outputs::default())),
+        }
+    }
+
+    /// Settles one live `Parked` or unlaunched `Starting` turn without pausing the mailbox.
+    fn cancel_unstarted(
+        &mut self,
+        turn: TurnId,
+        message_seq: Seq,
+        by: &str,
+        now_ms: i64,
+    ) -> Result<(bool, Outputs), ActorError> {
+        let message = self.message_at(message_seq)?;
+        let mut facts = self
+            .live
+            .as_ref()
+            .filter(|live| live.turn == turn)
+            .map(LiveTurn::facts)
+            .unwrap_or_default();
+        if facts.trace_id.is_none() {
+            facts.trace_id = message.trace_id;
+        }
+        facts.notes = notes_of(self.turn_notes, turn);
+        let closes = self
+            .live
+            .as_ref()
+            .filter(|live| live.turn == turn)
+            .map_or_else(|| message.id.clone(), |live| live.last_row.clone());
+        let mut batch = self.recorder.batch();
+        if batch
+            .command(
+                Command::CancelUnstarted {
+                    turn,
+                    by: by.to_string(),
+                },
+                now_ms,
+            )
+            .is_err()
+        {
+            return Ok((false, Outputs::default()));
+        }
+        if let Some(end) = closing(&mut batch, turn, &closes, facts) {
+            if let Some(live) = self.live.as_mut().filter(|live| live.turn == turn) {
+                cut_off(
+                    &mut batch,
+                    &mut live.calls,
+                    &mut live.first_written,
+                    &end,
+                    now_ms,
+                )?;
+            }
+            batch.item(written(&end, now_ms)?);
+        }
+        let effects = batch.commit()?.effects;
+        self.network = None;
+        self.unstored_changes = 0;
+        self.held_for_an_account = false;
+        if self.deferred.is_some_and(|(deferred, ..)| deferred == turn) {
+            self.deferred = None;
+        }
+        self.forget_live();
+        let mut out = Outputs {
+            changed: Changed {
+                conversation: true,
+                status: true,
+                queue: true,
+                ..Changed::default()
+            },
+            ..Outputs::default()
+        };
+        self.say_owed_compaction()?;
+        self.carry_out(effects, &mut out, now_ms)?;
+        Ok((true, out))
+    }
+
+    /// Withdraws queued full-access organization room/subscription turns and cancels parked or
+    /// unlaunched starting ones when an agent opens under a new Host epoch (while dispatch is
+    /// held so retiring never launches a following turn during opening), leaving a quiet note for
+    /// the owner (also if a turn's process survived the restart).
     pub(super) fn retire_orphaned_org_room_turns(
         &mut self,
         out: &mut Outputs,
@@ -65,22 +183,85 @@ impl Actor {
             let (was, withdrew) = self.withdraw(turn, "org-room-restart", now_ms)?;
             out.absorb(withdrew);
             if was {
-                let (_, noted) = self.note_restarted_org_turn(&message, now_ms)?;
+                let (_, noted) =
+                    self.note_restarted_org_turn(&message, RestartedState::NotRunning, now_ms)?;
                 out.absorb(noted);
             }
         }
-        let live_seq = match self.recorder.agent().live() {
-            Some(Turn::Starting(turn)) => Some(turn.message_seq),
-            Some(Turn::Running(turn)) => Some(turn.message_seq),
-            Some(Turn::Parked(turn)) => Some(turn.message_seq),
+        enum LiveCheck {
+            Parked(TurnId, Seq),
+            Starting(TurnId, Seq, u32),
+            Running(TurnId, Seq, u32),
+        }
+        let live = match self.recorder.agent().live() {
+            Some(Turn::Parked(turn)) => Some(LiveCheck::Parked(turn.id, turn.message_seq)),
+            Some(Turn::Starting(turn)) => {
+                Some(LiveCheck::Starting(turn.id, turn.message_seq, turn.attempt))
+            }
+            Some(Turn::Running(turn)) => {
+                Some(LiveCheck::Running(turn.id, turn.message_seq, turn.attempt))
+            }
             _ => None,
         };
-        if let Some(seq) = live_seq {
-            let message = self.message_at(seq)?;
-            if is_orphaned_org_room_message(&message, &self.profile.epoch) {
-                let (_, noted) = self.note_restarted_org_turn(&message, now_ms)?;
-                out.absorb(noted);
+        match live {
+            Some(LiveCheck::Parked(turn, seq)) => {
+                let message = self.message_at(seq)?;
+                if is_orphaned_org_room_message(&message, &self.profile.epoch) {
+                    let (was, ended) =
+                        self.cancel_unstarted(turn, seq, "org-room-restart", now_ms)?;
+                    out.absorb(ended);
+                    if was {
+                        let (_, noted) = self.note_restarted_org_turn(
+                            &message,
+                            RestartedState::NotRunning,
+                            now_ms,
+                        )?;
+                        out.absorb(noted);
+                    }
+                }
             }
+            Some(LiveCheck::Starting(turn, seq, attempt)) => {
+                let message = self.message_at(seq)?;
+                if is_orphaned_org_room_message(&message, &self.profile.epoch) {
+                    let has_spool =
+                        SpoolReader::new(&self.profile.spool_path_of(turn, attempt)).exists();
+                    if !has_spool {
+                        let (was, ended) =
+                            self.cancel_unstarted(turn, seq, "org-room-restart", now_ms)?;
+                        out.absorb(ended);
+                        if was {
+                            let (_, noted) = self.note_restarted_org_turn(
+                                &message,
+                                RestartedState::NotRunning,
+                                now_ms,
+                            )?;
+                            out.absorb(noted);
+                        }
+                    } else {
+                        let (_, noted) = self.note_restarted_org_turn(
+                            &message,
+                            RestartedState::Running,
+                            now_ms,
+                        )?;
+                        out.absorb(noted);
+                    }
+                }
+            }
+            Some(LiveCheck::Running(turn, seq, attempt)) => {
+                let message = self.message_at(seq)?;
+                if is_orphaned_org_room_message(&message, &self.profile.epoch) {
+                    let has_spool =
+                        SpoolReader::new(&self.profile.spool_path_of(turn, attempt)).exists();
+                    let state = if has_spool {
+                        RestartedState::Running
+                    } else {
+                        RestartedState::NotRunning
+                    };
+                    let (_, noted) = self.note_restarted_org_turn(&message, state, now_ms)?;
+                    out.absorb(noted);
+                }
+            }
+            None => {}
         }
         Ok(())
     }
@@ -88,14 +269,25 @@ impl Actor {
     fn note_restarted_org_turn(
         &mut self,
         message: &Message,
+        state: RestartedState,
         now_ms: i64,
     ) -> Result<(bool, Outputs), ActorError> {
         let note_id = format!("said:{}", message.client_id());
         let (text_en, said) = if is_non_room_subscription(message) {
-            let en = "Pod restarted while a subscription turn was queued or running, so it did \
-                      not finish.";
-            let nb = "Pod startet på nytt mens en abonnementstur sto i kø eller kjørte, så den \
-                      ble ikke ferdig.";
+            let (en, nb) = match state {
+                RestartedState::NotRunning => (
+                    "Pod restarted while a subscription turn was waiting to run, so it did not \
+                     run.",
+                    "Pod startet på nytt mens en abonnementstur ventet på å kjøre, så den kjørte \
+                     ikke.",
+                ),
+                RestartedState::Running => (
+                    "Pod restarted while a subscription turn was running; it goes on here in your \
+                     chat.",
+                    "Pod startet på nytt mens en abonnementstur kjørte; den fortsetter her i \
+                     chatten din.",
+                ),
+            };
             (
                 en,
                 serde_json::json!({
@@ -105,10 +297,20 @@ impl Actor {
                 }),
             )
         } else {
-            let en = "Pod restarted while the turn for an organization room was queued or \
-                      running, so nothing was posted there.";
-            let nb = "Pod startet på nytt mens turen for et organisasjonsrom sto i kø eller \
-                      kjørte, så ingenting ble sendt dit.";
+            let (en, nb) = match state {
+                RestartedState::NotRunning => (
+                    "Pod restarted while the turn for an organization room was waiting to run, so \
+                     it did not run and nothing was posted there.",
+                    "Pod startet på nytt mens turen for et organisasjonsrom ventet på å kjøre, så \
+                     den kjørte ikke og ingenting ble sendt dit.",
+                ),
+                RestartedState::Running => (
+                    "Pod restarted while the turn for an organization room was running; it goes on \
+                     here, but nothing will be posted to the room.",
+                    "Pod startet på nytt mens turen for et organisasjonsrom kjørte; den fortsetter \
+                     her, men ingenting blir sendt til rommet.",
+                ),
+            };
             (
                 en,
                 serde_json::json!({
@@ -262,304 +464,5 @@ fn last_clean_reply_before(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
-    use std::path::Path;
-    use std::sync::Arc;
-
-    use clarp_backend::claude::Claude;
-    use clarp_kernel::conversation::{Message, Reply, TurnEnd};
-    use clarp_kernel::recovery;
-    use clarp_kernel::steering::Join;
-    use clarp_kernel::turn::{Admission, Origin};
-    use clarp_ports::log::{LogEngine, NewItem};
-    use serde_json::json;
-
-    use super::*;
-    use crate::{Actor, Profile};
-
-    fn test_profile(tag: &str) -> Profile {
-        let dir =
-            std::env::temp_dir().join(format!("clarp-room-reply-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Profile {
-            agent_id: "a1".to_string(),
-            session: "agent-alice".to_string(),
-            conversation_id: "conv-1".to_string(),
-            dir: dir.clone(),
-            run_dir: dir.join("run"),
-            cwd: dir,
-            model: None,
-            effort: None,
-            told: None,
-            tool_env: Vec::new(),
-            stop_grace_ms: 1_000,
-            keep_spools: false,
-            accounts: recovery::Accounts::default(),
-            epoch: "e1".to_string(),
-            hides_coordination: false,
-        }
-    }
-
-    fn test_actor(tag: &str) -> Actor {
-        let log = clarp_store_mem::MemEngine::new()
-            .open(
-                Path::new("/agents/room-reply"),
-                clarp_codec::standard_set("zstd").unwrap(),
-            )
-            .unwrap();
-        let (actor, _) =
-            Actor::open(test_profile(tag), Arc::new(Claude::new()), log, 1_000).unwrap();
-        actor
-    }
-
-    fn turn_end(turn: u64, status: &str, closes: &str, ended_at_ms: i64) -> Entry {
-        let end: TurnEnd = serde_json::from_value(json!({
-            "id": format!("t-{turn}"),
-            "turn": turn,
-            "closes": closes,
-            "status": status,
-            "ended_at_ms": ended_at_ms,
-            "tool_count": 0,
-        }))
-        .unwrap();
-        Entry::TurnEnd(end)
-    }
-
-    fn room_msg(id: &str) -> Message {
-        Message {
-            id: id.to_string(),
-            text: "Bob asks something".to_string(),
-            origin: Origin::Trigger {
-                name: "automation".to_string(),
-            },
-            unminted: true,
-            ..Message::default()
-        }
-    }
-
-    fn append_entry(actor: &mut Actor, entry: &Entry, at: i64) {
-        let item = entry.to_item(at).unwrap();
-        let mut batch = actor.recorder.batch();
-        batch.item(item);
-        batch.commit().unwrap();
-    }
-
-    fn append_joined(actor: &mut Actor, joined_turn: TurnId, into: TurnId, at: i64) {
-        let event = AgentEvent::Joined {
-            turn: joined_turn,
-            join: Join {
-                into,
-                uuid: format!("uuid-{}", joined_turn.0),
-                recovery: None,
-                together: false,
-            },
-        };
-        let item = NewItem::new(kind::AGENT_EVENT, at, serde_json::to_vec(&event).unwrap())
-            .in_turn(joined_turn.0);
-        let mut batch = actor.recorder.batch();
-        batch.item(item);
-        batch.commit().unwrap();
-    }
-
-    #[test]
-    fn clean_completed_turn_returns_clean_reply() {
-        let mut actor = test_actor("clean");
-        let (sent, _) = actor
-            .send(&room_msg("u-room-1"), Admission::Background, 10)
-            .unwrap();
-        let turn = sent.turn.unwrap().0;
-        let reply = Entry::Reply(Reply {
-            id: "r-1".to_string(),
-            turn,
-            text: "Answer for Bob".to_string(),
-            ..Reply::default()
-        });
-        append_entry(&mut actor, &reply, 20);
-        let end = turn_end(turn, "completed", "r-1", 30);
-        append_entry(&mut actor, &end, 30);
-
-        assert_eq!(
-            actor.room_reply("u-room-1").unwrap(),
-            RoomReply::Clean("Answer for Bob".to_string())
-        );
-    }
-
-    #[test]
-    fn steered_owner_message_never_leaks_private_answer_into_room() {
-        let mut actor = test_actor("steer-no-reply");
-        let (sent, _) = actor
-            .send(&room_msg("u-room-2"), Admission::Background, 10)
-            .unwrap();
-        let turn = sent.turn.unwrap();
-
-        let tool_reply = Entry::Reply(Reply {
-            id: "r-tool".to_string(),
-            turn: turn.0,
-            text: "Checking files...".to_string(),
-            tools: vec!["tc-1".to_string()],
-            ..Reply::default()
-        });
-        append_entry(&mut actor, &tool_reply, 15);
-        append_joined(&mut actor, TurnId(2), turn, 25);
-
-        let private_reply = Entry::Reply(Reply {
-            id: "r-private".to_string(),
-            turn: turn.0,
-            text: "Your doctor wrote your lab results are private.".to_string(),
-            ..Reply::default()
-        });
-        append_entry(&mut actor, &private_reply, 30);
-        let end = turn_end(turn.0, "completed", "r-private", 40);
-        append_entry(&mut actor, &end, 40);
-
-        assert_eq!(
-            actor.room_reply("u-room-2").unwrap(),
-            RoomReply::Joined { before_other: None }
-        );
-    }
-
-    #[test]
-    fn steered_owner_message_preserves_clean_reply_written_before_join() {
-        let mut actor = test_actor("steer-prior-reply");
-        let (sent, _) = actor
-            .send(&room_msg("u-room-3"), Admission::Background, 10)
-            .unwrap();
-        let turn = sent.turn.unwrap();
-
-        let pre_reply = Entry::Reply(Reply {
-            id: "r-bob".to_string(),
-            turn: turn.0,
-            text: "Safe answer for Bob".to_string(),
-            ..Reply::default()
-        });
-        append_entry(&mut actor, &pre_reply, 15);
-        append_joined(&mut actor, TurnId(2), turn, 25);
-
-        let private_reply = Entry::Reply(Reply {
-            id: "r-private-2".to_string(),
-            turn: turn.0,
-            text: "Doctor note secret".to_string(),
-            ..Reply::default()
-        });
-        append_entry(&mut actor, &private_reply, 30);
-        let end = turn_end(turn.0, "completed", "r-private-2", 40);
-        append_entry(&mut actor, &end, 40);
-
-        assert_eq!(
-            actor.room_reply("u-room-3").unwrap(),
-            RoomReply::Joined {
-                before_other: Some("Safe answer for Bob".to_string()),
-            }
-        );
-    }
-
-    #[test]
-    fn interrupted_and_waiting_turns_report_status_and_turn_id() {
-        let mut actor = test_actor("interrupted");
-        let (first, _) = actor
-            .send(&room_msg("u-room-4"), Admission::Background, 10)
-            .unwrap();
-        let turn1 = first.turn.unwrap();
-        let (second, _) = actor
-            .send(&room_msg("u-room-5"), Admission::Background, 15)
-            .unwrap();
-        let turn2 = second.turn.unwrap();
-        assert_eq!(actor.waiting_turn_for("u-room-5").unwrap(), Some(turn2));
-        assert_eq!(
-            actor.room_reply("u-room-5").unwrap(),
-            RoomReply::Waits(turn2)
-        );
-        let end = turn_end(turn1.0, "interrupted", "", 25);
-        append_entry(&mut actor, &end, 25);
-        assert_eq!(
-            actor.room_reply("u-room-4").unwrap(),
-            RoomReply::Interrupted {
-                status: "interrupted".to_string(),
-                detail: String::new(),
-            }
-        );
-    }
-
-    #[test]
-    fn reopening_actor_withdraws_queued_org_room_turn_and_notes_owner() {
-        let engine = clarp_store_mem::MemEngine::new();
-        let codec = clarp_codec::standard_set("zstd").unwrap();
-        let path = Path::new("/agents/room-restart");
-        let profile = test_profile("restart");
-        let log = engine.open(path, codec.clone()).unwrap();
-        let (mut actor, _) =
-            Actor::open(profile.clone(), Arc::new(Claude::new()), log, 1_000).unwrap();
-
-        // Owner turn is running; teammate full-access room message waits behind it.
-        let owner_msg = Message {
-            id: "u-owner-busy".to_string(),
-            text: "Working...".to_string(),
-            origin: Origin::User,
-            in_person: true,
-            ..Message::default()
-        };
-        actor
-            .send(&owner_msg, Admission::Background, 1_010)
-            .unwrap();
-        let mut queued_room = room_msg("u-org-room-abc");
-        queued_room.host_epoch = Some("e1".to_string());
-        actor
-            .send(&queued_room, Admission::Background, 1_020)
-            .unwrap();
-        assert!(actor.waiting_turn_for("u-org-room-abc").unwrap().is_some());
-        drop(actor);
-
-        // Same-epoch reopen (dormant wake): Host waiter is still alive, so turn stays queued.
-        let same_epoch_log = engine.open(path, codec.clone()).unwrap();
-        let (same_epoch, _) = Actor::open(
-            profile.clone(),
-            Arc::new(Claude::new()),
-            same_epoch_log,
-            1_500,
-        )
-        .unwrap();
-        assert!(
-            same_epoch
-                .waiting_turn_for("u-org-room-abc")
-                .unwrap()
-                .is_some()
-        );
-        drop(same_epoch);
-
-        // Simulated Host restart: reopen actor on the same log under a new Host epoch.
-        let mut restarted_profile = profile;
-        restarted_profile.epoch = "e2".to_string();
-        let reopened_log = engine.open(path, codec).unwrap();
-        let (reopened, _) = Actor::open(
-            restarted_profile,
-            Arc::new(Claude::new()),
-            reopened_log,
-            2_000,
-        )
-        .unwrap();
-        assert_eq!(reopened.waiting_turn_for("u-org-room-abc").unwrap(), None);
-        assert_eq!(
-            reopened.room_reply("u-org-room-abc").unwrap(),
-            RoomReply::Gone
-        );
-        let note = reopened
-            .recorder
-            .log()
-            .find("said:org-room-abc")
-            .unwrap()
-            .expect("restart note written");
-        let Some(Entry::Notice(notice)) = Entry::from_item(&note).unwrap() else {
-            panic!("expected notice");
-        };
-        assert_eq!(
-            notice.said.as_ref().unwrap()["key"],
-            json!("org.room_not_posted")
-        );
-        assert_eq!(
-            notice.said.as_ref().unwrap()["params"]["reason"],
-            json!("restart")
-        );
-    }
-}
+#[path = "room_reply_tests.rs"]
+mod tests;

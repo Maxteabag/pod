@@ -229,10 +229,14 @@ impl Actor {
         }
         actor.read_held()?;
         // Any full-access organization room/subscription turn that waited across a restart has no
-        // waiting Host task left to post or cancel it: withdraw it before any turn can start, and
-        // leave a quiet note for the owner (also if one was running at the restart).
+        // waiting Host task left to post or cancel it: hold dispatch while retiring them so
+        // withdrawing or cancelling one never starts the next waiting turn before opening ends,
+        // and leave a quiet note for the owner (also if one was running at the restart).
         let mut out = Outputs::default();
-        actor.retire_orphaned_org_room_turns(&mut out, now_ms)?;
+        actor.recorder.hold_for_transit(true);
+        let retired = actor.retire_orphaned_org_room_turns(&mut out, now_ms);
+        actor.recorder.hold_for_transit(transit_held);
+        retired?;
         // A line an engine was speaking when the Host went: begun a moment ago, it waits
         // again; begun long ago, it is over. And one that waited for a Host that was away
         // too long is not spoken any more.

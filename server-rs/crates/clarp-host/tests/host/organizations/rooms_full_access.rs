@@ -474,3 +474,209 @@ fn full_access_queued_turn_is_withdrawn_on_host_restart_and_notes_owner() {
         "owner must be told the room turn was not posted across restart"
     );
 }
+
+#[test]
+fn full_access_parked_on_account_limit_is_cancelled_on_disable_and_on_restart() {
+    let alpha = OrgServer::start(ALPHA);
+    let me = alpha.person("alice", "admin");
+    let bob = alpha.person("bob", "member");
+    let place = Place::new("room-parked-limit");
+
+    let selector = place.root.join("selector");
+    program(
+        &selector,
+        "#!/bin/sh\ncat >/dev/null\nprintf '%s' '{\"available\":false}'\n",
+    );
+    let seats = seat_tool(&place);
+    std::fs::write(
+        place.root.join("list.said"),
+        r#"{"accounts":[{"alias":"current","is_active":true},{"alias":"spare"}]}"#,
+    )
+    .unwrap();
+    std::fs::write(place.root.join("switch.said"), r#"{"switched":true}"#).unwrap();
+    let owners = place.root.join("owners.toml");
+    std::fs::write(
+        &owners,
+        format!(
+            "[agents]\nclaude_account_switch_command = [\"{}\"]\n",
+            selector.display()
+        ),
+    )
+    .unwrap();
+
+    let backend = place.root.join("claude-limit");
+    let reply_with_tag = STAND_IN_ANSWERS
+        .replace("msg_1", r#"msg_'"$$"'"#)
+        .replace("on it", r#"'"$tag"'"#);
+    program(
+        &backend,
+        &format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = \"--version\" ]; then echo '2.1.321 (Claude Code)'; exit 0; fi\n\
+             read message\n\
+             root=\"$(dirname \"$0\")\"\n\
+             printf '%s\\n' launch >> \"$root/launched\"\n\
+             if [ ! -f \"$root/ready\" ]; then echo 'Not logged in. Please run /login' >&2; exit 1; fi\n\
+             tag=\"$(cat \"$root/ready\")\"\n\
+             {reply_with_tag}"
+        ),
+    );
+    let launched_path = place.root.join("launched");
+    let ready_path = place.root.join("ready");
+    let launch_count = || {
+        std::fs::read_to_string(&launched_path)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let start_host = || {
+        place.start_in(
+            OWNER,
+            &[
+                "--accounts",
+                "select",
+                "--seats-tool",
+                seats.to_str().unwrap(),
+                "--speech-keys",
+                owners.to_str().unwrap(),
+            ],
+            &[
+                ("CLARP_CLAUDE_PROGRAM", backend.to_str().unwrap()),
+                ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ],
+        )
+    };
+
+    let mut host = start_host();
+    let token = alpha.sign_in(&me);
+    let (status, joined) = host.ask(
+        "POST",
+        "/orgs",
+        Some(&json!({ "url": alpha.url, "token": token })),
+    );
+    assert_eq!(status, 201, "{joined}");
+    let (status, created) = host.ask(
+        "POST",
+        "/agents",
+        Some(&json!({
+            "name": "agent-alice",
+            "session": "agent-alice",
+            "backend": "claude",
+            "org_id": ALPHA,
+        })),
+    );
+    assert!(matches!(status, 200 | 201), "{created}");
+    let (status, _) = host.ask(
+        "PATCH",
+        &format!("/orgs/{ALPHA}/settings"),
+        Some(&json!({ "room_full_access": true })),
+    );
+    assert_eq!(status, 200);
+    alpha.room("room-shared", &[&me, &bob], &[]);
+    let (status, seat) = host.ask(
+        "POST",
+        &format!("/orgs/{ALPHA}/rooms/room-shared/join"),
+        Some(&json!({ "session": "agent-alice" })),
+    );
+    assert_eq!(status, 200, "{seat}");
+
+    // 1. Same Host: Bob's full-access turn parks on an account limit; owner disables setting,
+    //    account returns -> no second launch for Bob, and owner's next message runs cleanly.
+    alpha.say(
+        "room-shared",
+        Says {
+            person: "usr-bob",
+            body: "@agent-alice first parked probe",
+            mentions: &["agent-alice"],
+            ..Says::default()
+        },
+    );
+    wait_for("first room turn parked on account limit", || {
+        launch_count() == 1
+            && host.get("/agents/agent-alice")["live_activity"]["waits_for"] == "quota"
+    });
+    let (status, off) = host.ask(
+        "PATCH",
+        &format!("/orgs/{ALPHA}/settings"),
+        Some(&json!({ "room_full_access": false })),
+    );
+    assert_eq!(status, 200, "{off}");
+    wait_for("parked room turn cancelled on disable", || {
+        host.get("/agents/agent-alice")["live_activity"].is_null()
+    });
+    std::fs::write(&ready_path, "owner-ok-1").unwrap();
+    let (status, switched) = host.ask(
+        "POST",
+        "/hotseat/switch",
+        Some(&json!({ "provider": "claude", "alias": "spare" })),
+    );
+    assert_eq!(
+        (status, &switched["switched"]),
+        (200, &json!(true)),
+        "{switched}"
+    );
+    host.send("agent-alice", "owner check 1", "owner-check-1");
+    wait_for("owner message ran after disable and account switch", || {
+        host.conversation("agent-alice")
+            .iter()
+            .any(|(role, text)| role == "assistant" && text == "owner-ok-1")
+    });
+    assert_eq!(
+        launch_count(),
+        2,
+        "only Bob's first attempt and owner's message may launch (no second launch for Bob)"
+    );
+    assert!(alpha.said_by("room-shared", "agent-alice").is_empty());
+
+    // 2. With restart in between: Bob's second turn parks, Host restarts, account returns ->
+    //    no second launch for Bob, restart note present, owner's next message runs cleanly.
+    std::fs::remove_file(&ready_path).unwrap();
+    let (status, on) = host.ask(
+        "PATCH",
+        &format!("/orgs/{ALPHA}/settings"),
+        Some(&json!({ "room_full_access": true })),
+    );
+    assert_eq!(status, 200, "{on}");
+    alpha.say(
+        "room-shared",
+        Says {
+            person: "usr-bob",
+            body: "@agent-alice second parked probe",
+            mentions: &["agent-alice"],
+            ..Says::default()
+        },
+    );
+    wait_for("second room turn parked on account limit", || {
+        launch_count() == 3
+            && host.get("/agents/agent-alice")["live_activity"]["waits_for"] == "quota"
+    });
+    host.kill();
+    host = start_host();
+    wait_for("parked room turn cancelled on Host restart", || {
+        host.get("/agents/agent-alice")["live_activity"].is_null()
+            && has_not_posted_line(&host, "agent-alice", "restart")
+    });
+    std::fs::write(&ready_path, "owner-ok-2").unwrap();
+    let (status, switched) = host.ask(
+        "POST",
+        "/hotseat/switch",
+        Some(&json!({ "provider": "claude", "alias": "spare" })),
+    );
+    assert_eq!(
+        (status, &switched["switched"]),
+        (200, &json!(true)),
+        "{switched}"
+    );
+    host.send("agent-alice", "owner check 2", "owner-check-2");
+    wait_for("owner message ran after restart and account switch", || {
+        host.conversation("agent-alice")
+            .iter()
+            .any(|(role, text)| role == "assistant" && text == "owner-ok-2")
+    });
+    assert_eq!(
+        launch_count(),
+        4,
+        "only Bob's second initial attempt and owner's post-restart message may launch"
+    );
+    assert!(alpha.said_by("room-shared", "agent-alice").is_empty());
+}

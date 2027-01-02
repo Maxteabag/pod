@@ -405,6 +405,32 @@ impl Worker {
         Some(action)
     }
 
+    /// Drops any worker-held launch order (`behind_terminal`, `held`) and closes pool tracking
+    /// for a turn that is no longer the actor's live turn, before `after()` carries out follow-on
+    /// actions such as launching the next waiting turn.
+    pub(super) fn drop_ended_launch(&mut self, live: Option<TurnId>) {
+        if self
+            .behind_terminal
+            .as_ref()
+            .is_some_and(|order| Some(order.turn) != live)
+        {
+            self.behind_terminal = None;
+        }
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|order| Some(order.turn) != live)
+        {
+            self.held = None;
+        }
+        if let (Some(pool), Some(pooled)) = (self.setup.pool(), self.pooled)
+            && Some(pooled) != live
+        {
+            pool.over(&self.setup.record.agent_id, pooled);
+            self.pooled = None;
+        }
+    }
+
     /// Whether a shim of this turn may still be starting, by when its spool was last written:
     /// that attempt's, or any attempt's of the turn. Reads the files' times only.
     pub(super) fn shim_may_be_starting(&self, turn: TurnId, attempt: Option<u32>) -> bool {

@@ -351,16 +351,23 @@ where
                 }
                 return Ok(String::new());
             }
-            RoomReply::Waits(turn) => {
+            RoomReply::Waits(_) => {
                 if !allowed(&guard, &mut still).await {
                     guard.finished = true;
-                    let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
+                    let _ = agent
+                        .agent
+                        .withdraw_message(id.clone(), "org-room".to_string())
+                        .await;
                     return Ok(String::new());
                 }
             }
             RoomReply::Runs => {
                 if !allowed(&guard, &mut still).await {
                     guard.finished = true;
+                    let _ = agent
+                        .agent
+                        .withdraw_message(id.clone(), "org-room".to_string())
+                        .await;
                     return Ok(String::new());
                 }
             }

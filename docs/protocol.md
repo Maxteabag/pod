@@ -5991,12 +5991,15 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
     and lifts `no_room_sandbox` when seating agents there; external guests stay sandboxed, and
     `GET /orgs/{org_id}/shield` reflects the active `room_peer` capabilities. If another message (such as the
     owner's own message) enters a running full-access turn, only what the agent wrote before that message
-    entered may be posted to the room; otherwise nothing is posted and a quiet line (`org.room_not_posted`)
-    tells the owner. Turning `room_full_access` off, halting a room, or unseating an agent immediately
-    withdraws any queued full-access turn so it does not run later; a turn that is already running finishes
-    as it does elsewhere without posting to the room. Across a Host restart, any queued full-access turn is
-    withdrawn at startup before it can run and a quiet line tells the owner (as for one that was already
-    running).
+    entered may be posted to the room; otherwise nothing is posted and a quiet line (`org.room_not_posted`,
+    or `org.subscription_not_finished` for a subscription without a room) tells the owner. Turning
+    `room_full_access` off, halting a room, or unseating an agent immediately withdraws any queued
+    full-access turn and cancels one waiting without a running process (parked for an account limit,
+    network or retry, or held before launch) without pausing the owner's mailbox; a turn whose process is
+    already running finishes as it does elsewhere without posting to the room. Across a Host restart, any
+    queued, parked or unlaunched full-access turn is withdrawn or cancelled at startup before it can run
+    and a quiet line (`reason: "restart"`) tells the owner; a turn whose process survives the restart
+    continues running with that line and posts nothing to the room.
   - `org_agents_reach_owner` (default `false`; omitted on a managed Host) lets agents of this organization
     reach the owner's own things on this computer — location (`/location*`), calendar (`/calendar*`),
     recordings (`/recordings*`, `pod-recordings`), personal connected accounts (`/connectors*`), the owner's

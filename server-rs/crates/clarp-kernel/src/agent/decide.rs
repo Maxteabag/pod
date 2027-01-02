@@ -172,6 +172,20 @@ impl Agent {
                 });
                 work.let_go_of_nothing(&by, now_ms);
             }
+            Command::CancelUnstarted { turn, by } => {
+                match &work.agent.live {
+                    Some(Turn::Parked(parked)) if parked.id == turn => {}
+                    Some(Turn::Starting(starting)) if starting.id == turn => {}
+                    _ => return Err(Refusal::NotLive(turn)),
+                }
+                work.record(AgentEvent::Turn {
+                    turn,
+                    change: TurnEvent::Settled {
+                        outcome: Outcome::stopped(Control::by(by)),
+                        at_ms: now_ms,
+                    },
+                });
+            }
             Command::Reword {
                 turn,
                 message_seq,

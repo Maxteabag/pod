@@ -433,17 +433,23 @@ impl Worker {
                 by,
                 answer,
             } => {
-                let withdrawn = match actor.waiting_turn_for(&message_id)? {
-                    Some(turn) => {
-                        let item = actor.queue_item(turn)?;
-                        let res = actor.withdraw(turn, &by, now);
-                        if matches!(res, Ok((true, _))) {
-                            self.queue_edit = item.map(QueueEdit::Deleted);
-                        }
-                        res
-                    }
-                    None => Ok((false, Outputs::default())),
+                let held = self
+                    .held
+                    .as_ref()
+                    .or(self.behind_terminal.as_ref())
+                    .map(|order| order.turn);
+                let item = match actor.waiting_turn_for(&message_id)? {
+                    Some(turn) => actor.queue_item(turn)?,
+                    None => None,
                 };
+                let withdrawn = actor.withdraw_message(&message_id, held, &by, now);
+                if matches!(withdrawn, Ok((true, _))) {
+                    if let Some(item) = item {
+                        self.queue_edit = Some(QueueEdit::Deleted(item));
+                    }
+                    let live = actor.status().live.map(|turn| turn.turn);
+                    self.drop_ended_launch(live);
+                }
                 let queue = actor.queue_state();
                 answered(withdrawn.map(|(was, out)| ((was, queue), out)), answer)?
             }
