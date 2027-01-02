@@ -322,18 +322,7 @@ pub async fn an_agent_goes_on_elsewhere(wire: &mut Wire) {
     let new = wire.org.host(&alice).await;
     wire.sign_in("alice-host-new", &new);
     wire.name("hst_alice_new", &new.device);
-    let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
-        "host_url":"https://host.example.test","host_token":"test-owner-key"});
-    let made = wire
-        .org
-        .post("/v1/managed-hosts", wire.person("carol"), made);
-    made.await.is(201);
-    let given = json!({"host_id":"hst_managed"});
-    let given = wire.org.post("/v1/me/host/credential", &alice, given).await;
-    let managed = Person {
-        token: text(&given.is(201)["org_token"]),
-        ..alice.clone()
-    };
+    let managed = wire.org.managed(wire.person("carol"), &alice).await;
     wire.name("hst_managed", "hst_managed");
     wire.sign_in("alice-host-managed", &managed);
     all(

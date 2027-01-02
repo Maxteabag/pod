@@ -307,6 +307,11 @@ async fn delete_managed_host(
     let retired = state.db.write(|conn| {
         let principal = session.admin(conn)?;
         check_owner_assignment(conn, &principal, &id, None)?;
+        conn.execute(
+            "UPDATE tokens SET ended_by = 'administrator'
+             WHERE kind = 'host' AND host_id = ?1 AND user_id != ?2 AND revoked = 0",
+            params![id, principal.user_id],
+        )?;
         let retired: Option<String> = conn.query_row(
             "UPDATE host_jobs SET phase='stopping' WHERE host_id=?1 AND org_id=?2 AND phase='ready'
              RETURNING user_id", params![id,state.org_id], |r| r.get(0),

@@ -281,16 +281,20 @@ async fn an_administrator_signs_out_a_single_computer_of_a_member() {
     let nobody = org.read("/v1/users/usr_nobody/hosts", &erin).await;
     nobody.refused(404, "user_not_found");
 
-    // A phone is told the same, and the computer that was approved on it goes on. When its member signs
-    // that one out afterwards, nobody else did.
+    // A phone is told the same, also where the answer was lost when it renewed last. The computer that
+    // was approved on it goes on. When its member signs that one out afterwards, nobody else did.
     let desktop = org.second(&carol, &alice, "alice").await;
-    let phone = format!("/v1/devices/{}", alice.device);
-    org.ask("DELETE", &phone, &erin).send("").await.is(200);
-    let (read, renewed) = (org.read(ME, &alice).await, org.renew(&alice, "app").await);
-    read.refused(401, "token_revoked_or_expired");
-    renewed.refused(401, "refresh_token_revoked");
-    for gone in [read, renewed] {
-        assert_eq!(gone.json()["signed_out_by"], "administrator");
+    let tablet = org.second(&carol, &alice, "alice").await;
+    org.renew(&tablet, "app").await.is(200);
+    for device in [&alice, &tablet] {
+        let path = format!("/v1/devices/{}", device.device);
+        org.ask("DELETE", &path, &erin).send("").await.is(200);
+        let (read, renewed) = (org.read(ME, device).await, org.renew(device, "app").await);
+        read.refused(401, "token_revoked_or_expired");
+        renewed.refused(401, "refresh_token_revoked");
+        for gone in [read, renewed] {
+            assert_eq!(gone.json()["signed_out_by"], "administrator");
+        }
     }
     org.read(ME, &stays).await.is(200);
     let path = format!("/v1/me/hosts/{}", stays.device);
@@ -298,6 +302,32 @@ async fn an_administrator_signs_out_a_single_computer_of_a_member() {
     let gone = org.read(ME, &stays).await;
     gone.refused(401, "token_revoked_or_expired");
     assert_eq!(gone.json()["signed_out_by"], Value::Null);
+}
+
+/// What an administrator does to a Host without signing it out is no secret to it either.
+#[tokio::test]
+async fn a_host_learns_that_an_administrator_has_ended_it() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let (managed, own) = (org.managed(&carol, &alice).await, org.host(&alice).await);
+    let account = format!("/v1/users/{}", alice.id);
+    let guest = json!({"role":"external_guest"});
+    for (method, path, body, host) in [
+        (
+            "DELETE",
+            "/v1/managed-hosts/hst_managed",
+            json!(null),
+            managed,
+        ),
+        ("PATCH", &*account, guest, own),
+    ] {
+        org.read(ME, &host).await.is(200);
+        org.ask(method, path, &carol).json(body).await.is(200);
+        let gone = org.read(ME, &host).await;
+        gone.refused(401, "token_revoked_or_expired");
+        assert_eq!(gone.json()["signed_out_by"], "administrator", "{path}");
+    }
 }
 
 /// Anybody can begin to sign in, and what they say of themselves is kept until they are done.

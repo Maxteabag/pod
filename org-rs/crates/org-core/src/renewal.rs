@@ -53,10 +53,13 @@ pub enum Renewal {
 }
 
 pub fn shown(conn: &Connection, hash: &str) -> Result<Option<Shown>, ApiError> {
+    // Where the device never got what was given last, it was that one that somebody ended.
     let found = conn
         .prepare_cached(
-            "SELECT user_id, device_id, expires_at <= ?2, revoked, used, follows, ended_by
-             FROM tokens WHERE token_hash = ?1 AND kind = 'refresh'",
+            "SELECT user_id, device_id, expires_at <= ?2, revoked, used, follows,
+                    coalesce(ended_by, (SELECT max(given.ended_by) FROM tokens given
+                                        WHERE given.follows = coalesce(t.follows, t.token_hash)))
+             FROM tokens t WHERE token_hash = ?1 AND kind = 'refresh'",
         )?
         .query_row(params![hash, now_ms()], |row| {
             Ok(Shown {

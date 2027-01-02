@@ -216,7 +216,8 @@ pub(crate) fn update_memberships(conn: &Connection, id: &str, role: &Role) -> Re
                 [id],
             )?;
             conn.execute(
-                "UPDATE tokens SET revoked = 1 WHERE user_id = ?1 AND kind = 'host'",
+                "UPDATE tokens SET revoked = 1, ended_by = 'administrator'
+                 WHERE user_id = ?1 AND kind = 'host' AND revoked = 0",
                 [id],
             )?;
             conn.execute(

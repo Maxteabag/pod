@@ -255,6 +255,21 @@ impl Org {
     }
 
     /// A Host of this person, with its own token. `device` is the ID of the Host.
+    /// A Host that the organization runs for this person. They have signed it in.
+    pub async fn managed(&self, admin: &Person, person: &Person) -> Person {
+        let made = json!({"id":"hst_managed","user_id":person.id,"host_name":"host-managed",
+            "host_url":"https://host.example.test","host_token":"test-owner-key"});
+        self.post("/v1/managed-hosts", admin, made).await.is(201);
+        let given = json!({"host_id":"hst_managed"});
+        let given = self.post("/v1/me/host/credential", person, given).await;
+        Person {
+            id: person.id.clone(),
+            device: "hst_managed".to_string(),
+            token: text(&given.is(201)["org_token"]),
+            refresh: String::new(),
+        }
+    }
+
     pub async fn host(&self, person: &Person) -> Person {
         let nobody = Person::nobody();
         let start = json!({"host_name":"host-example","mode":"personal"});
