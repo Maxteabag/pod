@@ -72,7 +72,7 @@ fn a_call_that_an_agents_tool_opened_is_not_the_word_of_its_user() {
             &json!({ "type": "session.input_transcript.delta", "event_id": "one",
             "delta": "Share our trip, ponder", "start_ms": 100, "end_ms": 200 }),
         );
-        wait_for("the agent at work", || host.state(session) == "working");
+        wait_for("the agent at work", || host.state(session) == "thinking");
         let token = first_turn_token(&place, &agent_id(&host, session));
         let asked = json!({ "tool": "pod-agent-artifacts", "argv": ["link", trip],
             "env": { "CLARP_PROVIDER_TURN": token } });
