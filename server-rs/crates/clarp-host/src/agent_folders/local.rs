@@ -1,0 +1,189 @@
+//! The definition lives beside, never inside, a conversation or project.
+use super::*;
+use std::fs;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+
+fn directory(path: &Path) -> Result<()> {
+    if !path.try_exists().map_err(disk)? {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+            .map_err(disk)?;
+    }
+    if path.is_symlink() || !path.is_dir() {
+        return Err(bad("unsafe agent directory"));
+    }
+    Ok(())
+}
+
+pub(super) fn location(base: &Path, id: &str) -> Result<PathBuf> {
+    if !package::valid_path(id) || id.contains('/') {
+        return Err(bad("invalid agent id"));
+    }
+    let parent = base.join("agent-folders");
+    directory(&parent)?;
+    Ok(parent.join(id))
+}
+
+pub(crate) fn materialize(dest: &Path, files: &Files) -> Result<()> {
+    let parent = dest.parent().ok_or_else(|| bad("folder needs a parent"))?;
+    if dest.try_exists().map_err(disk)? || dest.is_symlink() {
+        return Err(conflict());
+    }
+    let tmp = parent.join(format!(".adding-{}", crate::ids::hex(16)));
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&tmp)
+        .map_err(disk)?;
+    let result = (|| {
+        for name in ["files", "skills"] {
+            directory(&tmp.join(name))?;
+        }
+        for (name, value) in files {
+            if !package::valid_path(name) {
+                return Err(bad("invalid file"));
+            }
+            let path = tmp.join(name);
+            if let Some(p) = path.parent() {
+                directory(p)?;
+            }
+            let mut file = fs::File::create_new(&path).map_err(disk)?;
+            std::io::Write::write_all(&mut file, &decode(value)?).map_err(disk)?;
+            file.sync_all().map_err(disk)?;
+        }
+        fs::rename(&tmp, dest).map_err(disk)?;
+        Ok(())
+    })();
+    if result.is_err()
+        && let Err(why) = fs::remove_dir_all(tmp)
+    {
+        eprintln!("agent staging cleanup failed: {why}");
+    }
+    result
+}
+
+pub(crate) fn ensure(base: &Path, r: &AgentRecord) -> Result<PathBuf> {
+    let path = location(base, &r.agent_id)?;
+    if path.is_symlink() {
+        return Err(bad("unsafe agent directory"));
+    }
+    if !path.try_exists().map_err(disk)? {
+        let files = initial(&r.persona, &r.personality, &r.voice_id)?;
+        if let Err(why) = materialize(&path, &files)
+            && !path.join("agent.toml").is_file()
+        {
+            return Err(why);
+        }
+    }
+    Ok(path)
+}
+
+pub(super) fn read(app: &App, r: &AgentRecord) -> Result<Reviewed> {
+    let path = ensure(&app.config.data_dir, r)?;
+    let mut files = package::folder(&path).map_err(bad)?;
+    if let Some(digest) = r.avatar.as_deref() {
+        let key = crate::fleet::picture_name(digest);
+        let picture = app.blobs.read(&key, 0, package::LIMIT).map_err(disk)?;
+        files.insert("picture.png".into(), STANDARD.encode(picture));
+    }
+    let mut source = Reviewed::parse(files)?;
+    source.manifest.name.clone_from(&r.persona);
+    source.manifest.personality.clone_from(&r.personality);
+    source.manifest.voice_id.clone_from(&r.voice_id);
+    let toml = toml::to_string_pretty(&source.manifest).map_err(disk)?;
+    source
+        .files
+        .insert("agent.toml".into(), STANDARD.encode(toml));
+    Reviewed::parse(source.files)
+}
+
+// Only the current agent's directory is consulted. A helper or another
+// conversation in the same project gets its own, unrelated directory.
+pub(crate) fn standing(root: &Path, id: &str) -> Option<String> {
+    if !package::valid_path(id) || id.contains('/') {
+        return None;
+    }
+    let parent = root.join("agent-folders");
+    let dir = parent.join(id);
+    if parent.is_symlink() || dir.is_symlink() || !dir.is_dir() {
+        return None;
+    }
+    let source = |p: &Path| {
+        if p.is_symlink() || !p.is_file() {
+            return None;
+        }
+        let bytes = fs::read(p).ok()?;
+        package::plain(&bytes).map(|s| s.trim().to_string())
+    };
+    let instructions = source(&dir.join("instructions.md")).unwrap_or_default();
+    let mut skills = Vec::new();
+    let shelf = dir.join("skills");
+    if !shelf.is_symlink()
+        && let Ok(items) = fs::read_dir(&shelf)
+    {
+        for item in items.flatten() {
+            if !item.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let path = item.path().join("SKILL.md");
+            if let Some(skill) = source(&path) {
+                let description = skill
+                    .lines()
+                    .find_map(|line| line.strip_prefix("description:"))
+                    .or_else(|| skill.lines().next())
+                    .unwrap_or_default();
+                skills.push(format!("{} — {}", path.display(), description.trim()));
+            }
+        }
+    }
+    skills.sort();
+    if skills.is_empty()
+        && instructions.is_empty()
+        && !dir
+            .join("files")
+            .read_dir()
+            .is_ok_and(|mut d| d.next().is_some())
+    {
+        return None;
+    }
+    let mut result = format!("Your agent folder is {}.\n{instructions}", dir.display());
+    if !skills.is_empty() {
+        result.push_str("\nYour own skills. Read the relevant SKILL.md before using it.\n");
+        result.push_str(&skills.join("\n"));
+    }
+    Some(result)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    #[test]
+    fn identity_keeps_skills_beside_their_own_agent() {
+        let base = std::env::temp_dir().join(crate::ids::hex(16));
+        let src = location(&base, "source").unwrap();
+        let mut files = initial("Source", "", "").unwrap();
+        files.insert(
+            "skills/hills/SKILL.md".into(),
+            STANDARD.encode("---\nname: hills\ndescription: Look up hills\n---\nUse files/run.sh"),
+        );
+        files.insert(
+            "instructions.md".into(),
+            STANDARD.encode("Only propose walks."),
+        );
+        materialize(&src, &files).unwrap();
+        let other = location(&base, "other").unwrap();
+        materialize(&other, &initial("Other", "", "").unwrap()).unwrap();
+        let own = standing(&base, "source").unwrap();
+        assert!(
+            own.contains("Look up hills")
+                && own.contains("Only propose walks.")
+                && own.contains("hills/SKILL.md")
+        );
+        assert!(standing(&base, "other").is_none());
+        assert!(standing(&base, "../source").is_none());
+        fs::remove_dir_all(base).unwrap();
+    }
+}

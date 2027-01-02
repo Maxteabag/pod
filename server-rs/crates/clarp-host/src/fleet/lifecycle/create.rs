@@ -379,6 +379,10 @@ impl Fleet {
                 .install(&setup)
                 .map_err(|why| Told::new(503, "branch_write_failed", why))?;
         }
+        if record.org_id.is_none() && !record.is_janitor {
+            crate::agent_folders::ensure(&self.works.config.data_dir, &record)
+                .map_err(|e| e.message().to_owned())?;
+        }
         self.put_launch(&record)?;
         self.members.push(Arc::new(Member {
             record: record.clone(),

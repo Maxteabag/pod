@@ -53,7 +53,7 @@ pub(super) struct Bundle {
     pub prompt: String,
     pub digest: String,
 }
-fn valid_path(name: &str) -> bool {
+pub(crate) fn valid_path(name: &str) -> bool {
     !name.is_empty()
         && name.split('/').all(|part| {
             !part.is_empty()
@@ -64,7 +64,7 @@ fn valid_path(name: &str) -> bool {
                     .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
         })
 }
-fn plain(bytes: &[u8]) -> Option<&str> {
+pub(crate) fn plain(bytes: &[u8]) -> Option<&str> {
     static INVISIBLE: std::sync::OnceLock<std::result::Result<regex::Regex, regex::Error>> =
         std::sync::OnceLock::new();
     let pattern = INVISIBLE
@@ -79,7 +79,7 @@ fn plain(bytes: &[u8]) -> Option<&str> {
         .ok()
         .filter(|s| !pattern.is_match(s))
 }
-fn readable(value: &Value) -> bool {
+pub(crate) fn readable(value: &Value) -> bool {
     match value {
         Value::String(v) => plain(v.as_bytes()).is_some(),
         Value::Object(m) => m
@@ -89,7 +89,7 @@ fn readable(value: &Value) -> bool {
         _ => true,
     }
 }
-fn picture(name: &str, bytes: &[u8], remaining: &mut u64) -> bool {
+pub(crate) fn picture(name: &str, bytes: &[u8], remaining: &mut u64) -> bool {
     let Some(format) = image::ImageFormat::from_path(name).ok() else {
         return false;
     };
@@ -326,7 +326,7 @@ impl Bundle {
 fn archive_error(_: impl std::fmt::Display) -> ApiError {
     bad("invalid_archive")
 }
-pub(super) fn unzip(encoded: &str) -> Result<Files> {
+pub(crate) fn unzip(encoded: &str) -> Result<Files> {
     let data = decode(encoded)?;
     let mut archive = ZipArchive::new(Cursor::new(data)).map_err(archive_error)?;
     if archive.has_duplicate_names() || archive.has_overlapping_entries().map_err(archive_error)? {
@@ -409,8 +409,11 @@ pub(crate) fn folder(root: &Path) -> std::result::Result<Files, String> {
 }
 pub(crate) fn pack(files: Files) -> std::result::Result<(Vec<u8>, String), String> {
     let bundle = Bundle::parse(files).map_err(|e| e.message().to_string())?;
+    Ok((archive(bundle.files)?, bundle.digest))
+}
+pub(crate) fn archive(files: Files) -> std::result::Result<Vec<u8>, String> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-    for (name, data) in bundle.files {
+    for (name, data) in files {
         writer
             .start_file(name, SimpleFileOptions::default())
             .map_err(|e| e.to_string())?;
@@ -418,10 +421,7 @@ pub(crate) fn pack(files: Files) -> std::result::Result<(Vec<u8>, String), Strin
             .write_all(&STANDARD.decode(data).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
     }
-    Ok((
-        writer.finish().map_err(|e| e.to_string())?.into_inner(),
-        bundle.digest,
-    ))
+    Ok(writer.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
 #[cfg(test)]

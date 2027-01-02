@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("agent_folders", 388),
     ("plugin_janitor_controls", 384),
     ("function_plugins", 382),
     ("recording_janitor", 381),

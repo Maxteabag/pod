@@ -23,6 +23,7 @@ type Settings = Arc<BTreeMap<String, String>>;
 #[derive(Clone, Default)]
 pub struct Telling {
     owner: OwnerFile,
+    folders: Option<std::path::PathBuf>,
     /// The owner's settings as the fleet last published them.
     settings: Arc<RwLock<Settings>>,
     /// The organizations agents work for.
@@ -39,8 +40,17 @@ impl Telling {
     pub fn new(owner: OwnerFile) -> Self {
         Self {
             owner,
+            folders: None,
             settings: Arc::default(),
             orgs: crate::org::Orgs::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_folders(self, root: std::path::PathBuf) -> Self {
+        Self {
+            folders: Some(root),
+            ..self
         }
     }
 
@@ -115,7 +125,12 @@ impl Telling {
             &record.personality,
             personalities(stored(told::PERSONALITIES_KEY)),
         );
-        let identity = [itself, self.orgs.told_to(record)];
+        let own = self
+            .folders
+            .as_deref()
+            .filter(|_| record.org_id.is_none() && !record.is_janitor)
+            .and_then(|root| crate::agent_folders::standing(root, &record.agent_id));
+        let identity = [itself, own, self.orgs.told_to(record)];
         let identity = identity
             .into_iter()
             .flatten()

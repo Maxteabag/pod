@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `388` (Rust only) | 1 | Portable agent folders | `agent_folders` adds local source inspection, export and import of an agent as one .podagent file. See [Agent folders](agent-folders.md). |
 | `384` (Rust only) | 1 | Installed reviewer controls | `plugin_janitor_controls` connects the existing Janitors switches, model editor and run history to the installed function. The owner and their own agents can use the controls and plugin commands. Older Hosts require the plugin routes. |
 | `382` (Rust only) | 1 | Functions and owner-installed janitors | `function_plugins` adds `/functions`, reviewed folder and .podplugin installs, janitor options and version controls. See [Functions](function-plugins.md). Going back to a Host before 382 leaves plugins.db intact but stops plugin reviews and wakes. Overdue wakes may resume when a supporting Host returns. |
 | `381` (Rust only) | 1 | Saved recording reviews | Features `recording_janitor` and `recording_upload_options`. See [After recording](recording-review.md) for the Recordings Janitor, template options, text and ordinary Decision cards. |

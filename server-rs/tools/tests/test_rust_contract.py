@@ -137,6 +137,7 @@ def test_optional_features_keep_their_introduction_contract():
         357: {"host_words"},
         382: {"function_plugins"},
         384: {"plugin_janitor_controls"},
+        388: {"agent_folders"},
         381: {"recording_janitor", "recording_upload_options"},
         352: {"codex_native_branches"},
         350: {"agent_profile_edit"},
