@@ -76,7 +76,7 @@ configuration. New identity creation uses the existing agent creation service.
 
 `POST /janitors/{session}/configure` accepts `{expected_revision, template_id,
 scope, attachments, model?, effort?}` and returns `{janitor: Janitor}`. A save
-pauses the configuration and advances revision/generation. Old effects are fenced.
+preserves the enabled state and advances revision/generation. Old effects are fenced.
 Attachments contain the fields above; missing IDs create new attachments, existing
 IDs retain per-attachment progress when compatible. Omitting a settings field
 preserves its value; attachments supplied as a list replace that configuration.

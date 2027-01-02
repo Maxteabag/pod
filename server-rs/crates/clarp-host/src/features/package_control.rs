@@ -389,6 +389,11 @@ pub(super) async fn list(
     Extension(out): Extension<LeftOut>,
 ) -> Result<Json<Value>, ApiError> {
     may_look(&app, &by)?;
+    visible_modules(app, out).await
+}
+
+/// Also used after an installed-function operator was authenticated.
+pub(super) async fn visible_modules(app: App, out: LeftOut) -> Result<Json<Value>, ApiError> {
     let keeper = module_janitor::manifest(&app).await?;
     settled(&app).await;
     let db = db(&app.config.data_dir).map_err(internal)?;

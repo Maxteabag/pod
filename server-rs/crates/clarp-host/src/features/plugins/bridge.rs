@@ -93,7 +93,11 @@ async fn apply(app: &App, row: Value, action: Action) -> Reply {
         }
         Action::Configure(body) => ("configure", settings_patch(&row, body)?),
     };
-    let _ = change_inner(app, Some(id), verb.into(), body).await?;
+    if verb == "configure" {
+        let _ = modify(app, id, None, body).await?;
+    } else {
+        let _ = change_inner(app, Some(id), verb.into(), body).await?;
+    }
     let updated = contacts::listed(app)
         .await
         .map_err(|_| missing())?

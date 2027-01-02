@@ -2,7 +2,7 @@
 
 use super::*;
 
-const CODEX: &str = r#"#!/usr/bin/env python3
+pub(super) const CODEX: &str = r#"#!/usr/bin/env python3
 import json
 from pathlib import Path
 import sys

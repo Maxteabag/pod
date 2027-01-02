@@ -12,7 +12,7 @@ use super::package_control;
 use crate::edge::{ApiError, App, Principal};
 use axum::{
     Extension, Json, Router,
-    extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State},
+    extract::{DefaultBodyLimit, FromRequestParts, Path, Query},
     routing::{delete, get, patch, post},
 };
 use clarp_feature_sdk::nutrition::{FunctionManifest, FunctionOrigin};
@@ -48,7 +48,15 @@ pub(crate) async fn personal(
     who: &Principal,
     headers: &http::HeaderMap,
 ) -> Result<crate::bound_privacy::Reader> {
-    if owner(app, who, headers) {
+    if owner(app, who, headers)
+        || (matches!(
+            who,
+            Principal::Device {
+                scope: crate::pairing::Scope::Full,
+                ..
+            }
+        ) && !who.is_agent_request(headers))
+    {
         return Ok(crate::bound_privacy::Reader::Owner);
     }
     if who.device_id().is_some() || crate::coordination::from_a_peer(headers) {
@@ -70,7 +78,7 @@ pub(crate) async fn personal(
         Err(e) => Err(e),
     }
 }
-struct Operator(App, Principal, crate::bound_privacy::Reader);
+struct Operator(App, crate::bound_privacy::Reader);
 impl FromRequestParts<App> for Operator {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
@@ -80,11 +88,7 @@ impl FromRequestParts<App> for Operator {
                 "Sign in on your personal Host or use your own agent.",
             )
         })?;
-        Ok(Self(
-            app.clone(),
-            who.clone(),
-            personal(app, who, &parts.headers).await?,
-        ))
+        Ok(Self(app.clone(), personal(app, who, &parts.headers).await?))
     }
 }
 
@@ -131,10 +135,11 @@ fn function(mut data: Value, origin: FunctionOrigin) -> Value {
         fields
     })
 }
-async fn list(Operator(app, who, reader): Operator) -> Reply {
-    let out = crate::bound_privacy::LeftOut::of(&app, reader);
-    let Json(modules) =
-        package_control::list(State(app.clone()), Extension(who), Extension(out)).await?;
+async fn list(
+    Operator(app, ..): Operator,
+    Extension(out): Extension<crate::bound_privacy::LeftOut>,
+) -> Reply {
+    let Json(modules) = package_control::visible_modules(app.clone(), out).await?;
     let mut rows = Vec::new();
     for module in modules["modules"].as_array().into_iter().flatten() {
         let mut row = function(module.clone(), FunctionOrigin::Builtin);
@@ -159,8 +164,12 @@ async fn list(Operator(app, who, reader): Operator) -> Reply {
     );
     Ok(Json(json!({"functions":rows})))
 }
-async fn one(owner: Operator, Path(id): Path<String>) -> Reply {
-    let Json(rows) = list(owner).await?;
+async fn one(
+    owner: Operator,
+    Path(id): Path<String>,
+    out: Extension<crate::bound_privacy::LeftOut>,
+) -> Reply {
+    let Json(rows) = list(owner, out).await?;
     rows["functions"]
         .as_array()
         .into_iter()
@@ -242,11 +251,6 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
         let mut s = load(db, &key)?;
         check_revision(&s, &body)?;
         let b = bundle(db, &s.digest)?;
-        // Existing editors save paused, then enable explicitly if requested.
-        if action == "configure" {
-            options::patch(&mut s, &b, &body)?;
-            options::check_runtime(app, &s, &b)?;
-        }
         let enabled = action == "enable";
         if enabled && !s.enabled {
             options::check_runtime(app, &s, &b)?;
@@ -269,6 +273,7 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
             s.memory.imported = false;
         }
         s.enabled = enabled;
+        s.memory.narrow(app, &s.options);
         save(db, &key, &mut s)?;
         Ok(s.describe(&b))
     })
@@ -319,7 +324,6 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
         }
         if previous.get("excluded_chats") != s.options.get("excluded_chats") {
             s.memory.readmitted(app, &previous, &s.options);
-            s.memory.narrow(app, &s.options);
         }
         if body.get("interval_seconds").is_some() {
             s.next_ms = app
@@ -327,6 +331,7 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
                 .now_ms()
                 .saturating_add(s.interval(&b) as i64 * 1000)
         }
+        s.memory.narrow(app, &s.options);
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
     })
@@ -382,6 +387,7 @@ async fn import(
         s.since = body["state"]["since_ms"]
             .as_i64()
             .ok_or_else(|| bad("Missing since_ms"))?;
+        s.memory.narrow(app, &s.options);
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
     })
@@ -395,7 +401,7 @@ async fn scheduled(Operator(app, ..): Operator, Path(id): Path<String>) -> Reply
             return Err(missing());
         }
         s.memory.narrow(app, &s.options);
-        Ok(json!({"revision":s.revision,"scheduled_messages":s.memory.list()}))
+        Ok(json!({"revision":s.revision,"scheduled_messages":s.memory.list(),"withheld":s.memory.has_withheld()}))
     })
     .await
     .map(Json)

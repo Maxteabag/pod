@@ -187,6 +187,38 @@ impl Memory {
         }
     }
 
+    pub(super) fn has_withheld(&self) -> bool {
+        !self.withheld_notebooks.is_empty() || self.wakes.values().any(|w| w.held)
+    }
+    pub(super) fn personal_export(
+        &mut self,
+        app: &App,
+        options: &BTreeMap<String, Value>,
+        since: i64,
+    ) -> Value {
+        self.narrow(app, options);
+        let count = self.held_count();
+        let mut withheld = self.has_withheld();
+        self.withheld_notebooks.clear();
+        self.wakes.retain(|_, wake| !wake.held);
+        if let Some(timers) = self.legacy.as_object_mut() {
+            timers.retain(|key, timer| {
+                let keep = timer["to"]
+                    .as_str()
+                    .and_then(|id| app.member(id))
+                    .is_some_and(|m| eligible(app, &m, options));
+                if !keep {
+                    self.closed.remove(key);
+                    withheld = true;
+                }
+                keep
+            });
+        }
+        let mut answer = self.export(app, since);
+        answer["withheld"] = json!(withheld);
+        answer["held_notebooks"] = json!(count);
+        answer
+    }
     pub(super) fn export(&self, app: &App, since: i64) -> Value {
         let mut cursors = BTreeMap::new();
         for m in &app.fleet.directory().members {
