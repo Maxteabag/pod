@@ -63,6 +63,44 @@ fn same_message(ours: &str, theirs: &str) -> bool {
 /// steps were taken under a bound conversation.
 const CARRIED: (usize, usize, usize) = (4, 3, 17);
 
+/// What this Host says of waived criteria and the Python Host did not, held to what it is to be
+/// and taken out of the answer: who waived each, by name, and, of a goal completed with some of
+/// them waived, that it was, with each of them, and that its completion is not verified. What
+/// the goal's owner is woken with has the same words; they are the second part.
+fn without_waivers(mut said: Value) -> (Value, String) {
+    let mut waived = String::new();
+    let criteria = said.pointer_mut("/goal/criteria");
+    for criterion in criteria.and_then(Value::as_array_mut).into_iter().flatten() {
+        let text = criterion["text"].as_str().unwrap().to_string();
+        if let Some(waiver) = criterion.get_mut("waived").and_then(Value::as_object_mut) {
+            assert_eq!(waiver.remove("by_name"), Some(waiver["by"].clone()));
+            let (by, why) = (waiver["by"].as_str().unwrap(), &waiver["reason"]);
+            let why = why.as_str().unwrap();
+            waived.push_str(&format!("\n{text} — waived by {by}: {why}"));
+        }
+    }
+    if said["status"] != "completed" || waived.is_empty() {
+        return (said, String::new());
+    }
+    let with = format!("Completed with waivers.{waived}");
+    let verified = said["completion_verified"].as_bool();
+    assert_eq!(verified, Some(false), "{said}");
+    said["completion_verified"] = json!(true);
+    let last = said["goal"]["history"].as_array_mut().unwrap().last_mut();
+    let end = last.unwrap();
+    assert_eq!(end["kind"], "completed");
+    assert_eq!(end["detail"]["reason"], json!(with));
+    end["detail"]["reason"] = json!("");
+    for told in ["reason", "observed_reason"] {
+        assert_eq!(said["goal"]["continuation"][told], json!(with), "{told}");
+        said["goal"]["continuation"][told] = json!(ALL_SHOWN);
+    }
+    (said, with)
+}
+
+/// What the Python Host says of a completed goal, whatever was waived in it.
+const ALL_SHOWN: &str = "Completion criteria have recorded evidence";
+
 /// What the tool printed, as the vectors keep it: the JSON it is, or nothing.
 fn printed(stdout: &str) -> Value {
     match stdout.trim() {
@@ -302,12 +340,8 @@ fn the_goal_tool_answers_as_the_python_hosts_does() {
                     said.exit
                 ));
             }
-            differences(
-                "stdout",
-                &printed(&said.stdout),
-                &step["stdout"],
-                &mut found,
-            );
+            let (answer, waived) = without_waivers(printed(&said.stdout));
+            differences("stdout", &answer, &step["stdout"], &mut found);
             let stderr = step["stderr"].as_str().unwrap();
             // What Python itself says of a text that is no JSON is Python's to word.
             let pythons_own = stderr.starts_with("agent_tasks: Expecting ");
@@ -326,7 +360,11 @@ fn the_goal_tool_answers_as_the_python_hosts_does() {
             // owner with at that moment.
             if let Some(theirs) = step["wake_prompt"].as_str() {
                 let plan_id = step["stdout"]["plan_id"].as_str().unwrap();
-                let ours = book.wake_prompt(plan_id).unwrap_or_default();
+                let mut ours = book.wake_prompt(plan_id).unwrap_or_default();
+                if !waived.is_empty() {
+                    assert!(ours.contains(&waived), "{context}: {ours}");
+                    ours = ours.replace(&waived, ALL_SHOWN);
+                }
                 prompts += 1;
                 if !same_message(&ours, theirs) {
                     found.push(format!(

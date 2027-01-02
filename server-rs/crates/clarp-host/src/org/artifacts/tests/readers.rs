@@ -276,21 +276,14 @@ async fn what_is_done_with_a_card_is_answered_by_who_did_it() {
         goes_by_the_ids(said);
         revision = said["decision"]["revision"].to_string();
     }
-    // Another agent that works there may say no for them, and one of the owner's alone may not.
+    // No other agent says no for them: not one that works there, and not one of the owner's alone.
     let no = r#"{"choice": "rejected"}"#;
     let another = scene.host.agent("agent-alice-two", Some("org-alpha")).await;
-    let on_behalf = async |agent: &str| {
+    for (agent, exit) in [(OWN, 77), (&*another.session, 1)] {
         let line = ["answer-on-behalf", agent, asked, &revision, no];
-        scene.host.tool(agent, "pod-agent-artifacts", &line).await
-    };
-    let refused = on_behalf(OWN).await;
-    assert_eq!(refused.exit, 77, "{refused:?}");
-    let said = on_behalf(&another.session).await;
-    assert_eq!(said.exit, 0, "{said:?}");
-    goes_by_the_ids(&said.out);
-
-    let (card, _) = scene.asks_for_readers(&id, &asks).await;
-    let asked = card["decision"]["decision_id"].as_str().unwrap();
+        let said = scene.host.tool(agent, "pod-agent-artifacts", &line).await;
+        assert_eq!(said.exit, exit, "{said:?}");
+    }
     let line = ["withdraw", HERS, asked];
     let said = scene.host.tool(HERS, "pod-agent-artifacts", &line).await;
     assert_eq!(said.exit, 0, "{said:?}");

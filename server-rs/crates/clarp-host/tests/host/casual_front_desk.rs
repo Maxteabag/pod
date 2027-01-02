@@ -400,7 +400,9 @@ fn what_the_front_desk_hands_on_is_still_the_word_of_the_user() {
     );
     let trip = json!({"session": SESSION, "type": "document", "title": "Our trip",
         "payload": {"content": "Made up."}});
-    let trip = desk.host.post("/artifacts", trip)["artifact"]["artifact_id"].clone();
+    let (status, trip) = desk.host.ask("POST", "/artifacts", Some(&trip));
+    assert_eq!(status, 201, "{trip}");
+    let trip = trip["artifact"]["artifact_id"].clone();
     desk.host.send(SESSION, "Tidy the header", "ask");
     desk.began(1);
     desk.host.send(SESSION, "Then share our trip", "share");

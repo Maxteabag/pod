@@ -503,7 +503,7 @@ fn the_persons_settings_remain_theirs_when_they_also_work_in_an_organization() {
         ("POST", "/personas/restore"),
         ("DELETE", "/personas/sample"),
         ("PUT", "/proactive-settings"),
-        ("GET", "/devices"),
+        ("POST", "/devices"),
         ("GET", "/peers/snapshot"),
         ("PATCH", "/janitors/defaults"),
         ("POST", "/tts/providers"),

@@ -379,7 +379,9 @@ print(json.dumps(dict(type='turn.completed',usage=dict(input_tokens=1,output_tok
         json!({"revision":edited["revision"]}),
     );
     wait_for("both items published", || {
-        page().contains("Private rehearsal") && page().contains("Public concert")
+        let (status, made) = host.ask("GET", path, None);
+        let said = made["spec"].to_string();
+        status == 200 && said.contains("Private rehearsal") && said.contains("Public concert")
     });
     assert!(other().contains("Private rehearsal"));
     if change == "import" {
