@@ -121,9 +121,11 @@ A new question requests the default sound. Its interruption level is
 `time-sensitive` only when `blocks_progress` is true and `urgency` is
 `time_sensitive`. Each other combination uses `active`. Device preferences
 determine what the user hears. Muted, snoozed, helper and quiet agents
-never page a phone with a question. An archived chat can still hold a
-pending question. The Host checks it when its reminder is due without
-restoring the chat to the active list.
+never page a phone with a question. Where the user archives an agent, what
+it still asks them is withdrawn (Host contract 383). A chat that another
+agent, a script or the Host archived can still hold a pending question, and
+so can one whose agent asked it while it was archived. The Host checks it
+when its reminder is due without restoring the chat to the active list.
 
 ## Client Contract
 

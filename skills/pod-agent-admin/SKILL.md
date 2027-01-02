@@ -326,9 +326,10 @@ pod-admin agent archive --session <session>            # put it away
 pod-admin agent archive --session <session> --restore  # take it back
 ```
 
-Archiving an agent withdraws what it still asked the user (contract 383): its open decision cards
-and its requests to come into their chats. A line in its chat says what that was. Restoring it does
-not bring them back, so it asks again what it still needs to know.
+When you archive an agent, its open decision cards stay, and the user's answer still reaches it. Only
+when the user archives it themselves are they withdrawn (contract 383). Its requests to come into
+the user's chats are withdrawn whoever archives it. A line in its chat says what was withdrawn.
+Restoring it brings none of that back, so it asks again what it still needs to know.
 
 An archived agent keeps everything else and can still be written to. It carries `archived_by`
 (`{"kind": "agent", "session", "agent_id"}`, `{"kind": "owner"}`, `{"kind": "host-token"}`

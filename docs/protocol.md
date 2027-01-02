@@ -778,8 +778,8 @@ Rules:
   `org.profile_not_done` and `org.profile_partly_done` (`org`), `org.move_not_done` and
   `org.move_partly_done` (`agent`, `to`: the organization, empty for the owner alone). One is about
   no organization: `agent.asked_no_more` (`questions`, from contract 383), for what an agent still
-  asked when it was [archived](#who-archived-an-agent-feature-archive_by_anyone-rust-host-contract-200).
-  An older app shows `text`. A link that an agent had asked for is told of the same way
+  asked when its owner [archived](#who-archived-an-agent-feature-archive_by_anyone-rust-host-contract-200)
+  it. An older app shows `text`. A link that an agent had asked for is told of the same way
   ([Sharing with a link](#sharing-with-a-link-share_links)): `automation_kind` is `link`, the text
   "Note about a link", and the keys are `link.made` and `link.not_made` (`artifact`).
 - **A turn on another model provider than its agent's is a failure of its own (Rust Host
@@ -1660,15 +1660,21 @@ to another Host keeps it. The Host writes one line to its log for each archive a
 `clarp-host: agent archived|restored: <session> (<agent_id>) by <session> (<agent_id>)|owner|host-token|host at <ISO time>`.
 An older Host sends no `archived_by`: show nothing about who.
 
-An agent that is put away asks its owner nothing any more (from contract 383 on). Each decision of
-it that is open then is withdrawn (`cancelled`, `resolved_choice` `withdrawn`), one that was put off
-for later too, and so is each of its requests to come into a chat of its owner's. A quiet line in
-its chat says what that was, with `said.key` `agent.asked_no_more` for the decisions and
-`org.request_gone` for a request. The agent is told nothing of it, and taking it back brings none of
-them back. What it asks while it is away stands: its owner wrote to it there. In the rooms and chats
-of an organization it keeps its seats, and answers nobody. The seats go on with what is said there: a
-`/stop` holds also once it is taken back, and what it was asked meanwhile is not answered then. What
-came meanwhile of what it follows there is looked at as soon as it is taken back.
+An agent that its owner puts away (`archived_by.kind` is `owner`) asks them nothing any more (from
+contract 383 on). Each decision of it that is open then is withdrawn (`cancelled`,
+`resolved_choice` `withdrawn`), one that was put off for later too, and a quiet line in its chat says
+what that was, with `said.key` `agent.asked_no_more`. Where another agent, a script or the Host puts
+it away, as the Host does with a helper some time after that is done, its decisions stay open, and
+the owner's answer reaches it where it is. So do those of an agent that was away before its Host
+first ran this contract, whoever put it there. Its requests to come into a chat of its owner's are
+withdrawn whoever puts it away, each with a line of its own (`org.request_gone`). The agent is told
+nothing of either, and taking it back brings none of them back. What it asks while it is away stands:
+its owner wrote to it there.
+
+In the rooms and chats of an organization an agent that is away keeps its seats, and answers nobody.
+The seats go on with what is said there: a `/stop` holds also once it is taken back, and what it was
+asked meanwhile is not answered then. What came meanwhile of what it follows there is looked at as
+soon as it is taken back.
 
 #### Durable chat reads (feature `chat_read_cursor`, Rust Host contract 250)
 

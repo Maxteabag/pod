@@ -347,6 +347,8 @@ mod prompt_diet;
 mod provider_tasks;
 #[path = "host/publish_window.rs"]
 mod publish_window;
+#[path = "host/put_away.rs"]
+mod put_away;
 #[path = "host/question_cards.rs"]
 mod question_cards;
 #[path = "host/queue_provenance.rs"]
