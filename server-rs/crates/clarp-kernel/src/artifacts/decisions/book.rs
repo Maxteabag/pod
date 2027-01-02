@@ -186,10 +186,10 @@ impl ArtifactBook {
             return refuse("decision not found");
         };
         let (outcome, normalized) = decision.answered(given.choice, given.answer)?;
-        if let Some(acting) = resolved_by.strip_prefix("agent:") {
-            if !session_exists(acting) {
-                return refuse("on-behalf session not found");
-            }
+        if let Some(acting) = resolved_by.strip_prefix("agent:")
+            && !session_exists(acting)
+        {
+            return refuse("on-behalf session not found");
         }
         if decision.status != "pending" {
             if decision.status == "expired" {
