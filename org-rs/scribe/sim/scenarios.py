@@ -630,7 +630,9 @@ def missed_over_a_restart(case: Case) -> None:
     """Nobody answers, and the organization server is restarted while it rings."""
     def restart() -> None:
         time.sleep(5)
-        docker("restart", "--time", "5", case.box.service("pod-org-host"))
+        # As an operator does it, with the time that its container gives it. It takes 5 s of that. Were Docker
+        # to end it just when it ends by itself, it might take the new one for the old one, and its network away.
+        docker("restart", case.box.service("pod-org-host"))
         case.box.until_there(30)
     nobody_answers(case, restart)
 
