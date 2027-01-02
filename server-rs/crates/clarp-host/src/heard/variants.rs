@@ -18,6 +18,12 @@ pub(super) struct Variants {
 }
 
 impl Variants {
+    pub(super) fn ready_model(&self) -> Option<String> {
+        let slot = self.loaded.try_lock().ok()?;
+        let (id, engine) = slot.as_ref()?;
+        engine.ready().then(|| id.clone())
+    }
+
     pub(super) async fn exclusive(&self) -> Selection {
         self.loaded.clone().lock_owned().await
     }
