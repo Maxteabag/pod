@@ -296,7 +296,7 @@ fn what_others_wrote_outlives_a_host_from_before_this_one() {
         return;
     };
     let mut before = Before::new("older");
-    before.both.alice.laid_down("agent-own", 3);
+    before.both.alice.laid_down("agent-own", 4);
     before.both.alice.stops();
     before.both.alpha.away(false);
     before.both.alice.goes_on_with(&older);
@@ -347,7 +347,7 @@ fn what_others_wrote_is_put_back_where_a_host_from_before_this_one_left_it_out()
     let mut before = Before::new("older-played");
     let mut left = Value::Null;
     wait_for("the last of it to be laid down", || {
-        left = before.both.alice.laid_down("agent-alice", 3);
+        left = before.both.alice.laid_down("agent-alice", 4);
         let mut artifacts = left["artifacts"].as_array().unwrap().iter();
         artifacts.any(|one| {
             one["artifact_id"] == *before.ends.id && one["org_sync"]["state"] == "stopping"

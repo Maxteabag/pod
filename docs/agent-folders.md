@@ -11,6 +11,10 @@ Discover `agent_folders` by name. Base URL is the chosen Host. A personal agent 
 
 A normal Host JSON request is 16 MiB. Existing agent import uses 512 MiB. These preview and add routes use the agent import envelope so base64 overhead cannot shrink 382’s 16 MiB uncompressed folder allowance. Generic /upload streams a declared length. Chunked uploads advertise 8 MiB and reject a single chunk beyond 32 MiB. Those are transport sizes, not a cap on all of a user’s files.
 
+A folder exports the agent definition. Its conversations, artifacts and library placements
+stay on the original computer. The separate operation that moves an agent between Hosts
+can bring its artifacts, which start in the agent’s own library on the destination.
+
 ## Inside the folder
 
 `agent.toml` needs a name and version. Optional fields are personality, voice_id,

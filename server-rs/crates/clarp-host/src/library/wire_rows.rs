@@ -39,6 +39,7 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 /// Directly serializes an `Artifact` into JSON wire format by borrowing its fields, payload
 /// values, and cached report HTML without allocating an intermediate `serde_json::Value` DOM.
 pub(super) struct WireArtifactRow<'a> {
+    pub(super) memberships: bool,
     pub(super) artifact: &'a Artifact,
     pub(super) persona: &'a str,
     pub(super) library_name: &'a str,
@@ -68,6 +69,9 @@ impl Serialize for WireArtifactRow<'_> {
         if self.artifact.kind == spec::KIND {
             let mut row = self.artifact.public(self.persona, self.goals, self.now_ms);
             row["library_name"] = json!(self.library_name);
+            if self.memberships {
+                self.artifact.show_memberships(&mut row);
+            }
             row["title"] = json!(in_a_list(&self.artifact.title, LISTED_TITLE));
             row["summary"] = json!(in_a_list(&self.artifact.summary, LISTED_SUMMARY));
             if self.capable.allows(self.artifact) {
@@ -103,6 +107,10 @@ impl Serialize for WireArtifactRow<'_> {
         map.serialize_entry("agent_id", &self.artifact.agent_id)?;
         map.serialize_entry("library_id", &self.artifact.effective_library_id())?;
         map.serialize_entry("library_name", self.library_name)?;
+        if self.memberships {
+            map.serialize_entry("library_ids", &self.artifact.library_ids())?;
+            map.serialize_entry("library_revision", &self.artifact.memberships.revision())?;
+        }
         map.serialize_entry("session", &self.artifact.session)?;
         map.serialize_entry("type", &self.artifact.kind)?;
         map.serialize_entry("title", &in_a_list(&self.artifact.title, LISTED_TITLE))?;
@@ -310,6 +318,7 @@ impl Serialize for WireArtifactRow<'_> {
 }
 
 pub(super) struct PreparedArtifact {
+    pub(super) memberships: bool,
     pub(super) member: Arc<Member>,
     pub(super) view: Arc<View>,
     pub(super) artifact_id: String,
@@ -326,6 +335,7 @@ pub(super) struct PreparedArtifact {
 impl PreparedArtifact {
     pub(super) fn of(member: &Arc<Member>, view: &Arc<View>, artifact: Cow<'_, Artifact>) -> Self {
         Self {
+            memberships: false,
             member: Arc::clone(member),
             view: Arc::clone(view),
             artifact_id: artifact.artifact_id.clone(),
@@ -363,6 +373,7 @@ impl Serialize for WireArtifactSlice<'_> {
         for item in self.items {
             if let Some(artifact) = item.artifact() {
                 seq.serialize_element(&WireArtifactRow {
+                    memberships: item.memberships,
                     artifact,
                     persona: &item.member.record.persona,
                     library_name: item.library_name.as_deref().unwrap_or_else(|| {

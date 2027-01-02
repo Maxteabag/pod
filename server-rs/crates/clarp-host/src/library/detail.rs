@@ -55,6 +55,8 @@ fn large_native_layout(layout: &Value) -> bool {
 pub(super) enum Format {
     Flat,
     Full,
+    FlatMemberships,
+    FullMemberships,
     Html,
 }
 
@@ -381,10 +383,13 @@ impl Source {
                     reports::rendered(&self.artifact.payload, page.unwrap_or_default());
                 (Bytes::from(html), HeaderValue::from_str(&policy).ok())
             }
-            Format::Flat | Format::Full => {
+            Format::Flat | Format::Full | Format::FlatMemberships | Format::FullMemberships => {
                 let mut row = self.row(now);
                 let named = reports::named_page(&mut row);
-                if format == Format::Flat {
+                if matches!(format, Format::FlatMemberships | Format::FullMemberships) {
+                    self.artifact.show_memberships(&mut row);
+                }
+                if matches!(format, Format::Flat | Format::FlatMemberships) {
                     row = pages::represented(row, "flat-v1");
                 }
                 let large = page.filter(|page| named.is_some() && page.len() >= MIN_TEXT);

@@ -130,6 +130,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
     let html_artifact = Artifact {
         audio_chapters_validated: false,
         library_id: String::new(),
+        memberships: Default::default(),
         artifact_id: "art-html-1".to_owned(),
         agent_id: "agent-1".to_owned(),
         session: "sess-1".to_owned(),
@@ -178,6 +179,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
             reports::with_page(&mut expected, page_html);
         }
         let wire = WireArtifactRow {
+            memberships: false,
             artifact: &html_artifact,
             persona: "Maximus",
             library_name: "Maximus",
@@ -249,6 +251,7 @@ fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
         playback: 0,
         library_id: String::new(),
         include_sublibraries: false,
+        memberships: false,
         limited: false,
         capable: render_spec::Access::default(),
         representation: String::new(),
@@ -329,6 +332,7 @@ fn legacy_audio_chapters_need_publication_validation_before_projection() {
     assert!(artifact.payload.contains_key("chapters"));
 
     let wire = serde_json::to_value(WireArtifactRow {
+        memberships: false,
         artifact: &artifact,
         persona: "Owner",
         library_name: "Owner",

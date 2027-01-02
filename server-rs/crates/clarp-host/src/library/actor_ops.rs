@@ -345,24 +345,30 @@ pub fn carry_out(
                     taken_back: None,
                 });
             }
-            Want::MoveLibrary {
+            Want::Place {
                 artifact_id,
-                library_id,
-            } => book
-                .any(artifact_id)
-                .ok_or_else(|| Refused {
+                change,
+                expected,
+            } => {
+                let current = book.get(artifact_id).ok_or_else(|| Refused {
                     why: Why::Value,
                     message: "artifact not found".to_owned(),
-                })
-                .map(|current| {
-                    let mut artifact = current.clone();
-                    let changed = artifact.effective_library_id() != *library_id;
-                    if changed {
-                        artifact.library_id.clone_from(library_id);
-                        artifact.updated_at = now.max(current.updated_at.saturating_add(1));
+                });
+                current.and_then(|current| {
+                    if expected.is_some_and(|v| v != current.memberships.generation()) {
+                        return Err(Refused {
+                            why: Why::Revision {
+                                code: "library_membership_changed",
+                                current: None,
+                            },
+                            message: "The artifact's libraries changed.".to_owned(),
+                        });
                     }
-                    (artifact, changed, None)
-                }),
+                    let mut artifact = current.clone();
+                    let changed = artifact.place_in(change);
+                    Ok((artifact, changed, None))
+                })
+            }
             Want::Update {
                 artifact_id,
                 data,
@@ -575,14 +581,16 @@ pub fn carry_out(
     let change = change_of(want);
     let mut texts: Vec<(Page, String)> = page.into_iter().collect();
     // What is restored has both its sides already.
-    if changed && change.restored_from.is_none() {
+    // Changing a placement must never synthesize a content revision or an organization edit.
+    let content_change = changed && !matches!(want, Want::Place { .. });
+    if content_change && change.restored_from.is_none() {
         let read = |page: &Page| kept_page(pages, page);
         let made = (artifact, texts.pop());
         (artifact, texts) = sides::both(actor.artifacts(), made.0, made.1, change.by, &read, now);
     }
     keep_pages(pages, &texts)?;
     let mut revisions = Vec::new();
-    if changed {
+    if content_change {
         let one = match texts.as_slice() {
             [(page, content)] if artifact.page.as_ref() == Some(page) => Some(content.as_str()),
             _ => None,
@@ -626,6 +634,9 @@ pub fn carry_out(
     }
     // The artifact is shown as the change left it; then an answer is told to its agent.
     let mut done = Done::of(&artifact, record, actor.goals(), now);
+    if matches!(want, Want::Place { .. }) {
+        artifact.show_memberships(&mut done.artifact);
+    }
     outs.extend(settle(actor, now)?);
     let delivery_pending = actor
         .artifacts()

@@ -43,6 +43,12 @@ impl<'a> Tree<'a> {
         self.parents.get(id).copied()
     }
 
+    /// A hidden library retains its parent but is absent from the displayed branch.
+    pub(super) fn visible_parent(&self, id: &str) -> Option<&'a str> {
+        let parent = self.parent(id)?;
+        self.children(parent).contains(&id).then_some(parent)
+    }
+
     /// The libraries this one stands in, the nearest first.
     fn above(&self, id: &str) -> Vec<&'a str> {
         std::iter::successors(self.parent(id), |parent| self.parent(parent)).collect()

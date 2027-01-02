@@ -24,7 +24,10 @@ wait ARTIFACT_ID [--timeout S] | \
 attention [--session SESSION] [--include-archived] | withdraw SESSION DECISION_ID | \
 answer-on-behalf SESSION DECISION_ID EXPECTED_REVISION JSON_BODY | \
 update ARTIFACT_ID STATUS [JSON_PAYLOAD] | chapters ARTIFACT_ID CHAPTERS_FILE | progress ARTIFACT_ID VALUE [CONTENT] | list SESSION | \
-library {list,create,rename,edit,move,delete,add} ...";
+library {list [ARTIFACT_ID],create,rename,edit,move,delete} ... | \
+library add LIBRARY_ID ARTIFACT_ID (move primary) | library include LIBRARY_ID ARTIFACT_ID (keep primary) | \
+library remove LIBRARY_ID ARTIFACT_ID --if-revision REVISION (remove extra) | \
+library set ARTIFACT_ID [LIBRARY_ID ...] [--if-revision REVISION] (replace all placements)";
 
 /// A refusal of the Host as the tool says it: the status as the Python tool prints it, and
 /// why.

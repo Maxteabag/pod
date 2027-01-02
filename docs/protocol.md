@@ -5135,6 +5135,37 @@ that shows or counts artifacts from that list leaves out `type` `story`.
 
 Every change sends `{"type": "artifact_libraries_changed"}`: read the libraries again.
 
+### Multiple artifact libraries
+
+A Host with `artifact_library_memberships` accepts `memberships=1` on `GET /artifacts`,
+`GET /artifacts/{id}` and `GET /artifact-libraries`. The default is primary-only. With this
+option, `library_ids` holds the primary followed by sorted extra IDs. `library_revision` is
+an opaque string for just these placements. A filter matches any selected library before
+pagination. The catalog counts direct placements in `artifact_count` and distinct artifacts
+in each subtree in `branch_artifact_count`. A parent and child containing the same artifact
+contribute one to the branch. An artifact keeps one content history and one listening position.
+For [card refresh](artifact-sync.md), send `"memberships":true` in the top-level request
+when both features are advertised. The option scopes all validators and cursors.
+
+`POST /artifacts/{id}/libraries` uses the same access checks as moving an artifact. A success
+returns `artifact_id`, `library_id`, `library_name`, `library_ids` and `library_revision`.
+
+- `{"action":"add","library_id":"lib-c"}` keeps the primary, even at home. Concurrent adds
+  combine. A repeated add is a no-op.
+- `{"action":"remove","library_id":"lib-c","if_revision":"m1"}` removes one extra placement.
+  A primary returns 409 `primary_library`. A missing placement in a known library is a no-op.
+- `{"action":"move","library_id":"lib-b","if_revision":"m1"}` changes only the primary,
+  promoting an existing extra when present. The old singular route still moves without a revision.
+- `{"action":"set","library_ids":["lib-b","lib-c"],"if_revision":"m1"}` validates the
+  entire selection of custom libraries before changing anything. Duplicate IDs count once.
+  A checked primary stays. Otherwise the first selected ID in byte order becomes primary.
+  An empty array returns the artifact to its maker's library, or Received for an incoming link.
+
+Use the actual revision from a read. A stale choice returns 409 `library_membership_changed`
+and the authorized placements under `current`. Refresh before asking again. A malformed
+or absent required revision returns 400. The library on a phone for offline files has no
+Host ID. No fixed destination accepts an extra placement.
+
 ### Where the user is in an audio artifact: `playback-progress`
 
 Feature `audio_playback_progress` (Host contract 300; gate on the feature). The Host keeps one

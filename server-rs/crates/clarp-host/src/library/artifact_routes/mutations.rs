@@ -184,12 +184,19 @@ pub(in crate::library) async fn post_artifact(
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let path = rest.trim_matches('/');
-    if let Some((id, "library")) =
+    if let Some((id, operation @ ("library" | "libraries"))) =
         artifact_routes::artifact_rest_param(&rest).and_then(|path| path.split_once('/'))
     {
-        return libraries::move_artifact(&app, id, &body, &principal, &headers)
-            .await
-            .map(Json);
+        return libraries::edit_placement(
+            &app,
+            id,
+            &body,
+            &principal,
+            &headers,
+            operation == "library",
+        )
+        .await
+        .map(Json);
     }
     if let Some(id) = path.strip_suffix("/links") {
         return crate::share_links::share_artifact(&app, id, &principal, &headers, &body)
@@ -489,7 +496,13 @@ pub(in crate::library) async fn changed_as(
     };
     // Its agent cannot see that it goes there as well, and its owner knows what they asked for.
     let gone_there = left_there.is_some() && writer.side() == Side::Agent;
+    let guard = if action == "discard" {
+        Some(app.library_cache.library_writes.lock().await)
+    } else {
+        None
+    };
     let done = change_form(app, member, &artifact_id, want).await;
+    drop(guard);
     if let Some(left) = left_there {
         left.goes_on(app);
     }

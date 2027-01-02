@@ -61,9 +61,10 @@ pub enum Want {
         /// The card's agent is the one whose browser it is, and is told.
         tells: bool,
     },
-    MoveLibrary {
+    Place {
         artifact_id: String,
-        library_id: String,
+        change: clarp_kernel::artifacts::memberships::Placement,
+        expected: Option<u64>,
     },
     Update {
         artifact_id: String,

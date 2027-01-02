@@ -15,6 +15,8 @@ pub(crate) const MAX_KNOWN_IDS: usize = 500;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(default)]
+    memberships: bool,
     representation: Option<String>,
     chat: Option<Chat>,
     recent: Option<PageRequest>,
@@ -103,6 +105,7 @@ struct Read<'a> {
     directory: Arc<Directory>,
     reader: Reader,
     scope: String,
+    memberships: bool,
     representation: &'static str,
     capable: render_spec::Access,
     limited: bool,
@@ -127,7 +130,19 @@ impl Read<'_> {
         if items.is_empty() {
             return Some(Vec::new());
         }
-        if items
+        let mut items = items;
+        if self.memberships {
+            let catalog = libraries::catalog(&self.directory).ok()?;
+            for item in &mut items {
+                item.memberships = true;
+                let artifact = item.artifact()?;
+                if let std::borrow::Cow::Owned(visible) =
+                    libraries::visible_placements(std::borrow::Cow::Borrowed(artifact), &catalog)
+                {
+                    item.shown = Some(Box::new(visible));
+                }
+            }
+        } else if items
             .iter()
             .any(|item| item.artifact().is_some_and(|a| a.in_custom_library()))
         {
@@ -251,6 +266,7 @@ pub(in crate::library) async fn read(
             representation,
             format!("{capable:?}"),
             plugin_notices,
+            request.memberships,
         ))
         .map_err(|_| bad())?,
     );
@@ -259,6 +275,7 @@ pub(in crate::library) async fn read(
         directory,
         reader,
         scope,
+        memberships: request.memberships,
         representation,
         capable,
         limited,

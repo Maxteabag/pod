@@ -285,7 +285,7 @@ impl Fleet {
         }
         let mut watched = Vec::new();
         let mut non_empty = Vec::new();
-        for (idx, member) in directory.members.iter().enumerate() {
+        for (idx, member) in directory.makers().enumerate() {
             if (!session.is_empty() && member.record.session != session)
                 || (!id.is_empty() && member.record.agent_id != id)
             {

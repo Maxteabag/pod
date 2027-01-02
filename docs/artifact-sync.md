@@ -30,6 +30,16 @@ The default representation is `summary-v1`. A malformed request, duplicate ID or
 oversized set fails as a whole. A successful HTTP 200 has only the requested
 sections. An omitted or failed section says nothing about what to remove.
 
+## Library placements
+
+Only when the Host advertises both `artifact_sync` and `artifact_library_memberships`,
+send `"memberships": true` at the top level to refresh all placements. Artifact rows
+then include `library_ids` (primary first) and `library_revision`. The catalog counts
+direct placements in `artifact_count` and distinct artifacts below and including each
+library in `branch_artifact_count`. An edit to an extra placement changes the card
+validator even when the primary and content timestamp stay the same. Keep validators
+and cursors separate for each mode. Without this option the primary alone is shown.
+
 ## Chat
 
 `chat.status` is `ok`, `retry` or `unavailable`. On success, `chat.known` answers

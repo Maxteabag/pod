@@ -4,9 +4,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+mod counting;
+mod placements;
 use super::library_tree::Tree;
 use super::*;
 use crate::bound_privacy::{Reader, may_read, reader_of};
+use artifacts::memberships::Placement;
+use counting::counts;
+pub(super) use counting::{still_here, visible_placements};
+pub(super) use placements::edit_placement;
 
 const KEY: &str = "artifacts.libraries";
 /// The library of what came to this Host by a link, made with the first arrival. What is in it
@@ -317,51 +323,25 @@ fn missing() -> ApiError {
     refused(StatusCode::NOT_FOUND, "artifact library not found")
 }
 
-fn counts(directory: &Directory, reader: &Reader) -> BTreeMap<String, (usize, i64)> {
-    count_members(directory.makers().chain(&directory.janitors), reader)
+pub(super) fn memberships(query: &HashMap<String, String>) -> Result<bool, ApiError> {
+    flag(query, "memberships", false)
 }
 
-pub(super) fn count_members<'a>(
+pub(super) fn listed_rows<'a>(
+    directory: &Directory,
     members: impl Iterator<Item = &'a Arc<Member>>,
     reader: &Reader,
-) -> BTreeMap<String, (usize, i64)> {
-    let mut counts = BTreeMap::new();
-    for member in members {
-        if !may_read(reader, &member.record) {
-            continue;
-        }
-        let view = member.agent.view();
-        // `artifact.archived_at` marks an item read/dismissed from the Attention Inbox,
-        // not removed from its library — `/artifacts` still lists it via `artifact_is_listed`.
-        // A Story is in the apps' Stories, and counts in no library.
-        for artifact in view.books.artifacts.artifacts().filter(|a| {
-            artifact_is_listed(a)
-                && a.kind != artifacts::STORY
-                && (a.in_custom_library()
-                    || (member.record.archived_at_ms.is_none() && !member.record.is_janitor))
-        }) {
-            let (count, latest) = counts
-                .entry(artifact.effective_library_id())
-                .or_insert((0, artifact.updated_at));
-            *count += 1;
-            *latest = (*latest).max(artifact.updated_at);
-        }
-    }
-    counts
-}
-
-pub(super) fn listed_rows(
-    directory: &Directory,
-    counts: &BTreeMap<String, (usize, i64)>,
     include_agents: bool,
     include_archived: bool,
+    all: bool,
 ) -> Result<Vec<Value>, ApiError> {
     let libraries = catalog(directory)?;
     let tree = Tree::of(&libraries);
+    let counts = counts(members, reader, &tree, &libraries, all);
     let mut rows: Vec<_> = libraries
         .values()
         .filter(|lib| include_archived || lib.row.archived_at.is_none())
-        .map(|lib| library_tree::shown(&tree, &lib.row, counts))
+        .map(|lib| library_tree::shown(&tree, &lib.row, &counts.direct))
         .collect();
     if include_agents {
         rows.extend(directory.members.iter().filter_map(|member| {
@@ -370,7 +350,7 @@ pub(super) fn listed_rows(
                 return None;
             }
             let library_id = format!("agent:{}", record.agent_id);
-            let &(artifact_count, latest) = counts.get(&library_id)?;
+            let &(artifact_count, latest) = counts.direct.get(&library_id)?;
             Some(json!(Row {
                 library_id,
                 parent_library_id: None,
@@ -389,6 +369,19 @@ pub(super) fn listed_rows(
             }))
         }));
     }
+    if all {
+        for row in &mut rows {
+            let branch = row["library_id"]
+                .as_str()
+                .and_then(|id| counts.branch.get(id))
+                .copied()
+                .unwrap_or(0);
+            row["branch_artifact_count"] = json!(branch);
+            if row["kind"] == "custom" {
+                row["total_artifact_count"] = json!(branch);
+            }
+        }
+    }
     rows.sort_by_cached_key(|row| {
         (
             row["kind"] == "agent",
@@ -406,6 +399,7 @@ async fn list(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
+    let all = memberships(&query)?;
     let include_agents = flag(&query, "include_agents", true)?;
     let include_archived = flag(&query, "include_archived", false)?;
     let reader = reader_of(&app, Some(&principal), &headers).await?;
@@ -413,9 +407,11 @@ async fn list(
     let directory = app.fleet.directory();
     let rows = listed_rows(
         &directory,
-        &counts(&directory, &reader),
+        directory.makers().chain(&directory.janitors),
+        &reader,
         include_agents,
         include_archived,
+        all,
     )?;
     let mut answer = Json(json!({"libraries": rows})).into_response();
     // The privacy guard judges no reader for this route: the list is made for one here, and
@@ -546,7 +542,15 @@ async fn patch(
         load_listed(&app, &reader, &listing).await?;
         save(&app, &libraries).await?;
         notify(&app);
-        let counts = counts(&app.fleet.directory(), &reader);
+        let directory = app.fleet.directory();
+        let counts = counts(
+            directory.makers().chain(&directory.janitors),
+            &reader,
+            &tree,
+            &libraries,
+            false,
+        )
+        .direct;
         let row = library_tree::shown(&tree, &libraries[&id].row, &counts);
         Ok(Json(json!({"ok": true, "library": row})))
     })
@@ -580,8 +584,12 @@ async fn delete(
                 .books
                 .artifacts
                 .artifacts()
-                .filter(|artifact| artifact.library_id == id)
-                .map(|artifact| artifact.artifact_id.clone())
+                .filter(|artifact| {
+                    artifact.deleted_at.is_none()
+                        && (artifact.library_id == id
+                            || artifact.memberships.extras().contains_key(&id))
+                })
+                .map(|artifact| (artifact.artifact_id.clone(), artifact.library_id == id))
                 .collect();
             if !owned.is_empty() {
                 if !may_read(&reader, &member.record) {
@@ -592,16 +600,20 @@ async fn delete(
         }
         let mut reassigned = 0;
         for (member, owned) in holders {
-            for artifact_id in owned {
+            for (artifact_id, primary) in owned {
                 let done = ask_agent(
                     member,
-                    Want::MoveLibrary {
+                    Want::Place {
                         artifact_id,
-                        library_id: home(&member.record),
+                        change: Placement::DeleteLibrary {
+                            id: id.clone(),
+                            home: home(&member.record),
+                        },
+                        expected: None,
                     },
                 )
                 .await?;
-                reassigned += usize::from(done.changed);
+                reassigned += usize::from(primary && done.changed);
             }
         }
         save(&app, &libraries).await?;
@@ -658,11 +670,11 @@ pub(crate) async fn assignment(
         return Ok((None, None));
     };
     let own = format!("agent:{agent}");
+    let guard = app.library_cache.library_writes.clone().lock_owned().await;
     if id.is_empty() || id == own {
-        return Ok((Some(own), None));
+        return Ok((Some(own), Some(guard)));
     }
     reject_agent_namespace(&id)?;
-    let guard = app.library_cache.library_writes.clone().lock_owned().await;
     prepare_assignment(app, &id, agent, remember).await?;
     Ok((Some(id), Some(guard)))
 }
@@ -680,59 +692,6 @@ async fn prepare_assignment(
         save(app, &libraries).await?;
     }
     Ok(())
-}
-
-pub(super) async fn move_artifact(
-    app: &App,
-    id: &str,
-    body: &[u8],
-    principal: &Principal,
-    headers: &HeaderMap,
-) -> Result<Value, ApiError> {
-    events::full(principal)?;
-    let data = object(body)?;
-    let target = data
-        .get("library_id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| refused(StatusCode::BAD_REQUEST, "library_id must be a string"))?
-        .to_owned();
-    let reader = reader_of(app, Some(principal), headers).await?;
-    let app = app.clone();
-    let id = id.to_owned();
-    committed(async move {
-        let _guard = app.library_cache.library_writes.lock().await;
-        let mut fleet = Fleet::of(&app);
-        if fleet.holder(&id, false).is_none() {
-            load_owners(&app, &reader, "").await?;
-            fleet = Fleet::of(&app);
-        }
-        let member = fleet
-            .holder(&id, false)
-            .ok_or_else(|| refused(StatusCode::NOT_FOUND, "artifact not found"))?;
-        if !may_read(&reader, &member.record) {
-            return Err(crate::bound_privacy::words_refused(&member.record.persona));
-        }
-        let own = home(&member.record);
-        let target = if target.is_empty() || target == own {
-            own
-        } else {
-            reject_agent_namespace(&target)?;
-            prepare_assignment(&app, &target, &member.record.agent_id, true).await?;
-            target
-        };
-        ask_agent(
-            member,
-            Want::MoveLibrary {
-                artifact_id: id.clone(),
-                library_id: target.clone(),
-            },
-        )
-        .await?;
-        let name = name(&app.fleet.directory(), &target, &member.record.persona);
-        notify(&app);
-        Ok(json!({"ok": true, "artifact_id": id, "library_id": target, "library_name": name}))
-    })
-    .await
 }
 
 pub(super) fn routes() -> Router<App> {

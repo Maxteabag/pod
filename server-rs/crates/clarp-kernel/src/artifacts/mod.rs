@@ -37,6 +37,7 @@ pub mod form_cards;
 pub mod form_events;
 pub mod forms;
 pub mod history;
+pub mod memberships;
 pub mod moved;
 pub mod render_spec;
 pub mod reports;
@@ -284,6 +285,8 @@ pub struct Artifact {
     pub artifact_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub library_id: String,
+    #[serde(default, skip_serializing_if = "memberships::Memberships::initial")]
+    pub memberships: memberships::Memberships,
     pub agent_id: String,
     pub session: String,
     /// Its kind: `document`, `data`, `plan`, `decision` and the others.
@@ -435,6 +438,7 @@ pub fn discarded(
     }
     let now = now.max(current.updated_at + 1);
     let changed = Artifact {
+        memberships: Default::default(),
         deleted_at: Some(now),
         updated_at: now,
         pinned_at: None,
@@ -526,6 +530,7 @@ pub struct New {
 /// Which artifacts are listed.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Listing {
+    pub memberships: bool,
     pub library_id: String,
     /// The libraries below `library_id` whose artifacts are listed with its own.
     pub sublibraries: BTreeSet<String>,
@@ -548,7 +553,9 @@ impl Listing {
             return true;
         }
         let library_id = artifact.effective_library_id();
-        library_id == self.library_id || self.sublibraries.contains(&library_id)
+        let selected = |id: &str| id == self.library_id || self.sublibraries.contains(id);
+        selected(&library_id)
+            || (self.memberships && artifact.memberships.extras().keys().any(|id| selected(id)))
     }
 
     /// Whether an artifact is of the kind that is asked for. A library asked for without a kind
