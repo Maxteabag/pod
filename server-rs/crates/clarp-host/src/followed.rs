@@ -233,8 +233,13 @@ impl Processes {
             proc: proc.to_owned(),
             native: native.to_owned(),
             boot: boot.trim().to_owned(),
-            all: Process::scan(proc).filter(|all| !all.is_empty())?,
+            all: Self::listed(proc)?,
         })
+    }
+
+    /// There is never no process at all: an empty list could not be read.
+    fn listed(proc: &Path) -> Option<Vec<Process>> {
+        Process::scan(proc).filter(|all| !all.is_empty())
     }
 
     /// Where the command of `task` runs: the session of the first process that writes to its
@@ -284,9 +289,9 @@ impl Processes {
         if place.boot != self.boot {
             return Some(Look::Lost);
         }
-        let mut listed = Some(self.all.clone());
+        let mut first = Some(self.all.clone());
         let left = agreed(|| {
-            let all = listed.take().or_else(|| Process::scan(&self.proc))?;
+            let all = first.take().or_else(|| Self::listed(&self.proc))?;
             Some(self.left(task, place, &all))
         });
         left.map(|left| left.look(place))
@@ -302,15 +307,17 @@ impl Processes {
         {
             return Left::Nothing;
         }
+        let named = [self.conversation()];
+        let now = Instant::now();
+        // Each is asked once before one without an environment is waited for.
         if leader.is_some_and(|leader| place.start == Some(leader.start))
-            || members
-                .iter()
-                .any(|member| self.output(member, task).is_some())
+            || members.iter().any(|one| {
+                self.output(one, task).is_some() || self.says(one, &named, now) == Some(true)
+            })
         {
             return Left::Runs;
         }
-        let until = Instant::now() + SETTLED_WITHIN;
-        let named = [self.conversation()];
+        let until = now + SETTLED_WITHIN;
         let mut left = Left::Ending;
         for said in members
             .iter()
@@ -415,14 +422,15 @@ impl Processes {
 /// first that sees it. Anything else is the last word on the command, and a process that starts
 /// another and ends while the list is read can be missed with it: so two looks have to agree, a
 /// moment apart. `None`: they do not within the time, or one could not be taken.
+///
+/// This makes a wrong last word rare, and does not rule it out: a command of which nothing stays,
+/// only processes that each start the next and end about as fast as the list is read, can be
+/// missed by both looks.
 fn agreed(mut look: impl FnMut() -> Option<Left>) -> Option<Left> {
     let until = Instant::now() + SETTLED_WITHIN;
     let mut before = look()?;
     while before != Left::Runs {
-        // What is ending is gone in no time, and what it started is to be seen before that ends.
-        if before != Left::Ending {
-            std::thread::sleep(AGAIN);
-        }
+        std::thread::sleep(AGAIN);
         let left = look()?;
         if left == before && left != Left::Ending {
             return Some(left);
