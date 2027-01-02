@@ -269,3 +269,8 @@ queue send		usage: pod-admin queue send [-h] ID
 queue steer		usage: pod-admin queue steer [-h] ID
 queue take-over		usage: pod-admin queue take-over [-h] ID
 queue resume		usage: pod-admin queue resume [-h] SESSION
+jobs		usage: pod-admin jobs [-h] {list,show,timeline,log} ...
+jobs list	--ended-before	usage: pod-admin jobs list [-h] [--ended-before CURSOR]
+jobs show		usage: pod-admin jobs show [-h] ID
+jobs timeline		usage: pod-admin jobs timeline [-h] ID
+jobs log		usage: pod-admin jobs log [-h] ID

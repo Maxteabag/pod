@@ -15,6 +15,7 @@ use crate::edge::{App, own_ask, path_segment};
 use crate::tools::{ToolAnswer, ToolCall};
 
 mod host;
+mod jobs;
 mod org;
 mod queue;
 
@@ -53,7 +54,8 @@ const COMMANDS: [&str; 30] = [
 ];
 
 /// The commands that have commands of their own and none beside those of this file.
-const GROUPS: [&str; 13] = [
+const GROUPS: [&str; 14] = [
+    "jobs",
     "queue",
     "accounts",
     "audio-central",
@@ -75,6 +77,7 @@ fn commands() -> impl Iterator<Item = &'static str> {
         .into_iter()
         .chain(host::COMMANDS)
         .chain(queue::COMMANDS)
+        .chain(jobs::COMMANDS)
         .chain(org::COMMANDS)
 }
 
@@ -179,6 +182,16 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
     {
         super::activity::note(app, &by, command, None).await;
     }
+    if jobs::COMMANDS.contains(&command) {
+        let by = match crate::bound_privacy::reader_of_call(app, call, owner_token).await {
+            Ok(by) => by,
+            Err(e) => return Some(ToolAnswer::said(4, e.message())),
+        };
+        return Some(match jobs::report(app, &by, command, answer) {
+            Ok(data) => shown(&data),
+            Err(why) => ToolAnswer::said(4, why),
+        });
+    }
     Some(match command {
         "accounts status" => shown(&host::sign_ins(&answer)),
         "accounts summary" => {
@@ -264,6 +277,9 @@ fn names(list: &str) -> Vec<&str> {
 
 /// What a command line asks. `own` is the caller's session, where it has one.
 fn asked(command: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, String> {
+    if jobs::COMMANDS.contains(&command) {
+        return jobs::asked(command, rest);
+    }
     if queue::COMMANDS.contains(&command) {
         return queue::asked(command, rest);
     }

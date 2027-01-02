@@ -245,6 +245,7 @@ Getting started:
   url                print this Host's address
 
 Talking to agents:
+  jobs               list active and recent jobs, show one timeline or the end of its log
   queue              list, edit, withdraw, send, steer or take over by queued message ID
   prompt             send or manage delayed messages (--to NAME --text TEXT, --list, --cancel ID)
   stop               stop an agent's running turn
@@ -362,7 +363,10 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     {
         return feature.run_admin_command(app, call, rest).await;
     }
-    if call.argv.first().is_some_and(|v| v == "queue")
+    if call
+        .argv
+        .first()
+        .is_some_and(|v| matches!(v.as_str(), "queue" | "jobs"))
         && !owner_token
         && !matches!(
             crate::bound_privacy::reader_of_call(app, call, owner_token).await,
