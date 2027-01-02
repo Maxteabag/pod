@@ -410,8 +410,9 @@ pub(super) async fn update(
     };
     match update.step(None)? {
         Step::Over(stored) => Ok(publish(&update.state, stored)),
-        // The versions are read again then. Those that wait have none of them in the memory.
-        Step::Apart(_) => {
+        Step::Apart(both) => {
+            // They are read again then. Whoever waits keeps none of them in the memory.
+            drop(both);
             let merge = move || {
                 let _turn = turn;
                 update.merge()

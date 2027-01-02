@@ -3,7 +3,7 @@
 //! the tests here are done one after the other.
 #![cfg(target_os = "linux")]
 use futures_util::future::join_all;
-use people::{text, Org, Person, ME};
+use people::{text, Disk, Org, Person, ME};
 use rustix::time::{clock_gettime, ClockId};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -111,7 +111,7 @@ async fn others_are_served_while_some_go_through_a_long_list() {
     }
     others.abort();
     let served = served.load(Ordering::Relaxed);
-    assert!(served > 20, "{served} answers meanwhile");
+    assert!(served > 40, "{served} answers meanwhile");
 }
 
 /// How long this process has been at work.
@@ -160,7 +160,7 @@ async fn many_searches_take_as_little_memory_as_one() {
 }
 
 /// A plan in which every fourth line is another one than at first, from each of these on. It is not
-/// long, but to find out which lines were kept takes a while, and many times as much memory.
+/// long, but to find out which lines were kept takes a while.
 fn plan(changed: &[usize]) -> String {
     let line = |n: usize| match changed.contains(&(n % 4)) {
         true => format!("another {n}\n"),
@@ -169,43 +169,45 @@ fn plan(changed: &[usize]) -> String {
     (0..3_600).map(line).collect()
 }
 
-/// A plan that somebody else has changed since alice read it. The answer is where it is.
-async fn changed_since(org: &Org, alice: &Person) -> String {
-    let made = json!({"title":"Plan","content":plan(&[]),"scope":"org"});
-    let made = org.post("/v1/artifacts", alice, made).await.is(201);
+/// A plan of somebody that was changed since they read it. It ends with this. The answer is where
+/// it is.
+async fn changed_since(org: &Org, who: &Person, end: &str) -> String {
+    let made = json!({"title":"Plan","content":plan(&[]) + end,"scope":"org"});
+    let made = org.post("/v1/artifacts", who, made).await.is(201);
     let path = format!("/v1/artifacts/{}", text(&made["id"]));
-    let theirs = json!({"content":plan(&[2]),"expected_revision":1});
-    org.ask("PUT", &path, alice).json(theirs).await.is(200);
+    let theirs = json!({"content":plan(&[2]) + end,"expected_revision":1});
+    org.ask("PUT", &path, who).json(theirs).await.is(200);
     path
 }
 
-/// Alice's own change of it, put together with that.
-async fn put_together(org: &Org, alice: &Person, path: &str) {
-    let mine = json!({"content":plan(&[0]),"expected_revision":1,"on_conflict":"merge"});
-    let made = org.ask("PUT", path, alice).json(mine).await.is(200);
-    assert_eq!(made["content"], plan(&[0, 2]));
+/// Their own change of it, put together with that.
+async fn put_together(org: &Org, who: &Person, path: &str, end: &str) {
+    let mine = plan(&[0]) + end;
+    let mine = json!({"content":mine,"expected_revision":1,"on_conflict":"merge"});
+    let made = org.ask("PUT", path, who).json(mine).await.is(200);
+    assert!(made["content"] == plan(&[0, 2]) + end);
 }
 
+/// What the others want to have put together waits for it, and of that only what they sent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn of_many_changes_one_is_put_together_at_a_time() {
+async fn of_many_changes_one_is_in_the_memory_at_a_time() {
     let _alone = ALONE.lock().await;
-    let org = Org::memory();
+    let disk = Disk::new();
+    let org = disk.open();
     let alice = org.found("alice").await;
-    let plans = join_all((0..8).map(|_| changed_since(&org, &alice))).await;
-    let taken = async |plans: &[String]| {
-        memory::most();
-        let before = memory::most();
-        join_all(plans.iter().map(|path| put_together(&org, &alice, path))).await;
-        memory::most() - before
-    };
-    let one = taken(&plans[..1]).await;
-    let seven = taken(&plans[1..]).await;
-    assert!(
-        seven < 3 * one,
-        "{} MiB, and {} for one",
-        seven / MIB,
-        one / MIB
-    );
+    let end = "plan ".repeat(MIB / 5);
+    let mut plans = Vec::new();
+    for n in 0..12 {
+        let who = org.join(&alice, &format!("member{n}"), json!({})).await;
+        let path = changed_since(&org, &who, &end).await;
+        plans.push((who, path));
+    }
+    memory::most();
+    let before = memory::most();
+    let changes = plans.iter();
+    join_all(changes.map(|(who, path)| put_together(&org, who, path, &end))).await;
+    let taken = memory::most() - before;
+    assert!(taken < 70 * MIB, "{} MiB for 12 of them", taken / MIB);
 }
 
 /// Alice gets her change in, however often somebody else changes another part of it meanwhile.
@@ -214,9 +216,9 @@ async fn a_change_gets_in_while_somebody_else_never_stops_changing() {
     let _alone = ALONE.lock().await;
     let org = Org::memory();
     let alice = org.found("alice").await;
-    let path = changed_since(&org, &alice).await;
+    let path = changed_since(&org, &alice, "").await;
     let (at, who, its) = (org.clone(), alice.clone(), path.clone());
-    let change = tokio::spawn(async move { put_together(&at, &who, &its).await });
+    let change = tokio::spawn(async move { put_together(&at, &who, &its, "").await });
     let (mut first, mut revision) = (0, json!(2));
     while !change.is_finished() {
         assert!(first < 100, "{first} other changes were first");
