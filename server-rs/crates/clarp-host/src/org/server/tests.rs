@@ -43,8 +43,8 @@ fn a_refusal_keeps_its_code_and_everything_that_is_told_with_it() {
 #[test]
 fn an_agent_is_named_there_whatever_letters_its_name_has() {
     let told = |can: &Value, name: &str| {
-        let server = Server::new(BASE, "").for_its_owner(&Card::of(can), name, true);
-        server.map(|server| server.by).map_err(|why| why.code)
+        let by = OnBehalf::of(&Card::of(can), name, true);
+        by.map(|by| (by.agent, by.turn)).map_err(|why| why.code)
     };
     let can = json!({ "capabilities": ["acts_by_agent"] });
     for (name, sent) in [
@@ -53,7 +53,7 @@ fn an_agent_is_named_there_whatever_letters_its_name_has() {
         ("100% Åse", "100%25%20%C3%85se"),
     ] {
         let sent = HeaderValue::from_static(sent);
-        let by = Some((sent, HeaderValue::from_static("owner")));
+        let by = (sent, HeaderValue::from_static("owner"));
         assert_eq!(told(&can, name), Ok(by));
     }
     let refused = |why: &str| Err(why.to_owned());

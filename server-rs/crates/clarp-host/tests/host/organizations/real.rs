@@ -861,8 +861,8 @@ fn a_person_is_seen_with_a_picture_of_theirs_and_then_with_none() {
     assert_eq!(seen(), Value::Null);
     let photo = photo(alice);
     let sets = ["pod-admin", "org", "profile", "set", "--avatar", &photo];
-    alice.run("agent-alice", &sets).done();
-    alice.answers(&alice.cards("agent-alice")[0], "accepted");
+    let set = alice.run("agent-alice", &sets).done();
+    assert_eq!(set["changed"], true, "{set}");
     wait_for("the picture there", || seen().is_string());
     let (address, token) = (&both.bobs.address, &both.bobs.token);
     let drawn = fetch_at(address, token, "GET", &text(&seen()), &[], &[]);

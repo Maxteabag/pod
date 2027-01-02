@@ -139,9 +139,42 @@ pub(crate) struct Server {
     http: ureq::Agent,
     /// Is told where the sign-in is refused. Not set: it is not the one this computer has there.
     entrance: Option<Arc<Entrance>>,
-    /// The agent that does for its owner what is asked here, and on whose word. Not set: nobody
-    /// does it for them.
-    by: Option<(HeaderValue, HeaderValue)>,
+    /// The agent that does for its owner what is asked here. Not set: nobody does it for them.
+    by: Option<OnBehalf>,
+}
+
+/// An agent that does something for its owner, as a server is told of it: its name, and whether they
+/// told it to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OnBehalf {
+    agent: HeaderValue,
+    turn: HeaderValue,
+}
+
+impl OnBehalf {
+    /// `told_to`: they told it to in their own chat with it, or said yes on a card. A server that
+    /// does not tell that from what the owner does themselves is asked for nothing of the kind, and
+    /// neither is any for an agent without a name. `can`: what the server said that it can do.
+    pub(crate) fn of(can: &Card, agent: &str, told_to: bool) -> Result<Self, OrgRefusal> {
+        if !can.acts_by_agent {
+            let why = "This organization's server cannot tell yet what an agent does from what its \
+                       owner does themselves, so nothing was sent there. Its server needs an \
+                       update. Until then your owner does this in an app.";
+            return Err(OrgRefusal::new(409, "org_server_outdated", why));
+        }
+        let name = Some(agent.trim()).filter(|name| !name.is_empty());
+        let name = name.and_then(|name| HeaderValue::try_from(in_ascii(name)).ok());
+        let agent = name.ok_or_else(|| {
+            let why = "An organization is told which agent does this, and it is not known here which \
+                       one asks. Nothing was sent.";
+            OrgRefusal::new(409, "agent_name_required", why)
+        })?;
+        let turn = if told_to { "owner" } else { "person" };
+        Ok(Self {
+            agent,
+            turn: HeaderValue::from_static(turn),
+        })
+    }
 }
 
 impl Server {
@@ -156,32 +189,10 @@ impl Server {
         }
     }
 
-    /// The same, for what this agent does for its owner. `told_to`: they told it to in their own
-    /// chat with it, or said yes on a card. A server that does not tell that from what the owner does
-    /// themselves is asked for nothing of the kind, and neither is any for an agent without a name.
-    /// `can`: what the server said that it can do.
-    pub(crate) fn for_its_owner(
-        mut self,
-        can: &Card,
-        agent: &str,
-        told_to: bool,
-    ) -> Result<Self, OrgRefusal> {
-        if !can.acts_by_agent {
-            let why = "This organization's server cannot tell yet what an agent does from what its \
-                       owner does themselves, so nothing was sent there. Its server needs an \
-                       update. Until then your owner does this in an app.";
-            return Err(OrgRefusal::new(409, "org_server_outdated", why));
-        }
-        let name = Some(agent.trim()).filter(|name| !name.is_empty());
-        let name = name.and_then(|name| HeaderValue::try_from(in_ascii(name)).ok());
-        let name = name.ok_or_else(|| {
-            let why = "An organization is told which agent does this, and it is not known here which \
-                       one asks. Nothing was sent.";
-            OrgRefusal::new(409, "agent_name_required", why)
-        })?;
-        let turn = if told_to { "owner" } else { "person" };
-        self.by = Some((name, HeaderValue::from_static(turn)));
-        Ok(self)
+    /// The same, for what this agent does for its owner. `None`: they do it themselves.
+    pub(crate) fn on_behalf(mut self, by: Option<OnBehalf>) -> Self {
+        self.by = by;
+        self
     }
 
     /// The same, signed in as this computer is there.
@@ -439,8 +450,8 @@ impl Server {
         accept: &str,
     ) -> ureq::RequestBuilder<B> {
         let mut request = request.header("Accept", accept);
-        if let Some((agent, turn)) = &self.by {
-            request = request.header(BY_AGENT, agent).header(TURN, turn);
+        if let Some(by) = &self.by {
+            request = request.header(BY_AGENT, &by.agent).header(TURN, &by.turn);
         }
         if self.token.is_empty() {
             return request;

@@ -8,11 +8,14 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use super::members::{DEVICE_KIND, DeviceSession, Joined, Membership, Orgs, now_ms, valid_org_id};
-use super::server::{OrgRefusal, Server};
+use super::server::{OnBehalf, OrgRefusal, Server};
 
 /// What this computer calls itself there unless it is told otherwise: its own name often holds
 /// its owner's.
 const CALLED: &str = "Pod Host";
+/// The text that whoever takes an invitation agrees to, by its number at the organization's server.
+/// It says that the sound of calls is recorded ([`super::says::joins`]).
+const CALLS_TEXT: u32 = 3;
 /// How long a join waits for the organization's first policy before it answers without it.
 const FIRST_POLICY: Duration = Duration::from_secs(8);
 
@@ -24,6 +27,9 @@ pub(crate) struct Way {
     org_id: Option<String>,
     sign_in: SignIn,
     called: String,
+    /// The owner was shown the text about calls, and said yes to it. Otherwise an app of theirs
+    /// shows it to them once.
+    agreed: bool,
 }
 
 #[derive(Clone)]
@@ -84,7 +90,26 @@ impl Way {
             org_id: given("org_id").or(link.org_id),
             sign_in,
             called: given("host_name").unwrap_or_else(|| CALLED.to_string()),
+            agreed: false,
         })
+    }
+
+    /// Where the organization is.
+    pub(super) fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// Whether it makes its owner a member, who agrees to what everybody there agrees to.
+    pub(super) fn is_invitation(&self) -> bool {
+        matches!(self.sign_in, SignIn::Invitation(_))
+    }
+
+    /// The same once its owner has said yes to a card that says all of it.
+    pub(super) fn agreed_to(self) -> Self {
+        Self {
+            agreed: true,
+            ..self
+        }
     }
 }
 
@@ -172,8 +197,12 @@ fn discover(url: &str) -> Result<Discovered, OrgRefusal> {
 }
 
 /// Joins an organization. Nothing an agent does changes by it: an agent works for the
-/// organization once it is bound to it.
-pub(crate) fn join(orgs: &Orgs, way: &Way) -> Result<Arc<Membership>, OrgRefusal> {
+/// organization once it is bound to it. `agent`: the one that does this for its owner, who said yes.
+pub(crate) fn join(
+    orgs: &Orgs,
+    way: &Way,
+    agent: Option<&str>,
+) -> Result<Arc<Membership>, OrgRefusal> {
     let there = discover(&way.url)?;
     if let Some(expected) = way.org_id.as_deref().filter(|id| *id != there.org_id) {
         let why = format!(
@@ -184,7 +213,9 @@ pub(crate) fn join(orgs: &Orgs, way: &Way) -> Result<Arc<Membership>, OrgRefusal
     }
     // Before a code that is good once is used.
     orgs.may_join(&there.org_id, &way.url, &there.org_public_key)?;
-    let (host, device) = sign_in(way, &there)?;
+    let can = || Server::new(&way.url, "").card();
+    let by = agent.map(|agent| OnBehalf::of(&can()?, agent, true));
+    let (host, device) = sign_in(way, &there, by.transpose()?)?;
     let me = Server::new(&way.url, &host.token).get("/v1/me")?;
     let text = |key: &str| me[key].as_str().unwrap_or_default().to_string();
     let known_by = || me["host_id"].as_str().map(str::to_string);
@@ -223,7 +254,11 @@ struct AsHost {
 }
 
 /// This computer's own sign-in as a Host, and the member's where one was given.
-fn sign_in(way: &Way, there: &Discovered) -> Result<(AsHost, Option<DeviceSession>), OrgRefusal> {
+fn sign_in(
+    way: &Way,
+    there: &Discovered,
+    by: Option<OnBehalf>,
+) -> Result<(AsHost, Option<DeviceSession>), OrgRefusal> {
     let unreadable = || OrgRefusal::unreadable(&way.url);
     let anybody = Server::new(&way.url, "");
     let session = match &way.sign_in {
@@ -232,26 +267,34 @@ fn sign_in(way: &Way, there: &Discovered) -> Result<(AsHost, Option<DeviceSessio
             return Ok((AsHost { token, id: None }, None));
         }
         SignIn::Member(token) => {
-            return Ok((made_host(way, there, token)?, None));
+            return Ok((made_host(way, there, token, by)?, None));
         }
         SignIn::Renewable(token) => {
             let answer = anybody.post("/v1/auth/refresh", &DeviceSession::renews(token))?;
             DeviceSession::read(&answer).ok_or_else(unreadable)?
         }
         SignIn::Invitation(code) => {
-            let asked = json!({
+            let mut asked = json!({
                 "code": code, "device_name": way.called, "device_kind": DEVICE_KIND,
             });
+            if way.agreed {
+                asked["transcription_text_version"] = json!(CALLS_TEXT);
+            }
             let answer = anybody.post("/v1/auth/join", &asked)?;
             DeviceSession::read(&answer).ok_or_else(unreadable)?
         }
     };
-    let host = made_host(way, there, &session.access_token)?;
+    let host = made_host(way, there, &session.access_token, by)?;
     Ok((host, Some(session)))
 }
 
 /// Has the member approve this computer as a Host of theirs, and answers its sign-in.
-fn made_host(way: &Way, there: &Discovered, member: &str) -> Result<AsHost, OrgRefusal> {
+fn made_host(
+    way: &Way,
+    there: &Discovered,
+    member: &str,
+    by: Option<OnBehalf>,
+) -> Result<AsHost, OrgRefusal> {
     let unreadable = || OrgRefusal::unreadable(&way.url);
     let anybody = Server::new(&way.url, "");
     let asked = json!({ "host_name": way.called, "mode": "personal" });
@@ -262,7 +305,8 @@ fn made_host(way: &Way, there: &Discovered, member: &str) -> Result<AsHost, OrgR
     ) else {
         return Err(unreadable());
     };
-    Server::new(&way.url, member).post(
+    let member = Server::new(&way.url, member).on_behalf(by);
+    member.post(
         "/v1/auth/device/approve",
         &json!({ "user_code": user_code }),
     )?;
@@ -284,8 +328,13 @@ fn made_host(way: &Way, there: &Discovered, member: &str) -> Result<AsHost, OrgR
 }
 
 /// Leaves an organization, and takes this computer's sign-in back at its server where it can.
-/// Answers whether its server took it.
-pub(crate) fn leave(orgs: &Orgs, org_id: &str) -> Result<bool, OrgRefusal> {
+/// Answers whether its server took it. `by`: who does this, as its server is told; what it cannot
+/// be told is asked of it no more.
+pub(crate) fn leave(
+    orgs: &Orgs,
+    org_id: &str,
+    by: Result<Option<OnBehalf>, OrgRefusal>,
+) -> Result<bool, OrgRefusal> {
     let member = joined(orgs, org_id)?;
     // The device that approved this Host is this computer too, and takes the Host's sign-in with it.
     let Joined {
@@ -294,7 +343,8 @@ pub(crate) fn leave(orgs: &Orgs, org_id: &str) -> Result<bool, OrgRefusal> {
     let device = device.and_then(|device| device.device_id);
     let signed_out = device.is_some_and(|device_id| {
         let path = format!("/v1/devices/{}", crate::edge::path_segment(&device_id));
-        let gone = orgs.device(&member).and_then(|server| server.delete(&path));
+        let server = by.and_then(|by| Ok(orgs.device(&member)?.on_behalf(by)));
+        let gone = server.and_then(|server| server.delete(&path));
         gone.is_ok_and(|gone| went_with_it(&gone, host_id.as_deref()))
     });
     orgs.remove(org_id)?;
@@ -309,14 +359,8 @@ fn went_with_it(gone: &Value, host_id: Option<&str>) -> bool {
     host_id.map_or(!hosts.is_empty(), |id| hosts.iter().any(|host| host == id))
 }
 
-/// Invites somebody, as the member this computer belongs to. Answers what the server said, with
-/// a link that also says where the organization is.
-pub(crate) fn invite(
-    orgs: &Orgs,
-    org_id: &str,
-    asked: &Map<String, Value>,
-) -> Result<Value, OrgRefusal> {
-    let member = joined(orgs, org_id)?;
+/// Whom somebody asks to have invited, as the server is asked for it.
+pub(super) fn invitation(asked: &Map<String, Value>) -> Result<Value, OrgRefusal> {
     let text = |key: &str| {
         let text = asked.get(key).and_then(Value::as_str).unwrap_or_default();
         text.trim().to_string()
@@ -336,7 +380,20 @@ pub(crate) fn invite(
             body[key] = value.clone();
         }
     }
-    let mut made = orgs.device(&member)?.post("/v1/invites", &body)?;
+    Ok(body)
+}
+
+/// Invites somebody, as the member this computer belongs to. Answers what the server said, with
+/// where the organization is in the link: whoever gets it may have no other way to know.
+pub(crate) fn invite(
+    orgs: &Orgs,
+    org_id: &str,
+    whom: &Value,
+    by: Option<OnBehalf>,
+) -> Result<Value, OrgRefusal> {
+    let member = joined(orgs, org_id)?;
+    let server = orgs.device(&member)?.on_behalf(by);
+    let mut made = server.post("/v1/invites", whom)?;
     let url = member.joined().url;
     let Some(link) = made["join_url"]
         .as_str()

@@ -401,6 +401,19 @@ impl Host {
         token
     }
 
+    /// Its owner writes to this agent, which is at work on that from here on.
+    pub(crate) async fn is_told_to(&self, session: &str) {
+        self.turns_run().await;
+        let member = self.app.member(session).unwrap();
+        let message = Message {
+            id: format!("u-{}", crate::ids::hex(8)),
+            text: "Do it.".to_owned(),
+            in_person: true,
+            ..Message::default()
+        };
+        self.began(session, &member, message).await;
+    }
+
     /// Has what this agent asks from now on come from a turn that this message began.
     pub(crate) async fn began(&self, session: &str, member: &Member, message: Message) {
         let turn = self.turn_begun_by(member, message).await;

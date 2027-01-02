@@ -13,16 +13,18 @@ use clarp_kernel::artifacts::decisions::Ask;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, ORG_ASKED_PREFIX, ORG_LET_IN_PREFIX, Origin};
 use clarp_org::Wake;
-use clarp_privacy::policy::CallPart;
+use clarp_privacy::policy::{Belonging, CallPart};
 use serde_json::{Value, json};
 
+use super::doer::agreed_to;
 use super::people::picture::Picture;
 use super::people::{self, Words};
 use super::rooms::{self, End, History, Seat, Wish};
+use super::routes::org_of;
 use super::says::{self, Approved, Line, Place};
 use super::server::OrgRefusal;
 use super::who::Asker;
-use super::{artifacts, binding};
+use super::{artifacts, belonging, binding};
 use crate::bound_privacy::{Asked, Change, ask_for_itself, ask_for_org};
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
@@ -149,10 +151,12 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 display_name: display_name.clone(),
                 bio: bio.clone(),
             };
-            let done = match Picture::shown(app, avatar.as_ref()).await {
-                Ok(picture) => people::written(app, org_id, (words, picture), *revision).await,
-                Err(why) => Err(why),
+            let done = async {
+                let by = agreed_to(app, &org_of(app, org_id)?, asked).await?;
+                let picture = Picture::shown(app, avatar.as_ref()).await?;
+                people::written(app, org_id, (words, picture), *revision, Some(by)).await
             };
+            let done = done.await;
             (
                 format!("change your owner's profile in {org_id}"),
                 done.map(|_| ()),
@@ -190,15 +194,35 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 CallPart::Recording => "the recording",
                 CallPart::Text => "the text",
             };
-            let by = &asked.asker_id;
             (
                 format!("delete {what} of the call {call_id} in {org_id}"),
-                rooms::deleted_of_a_call(app, (org_id, call_id), *part, by).await,
+                rooms::deleted_of_a_call(app, (org_id, call_id), *part, asked).await,
                 Approved::OfACall {
                     part: *part,
                     with: with.clone(),
                 },
             )
+        }
+        Change::Belonging(what) => {
+            let (to, org_id) = match what {
+                Belonging::Join { url, .. } => (format!("join the organization at {url}"), None),
+                Belonging::Leave { org_id, .. } => (format!("leave {org_id}"), Some(org_id)),
+                Belonging::Invite { org_id, .. } => {
+                    (format!("invite somebody to {org_id}"), Some(org_id))
+                }
+            };
+            // What it is called is asked before: once it is left nobody here knows that.
+            let called = org_id.and_then(|org_id| app.org.called(org_id));
+            let done = belonging::agreed(app, what, asked).await;
+            let line = Approved::Belonging {
+                what: what.clone(),
+                org: called,
+            };
+            let done = match done {
+                Ok(hears) => return is_done(app, asked, &line, hears).await,
+                Err(why) => Err(why),
+            };
+            (to, done, line)
         }
         Change::Reader { .. }
         | Change::Binding { .. }
@@ -226,6 +250,16 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
     let id = format!("{ORG_ASKED_PREFIX}{}", asked.decision_id);
     // It stands in the journal where it could not be told.
     let _ = tell(app, &asked.asker_id, id, (line.not_done(partly), text)).await;
+}
+
+/// What its owner said yes to is done. They read that, and the agent what it has to know for it.
+async fn is_done(app: &App, asked: &Asked, what: &Approved, hears: Option<String>) {
+    let Some(line) = what.done() else {
+        return;
+    };
+    let text = hears.unwrap_or_else(|| "That is done, as your owner said yes to it.".to_owned());
+    let id = format!("{ORG_ASKED_PREFIX}{}", asked.decision_id);
+    let _ = tell(app, &asked.asker_id, id, (line, text)).await;
 }
 
 /// What an agent that has itself sit down in a room is told of what is answered there without it.

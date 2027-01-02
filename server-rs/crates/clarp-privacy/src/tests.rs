@@ -279,6 +279,7 @@ fn policy_cards_binding_must_ask_and_serde_roundtrip() {
     let asked = Asked {
         decision_id: "d1".into(),
         asker_id: "a1".into(),
+        called: None,
         bound_id: "b1".into(),
         change: Change::Reader {
             reader_id: "r1".into(),

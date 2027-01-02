@@ -22,6 +22,10 @@ pub enum ReadersChange {
 pub struct Asked {
     pub decision_id: String,
     pub asker_id: String,
+    /// What whoever asks is called where an app does not say which agent uses it. The card is then
+    /// with one that knows nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub called: Option<String>,
     pub bound_id: String,
     pub change: Change,
     /// When the owner said yes, in milliseconds, where what follows is still to be done: a Host
@@ -129,6 +133,21 @@ pub enum Change {
         #[serde(default)]
         with: String,
     },
+    /// Have this computer join an organization or leave it, or somebody be invited there.
+    Belonging(Belonging),
+}
+
+/// What of a member's belonging to an organization their agent asks them for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "what", rename_all = "snake_case")]
+pub enum Belonging {
+    /// This computer joins the one at this address. `asked` is how, as the agent was given it, with
+    /// the code of an invitation where there is one. It is kept until the card is answered.
+    Join { url: String, asked: Value },
+    /// This computer leaves it. `release`: the agents that work for it are their owner's own then.
+    Leave { org_id: String, release: bool },
+    /// Somebody is invited to it, as the card said whom and as what.
+    Invite { org_id: String, asked: Value },
 }
 
 /// What is left of a call once it is over.

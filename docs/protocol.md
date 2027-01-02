@@ -6007,15 +6007,18 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   (`pod_ht_…`). `org_id` may be named to be sure of it, and `host_name` is what the server calls this
   computer (`Pod Host`, unless it is said). The address and the public key are pinned: joining the
   same `org_id` elsewhere is `409 org_id_taken`. Also `400 invalid_invitation`, `409 org_mismatch`,
-  `409 host_is_managed`.
+  `409 host_is_managed`. Who takes an invitation agrees that calls there are recorded. An app shows that text
+  before the tap. An agent is answered `202 {ok, asked, note}`: its owner reads the text on a card, and this
+  computer joins after their yes. With another sign-in, whose owner is a member already, an agent joins at once
+  in [the owner's own turn](#the-line-between-them), and asks on a card in any other.
 - `DELETE /orgs/{org_id}?agents=release|keep`: leaves it. `{ok, org_id, signed_out_there, agents_released,
   agents_still_bound, asked?, note?}`. With `signed_out_there: false` this computer's sign-in may be there
   still, and the `note` says who ends it. `agents` says what becomes of those that work for it (feature
   `orgs_left`). With `release` they are the owner's own from then on, and the owner's other agents can read what
   was said with them: an app says so before the tap. With `keep`, and where nothing is said, they stay bound
-  and run nothing until it is joined again or they are unbound. Both are done at once for the owner, and
-  for an agent that does it in the owner's own turn. Of any other agent the owner is asked for the first,
-  on a card for each (`asked`), and they stay bound until the yes. Their seats in its
+  and run nothing until it is joined again or they are unbound. All of it is done at once for the owner, and
+  for an agent that does it in the owner's own turn. Any other agent asks them on a card that says both
+  (`{ok, asked, note}`), and nothing is left before their yes. Their seats in its
   rooms are gone. What they wrote into others' artifacts and was not sent yet is its owner's from then on, as an
   artifact here. Where that cannot be kept, it is `503 not_kept`, and nothing is left.
 - An organization's server may refuse this computer's sign-in. Whatever asks it is then `409
@@ -6025,7 +6028,9 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   All of it goes on once the organization is joined again, or its server takes the same sign-in after all.
 - `POST /orgs/{org_id}/invites` `{email, display_name, role, groups, room_ids, ttl_seconds}`: `201`
   with what the server answers and a `join_url` that also says where the organization is. Needs a
-  computer that joined with an invitation or a renewable sign-in (`can_invite`).
+  computer that joined with an invitation or a renewable sign-in (`can_invite`). An agent does it at once in the
+  owner's own turn. In any other it is answered `202 {ok, asked, note}`, and is given the invitation after the
+  owner's yes.
 - `GET /orgs/{org_id}/settings`: what the owner decides for themselves there, where the policy leaves it to
   them. `{ok, org_id, scrub_contact_info, personal_agent_read}` is what holds now, `chosen` what the owner
   chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}` and
@@ -6092,6 +6097,12 @@ assistant made of their words, and a helper's turn is begun by an agent. What th
 a turn, a page, a file or what stands in a room, is not put into it: the turn stays the owner's, and the words
 it read are still nobody's order. Once something is done, in that turn or by the owner in an app, a card that
 still asks for the same is withdrawn.
+
+**Whatever an agent does in its owner's place** at an organization is done there under the agent's name and with
+whether they told it to: joining, leaving, an invitation, the profile, and what is left of a call. An organization
+whose server does not say `acts_by_agent` would take it for the owner's own act. So an agent is refused all of it
+there but for leaving (`409 org_server_outdated`), before anybody is asked and before anything is sent. What the
+owner does themselves works with every server.
 
 ### Rooms
 
@@ -6185,8 +6196,9 @@ agent's answer has a `note` that others wrote it.
   themselves, and whether the others see a picture of them (`has_avatar`). `PATCH` `{display_name, bio,
   avatar_base64 | remove_avatar}` changes what is named: `{ok, org_id, changed, profile, taken_out}`. `bio` has as
   many characters at most as the organization's server says, and 280 where it says none (`400 invalid_bio`). The owner
-  does it at once. An agent asks them on a card that shows both, the text now and the text after a yes (`asked`,
-  `note`), and the yes counts for the profile that it showed alone. It takes the owner's own sign-in:
+  does it at once, and so does an agent in their own turn. In any other it asks them on a card that shows both, the
+  text now and the text after a yes (`asked`, `note`), and the yes counts for the profile that it showed alone. It
+  takes the owner's own sign-in:
   `can_change` is `false`, and a change `409 no_member_sign_in`, where the organization was joined with a Host's.
 - **The picture** is a JPEG, PNG or WebP file in `avatar_base64`, with at most 40 megapixels; a request has at most
   16 MiB, so a larger photo is made smaller first, as `pod-admin org profile set --avatar FILE` does. The upright

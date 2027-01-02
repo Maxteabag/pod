@@ -22,11 +22,11 @@ use clarp_privacy::policy::CallPart;
 use serde_json::{Map, Value, json};
 
 use super::{known, no_such_call, told};
-use crate::bound_privacy::{Change, Reader, asked_no_more};
-use crate::client_control::controlled;
+use crate::bound_privacy::{Asked, Change, asked_no_more};
 use crate::edge::{ApiError, App};
-use crate::org::artifacts::{SAID_TO_BE, told_as};
+use crate::org::artifacts::SAID_TO_BE;
 use crate::org::ask::{SAY_SO, WAITS, asked, asks};
+use crate::org::doer::{Doer, agreed_to};
 use crate::org::members::Membership;
 use crate::org::routes::{beside, by_others, fields, only, org_of};
 use crate::org::says;
@@ -51,49 +51,6 @@ pub(super) fn routes() -> Router<App> {
                 .delete(delete_text)
                 .layer(DefaultBodyLimit::max(TEXT_MOST)),
         )
-}
-
-/// Who does something at the organization for this member, and on whose word.
-struct Doer {
-    /// The owner themselves, on a device that is known to be theirs.
-    in_person: bool,
-    /// Whoever asks: the agent, also where it has an app do this.
-    by: Asker,
-    /// The owner told the agent to, in their own chat with it.
-    told_to: bool,
-}
-
-impl Doer {
-    async fn of(app: &App, asker: &Asker) -> Result<Self, OrgRefusal> {
-        asker.is_confirmed(app).await?;
-        let is_driven = controlled();
-        Ok(Self {
-            in_person: asker.0 == Reader::Owner && !is_driven,
-            by: asker.who_acts(app),
-            told_to: !is_driven && asker.is_told_to(app).await?,
-        })
-    }
-
-    /// Their way to the server. It is asked before anything else is: where an agent cannot do this
-    /// under its own name nothing of it is asked there.
-    async fn way(&self, app: &App, org: &Arc<Membership>) -> Result<Server, OrgRefusal> {
-        if self.in_person {
-            return Ok(org.server());
-        }
-        let agent = self.by.agent(app);
-        let name = agent.map(|agent| told_as(&agent.record.persona));
-        way_of(org, name.unwrap_or_default(), self.told_to).await
-    }
-}
-
-/// The way of the agent that is called this.
-async fn way_of(org: &Arc<Membership>, name: String, told_to: bool) -> Result<Server, OrgRefusal> {
-    let org = org.clone();
-    beside(move || {
-        let card = org.card()?;
-        org.server().for_its_owner(&card, &name, told_to)
-    })
-    .await
 }
 
 /// Refuses what a server from before calls were recorded has no word for.
@@ -182,6 +139,7 @@ async fn add(
     let org = org_of(&app, &org_id)?;
     let (text, taken_out) = leaving(&fields(&body)?, org.scrub())?;
     has_recordings(&org).await?;
+    asker.is_confirmed(&app).await?;
     let server = Doer::of(&app, &asker).await?.way(&app, &org).await?;
     known(&app, &asker, &org, &call_id).await?;
     let path = format!("/v1/calls/{call_id}/transcript");
@@ -223,6 +181,7 @@ async fn delete(
     asker.may(app, Wants::Into(org_id))?;
     let org = org_of(app, org_id)?;
     has_recordings(&org).await?;
+    asker.is_confirmed(app).await?;
     let doer = Doer::of(app, asker).await?;
     if doer.in_person {
         let why = "An organization takes this from you in its app, and from an agent of yours that \
@@ -259,12 +218,11 @@ pub(in crate::org) async fn deleted(
     app: &App,
     (org_id, call_id): (&str, &str),
     part: CallPart,
-    asker_id: &str,
+    asked: &Asked,
 ) -> Result<(), OrgRefusal> {
-    let directory = app.fleet.directory();
-    let agent = directory.by_id(asker_id);
-    let name = agent.map(|agent| told_as(&agent.record.persona));
-    let server = way_of(&org_of(app, org_id)?, name.unwrap_or_default(), true).await?;
+    let org = org_of(app, org_id)?;
+    let by = agreed_to(app, &org, asked).await?;
+    let server = org.server().on_behalf(Some(by));
     deletes(server, call_id, part).await.map(|_| ())
 }
 

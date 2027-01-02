@@ -298,6 +298,25 @@ impl Computer {
         self.runs(session, &[words]).remove(0)
     }
 
+    /// Has one agent ask another to run this, which its owner has not told it to.
+    fn passes_on(&self, from: &str, to: &str, words: &[&str]) -> Came {
+        let nth = self.turns.get() + 1;
+        let name = format!("passed-on-{nth}");
+        let asks = order(&name, &[words]);
+        let prompt = [
+            "pod-admin",
+            "prompt",
+            "--to",
+            to,
+            "--from",
+            from,
+            "--text",
+            &asks,
+        ];
+        self.run(from, &prompt).done();
+        self.came(&name).remove(0)
+    }
+
     /// What the commands of an order came to, once they are through.
     fn came(&self, name: &str) -> Vec<Came> {
         let path = self.seen.join(name);

@@ -1,7 +1,5 @@
 //! The recording of a call between two people, and the text that they or their agents add to it.
 
-use clarp_kernel::conversation::Message;
-
 use super::two::{CHAT, between_two, between_two_where};
 use super::*;
 
@@ -20,19 +18,6 @@ impl Scene {
     async fn call(&self, id: &str) -> Value {
         let mut shown = done(self.acts("", Method::GET, id, Value::Null).await);
         shown["call"].take()
-    }
-
-    /// Its owner writes to this agent, which is at work on that from here on.
-    async fn is_told_to(&self, session: &str) {
-        self.host.turns_run().await;
-        let member = self.host.app.member(session).unwrap();
-        let message = Message {
-            id: format!("u-{}", crate::ids::hex(8)),
-            text: "Delete it.".to_owned(),
-            in_person: true,
-            ..Message::default()
-        };
-        self.host.began(session, &member, message).await;
     }
 
     /// What the server was asked to change about calls: how, by which agent, and on whose word.
@@ -163,7 +148,7 @@ async fn what_is_left_of_a_call_goes_on_the_word_of_its_owner_alone() {
     let now = scene.call(&call).await;
     assert_eq!(now["transcript_state"], "ready", "the text stays: {now}");
 
-    scene.is_told_to(HERS).await;
+    scene.host.is_told_to(HERS).await;
     let gone = done(scene.acts(HERS, Method::DELETE, &text, Value::Null).await);
     assert_eq!(gone["call"]["transcript_state"], "deleted", "{gone}");
     scene.host.turns_end().await;
@@ -181,7 +166,7 @@ async fn an_agent_does_nothing_there_that_would_pass_for_its_owners_own_act() {
     let said = || json!({ "text": "On Friday." });
     let asked = || scene.org.asked("GET", "/v1/calls") + scene.changes().len();
     let before = asked();
-    scene.is_told_to(HERS).await;
+    scene.host.is_told_to(HERS).await;
     for (method, path, body) in [
         (Method::PUT, &text, said()),
         (Method::DELETE, &recording, Value::Null),

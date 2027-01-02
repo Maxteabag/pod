@@ -18,8 +18,6 @@ use super::binding;
 use super::members::write_private;
 use super::routes::{beside, queried};
 use super::server::OrgRefusal;
-use super::who::Asker;
-use crate::bound_privacy::{Reader, ask_org};
 use crate::edge::App;
 use crate::fleet::Member;
 
@@ -94,38 +92,16 @@ pub(super) async fn rows(app: &App) -> Result<Vec<Value>, OrgRefusal> {
 pub(super) enum Become {
     /// They go on working for it, and run no turn.
     Kept,
-    /// They are their owner's own.
+    /// They are their owner's own. What was said with them is open to their owner's others then.
     Released,
-    /// Their owner is asked for that.
-    Asked,
-}
-
-/// Those that are their owner's own by now, and what the owner was asked of others, each on a card.
-#[derive(Debug, Default)]
-pub(super) struct Done {
-    pub(super) released: Vec<String>,
-    pub(super) asked: Vec<Value>,
 }
 
 impl Become {
-    /// As whoever leaves the organization says (`agents=release|keep`). What was said with such an
-    /// agent is open to its owner's others then. So the owner says it: in an app that is theirs, or
-    /// to the agent that does it for them. An agent that does it of its own accord asks them.
-    pub(super) async fn read(
-        app: &App,
-        asker: &Asker,
-        query: Option<&str>,
-    ) -> Result<Self, OrgRefusal> {
+    /// As whoever leaves the organization says (`agents=release|keep`).
+    pub(super) fn read(query: Option<&str>) -> Result<Self, OrgRefusal> {
         match queried(query, "agents").as_deref() {
             None | Some("keep") => Ok(Self::Kept),
-            Some("release") => {
-                let by = asker.who_asks(app).await?;
-                let is_their_word = by.0 == Reader::Owner || by.is_told_to(app).await?;
-                Ok(match is_their_word {
-                    true => Self::Released,
-                    false => Self::Asked,
-                })
-            }
+            Some("release") => Ok(Self::Released),
             Some(_) => {
                 let why = "Say what becomes of the agents that work for it: release makes them \
                            their owner's own, and with keep they stay as they are and run no turn.";
@@ -134,12 +110,12 @@ impl Become {
         }
     }
 
-    /// Does that, once the organization is left. Whoever cannot be written down stays as it was,
-    /// and is told as one that works for it still.
-    pub(super) async fn of_all(self, app: &App, asker: &Asker, org_id: &str) -> Done {
-        let mut done = Done::default();
+    /// Does that, once the organization is left. Answers who is its owner's own by now: whoever
+    /// cannot be written down stays as it was, and is told as one that works for it still.
+    pub(super) async fn of_all(self, app: &App, org_id: &str) -> Vec<String> {
+        let mut released = Vec::new();
         if self == Self::Kept {
-            return done;
+            return released;
         }
         let all = working_for(app, org_id);
         // A helper goes along with the one that made it.
@@ -149,23 +125,15 @@ impl Become {
             agent.record.is_helper() && all.iter().any(is_maker)
         };
         for agent in all.iter().filter(|agent| !goes_along(agent)) {
-            let record = &agent.record;
-            let said = match self {
-                Self::Asked => ask_org(app, &asker.0, record, None)
-                    .await
-                    .map(|asked| done.asked.push(asked)),
-                _ => binding::moved(app, record, None)
-                    .await
-                    .map(|moved| done.released.extend(moved)),
-            };
-            if let Err((_, why)) = said {
-                eprintln!(
+            match binding::moved(app, &agent.record, None).await {
+                Ok(moved) => released.extend(moved),
+                Err((_, why)) => eprintln!(
                     "clarp-host: {} works for an organization still that is left: {}",
-                    record.session, why["message"]
-                );
+                    agent.record.session, why["message"]
+                ),
             }
         }
-        done
+        released
     }
 }
 

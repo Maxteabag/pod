@@ -17,6 +17,11 @@ async fn with_agents(name: &str) -> (Host, OrgServer) {
     let alpha = OrgServer::start("org-alpha");
     alpha.person("alice", "member");
     host.joins(&alpha, "usr-alice").await;
+    has_agents(&host).await;
+    (host, alpha)
+}
+
+async fn has_agents(host: &Host) {
     let all = [
         (HERS, Some("org-alpha")),
         (HERS_TOO, Some("org-alpha")),
@@ -25,7 +30,6 @@ async fn with_agents(name: &str) -> (Host, OrgServer) {
     for (session, org_id) in all {
         host.agent(session, org_id).await;
     }
-    (host, alpha)
 }
 
 async fn leaves(host: &Host, how: &str) -> Value {
@@ -113,39 +117,52 @@ async fn whoever_leaves_an_organization_may_have_its_agents_be_their_own_with_it
     assert!(!keeps_its_name(&host));
 }
 
+/// It is its owner's to decide, and whose the agents there are then with it.
 #[tokio::test]
-async fn an_agent_that_leaves_one_of_its_own_accord_asks_whose_its_agents_are_then() {
-    let (host, _alpha) = with_agents("left-asked").await;
+async fn an_agent_that_would_leave_one_of_its_own_accord_asks_its_owner() {
+    let host = Host::new("left-asked").await;
+    let alpha = OrgServer::start("org-alpha");
+    // A computer that joined with an invitation has a sign-in of its own, and ends it there.
+    let link = json!({ "link": alpha.invitation("alice", &[]) });
+    done(host.asks(Method::POST, "/orgs", link).await);
+    has_agents(&host).await;
     let line = ["org", "leave", "--org", "org-alpha", "--agents", "release"];
-    let said = host.admin(OWN, &line).await;
-    assert_eq!(said.exit, 0, "{said:?}");
-    assert_eq!(said.out["agents_released"], json!([]), "{said:?}");
-    assert_eq!(names(&said.out["agents_still_bound"]), [HERS, HERS_TOO]);
-    assert_eq!(said.out["asked"].as_array().unwrap().len(), 2, "{said:?}");
-
-    // What the organization was called stands on the card, for its server is asked no more.
-    let cards = crate::library::decisions_of(&host.app, OWN);
-    assert_eq!(cards.len(), 2, "{cards:?}");
-    let of = |session: &str| {
-        let title = format!("Take {session} out of Organization alpha?");
-        let card = cards.iter().find(|card| card["title"] == title.as_str());
-        let card = card.unwrap_or_else(|| panic!("{title}: {cards:?}"));
-        card["decision"]["decision_id"].as_str().unwrap().to_owned()
-    };
-    for (session, choice) in [(HERS, "accepted"), (HERS_TOO, "rejected")] {
+    let card = async |choice: &str| {
+        let said = host.admin(OWN, &line).await;
+        assert_eq!(said.exit, 0, "{said:?}");
+        assert!(said.out["asked"]["decision_id"].is_string(), "{said:?}");
+        assert!(host.app.org.knows("org-alpha"));
+        let mut cards = crate::library::decisions_of(&host.app, OWN);
+        cards.retain(|card| card["decision"]["status"] == "pending");
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        let card = cards.remove(0);
+        let id = card["decision"]["decision_id"].as_str().unwrap();
+        let path = format!("/decisions/{id}/resolve");
         let answer = json!({ "choice": choice, "expected_revision": 1 });
-        let path = format!("/decisions/{}/resolve", of(session));
         done(host.asks(Method::POST, &path, answer).await);
-    }
-    until("the one to be her own", async || {
-        host.record(HERS).org_id.is_none()
+        card
+    };
+    let asked = card("rejected").await;
+    assert_eq!(asked["title"], "Leave Organization alpha?");
+    let beside = asked["decision"]["context"].as_str().unwrap();
+    assert!(beside.contains("become your own"), "{beside}");
+    settled().await;
+    assert!(host.app.org.knows("org-alpha"));
+    assert_eq!(host.record(HERS).org_id.as_deref(), Some("org-alpha"));
+
+    card("accepted").await;
+    until("it to be left", async || !host.app.org.knows("org-alpha")).await;
+    until("both to be her own", async || {
+        let is_hers = |session| host.record(session).org_id.is_none();
+        is_hers(HERS) && is_hers(HERS_TOO)
     })
     .await;
-    settled().await;
-    assert_eq!(
-        told(&host).await,
-        [(json!("Organization alpha"), vec![HERS_TOO.to_owned()])]
-    );
+    assert_eq!(told(&host).await, []);
+    // Its server was told who did that, and on whose word.
+    let gone = alpha.received().into_iter();
+    let gone = gone.filter(|it| it.method == "DELETE" && it.path.starts_with("/v1/devices/"));
+    let by: Vec<_> = gone.map(|it| (it.agent, it.turn)).collect();
+    assert_eq!(by, [(Some(OWN.to_owned()), Some("owner".to_owned()))]);
 }
 
 /// An organization may have been left before that was kept.
