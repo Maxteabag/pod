@@ -37,19 +37,19 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         return Ok(None);
     };
     let work = store::access(app, |_, db| {
-        let row: Option<(String, i64)> = db.query_row(
-            "SELECT id,due FROM recording_reviews WHERE due IS NOT NULL ORDER BY due,rowid LIMIT 1",
-            [], |r| Ok((r.get(0)?,r.get(1)?))
+        let row: Option<(String, i64, String)> = db.query_row(
+            "SELECT id,due,body FROM recording_reviews WHERE due IS NOT NULL ORDER BY due,rowid LIMIT 1",
+            [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))
         ).optional()?;
-        let Some((id, due)) = row else {
+        let Some((id, due, body)) = row else {
             return Ok(None);
         };
-        let job = load(db, &id)?.ok_or_else(missing)?;
+        let job: Review = serde_json::from_str(&body).map_err(disk)?;
         // One worker owns the queue. Leave the wake durable until its effect commits.
-        Ok(Some((job, due, store::find(db, &id)?)))
+        Ok(Some((job, due, body, store::find(db, &id)?)))
     })
     .await?;
-    let Some((mut job, due, recording)) = work else {
+    let Some((mut job, due, body, recording)) = work else {
         return Ok(None);
     };
     let now = app.clock.now_ms();
@@ -107,19 +107,18 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     let comparing_later = !retry_due && job.requests.iter().any(|r| r.status == Delivery::Ask);
     if !rechecking && (job.mended.is_some() || comparing_later) {
         let id = job.id.clone();
-        let advanced = cards::advance(app, job, &recording.title, &prefs).await;
+        let read = Arc::new(cards::Snapshot { due, body });
+        let advanced = cards::advance(app, job, &recording.title, &prefs, read.clone()).await;
         if advanced.is_err() {
             store::access(app, move |app, db| {
-                db.execute(
-                    "UPDATE recording_reviews SET due=? WHERE id=?",
-                    params![app.clock.now_ms() + 60_000, id],
-                )?;
+                read.reschedule(db, &id, Some(app.clock.now_ms() + 60_000))?;
                 Ok(())
             })
             .await?;
         }
         return advanced;
     }
+    drop(body);
     let began = Instant::now();
     let listening = job.raw.is_none() || rechecking;
     let result = if listening {

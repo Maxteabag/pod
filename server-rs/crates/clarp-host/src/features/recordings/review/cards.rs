@@ -245,6 +245,7 @@ pub(super) async fn advance(
     mut job: Review,
     title: &str,
     prefs: &Settings,
+    read: Arc<Snapshot>,
 ) -> Answer<Option<u64>> {
     let member = janitor(app).ok_or_else(missing)?;
     let mut changed_state = false;
@@ -458,7 +459,7 @@ pub(super) async fn advance(
         changed_state = true;
     }
     let orphan = store::access(app, move |app, db| {
-        let kept = keep_progress(db, &mut job, changed_state, delay)?;
+        let kept = keep_progress(db, &mut job, &read, changed_state, delay)?;
         if kept && changed_state {
             changed(app, &job);
         }
@@ -471,37 +472,74 @@ pub(super) async fn advance(
     Ok(Some(0))
 }
 
+/// The exact row the worker read before awaiting a card or activity note.
+/// A retry can change the body while both old and new deadlines are zero.
+pub(super) struct Snapshot {
+    pub due: i64,
+    pub body: String,
+}
+
+impl Snapshot {
+    pub(super) fn reschedule(&self, db: &Connection, id: &str, delay: Option<i64>) -> Answer<bool> {
+        let updated = db.execute(
+            "UPDATE recording_reviews SET due=? WHERE id=? AND due=? AND body=?",
+            params![delay, id, self.due, self.body],
+        )?;
+        Ok(updated == 1)
+    }
+}
+
 fn keep_progress(
     db: &Connection,
     job: &mut Review,
+    read: &Snapshot,
     changed_state: bool,
     delay: Option<i64>,
 ) -> Answer<bool> {
-    let Some(current) = load(db, &job.id)? else {
-        return Ok(false);
-    };
-    if changed_state {
-        // The owner can ask for an immediate recheck while the worker is
-        // awaiting the activity note. Its old deadline must not win that race.
-        if job.needs_recheck() {
-            job.status = current.status;
-            job.retry_at_ms = current.retry_at_ms;
-        }
-        save(db, job)?;
-        // Reconcile once more in case the owner answered while the card was being posted.
-        db.execute("UPDATE recording_reviews SET due=0 WHERE id=? AND EXISTS (
-            SELECT 1 FROM json_each(body,'$.requests') r WHERE json_extract(r.value,'$.status')='ask')",[&job.id])?;
-    } else {
+    if !changed_state {
         let delay = delay
             .into_iter()
-            .chain(current.verification_deadline())
-            .chain(current.retry_at_ms)
+            .chain(job.verification_deadline())
+            .chain(job.retry_at_ms)
             .min();
-        db.execute(
-            "UPDATE recording_reviews SET due=? WHERE id=?",
-            params![delay, job.id],
-        )?;
+        return read.reschedule(db, &job.id, delay);
     }
+    // Only the worker edits card progress. Patch those fields into the live
+    // row so an owner retry keeps its status and wake, even during comparison.
+    // Revisit open cards immediately, but closing the last one must not
+    // start a failed comparison before its next model retry.
+    let wake = if job.mended.is_none()
+        && !job
+            .requests
+            .iter()
+            .any(|r| matches!(r.status, Delivery::Ask | Delivery::Pending))
+    {
+        job.retry_at_ms.unwrap_or(0)
+    } else {
+        0
+    };
+    let status: Option<String> = db
+        .query_row(
+            "UPDATE recording_reviews SET
+               due=CASE WHEN due=? AND body=? THEN ? ELSE due END,
+               body=json_set(body,'$.requests',json(?),'$.announced',json(?),'$.error',?)
+             WHERE id=? RETURNING json_extract(body,'$.status')",
+            params![
+                read.due,
+                read.body,
+                wake,
+                serde_json::to_string(&job.requests).map_err(disk)?,
+                job.announced.to_string(),
+                job.error,
+                job.id
+            ],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(status) = status else {
+        return Ok(false);
+    };
+    job.status = status;
     Ok(true)
 }
 
@@ -509,51 +547,137 @@ fn keep_progress(
 mod tests {
     use super::*;
 
-    #[test]
     #[allow(clippy::unwrap_used)]
-    fn posting_an_activity_note_cannot_postpone_an_owner_retry() {
+    fn pending_check() -> (Connection, Snapshot, Review) {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE recording_reviews(id TEXT PRIMARY KEY, due INTEGER, body TEXT NOT NULL)",
         )
         .unwrap();
-        let mut before = Review {
-            id: "rec_in_flight".into(),
-            status: "waiting_primary".into(),
-            retry_at_ms: Some(60_000),
-            mended: Some("A provisional note.".into()),
-            backup: Some(backup::Backup {
-                phase: backup::Phase::Waiting,
-                engine: "local".into(),
-                chosen: "chosen".into(),
-                raw: "A provisional note.".into(),
-                local_ranges_ms: vec![],
-                speaker_segments: vec![],
-                timed_segments: vec![],
-                mended: None,
-                requests: vec![],
-            }),
-            ..Review::default()
+        let id = "rec_open";
+        let body = json!({
+            "id":id, "status":"waiting_primary","attempts":1, "retry_at_ms":60000,
+            "speakers":"", "raw":"A note", "mended":"A note", "announced":true,
+            "backup":{"phase":"overdue","chosen":"chosen","engine":"local","raw":"A note",
+                      "speaker_segments":[],"requests":[]},
+            "requests":[{"id":"request","status":"ask","decision_id":"card","agent_id":"agent",
+                         "session":"agent","conversation_id":"chat","text":"Check the map",
+                         "confirmed":false,"requires_approval":false}]
+        });
+        let read = Snapshot {
+            due: 0,
+            body: body.to_string(),
         };
         db.execute(
             "INSERT INTO recording_reviews VALUES(?,0,?)",
-            params![before.id, json!(before).to_string()],
+            params![id, read.body],
         )
         .unwrap();
-        let mut retry = load(&db, &before.id).unwrap().unwrap();
-        retry.status = "queued".into();
-        retry.retry_at_ms = None;
-        save(&db, &retry).unwrap();
-        // The worker returns from writing its note with the pre-retry snapshot.
-        before.announced = true;
-        assert!(keep_progress(&db, &mut before, true, None).unwrap());
-        let latest = load(&db, &before.id).unwrap().unwrap();
-        assert!(latest.announced);
-        assert_eq!(latest.retry_at_ms, None);
-        assert_eq!(latest.status, "queued");
-        let due: i64 = db
-            .query_row("SELECT due FROM recording_reviews", [], |r| r.get(0))
+        let before = load(&db, id).unwrap().unwrap();
+        (db, read, before)
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn due(db: &Connection) -> Option<i64> {
+        db.query_row("SELECT due FROM recording_reviews", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn an_unchanged_card_check_cannot_erase_an_immediate_retry() {
+        for delay in [None, Some(90_000)] {
+            // The worker reads a due card. Its check finds no answer.
+            let (db, read, mut before) = pending_check();
+            // The owner retries before that check writes its next deadline.
+            let mut retry = load(&db, &before.id).unwrap().unwrap();
+            retry.status = "queued".into();
+            retry.retry_at_ms = None;
+            save(&db, &retry).unwrap();
+            keep_progress(&db, &mut before, &read, false, delay).unwrap();
+            assert_eq!(due(&db), Some(0), "an explicit retry must remain runnable");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_new_wake_wins_even_if_only_the_deadline_changed() {
+        let (db, mut read, mut job) = pending_check();
+        // A normal check sleeps until the planned retry.
+        keep_progress(&db, &mut job, &read, false, None).unwrap();
+        assert_eq!(due(&db), Some(60_000));
+        read.due = 60_000;
+        db.execute("UPDATE recording_reviews SET due=0", [])
             .unwrap();
-        assert_eq!(due, 0);
+        read.reschedule(&db, &job.id, Some(120_000)).unwrap();
+        assert_eq!(due(&db), Some(0));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_finished_review_with_an_open_card_can_sleep() {
+        let (db, mut read, mut job) = pending_check();
+        job.backup = None;
+        job.status = "ready".into();
+        job.retry_at_ms = None;
+        read.body = serde_json::to_string(&job).unwrap();
+        db.execute("UPDATE recording_reviews SET body=?", [&read.body])
+            .unwrap();
+        keep_progress(&db, &mut job, &read, false, None).unwrap();
+        assert_eq!(due(&db), None);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn closing_the_last_card_respects_model_backoff_unless_the_owner_retried() {
+        for retried in [false, true] {
+            let (db, mut read, mut before) = pending_check();
+            before.mended = None;
+            before.status = "waiting_model".into();
+            before.backup.as_mut().unwrap().phase = backup::Phase::Comparing;
+            read.body = serde_json::to_string(&before).unwrap();
+            db.execute("UPDATE recording_reviews SET body=?", [&read.body])
+                .unwrap();
+            if retried {
+                let mut retry = load(&db, &before.id).unwrap().unwrap();
+                retry.status = "queued".into();
+                retry.retry_at_ms = None;
+                save(&db, &retry).unwrap();
+            }
+            before.requests[0].status = Delivery::Dismissed;
+            keep_progress(&db, &mut before, &read, true, None).unwrap();
+            assert_eq!(due(&db), Some(if retried { 0 } else { 60_000 }));
+            let saved = load(&db, &before.id).unwrap().unwrap();
+            assert!(saved.requests[0].status == Delivery::Dismissed);
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn posting_an_activity_note_cannot_postpone_an_owner_retry() {
+        for comparing in [false, true] {
+            let (db, mut read, mut before) = pending_check();
+            before.announced = false;
+            if comparing {
+                before.mended = None;
+                before.status = "waiting_model".into();
+                before.backup.as_mut().unwrap().phase = backup::Phase::Comparing;
+            }
+            read.body = serde_json::to_string(&before).unwrap();
+            db.execute("UPDATE recording_reviews SET body=?", [&read.body])
+                .unwrap();
+            let mut retry = load(&db, &before.id).unwrap().unwrap();
+            retry.status = "queued".into();
+            retry.retry_at_ms = None;
+            save(&db, &retry).unwrap();
+            // The worker returns from writing its note with the pre-retry snapshot.
+            before.announced = true;
+            assert!(keep_progress(&db, &mut before, &read, true, None).unwrap());
+            let latest = load(&db, &before.id).unwrap().unwrap();
+            assert!(latest.announced);
+            assert_eq!(latest.retry_at_ms, None);
+            assert_eq!(latest.status, "queued");
+            assert_eq!(due(&db), Some(0));
+        }
     }
 }
