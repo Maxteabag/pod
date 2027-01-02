@@ -117,8 +117,7 @@ outlasts the user's own waiting messages, which the Stop lets run: after they
 have run, the agent stays held until the user writes to it again or presses
 Resume. A `queue_if_busy` send, a goal's check-in or a schedule that reaches
 it then waits, held: its answer says `queued: true`, and `GET /turn-queue`
-says `paused: true`. Do not resume a queue the user stopped yourself; if what
-waits is urgent, tell the user through their front desk. Requests work between agents on this Host; for
+says `paused: true`. Resume a stopped queue only at the user’s request. Requests work between agents on this Host; for
 a peer server use `prompt`.
 
 A message from the user (or the Oracle) never waits behind a turn that is not
@@ -164,15 +163,19 @@ and answer each sender that needs an answer on its own (`reply` with that messag
 request id, or `prompt --to` its session). An answer to one sender does not reach the
 others.
 
-Whether a message sent now would be read into an agent's running turn or wait for
-it to end: on a Rust Host from contract 197 (feature `queue_steer`),
-`GET /turn-queue?session=<agent>` says `steerable: true` while its running turn takes
-one now, `false` while it would wait. The user can have one of their own waiting
-messages read into the turn (`POST /turn-queue/<id>/steer`), or take over a turn that
-cannot take it (`POST /turn-queue/<id>/take-over`): that turn ends as stopped for a
-newer message, as above, and their message runs next. Those are the user's actions,
-from the app; do not call them for the user, and do not use them for your own
-messages, which they refuse.
+## Managing a chat queue
+
+With `personal_agent_commands` (contract 387), use `pod-admin queue list SESSION`.
+Use the returned item ID exactly. `pod-admin queue edit ID --text TEXT` replaces
+the waiting text. `queue withdraw ID` takes it back. `queue send ID` sends that
+item now. `queue resume SESSION` releases the queue.
+
+When the user asks to put a waiting message into the running turn, use
+`pod-admin queue steer ID` if the queue says `steerable`. When the user wants
+the current turn stopped so the message runs next, use `queue take-over ID`.
+A rejected steer is not a request to stop the turn. Check the queue after
+a conflict. Do not send a second copy. `pod-admin actions` identifies the
+agent responsible for the change.
 
 On a Host advertising `conversation_fork_front_desk` (contract 326), what the user sends in
 Conversation view while an agent works goes to a front desk: a copy of that agent's session that

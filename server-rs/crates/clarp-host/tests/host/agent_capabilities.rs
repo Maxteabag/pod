@@ -575,3 +575,33 @@ fn one_offs_from_a_private_agent_stay_private_when_another_agent_knows_the_id() 
         .get(&format!("/agent-schedules/one-offs?session={private}"));
     assert_eq!(owner["prompts"][0]["id"], id);
 }
+
+#[test]
+fn a_personal_turn_manages_another_chats_queue_with_its_name_in_the_history() {
+    let place = Place::new("queue-actions");
+    let at = scene(&place);
+    let target = at.host.new_agent("Busy");
+    at.host.send(&target, "sleep 60", "working");
+    wait_for("the turn to start", || at.host.state(&target) == "thinking");
+    at.host.send(&target, "draft", "later");
+    let list = || at.said(&place, &["pod-admin", "queue", "list", &target]);
+    assert_eq!(list()["items"][0]["id"], "later");
+    let action = |args: &[&str]| at.said(&place, &[&["pod-admin", "queue"][..], args].concat());
+    assert_eq!(
+        action(&["edit", "later", "--text", "new words"])["ok"],
+        true
+    );
+    assert_eq!(list()["items"][0]["text"], "new words");
+    assert_eq!(action(&["withdraw", "later"])["ok"], true);
+    assert_eq!(list()["items"], json!([]));
+    let log = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(log["actions"][0]["action"], "queue withdraw");
+    assert_eq!(log["actions"][1]["action"], "queue edit");
+    assert_eq!(log["actions"][0]["session"], at.open);
+    assert!(!log.to_string().contains("new words"));
+    let (private, _) = at.private(&place);
+    assert_ne!(
+        at.tool(&place, &["pod-admin", "queue", "list", &private]).0,
+        0
+    );
+}

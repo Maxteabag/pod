@@ -155,3 +155,27 @@ fn account_commands_use_the_desk_and_exclude_pending_login_material() {
     );
     assert!(read(&["accounts", "switch", "codex"]).is_err());
 }
+
+#[test]
+fn queue_actions_use_item_ids_and_never_interpret_text_as_a_path() {
+    let edit = read(&["queue", "edit", "a/b", "--text", "?session=someone"]).unwrap();
+    assert_eq!(
+        edit,
+        Ask::with(
+            Method::PUT,
+            "/turn-queue/a%2Fb",
+            json!({"text":"?session=someone"})
+        )
+    );
+    for verb in ["send", "steer", "take-over"] {
+        assert_eq!(
+            read(&["queue", verb, "A?B"]).unwrap(),
+            Ask::post(format!("/turn-queue/A%3FB/{verb}"), json!({}))
+        );
+    }
+    assert_eq!(
+        read(&["queue", "resume", "test"]).unwrap(),
+        Ask::post("/turn-queue/resume", json!({"session":"test"}))
+    );
+    assert!(read(&["queue", "edit", "id"]).is_err());
+}

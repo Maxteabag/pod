@@ -46,6 +46,10 @@ impl MutationCaller {
         }
     }
 
+    pub(crate) async fn record(&self, app: &App, action: &'static str, target: &str) {
+        crate::admin_tool::activity::note(app, &self.reader, action, Some(target)).await;
+    }
+
     pub(crate) fn agent_id(&self) -> Option<&str> {
         self.reader.agent_id()
     }
