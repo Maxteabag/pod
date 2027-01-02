@@ -359,22 +359,52 @@ async fn stop_room(
     session: Session,
     Path(room_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let now = now_ms();
-    let (last_seq, stopped_by) = session.write(&state.db, |conn, principal| {
-        room_access(conn, &principal, &room_id)?.require_write()?;
-        set_stopped(conn, &state, &principal, &room_id, true, now)?;
-        Ok((last_seq(conn, &room_id)?, principal.user_id))
-    })?;
+    stop_or_resume(&state, &session, &room_id, true)
+}
 
+async fn resume_room(
+    State(state): State<AppState>,
+    session: Session,
+    Path(room_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    stop_or_resume(&state, &session, &room_id, false)
+}
+
+/// Stops the agents in a room or lets them go on, and says so to those who listen there.
+fn stop_or_resume(
+    state: &AppState,
+    session: &Session,
+    room_id: &str,
+    stopped: bool,
+) -> Result<Json<Value>, ApiError> {
+    let now = now_ms();
+    let (seq, by) = session.write(&state.db, |conn, principal| {
+        let access = room_access(conn, &principal, room_id)?;
+        let principal = match access.kind {
+            _ if stopped => {
+                access.require_write()?;
+                principal
+            }
+            // An agent that was stopped does not let itself go on.
+            Kind::Dm => Session::require_person(principal)?,
+            Kind::Group => principal,
+        };
+        set_stopped(conn, state, &principal, room_id, stopped, now)?;
+        Ok((last_seq(conn, room_id)?, principal.user_id))
+    })?;
+    let event_type = match stopped {
+        true => "room-stopped",
+        false => "room-resumed",
+    };
     state.room_events.publish(
-        &room_id,
+        room_id,
         RoomSseEvent {
-            event_type: "room-stopped".to_string(),
-            id: last_seq.to_string(),
+            event_type: event_type.to_string(),
+            id: seq.to_string(),
             data: json!({
                 "room_id": room_id,
-                "stopped": true,
-                "stopped_by": stopped_by,
+                "stopped": stopped,
+                "stopped_by": by,
                 "ts_ms": now,
             }),
         },
@@ -384,30 +414,7 @@ async fn stop_room(
     Ok(Json(json!({
         "ok": true,
         "room_id": room_id,
-        "stopped": true,
-    })))
-}
-
-async fn resume_room(
-    State(state): State<AppState>,
-    session: Session,
-    Path(room_id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    session.write(&state.db, |conn, principal| {
-        let access = room_access(conn, &principal, &room_id)?;
-        // An agent that was stopped does not let itself go on.
-        let principal = match access.kind {
-            Kind::Dm => Session::require_person(principal)?,
-            Kind::Group => principal,
-        };
-        set_stopped(conn, &state, &principal, &room_id, false, now_ms())
-    })?;
-    state.org_events.send_replace(());
-
-    Ok(Json(json!({
-        "ok": true,
-        "room_id": room_id,
-        "stopped": false,
+        "stopped": stopped,
     })))
 }
 

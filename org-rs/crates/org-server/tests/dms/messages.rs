@@ -197,13 +197,20 @@ async fn a_stop_halts_the_agents_and_not_the_people() {
     two.post(&host, agent(21))
         .await
         .refused(409, "hop_limit_exceeded");
-    let mut told = org.listen(&two.path("/events"), bob, "").await;
+    let mut told = org
+        .listen(&two.path("/events?knows=room-resumed"), bob, "")
+        .await;
+    let mut older = org.listen(&two.path("/events"), bob, "").await;
+    let is_news = |event: Value, stopped: bool, by: &Person| {
+        let news = json!({"room_id":two.room,"stopped":stopped,"stopped_by":by.id,
+            "ts_ms":event["ts_ms"]});
+        assert_eq!(event, news);
+    };
     // Whoever is in it can stop it, the agent too.
     org.post(&two.path("/stop"), &host, json!({})).await.is(200);
-    assert_eq!(
-        told.next("room-stopped").await.data["stopped_by"],
-        alice.id.as_str()
-    );
+    for events in [&mut told, &mut older] {
+        is_news(events.next("room-stopped").await.data, true, alice);
+    }
     assert_eq!(two.listed(bob).await["stopped"], true);
     two.post(&host, agent(0)).await.refused(409, "room_stopped");
     two.say(alice, "we go on").await;
@@ -211,7 +218,15 @@ async fn a_stop_halts_the_agents_and_not_the_people() {
     let resumed = org.post(&two.path("/resume"), &host, json!({})).await;
     resumed.refused(403, "person_required");
     org.post(&two.path("/resume"), bob, json!({})).await.is(200);
+    for events in [&mut told, &mut older] {
+        assert_eq!(events.next("message").await.data["body"], "we go on");
+    }
+    is_news(told.next("room-resumed").await.data, false, bob);
     two.post(&host, agent(0)).await.is(201);
+    // An app from before there was a word for it is not told that they may go on.
+    for events in [&mut told, &mut older] {
+        assert_eq!(events.next("message").await.data["body"], "x");
+    }
 }
 
 async fn allow_hops(org: &Org, room: &str, who: &Person, hops: i64) -> Reply {
