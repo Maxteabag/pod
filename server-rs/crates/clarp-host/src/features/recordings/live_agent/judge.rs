@@ -10,6 +10,7 @@
 //! Asked by itself, a tool starts and signs in for every question, which takes seconds.
 use super::act;
 use super::book::{Action, Live, Segment};
+use super::card;
 use crate::bound_privacy::{LeftOut, Reader};
 use crate::edge::App;
 use crate::features::janitor_defaults::{self, Tier};
@@ -594,6 +595,10 @@ fn can(phone: &Value) -> Vec<Value> {
             "do": what, "about": command["description"], "params": command["params_schema"],
             "tap": act::usually_asks(what, phone),
         });
+        if let Some((about, params)) = card::can(what) {
+            row["about"] = json!(about);
+            row["params"] = params;
+        }
         if command["available"] == false {
             row["not_now"] = command["disabled_reason"].clone();
         }

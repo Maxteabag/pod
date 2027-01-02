@@ -157,6 +157,8 @@ ask for the reason: the answer's schema does.
 With `agent_all_settings` (contract 342) you can, when the user asks, switch it for a running recording with
 `PUT /recordings/sessions/{id}/live-agent` (`{"enabled": false, "device_id": "…"}`) and `POST` `dismiss` or
 `undo` to `/recordings/sessions/{id}/live-agent/actions/{action_id}/`. `confirm` stays the user's own tap.
+Where the action answers a card (`decision.resolve`, `decision.dismiss`), you read its `chip` as `""`: the card's
+words are for its user. `params.id` names the card.
 
 Desktop shows it in **Settings → Connected Host → Modules → Recordings**.
 

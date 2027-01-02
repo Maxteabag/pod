@@ -18,6 +18,7 @@ fn action(id: &str, segment: Option<u32>, status: Status) -> Action {
         segment,
         because: String::new(),
         chip: String::new(),
+        card_revision: None,
         status,
         asks: None,
         undo: None,

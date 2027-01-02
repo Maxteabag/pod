@@ -63,6 +63,8 @@ fn the_model_is_told_everything_the_phone_can_do_and_what_waits_for_a_tap() {
              "available": true, "disabled_reason": null},
             {"id": "lockdown.note_add", "description": "The phone's own", "params_schema": true,
              "available": true},
+            {"id": "decision.resolve", "description": "The phone's own", "available": true,
+             "params_schema": {"id": "string", "option_id": "string?", "custom_text": "string?"}},
             {"id": "lamp.sell", "description": "Sell it", "params_schema": true,
              "available": false, "disabled_reason": "No lamp"}
         ],
@@ -84,6 +86,10 @@ fn the_model_is_told_everything_the_phone_can_do_and_what_waits_for_a_tap() {
     }
     assert_eq!(told("open.video").len(), 1);
     assert_eq!(told("open.video")[0]["tap"], false);
+    // The Host gives that answer, and takes no words of the model's for the user's.
+    let card = json!({"id": "string", "option_id": "string"});
+    assert_eq!(told("decision.resolve")[0]["params"], card);
+    assert_eq!(told("decision.resolve")[0]["tap"], true);
     assert_eq!(told("lamp.sell")[0]["tap"], true);
     assert_eq!(told("lamp.sell")[0]["not_now"], "No lamp");
     assert_eq!(told("old.trick")[0]["tap"], true);

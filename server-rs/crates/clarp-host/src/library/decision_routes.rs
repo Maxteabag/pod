@@ -721,7 +721,9 @@ async fn finish_action(
 
 mod authority;
 use authority::decision_holder;
-pub(crate) use authority::{Quotation, USE_QUOTE, app_decision, verified_quote};
+pub(crate) use authority::{
+    Quotation, USE_QUOTE, app_decision, approval_choice, card_now, verified_quote,
+};
 
 mod spoken;
 use spoken::spoken;

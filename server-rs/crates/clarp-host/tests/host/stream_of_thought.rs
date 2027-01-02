@@ -80,6 +80,35 @@ impl Stage {
         host
     }
 
+    /// A Host with an agent that it can speak as.
+    fn start_speaking(&self) -> (Host, String, StandInVoice) {
+        let voice = cartesia_stand_in(vec![29; 2000]);
+        let owners = self.place.root.join("synthetic-voice.toml");
+        std::fs::write(
+            &owners,
+            "[tts]\nprovider='cartesia'\nfallback='none'\n[cartesia]\napi_key='fixture'\n\
+             model='sonic-3'\n",
+        )
+        .unwrap();
+        let host = self.start_with(
+            &["--speech-keys", owners.to_str().unwrap()],
+            &[
+                ("CLARP_CARTESIA_ENDPOINT", voice.address.as_str()),
+                ("GOOGLE_APPLICATION_CREDENTIALS", ""),
+                ("GEMINI_API_KEY", ""),
+                ("DEEPGRAM_API_KEY", ""),
+                ("GOOGLE_VERTEX_API_KEY", ""),
+            ],
+        );
+        let own = json!({"cartesia": "fixture-voice-aloud"}).to_string();
+        let made = host.post(
+            "/agents",
+            json!({"name": "Harbor", "backend": "scripted", "voice_id": own}),
+        );
+        let agent = made["session"].as_str().unwrap().to_owned();
+        (host, agent, voice)
+    }
+
     /// What the model answers at the next pauses, in order.
     fn answers(&self, answers: &[&str]) {
         std::fs::write(self.place.root.join("answers"), answers.join("\n") + "\n").unwrap();
@@ -164,6 +193,12 @@ fn set(host: &Host, fields: &Value) -> Value {
     let (code, module) = host.ask("PATCH", SETTINGS, Some(fields));
     assert_eq!(code, 200, "{module}");
     live_agent(&module)
+}
+
+fn is_busy(host: &Host, agent: &str) -> bool {
+    let snapshot = host.get("/agents/snapshot");
+    let mut rows = snapshot["agents"].as_array().unwrap().iter();
+    rows.any(|row| row["session"] == agent && row["busy"] == true)
 }
 
 fn phone_state() -> Value {
@@ -490,6 +525,10 @@ impl OnPhone {
         let stage = Stage::new(name);
         let host = stage.start();
         let agent = host.new_agent("Harbor");
+        Self::with(name, stage, host, agent)
+    }
+
+    fn with(name: &str, stage: Stage, host: Host, agent: String) -> Self {
         let (key, _) = pair(&host, "Test phone", "full");
         let told = host.ask_as(&key, "POST", "/client-control/state", Some(&Self::state()));
         assert_eq!(told.0, 200, "{}", told.1);
@@ -519,9 +558,13 @@ impl OnPhone {
 
     /// The user says something, and the Live Agent wants `what`. Answers the action.
     fn wants(&self, seq: u32, what: &str, params: &Value) -> Value {
+        self.wants_while(&Self::state(), seq, what, params)
+    }
+
+    fn wants_while(&self, state: &Value, seq: u32, what: &str, params: &Value) -> Value {
         self.stage.answers(&[&wants(what, params, seq, false)]);
         let words = json!([{"seq": seq, "text": "Yes, do that."}]);
-        let said = json!({"segments": words, "phone_state": Self::state()});
+        let said = json!({"segments": words, "phone_state": state});
         let path = format!("{}/pauses", live_path(&self.recording));
         let (code, heard) = self.host.ask_as(&self.key, "POST", &path, Some(&said));
         assert_eq!(code, 200, "{heard}");
@@ -530,11 +573,35 @@ impl OnPhone {
 
     /// A tap on an action in the app.
     fn tap(&self, action: &Value, tap: &str, headers: &[(&str, &str)]) -> Value {
+        self.tap_with(&self.key, action, tap, headers)
+    }
+
+    /// The same by whoever has this key.
+    fn tap_with(&self, key: &str, action: &Value, tap: &str, headers: &[(&str, &str)]) -> Value {
         let action = action["id"].as_str().unwrap();
         let path = format!("{}/actions/{action}/{tap}", live_path(&self.recording));
-        let answered = fetch(&self.host, &self.key, "POST", &path, headers, b"");
+        let answered = fetch(&self.host, key, "POST", &path, headers, b"");
         assert_eq!(answered.status, 200, "{}", answered.text());
         serde_json::from_slice(&answered.body).unwrap()
+    }
+
+    /// The token of a turn of the agent's own.
+    fn turn(&self) -> String {
+        self.host.send(&self.agent, "hello", "first");
+        wait_for("the agent's turn", || {
+            self.host.state(&self.agent) == "done"
+        });
+        let id = bound_privacy::agent_id(&self.host, &self.agent);
+        bound_privacy::first_turn_token(&self.stage.place, &id)
+    }
+
+    /// What the agent is answered where it asks for something in that turn.
+    fn agent_asks(&self, turn: &str, method: &str, path: &str, body: &Value) -> (u16, Value) {
+        let headers = [("content-type", "application/json"), ("x-clarp-turn", turn)];
+        let (tools, body) = (clarp_host::tool_token(OWNER), body.to_string());
+        let answered = fetch(&self.host, &tools, method, path, &headers, body.as_bytes());
+        let said = serde_json::from_slice(&answered.body).unwrap_or_default();
+        (answered.status, said)
     }
 
     fn pending(&self) -> Value {
@@ -569,8 +636,11 @@ impl OnPhone {
     }
 
     fn card(&self) -> Card {
-        let asked = json!({"session": self.agent, "question": "Sell the boat?"});
-        let (code, made) = self.host.ask("POST", "/decisions", Some(&asked));
+        self.asks(&json!({"session": self.agent, "question": "Sell the boat?"}))
+    }
+
+    fn asks(&self, asked: &Value) -> Card {
+        let (code, made) = self.host.ask("POST", "/decisions", Some(asked));
         assert_eq!(code, 201, "{made}");
         let id = |value: &Value| value.as_str().unwrap().to_owned();
         let card = &made["artifact"];
@@ -592,48 +662,87 @@ impl OnPhone {
     }
 }
 
+/// The Host gives it. The app that records is asked for nothing: it may be off.
 #[test]
 fn the_users_yes_to_a_suggested_answer_is_their_own_answer_to_the_card() {
     let on = OnPhone::new("sot-card");
-    for (seq, what, how, status) in [
-        (0, "decision.resolve", "resolve", "accepted"),
-        (1, "decision.dismiss", "dismiss", "cancelled"),
+    let question = "Sell the boat?\n\nThe offer ends today.";
+    for (seq, what, line, status) in [
+        (
+            0,
+            "decision.resolve",
+            "Yes: Sell the boat? The offer ends today.",
+            "accepted",
+        ),
+        (
+            1,
+            "decision.dismiss",
+            "Dismiss: Sell the boat? The offer ends today.",
+            "cancelled",
+        ),
     ] {
-        let card = on.card();
-        let params = json!({"id": card.1, "option_id": "accepted"});
-        let action = on.wants(seq, what, &params);
-        assert_eq!(action["status"], "waiting", "{action}");
-        let done = on.does(
-            || on.tap(&action, "confirm", &[]),
-            |command| {
-                assert_eq!(command["action"], what);
-                assert_eq!(command["params"], params);
-                assert_eq!(on.answers(&card, how), 200);
-            },
+        let card = on.asks(&json!({"session": on.agent, "question": question}));
+        // Which card and which option is all that counts of what the model says.
+        let action = on.wants(
+            seq,
+            what,
+            &json!({
+                "id": card.1, "option_id": "accepted", "reason": "They said so.",
+                "on_behalf_session": on.agent, "expected_revision": 7, "undo_ms": 15_000,
+            }),
         );
+        assert_eq!(action["status"], "waiting", "{action}");
+        assert_eq!(action["asks"], "cannot_be_undone", "{action}");
+        assert_eq!(action["chip"], line, "{action}");
+        let done = on.tap(&action, "confirm", &[]);
         assert_eq!(done["status"], "applied", "{done}");
-        let card = on.standing(&card);
-        assert_eq!(card["status"], status, "{card}");
-        assert_eq!(card["resolved_by"], "user", "{card}");
+        let receipt = json!({"decision_id": card.1, "status": status});
+        assert_eq!(done["receipt"], receipt, "{done}");
+        assert_eq!(on.pending(), Value::Null);
+        let answered = on.standing(&card);
+        assert_eq!(answered["status"], status, "{answered}");
+        assert_eq!(answered["resolved_by"], "user", "{answered}");
+        assert_eq!(on.tap(&action, "confirm", &[]), done);
+        assert_eq!(on.standing(&card), answered);
     }
 }
 
 #[test]
-fn a_yes_while_an_agent_uses_the_app_answers_no_card() {
+fn a_yes_in_an_app_that_an_agent_uses_or_paired_answers_no_card() {
     let on = OnPhone::new("sot-driven");
     let card = on.card();
     let yes = json!({"id": card.1, "option_id": "accepted"});
-    let refused = |done: &Value| {
+    let suggested: Vec<Value> = ["decision.resolve", "decision.dismiss"]
+        .iter()
+        .cycle()
+        .zip(0..7)
+        .map(|(what, seq)| on.wants(seq, what, &yes))
+        .collect();
+    let refused = |key: &str, action: &Value, headers: &[(&str, &str)]| {
+        let done = on.tap_with(key, action, "confirm", headers);
         assert_eq!(done["status"], "failed", "{done}");
         let why = done["error"].as_str().unwrap();
         assert!(why.contains("answer the card itself"), "{why}");
+        let line = format!("{why} · {}", action["chip"].as_str().unwrap());
+        assert_eq!(done["chip"], line, "{done}");
         assert_eq!(on.standing(&card)["status"], "pending");
     };
     // The app says so.
-    let action = on.wants(0, "decision.resolve", &yes);
-    refused(&on.tap(&action, "confirm", &[("x-pod-agent-action", "1")]));
+    for action in &suggested[..2] {
+        refused(&on.key, action, &[("x-pod-agent-action", "1")]);
+    }
+    // An agent paired it.
+    let asked =
+        json!({"device_name": "Its own", "scope": "full", "url": "https://host.example:7690"});
+    let (code, issued) = on.agent_asks(&on.turn(), "POST", "/pairing/issue", &asked);
+    assert_eq!(code, 200, "{issued}");
+    let code = json!({"code": issued["code"], "device_name": ""});
+    let (code, paired) = (on.host).ask_as("", "POST", "/pairing/exchange", Some(&code));
+    assert_eq!(code, 201, "{paired}");
+    for action in &suggested[2..4] {
+        refused(paired["device"]["token"].as_str().unwrap(), action, &[]);
+    }
     // Or it has not said yet that it is done with what an agent had it do.
-    let action = on.wants(1, "decision.resolve", &yes);
     let pointer = json!({"target": PHONE, "action": "window.pointer", "params": {}});
     let tools = clarp_host::tool_token(OWNER);
     let sent = on
@@ -641,9 +750,111 @@ fn a_yes_while_an_agent_uses_the_app_answers_no_card() {
         .ask_as(&tools, "POST", "/client-control/commands", Some(&pointer));
     assert_eq!(sent.0, 200, "{}", sent.1);
     let command = on.pending();
-    refused(&on.tap(&action, "confirm", &[]));
+    for action in &suggested[4..6] {
+        refused(&on.key, action, &[]);
+    }
+    // Meanwhile the user says yes in another app of their own.
+    let (own, _) = pair(&on.host, "Desk", "full");
+    let done = on.tap_with(&own, &suggested[6], "confirm", &[]);
+    assert_eq!(done["status"], "applied", "{done}");
+    let answered = on.standing(&card);
+    assert_eq!(answered["status"], "accepted", "{answered}");
+    assert_eq!(answered["resolved_by"], "user", "{answered}");
     on.receipt(&command);
-    assert_eq!(on.answers(&card, "resolve"), 200);
+}
+
+/// Who asked is woken by the yes as by an answer on the card, and speaks where it would then.
+#[test]
+fn the_agent_that_asked_is_woken_as_by_an_answer_on_the_card() {
+    let stage = Stage::new("sot-woken");
+    let (host, agent, _voice) = stage.start_speaking();
+    // Busy, so that the answers wait behind this and can be looked at.
+    host.send(&agent, "sleep 60", "busy");
+    wait_for("the agent to work", || is_busy(&host, &agent));
+    let on = OnPhone::with("sot-woken", stage, host, agent);
+    let waiting = |card: &Card| {
+        let (queue, id) = (
+            format!("/turn-queue?session={}", on.agent),
+            format!("decision-{}", card.1),
+        );
+        let mut item = Value::Null;
+        wait_for("the answer in the queue", || {
+            let waits = on.host.get(&queue)["items"].clone();
+            let mut waits = waits.as_array().unwrap().iter();
+            let waits = waits.find(|item| item["id"] == *id);
+            item = waits.cloned().unwrap_or_default();
+            item.is_object()
+        });
+        for moment in ["sent_at", "enqueued_at"] {
+            item[moment] = Value::Null;
+        }
+        // They are two cards that say the same.
+        let item = item.to_string().replace(&card.1, "its-id");
+        item.replace(&card.0, "its-artifact")
+    };
+    for (seq, muted) in [(0, true), (1, false)] {
+        let (by_hand, suggested) = (on.card(), on.card());
+        // As the app sends it.
+        let yes = json!({"expected_revision": 1, "choice": "accepted", "synthesize_audio": !muted});
+        let path = format!("/decisions/{}/resolve", by_hand.1);
+        let (code, said) = on.host.ask_as(&on.key, "POST", &path, Some(&yes));
+        assert_eq!(code, 200, "{said}");
+        let mut state = OnPhone::state();
+        state["settings"]["voice"] = json!({"muted": muted});
+        let yes = json!({"id": suggested.1, "option_id": "accepted"});
+        let action = on.wants_while(&state, seq, "decision.resolve", &yes);
+        assert_eq!(on.tap(&action, "confirm", &[])["status"], "applied");
+        let woken = waiting(&suggested);
+        assert_eq!(woken, waiting(&by_hand));
+        let aloud = format!("\"synthesize_audio\":{}", !muted);
+        assert!(woken.contains(&aloud), "{woken}");
+    }
+}
+
+/// The user reads what they say yes to. No model that reads the recording does, and no agent.
+#[test]
+fn what_a_private_agent_asks_is_in_its_users_line_alone() {
+    let on = OnPhone::new("sot-private-card");
+    let home = bound_privacy::own_home(&on.stage.place, "private-home");
+    let private = bound_privacy::bound_agent(&on.host, "Quiet", &home);
+    let asked = json!({"session": private, "question": "Dim the harbor lights?"});
+    let (cards, turn) = ([on.asks(&asked), on.asks(&asked)], on.turn());
+    let live = live_path(&on.recording);
+    let alone = |said: &Value| assert!(!said.to_string().contains("harbor lights"), "{said}");
+    let mut actions = Vec::new();
+    for (seq, card) in (0..).zip(&cards) {
+        let no = json!({"id": card.1, "option_id": "rejected"});
+        let action = on.wants(seq, "decision.resolve", &no);
+        assert_eq!(action["chip"], "No: Dim the harbor lights?", "{action}");
+        let (code, timeline) = on.agent_asks(&turn, "GET", &live, &Value::Null);
+        assert_eq!(code, 200, "{timeline}");
+        assert!(timeline.to_string().contains(&card.1), "{timeline}");
+        alone(&timeline);
+        actions.push(action);
+    }
+    let done = on.tap(&actions[0], "confirm", &[]);
+    assert_eq!(done["status"], "applied", "{done}");
+    assert_eq!(on.standing(&cards[0])["status"], "rejected");
+    // An agent tries to take the one back, and puts the other away.
+    for (action, tap, code) in [(&actions[0], "undo", 409), (&actions[1], "dismiss", 200)] {
+        let path = format!("{live}/actions/{}/{tap}", action["id"].as_str().unwrap());
+        let (answered, said) = on.agent_asks(&turn, "POST", &path, &json!({}));
+        assert_eq!(answered, code, "{said}");
+        assert!(
+            said.to_string().contains(action["id"].as_str().unwrap()),
+            "{said}"
+        );
+        alone(&said);
+    }
+    on.wants(
+        2,
+        "decision.resolve",
+        &json!({"id": cards[1].1, "option_id": "perhaps"}),
+    );
+    let read = on.stage.asked();
+    assert!(read[2].to_string().contains(&cards[0].1), "{}", read[2]);
+    read.iter().for_each(alone);
+    assert!(on.host.get(&live).to_string().contains("harbor lights"));
 }
 
 #[test]
@@ -748,11 +959,7 @@ fn an_agent_is_messaged_and_a_note_written_and_both_are_taken_back() {
     let agent = host.new_agent("Harbor");
     // Busy, so that the message waits behind this.
     host.send(&agent, "sleep 30", "busy");
-    let busy = || {
-        let snapshot = host.get("/agents/snapshot");
-        let mut rows = snapshot["agents"].as_array().unwrap().iter();
-        rows.any(|row| row["session"] == agent && row["busy"] == true)
-    };
+    let busy = || is_busy(&host, &agent);
     wait_for("the agent to work", busy);
     let id = record(&host, "agents");
     let message = json!({"session": agent, "text": "Count the boats."});
@@ -808,38 +1015,10 @@ fn an_agent_is_messaged_and_a_note_written_and_both_are_taken_back() {
 #[test]
 fn a_messaged_agent_answers_aloud_and_shortly_where_the_phone_is_not_muted() {
     let stage = Stage::new("sot-aloud");
-    let voice = cartesia_stand_in(vec![29; 2000]);
-    let owners = stage.place.root.join("synthetic-voice.toml");
-    std::fs::write(
-        &owners,
-        "[tts]\nprovider='cartesia'\nfallback='none'\n[cartesia]\napi_key='fixture'\n\
-         model='sonic-3'\n",
-    )
-    .unwrap();
-    let args = ["--speech-keys", owners.to_str().unwrap()];
-    let host = stage.start_with(
-        &args,
-        &[
-            ("CLARP_CARTESIA_ENDPOINT", voice.address.as_str()),
-            ("GOOGLE_APPLICATION_CREDENTIALS", ""),
-            ("GEMINI_API_KEY", ""),
-            ("DEEPGRAM_API_KEY", ""),
-            ("GOOGLE_VERTEX_API_KEY", ""),
-        ],
-    );
-    let own = json!({"cartesia": "fixture-voice-aloud"}).to_string();
-    let made = host.post(
-        "/agents",
-        json!({"name": "Harbor", "backend": "scripted", "voice_id": own}),
-    );
-    let agent = made["session"].as_str().unwrap().to_owned();
+    let (host, agent, _voice) = stage.start_speaking();
     // Busy, so that the messages wait behind this and can be looked at.
     host.send(&agent, "sleep 60", "busy");
-    wait_for("the agent to work", || {
-        let snapshot = host.get("/agents/snapshot");
-        let mut rows = snapshot["agents"].as_array().unwrap().iter();
-        rows.any(|row| row["session"] == agent && row["busy"] == true)
-    });
+    wait_for("the agent to work", || is_busy(&host, &agent));
     let id = record(&host, "aloud");
     let phone = |muted: bool| {
         let mut state = phone_state();
@@ -1632,7 +1811,6 @@ fn neither_the_phone_nor_the_model_can_approve_sensitive_actions() {
         "host.remove",
         "lockdown.start",
         "call.start",
-        "decision.resolve",
         "recording.delete",
         "composer.send",
         "composer.clear",

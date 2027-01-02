@@ -104,8 +104,8 @@ pub(crate) use cache::{
 };
 pub(crate) use decision_routes::KEPT as DECISION_OWNERS;
 pub(crate) use decision_routes::{
-    DecisionRequest, app_decision, ask_of, asked_of, decide, decision_notice, publish_request,
-    request,
+    DecisionRequest, app_decision, approval_choice, ask_of, asked_of, card_now, decide,
+    decision_notice, publish_request, request,
 };
 pub use listening::Desk as ListeningDesk;
 pub(crate) use makers::{Makers, holder_of, maker_of, readable, side_of};

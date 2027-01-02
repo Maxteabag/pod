@@ -6655,8 +6655,11 @@ With `agent_all_settings` (Host 342) an agent switches it, and dismisses or undo
   came with the feature `live_agent_inspector` (contract 334).
 - `POST /recordings/sessions/{id}/live-agent/actions/{action_id}/{confirm|dismiss|undo}` is a tap and
   answers the action. The same tap twice acts once. A tap the action is past is `409` with `error` and `action`.
-  A `confirm` of `decision.resolve` or `decision.dismiss` is the user's answer to that card only from an app the
-  user paired themselves, and not while an agent is using it: otherwise the action is `failed` and the card stays open.
+  A `confirm` of `decision.resolve` or `decision.dismiss` is the user's own answer to that card. The Host gives it, as
+  `POST /decisions/{id}/resolve` and `/dismiss` would from the app that confirms: no command goes to the phone that
+  records, which may be off. It takes an app the user paired themselves, and none that an agent is using. It is for the
+  card as it was when the answer was suggested: one that was answered, closed, put off or reworded since stays as it
+  is. Otherwise the action is `failed` with an `error` that says why, and the user answers on the card itself.
 
 A pause is answered when the models have decided and the actions are done, which takes as long as the owner's
 Fast Janitor Default takes to listen (20 seconds at most), where it wakes the other as long as the Deep one takes
@@ -6678,6 +6681,12 @@ An action:
 - `id`, `do` (a command of the phone, or `agent.message`, `agent.create`, `lockdown.note_add`, `lockdown.note_edit`,
   which the Host does itself), `params`, `segment` (where it was asked for; `null` while those words are unsettled, and
   then the first segment that settles after them), `because` (the user's own words) and `chip` (a few words to show).
+- Of an answer to a card (`do` is `decision.resolve` or `decision.dismiss`) the `chip` is the Host's and not the
+  model's: the answer and then the whole question in one line, such as `Yes: Sell the boat?` or
+  `Dismiss: Sell the boat?`. A question can be long: show what fits, and the rest where the action is opened. An agent
+  or a peer that reads the action gets `""` there. The model can suggest one of the card's options, or a yes or a no,
+  and no words of its own. One that is not offered by this Host's card as it is then is `failed` from the start. The
+  `chip` of a `failed` one says why, as its `error` does.
 - `status`: `waiting` for a tap, `doing`, `applied`, `queued` (the phone has not answered yet), `failed` with
   `error`, `dismissed`, `undoing`, `undone`, or `unknown`: the Host stopped in the middle, and it is not tried
   again.

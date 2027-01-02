@@ -271,14 +271,12 @@ async fn keep_state(app: &App, id: &str, state: Value, sign_in: Option<String>) 
 }
 
 /// Has one device do something, and waits for its receipt for `wait_ms` at most. Answers the
-/// command as it then stands. `by_the_user` only where they said yes to exactly this, in their own
-/// app: what the device does for it is then theirs.
+/// command as it then stands.
 pub(crate) async fn run(
     app: &App,
     device: &str,
     (action, params): (&str, Value),
     actor: &str,
-    by_the_user: bool,
     wait_ms: u64,
 ) -> Result<Value> {
     let request = queue::Dispatch {
@@ -286,7 +284,7 @@ pub(crate) async fn run(
         action: action.to_owned(),
         params,
         actor: actor.to_owned(),
-        source: (!by_the_user).then(attribution::unknown),
+        source: Some(attribution::unknown()),
         wait_ms,
         force: false,
     };

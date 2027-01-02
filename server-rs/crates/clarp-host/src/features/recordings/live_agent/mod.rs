@@ -7,13 +7,15 @@
 //! stream with what is on the phone and what can be done. What it wants is done unchanged
 //! ([`act`]), within the limits that are the Host's, and kept in the recording's timeline
 //! ([`book`]), with what each model made of the words it was asked about. Whether words ask for
-//! anything, and are finished enough to act on, is the models' to say.
+//! anything, and are finished enough to act on, is the models' to say. An answer to a card waits
+//! for the user's yes, and is then theirs ([`card`]).
 //!
 //! One reading runs for a recording at a time ([`turns`]). Words that arrive meanwhile are in the
 //! next, or already in what the careful model is shown. Both models are begun when Live
 //! Agent is switched on for a recording, and kept until it is saved or falls silent.
 mod act;
 pub(super) mod book;
+mod card;
 mod judge;
 mod kept;
 pub(super) mod turns;
@@ -135,11 +137,32 @@ async fn actions_of(app: &App, id: &str) -> Answer<Vec<Action>> {
     Ok(settled)
 }
 
-async fn timeline(State(app): State<App>, Path(id): Path<String>) -> Answer<Json<Value>> {
-    told(&app, id).await.map(Json)
+async fn timeline(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Answer<Json<Value>> {
+    let to_the_user = of_the_user(&principal, &headers).is_ok();
+    told(&app, id, to_the_user).await.map(Json)
 }
 
-async fn told(app: &App, id: String) -> Answer<Value> {
+/// An action as whoever asks is told it. What a card says is for its user: an agent has the
+/// card's id, and reads the card where it may.
+fn shown(mut action: Action, to_the_user: bool) -> Action {
+    action.card_revision = None;
+    if !to_the_user && card::answers(&action.what) {
+        action.chip.clear();
+    }
+    action
+}
+
+async fn all_shown(app: &App, id: &str, to_the_user: bool) -> Answer<Vec<Action>> {
+    let actions = actions_of(app, id).await?.into_iter();
+    Ok(actions.map(|action| shown(action, to_the_user)).collect())
+}
+
+async fn told(app: &App, id: String, to_the_user: bool) -> Answer<Value> {
     let key = id.clone();
     let (live, segments, checks, unsettled) = store::access(app, move |app, db| {
         let (live, segments) = (book::live(db, &key)?, book::segments(db, &key)?);
@@ -148,7 +171,7 @@ async fn told(app: &App, id: String) -> Answer<Value> {
         Ok((live, segments, book::checks(db, &key)?, unsettled))
     })
     .await?;
-    let actions = actions_of(app, &id).await?;
+    let actions = all_shown(app, &id, to_the_user).await?;
     let enabled = live.enabled && live.saved_at_ms.is_none();
     Ok(json!({
         "id": id, "enabled": enabled, "device_id": live.device_id,
@@ -186,7 +209,8 @@ async fn switch(
             tokio::spawn(async move { turn.kept(role).lock().await.conversation = None });
         }
     }
-    told(&app, id).await.map(Json)
+    let to_the_user = of_the_user(&principal, &headers).is_ok();
+    told(&app, id, to_the_user).await.map(Json)
 }
 
 async fn pause(
@@ -221,7 +245,7 @@ async fn pause(
     let judged = tokio::spawn(async move { judged(&host, &key, &turn, number).await })
         .await
         .map_err(disk)??;
-    let actions = actions_of(&app, &id).await?;
+    let actions = all_shown(&app, &id, true).await?;
     let key = id.clone();
     let checks = store::access(&app, move |_, db| book::checks(db, &key)).await?;
     let mut answer = json!({
@@ -477,6 +501,7 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
                 segment,
                 because: wanted.because,
                 chip: wanted.chip,
+                card_revision: None,
                 status: if asks.is_some() {
                     Status::Waiting
                 } else {
@@ -491,6 +516,9 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
             }
         })
         .collect();
+    for action in &mut actions {
+        card::suggest(app, action).await;
+    }
     let (key, kept) = (id.to_owned(), actions.clone());
     let go = store::access(app, move |_, db| {
         book::decided(db, &key, (live.revision, last), &kept)
@@ -536,7 +564,7 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
                 // The previous values needed for undo may no longer be available.
                 act::Done::failed("the phone state changed")
             } else {
-                act::run(app, id, &live.device_id, &action, &current, false).await
+                act::run(app, id, &live.device_id, &action, &current).await
             };
             changed(app, action, done).await?;
         }
@@ -588,6 +616,7 @@ async fn answer(
         }
         _ => of_the_user(&principal, &headers)?,
     }
+    let to_the_user = of_the_user(&principal, &headers).is_ok();
     // What the tap is for, what it makes of it, and what it is where the tap came before.
     let (from, to, tapped_before): (_, _, &[Status]) = match tap.as_str() {
         "confirm" => (
@@ -615,12 +644,12 @@ async fn answer(
         }
         if action.status != from {
             return Err(conflict(
-                json!({"error": "this action is past that", "action": action}),
+                json!({"error": "this action is past that", "action": shown(action, to_the_user)}),
             ));
         }
         if to == Status::Undoing && action.undo.is_none() {
             return Err(conflict(
-                json!({"error": "this action has no way back", "action": action}),
+                json!({"error": "this action has no way back", "action": shown(action, to_the_user)}),
             ));
         }
         action.status = to;
@@ -630,13 +659,16 @@ async fn answer(
     })
     .await?;
     if !taken {
-        return Ok(Json(json!(action)));
+        return Ok(Json(json!(shown(action, to_the_user))));
     }
     // Asked before the task begins: whether an agent is using this app is only known in the request.
-    let by_hand = principal.connector_owner(&app);
+    let user = principal.connector_owner(&app).then_some(principal);
     let done =
-        tokio::spawn(async move { tapped(&app, &id, &live.device_id, action, by_hand).await });
-    done.await.map_err(disk)?.map(|action| Json(json!(action)))
+        tokio::spawn(
+            async move { tapped(&app, &id, &live.device_id, action, user.as_ref()).await },
+        );
+    let action = done.await.map_err(disk)??;
+    Ok(Json(json!(shown(action, to_the_user))))
 }
 
 async fn tapped(
@@ -644,12 +676,16 @@ async fn tapped(
     id: &str,
     device: &str,
     mut action: Action,
-    by_hand: bool,
+    user: Option<&Principal>,
 ) -> Answer<Action> {
     let action = match (action.status, action.undo.clone()) {
         (Status::Doing, _) => {
             let phone = phone_of(app, device).await?;
-            let done = act::run(app, id, device, &action, &phone, by_hand).await;
+            let done = if card::answers(&action.what) {
+                card::answer(app, &mut action, &phone, user).await
+            } else {
+                act::run(app, id, device, &action, &phone).await
+            };
             changed(app, action, done).await?
         }
         (Status::Undoing, Some(undo)) => match act::undo(app, device, &undo).await {

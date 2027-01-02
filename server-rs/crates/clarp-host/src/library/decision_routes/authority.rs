@@ -36,6 +36,23 @@ pub(super) async fn decision_holder(
     Ok((member.clone(), view.clone()))
 }
 
+/// A card as it stands, whichever agent asked it, one that is put away too. `None` where this
+/// Host has no such card.
+pub(crate) async fn card_now(app: &App, decision_id: &str) -> Option<Artifact> {
+    let (_, view) = decision_holder(app, decision_id, None).await.ok()?;
+    let card = view.books.artifacts.of_decision(decision_id);
+    card.filter(|card| card.deleted_at.is_none()).cloned()
+}
+
+/// The choice that a command means with its `option_id` where a card asks for a yes or a no.
+pub(crate) fn approval_choice(option: &str) -> Option<&'static str> {
+    match option {
+        "accept" | "accepted" | "yes" => Some("accepted"),
+        "reject" | "rejected" | "no" => Some("rejected"),
+        _ => None,
+    }
+}
+
 pub(crate) const USE_QUOTE: &str = "The card stays open. Use --reason to quote the user’s reply \
     after the latest revision. Only the owner may list your session in [agents] decision_on_behalf_sessions \
     to skip the quote only for another agent’s card.";
@@ -205,15 +222,10 @@ pub(crate) async fn app_decision(
         let mut body = json!({"on_behalf_session":caller.record.session,"expected_revision":params["expected_revision"].as_i64().unwrap_or(card.revision),"reason":params["reason"]});
         match (params["option_id"].as_str(), params["custom_text"].as_str()) {
             (Some(choice), None) if card.response_type == "approval" => {
-                body["choice"] = json!(match choice {
-                    "accept" | "accepted" | "yes" => "accepted",
-                    "reject" | "rejected" | "no" => "rejected",
-                    _ =>
-                        return Err(refused(
-                            StatusCode::BAD_REQUEST,
-                            "Choose accepted or rejected."
-                        )),
-                });
+                let choice = approval_choice(choice).ok_or_else(|| {
+                    refused(StatusCode::BAD_REQUEST, "Choose accepted or rejected.")
+                })?;
+                body["choice"] = json!(choice);
             }
             (Some(id), None) => body["answer"] = json!({"option_id":id}),
             (None, Some(text)) => body["answer"] = json!({"text":text}),

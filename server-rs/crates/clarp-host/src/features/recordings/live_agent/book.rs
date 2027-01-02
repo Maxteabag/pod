@@ -68,7 +68,13 @@ pub(super) struct Action {
     /// that asked have not settled.
     pub segment: Option<u32>,
     pub because: String,
+    /// A few words to show. Of an answer to a card it is the card's own: that is for the user
+    /// alone, and no model or agent is given it.
     pub chip: String,
+    /// Of an answer to a card: the revision that the line was read from. A yes is to that one. No
+    /// app is told it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_revision: Option<i64>,
     pub status: Status,
     /// Why it waits for a tap: `cannot_be_undone`, or `judged` where the model wants it asked.
     pub asks: Option<String>,
