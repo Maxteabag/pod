@@ -246,10 +246,52 @@ fn missing_credential_detail(lower: &str) -> String {
     }
 }
 
+/// What a client is told where a clip could not be transcribed and no copy of it was kept.
+/// `error` is often a fixed word that apps compare, so only whole sentences are added to.
+pub(super) fn without_copy(mut body: serde_json::Value) -> serde_json::Value {
+    for field in ["error", "detail"] {
+        let sentence = body[field].as_str().filter(|said| said.ends_with('.'));
+        let added = sentence.map(|said| {
+            format!("{said} The computer couldn’t save the audio. Keep the original and retry.")
+        });
+        if let Some(added) = added {
+            body[field] = json!(added);
+        }
+    }
+    body["clip_retained"] = json!(false);
+    body
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_without_a_copy_keeps_its_reason_and_its_fixed_words() {
+        let unsaved = " The computer couldn’t save the audio. Keep the original and retry.";
+        let (_, told) = failed_response(Some("HTTP 503 from the provider"));
+        let body = without_copy(told.clone());
+        assert_eq!(body["error"], told["error"]);
+        assert_eq!(body["error_code"], "provider_unavailable");
+        assert_eq!(
+            body["detail"],
+            told["detail"].as_str().unwrap().to_owned() + unsaved
+        );
+        assert_eq!(body["clip_retained"], false);
+
+        let (_, told) = failed_response(Some("HTTP 401 from the provider"));
+        let body = without_copy(told.clone());
+        assert_eq!(
+            body["error"],
+            told["error"].as_str().unwrap().to_owned() + unsaved
+        );
+
+        let mut told = heard::language_set::refusal("one", &["en", "nb"], &[]);
+        let body = without_copy(told.clone());
+        told["clip_retained"] = json!(false);
+        assert_eq!(body, told);
+    }
 
     #[test]
     fn disabled_errors_preserve_503_and_surface_actionable_guidance() {
