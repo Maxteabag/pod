@@ -2176,9 +2176,10 @@ fn temporarily_refused(place: &Place) -> (Host, rusqlite::Connection, String) {
         .join("data/agents")
         .join(&ids_of(&host)["oak"])
         .join("log.db");
+    // The agent is answered for before its thread has made the log and its tables.
+    wait_for("oak's log", || log.is_file());
     let log = rusqlite::Connection::open(log).unwrap();
     log.busy_timeout(Duration::from_secs(10)).unwrap();
-    // The agent is answered for before its thread has made the log's tables.
     wait_for("the tables of oak's log", || {
         log.prepare("SELECT key FROM item").is_ok()
     });
