@@ -42,6 +42,16 @@ pod-goal replan PLAN_ID REVISION \
   '{"reason":"Existing path makes the first approach unnecessary","steps":[{"id":"reuse","title":"Validate and reuse the existing path"}]}'
 ```
 
+With `personal_agent_commands` (Host contract 387), when the user has changed
+what counts as done, a personal agent can set a condition aside and restore
+it. Use the current revision and the criterion ID from `pod-goal get`. The
+Host records the acting agent. Keep any remaining criteria and their evidence.
+
+```sh
+pod-goal act PLAN_ID REVISION waive '{"criterion_id":"criterion-2","reason":"The user dropped the export."}'
+pod-goal act PLAN_ID NEW_REVISION unwaive '{"criterion_id":"criterion-2"}'
+```
+
 Replan freely within scope: add, split, reorder, replace or retire methods.
 Retired work remains visible with its reason and is never counted accomplished.
 Required skipped/deferred work still needs resolution. Original acceptance

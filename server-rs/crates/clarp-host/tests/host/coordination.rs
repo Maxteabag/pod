@@ -2333,3 +2333,71 @@ fn an_already_announced_retry_that_becomes_impossible_gets_a_final_notice() {
     assert_eq!(rows["prompts"][0]["status"], "failed");
     assert_eq!(rows["prompts"][0]["reason"], "recipient no longer exists");
 }
+
+#[test]
+fn personal_agent_waives_and_restores_a_condition_under_its_own_identity() {
+    let place = Place::new("personal-goal-condition");
+    let (tokens, _, _) = stand_in(&place);
+    let host = start_host_as(&place, &[], "fixture-owner-token");
+    host.post(
+        "/agents",
+        json!({"name":"Maple","session":"maple","backend":"claude"}),
+    );
+    let id = ids_of(&host)["maple"].clone();
+    let plan = goal(
+        &host,
+        &place.root,
+        &[
+            "create",
+            "maple",
+            "ship",
+            "Ship",
+            "[]",
+            r#"{"outcome":"Ship","limits":"Local","criteria":["Export"]}"#,
+        ],
+    );
+    let key = plan["plan_id"].as_str().unwrap();
+    host.send("maple", "Drop the export.", "change-export");
+    let mut token = String::new();
+    wait_for("a signed personal turn", || {
+        token = std::fs::read_to_string(tokens.join("maple")).unwrap_or_default();
+        !token.is_empty()
+    });
+    let change = |rev: &str, body: &str| {
+        place
+            .host_command()
+            .args(["tool", "pod-goal", "act", key, rev, "waive", body])
+            .env("CLARP_HOST_ADDR", &host.address)
+            .env("CLARP_HOST_TOKEN", &host.token)
+            .env("CLARP_PROVIDER_TURN", &token)
+            .ended()
+    };
+    assert!(
+        !change("0", r#"{"criterion_id":"criterion-1"}"#)
+            .status
+            .success()
+    );
+    let data = r#"{"criterion_id":"criterion-1","reason":"No export","by":"user"}"#;
+    let result = change("0", data);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let saved: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let waiver = &saved["goal"]["criteria"][0]["waived"];
+    assert_eq!(waiver["by"], format!("agent:{id}"));
+    assert_eq!(waiver["reason"], "No export");
+    assert!(!change("0", data).status.success());
+    let (status, restored) = asked(
+        &host,
+        "/task-plan/action",
+        &[("X-Clarp-Turn", &token)],
+        &json!({
+            "plan_id":key, "revision":1,"action":"unwaive","data":{"criterion_id":"criterion-1"}
+        }),
+    );
+    assert_eq!(status, 200, "{restored}");
+    assert_eq!(restored["plan"]["revision"], 2);
+    assert!(restored["plan"]["goal"]["criteria"][0]["waived"].is_null());
+}

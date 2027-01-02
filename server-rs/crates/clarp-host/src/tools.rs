@@ -317,7 +317,7 @@ async fn goal(app: &App, call: &ToolCall) -> ToolAnswer {
         .get(crate::turn_identity::TURN_ENV)
         .map(String::as_str);
     let caller = match crate::turn_identity::presented(app, token).await {
-        Ok(Some(who)) => crate::agent::GoalCaller::Verified(who.record.agent_id.clone()),
+        Ok(Some(who)) => crate::plans::verified_caller(&who, Some(&member)),
         Ok(None) => crate::agent::GoalCaller::Default,
         Err(why) => return ToolAnswer::said(1, why.message()),
     };
