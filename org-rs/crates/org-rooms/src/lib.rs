@@ -4,6 +4,7 @@ mod dms;
 mod events;
 mod files;
 mod messages;
+mod prefs;
 mod reading;
 mod rooms;
 mod search;
@@ -28,6 +29,7 @@ pub fn router() -> Router<AppState> {
         .merge(messages::router())
         .merge(events::router())
         .merge(dms::router())
+        .merge(prefs::router())
         .merge(reading::router())
         .merge(seats::router())
         .merge(search::router())
