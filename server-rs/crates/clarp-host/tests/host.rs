@@ -22252,7 +22252,7 @@ fn an_agent_is_heard_by_its_own_engines_in_its_own_language_and_the_next_one_whe
     );
     assert_eq!(
         (status, &said["error_code"]),
-        (401, &json!("provider_auth_failed")),
+        (402, &json!("provider_quota_exceeded")),
         "{said}"
     );
     wait_for("the provider status in the private Host log", || {
