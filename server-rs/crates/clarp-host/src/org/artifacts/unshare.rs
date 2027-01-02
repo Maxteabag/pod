@@ -20,11 +20,12 @@ use tokio::sync::OwnedMutexGuard;
 use super::access::{Reads, Rooms};
 use super::settle::{Asking, Now, Settled, Step, There, Work, written};
 use super::{Shared, by_hand, cards, incoming};
-use crate::bound_privacy::Reader;
+use crate::bound_privacy::{Change, Reader, asked_no_more};
 use crate::edge::App;
 use crate::library::{self, sides};
 use crate::media::store_of_others;
 use crate::media_manage::Denied;
+use crate::org::ask::SAY_SO;
 use crate::org::server::{NOT_KEPT, OrgRefusal};
 use crate::org::who::Asker;
 
@@ -67,11 +68,12 @@ impl Missing {
     }
 }
 
-/// `--stop`, or `org artifact unshare`. The owner in person ends it at once. What an agent asks
-/// for is asked of them: it takes work away from others. Of one that nobody else can read any more
-/// what is left is done, whoever asks for that. `without`: what of it cannot be had is done
-/// without, which is the owner's to say too. They are asked that only once something is known to be
-/// missing, and while others can read it an agent asks for the end alone.
+/// `--stop`, or `org artifact unshare`. The owner in person ends it at once, and so does an agent
+/// that they told to. What an agent asks for otherwise is asked of them: it takes work away from
+/// others. Of one that nobody else can read any more what is left is done, whoever asks for that.
+/// `without`: what of it cannot be had is done without, which is the owner's to say too. That is a
+/// question only once something is known to be missing: while others can read it an agent's word is
+/// for the end alone.
 pub(super) async fn asked(
     app: &App,
     asker: &Asker,
@@ -92,6 +94,13 @@ pub(super) async fn asked(
     if closed && !without {
         return ended(app, shared, link, asking, one).await;
     }
+    if asker.is_told_to(app).await? {
+        let asking = if closed { asking } else { Asking::Leaving };
+        let mut said = ended(app, shared, link, asking, one).await?;
+        let note = said["note"].as_str().unwrap_or_default();
+        said["note"] = json!(format!("{note} {SAY_SO}").trim_start());
+        return Ok(said);
+    }
     drop(one);
     match closed {
         true => cards::ask_without(app, asker, shared, link).await,
@@ -99,7 +108,8 @@ pub(super) async fn asked(
     }
 }
 
-/// Ends it, as its owner wants, and answers how far that came.
+/// Ends it, as its owner wants, and answers how far that came. What they had been asked about that
+/// on a card is asked no more: that it ends, and once all of it is over what was to be done without.
 async fn ended(
     app: &App,
     shared: &Shared,
@@ -109,7 +119,15 @@ async fn ended(
 ) -> Result<Value, OrgRefusal> {
     let work = shared.work(app);
     let settled = work.on_its_own(one, move |work| work.leave(asking));
-    how_far(app, shared, link, &settled.await?)
+    let settled = settled.await?;
+    let said = how_far(app, shared, link, &settled)?;
+    let (id, is_over) = (&shared.artifact.artifact_id, settled.link.is_none());
+    asked_no_more(app, |asked| {
+        matches!(asked, Change::Unshare { artifact_id, without }
+            if artifact_id == id && (is_over || !without))
+    })
+    .await;
+    Ok(said)
 }
 
 /// The same, as its owner said yes to on a card. Nobody reads an answer to that: what is left to be

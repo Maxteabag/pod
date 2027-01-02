@@ -195,7 +195,7 @@ host-activity		usage: pod-admin host-activity [-h]
 artifact-export		usage: pod-admin artifact-export [-h] artifact_id
 playback-report	--set	usage: pod-admin playback-report [-h] --set JSON artifact_id
 oracle meta-key		usage: pod-admin oracle meta-key [-h] api_key
-org		usage: pod-admin org [-h] {list,join,leave,settings,pull,watch,subscribe,subscriptions,unsubscribe,invite,bind,unbind,member,profile,room,dm,call,artifact,shield} ...   (list names the organizations of this computer. What colleagues published for everybody there is in artifact list --org ORG, for agents that work for the owner alone too, where settings says so)
+org		usage: pod-admin org [-h] {list,join,leave,settings,pull,watch,subscribe,subscriptions,unsubscribe,subscription,invite,bind,unbind,member,profile,room,dm,call,artifact,shield} ...   (list names the organizations of this computer. What colleagues published for everybody there is in artifact list --org ORG, for agents that work for the owner alone too, where settings says so)
 org list		usage: pod-admin org list [-h]
 org join	--url --token --org --host-name	usage: pod-admin org join [-h] [--host-name NAME] (LINK [--url URL] | --url URL --token CODE_OR_TOKEN [--org ORG])   (- for one value reads it from standard input)
 org leave	--org	usage: pod-admin org leave [-h] --org ORG
@@ -205,6 +205,8 @@ org watch	--org --artifact --room --scope --timeout --after	usage: pod-admin org
 org subscribe	--org --artifact --room --scope --session --brief	usage: pod-admin org subscribe [-h] [--org ORG] (--artifact ORG_ARTIFACT_ID | --room ROOM | --scope {org,group:SLUG}) [--session SESSION] [--brief TEXT]   (wakes the agent when somebody else changes it)
 org subscriptions	--org	usage: pod-admin org subscriptions [-h] [--org ORG]
 org unsubscribe	--org	usage: pod-admin org unsubscribe [-h] [--org ORG] subscription
+org subscription		usage: pod-admin org subscription [-h] {limit} ...
+org subscription limit	--org --session --an-hour --max-hops	usage: pod-admin org subscription limit [-h] [--org ORG] [--session SESSION] [--an-hour {N,none}] [--max-hops {N,none}]   (at least one of the two, for all that an agent follows there: how many turns an hour it has for it at most, and after how many changes in a row by agents it waits for a person. none: the owner wants no number of their own)
 org invite		usage: pod-admin org invite [-h] {create} ...
 org invite create	--org --email --name --role --groups --rooms --ttl	usage: pod-admin org invite create [-h] [--org ORG] --email EMAIL [--name NAME] [--role ROLE] [--groups SLUG,SLUG] [--rooms ROOM,ROOM] [--ttl SECONDS]
 org bind	--session --org	usage: pod-admin org bind [-h] [--session SESSION] --org ORG

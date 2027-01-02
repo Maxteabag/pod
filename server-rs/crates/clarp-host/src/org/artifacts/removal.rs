@@ -2,8 +2,8 @@
 //! thrown away here while others read it there, or came there from another computer of theirs.
 //!
 //! The organization has the only one there is, so nothing is left of it afterwards, and what others
-//! made of it goes too. Its owner in person does that. An agent asks them, and they read on the
-//! card what it means.
+//! made of it goes too. Its owner in person does that, and an agent that they told to. Otherwise an
+//! agent asks them, and they read on the card what it means.
 
 use serde_json::{Map, Value, json};
 
@@ -11,8 +11,9 @@ use super::meant::Meant;
 use super::theirs::{Theirs, local_id};
 use super::thrown_away::Ends;
 use super::{Shared, by_hand, cards, holders};
-use crate::bound_privacy::Reader;
+use crate::bound_privacy::{Change, Reader, asked_no_more};
 use crate::edge::App;
+use crate::org::ask::SAY_SO;
 use crate::org::routes::org_of;
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
@@ -47,15 +48,24 @@ pub(super) async fn asked(
         let why = "This artifact is somebody else's: only whoever shared it ends that.";
         return Err(OrgRefusal::new(403, "not_artifact_owner", why));
     }
-    if asker.0 != Reader::Owner {
+    let in_person = asker.0 == Reader::Owner;
+    if !in_person && !asker.is_told_to(app).await? {
         let title = meant.title().await?;
         return cards::ask_removal(app, asker, org_id, &meant.id, &title).await;
     }
     let waits = removes(app, org_id, &meant.id).await?;
-    let note = match &waits {
+    asked_no_more(app, |asked| {
+        matches!(asked, Change::Removal { org_id: org, artifact_id, .. }
+            if org == org_id && *artifact_id == meant.id)
+    })
+    .await;
+    let mut note = match &waits {
         None => SEEN.to_owned(),
         Some(why) => format!("It is there still. {}", why.later(org_id, "It is removed")),
     };
+    if !in_person {
+        note += &format!(" {SAY_SO}");
+    }
     Ok(json!({
         "ok": true,
         "org_id": org_id,

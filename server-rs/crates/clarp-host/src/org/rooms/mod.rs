@@ -37,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub(super) use ended::End;
+pub(super) use limit::allows_more;
 pub(super) use post::Post;
 pub(crate) use routes::{routes, seated};
 pub(super) use sit::Wish;
@@ -348,10 +349,11 @@ pub(super) async fn moved(app: &App, agent_id: &str, now: Option<&str>) -> Resul
     leaves(app, agent_id, |org_id| !app.org.works_for(now, org_id)).await
 }
 
-/// An agent was deleted: it sits in no room any more, and waits to come into none. Whoever has its
-/// name next has none of its places by that.
+/// An agent was deleted: it sits in no room any more, waits to come into none, and follows nothing.
+/// Whoever has its name next has none of its places by that.
 pub(crate) async fn deleted(app: &App, agent_id: &str) -> Result<(), Unavailable> {
-    leaves(app, agent_id, |_| true).await
+    leaves(app, agent_id, |_| true).await?;
+    follow::moved(app, agent_id, None).await
 }
 
 /// These agents were put away, each at its time. What they had asked to come into by then they ask

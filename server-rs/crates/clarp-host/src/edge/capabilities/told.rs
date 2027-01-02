@@ -10,6 +10,9 @@ pub(super) const TOLD: &[Feature] = &[
     // `POST /orgs/{org_id}/rooms/{room_id}/limit`: how many turns the agents here have in a room in
     // an hour at most, where their owner wants a limit.
     ("room_answer_limit", 383),
+    // `POST /orgs/{org_id}/subscriptions/limit`: how often what an agent follows gives it a turn,
+    // and how long agents go on among themselves there, where their owner wants a number for it.
+    ("org_follow_limit", 383),
     // `said` on the message that tells an agent how a card in the Host's own words was answered:
     // what its owner was asked, with the names and in both languages.
     ("answered_card_words", 383),

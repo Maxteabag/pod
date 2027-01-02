@@ -12,6 +12,7 @@ use clarp_org::follow::To;
 use serde_json::{Value, json};
 
 use super::changes::changes;
+use super::limit::{self, Limit};
 use super::{Subscription, all, begin, catches_up, end, one};
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
@@ -27,10 +28,12 @@ pub(in crate::org) fn routes() -> Router<App> {
         .route("/orgs/{org_id}/subscriptions", get(list).post(subscribe))
         .route("/orgs/{org_id}/subscriptions/{id}", delete(unsubscribe))
         .route("/orgs/{org_id}/changes", get(changes))
+        .merge(limit::routes())
 }
 
-/// A subscription as it is shown. What anybody there called a room or an artifact is not on it.
-fn row(app: &App, of: &Subscription) -> Value {
+/// A subscription as it is shown, with what holds for all that its agent follows there. What
+/// anybody there called a room or an artifact is not on it.
+fn row(app: &App, of: &Subscription, limit: Option<&Limit>) -> Value {
     let directory = app.fleet.directory();
     let record = directory
         .member_by_id(&of.agent_id)
@@ -49,6 +52,8 @@ fn row(app: &App, of: &Subscription) -> Value {
         "since_ms": of.since_ms,
         "waiting": of.memory.waiting(),
         "looking": app.org.follows().busy(&of.id),
+        "turns_an_hour": limit.and_then(|limit| limit.an_hour),
+        "max_hops": limit.and_then(|limit| limit.max_hops),
     })
 }
 
@@ -63,7 +68,10 @@ async fn list(
     let mut followed = all(&app).await.map_err(OrgRefusal::from)?;
     followed.retain(|of| of.org_id == org_id && is_for(&asker, of));
     followed.sort_by_key(|of| of.since_ms);
-    let rows: Vec<Value> = followed.iter().map(|of| row(&app, of)).collect();
+    let mut limits = limit::all(&app).await.map_err(OrgRefusal::from)?;
+    limits.retain(|limit| limit.org_id == org_id);
+    let limit = |of: &Subscription| limits.iter().find(|limit| limit.agent_id == of.agent_id);
+    let rows: Vec<Value> = followed.iter().map(|of| row(&app, of, limit(of))).collect();
     Ok(Json(json!({ "org_id": org_id, "subscriptions": rows })))
 }
 
@@ -74,20 +82,30 @@ fn is_for(asker: &Asker, of: &Subscription) -> bool {
         .is_none_or(|agent_id| agent_id == of.agent_id)
 }
 
-/// Who is to follow something: whoever asks, or the agent that the owner names.
-fn whom(app: &App, asker: &Asker, named: &str) -> Result<Arc<Member>, OrgRefusal> {
-    let itself = asker.agent(app);
-    if named.is_empty() {
-        let why = "Say which agent is to follow it (session).";
+/// The agent that is named, and where none is the one that asks.
+pub(super) fn named(
+    app: &App,
+    itself: Option<&Arc<Member>>,
+    session: &str,
+) -> Result<Arc<Member>, OrgRefusal> {
+    if session.is_empty() {
+        let why = "Say which agent it is about (session).";
+        let itself = itself.cloned();
         return itself.ok_or_else(|| OrgRefusal::new(400, "session_required", why));
     }
-    let named = app.member(named).ok_or_else(|| {
+    app.member(session).ok_or_else(|| {
         OrgRefusal::new(
             404,
             "agent_not_found",
-            format!("There is no agent {named}."),
+            format!("There is no agent {session}."),
         )
-    })?;
+    })
+}
+
+/// Who is to follow something: whoever asks, or the agent that the owner names.
+fn whom(app: &App, asker: &Asker, session: &str) -> Result<Arc<Member>, OrgRefusal> {
+    let itself = asker.agent(app);
+    let named = named(app, itself.as_ref(), session)?;
     if itself.is_some_and(|itself| itself.record.agent_id != named.record.agent_id) {
         let why = "An agent has itself follow something, and no other: ask that one, or the owner.";
         return Err(OrgRefusal::new(403, "owner_only", why));
@@ -159,8 +177,12 @@ async fn subscribe(
     if let Ok(listed) = artifacts::outside(&org).await {
         let _ = catches_up(&app, &org, &of, Some(&listed)).await;
     }
+    let limit = limit::of(&app, &org_id, agent_id)
+        .await
+        .map_err(OrgRefusal::from)?;
+    let row = row(&app, &of, Some(&limit));
     Ok(Json(
-        json!({ "ok": true, "org_id": org_id, "subscription": row(&app, &of) }),
+        json!({ "ok": true, "org_id": org_id, "subscription": row }),
     ))
 }
 

@@ -60,7 +60,7 @@ pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};
 pub(super) use signed::told_as;
 use theirs::Theirs;
-pub(crate) use thrown_away::{GOES_THERE_TOO, goes_with, throws_away};
+pub(crate) use thrown_away::{goes_there_too, goes_with, throws_away};
 
 use super::Orgs;
 use super::listener::News;

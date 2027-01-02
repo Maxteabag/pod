@@ -2,8 +2,10 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
+use clarp_kernel::artifacts::shared::Side;
 pub use clarp_privacy::policy::{ASKED, Asked, Avatar, Binding, Change, ReadersChange};
-use serde_json::{Value, json};
+use futures_util::future::BoxFuture;
+use serde_json::{Map, Value, json};
 
 use super::{AsAgentPrivacy as _, Reader};
 use crate::edge::App;
@@ -309,6 +311,48 @@ pub(crate) async fn ask_for_itself(
     card: Ask,
 ) -> Result<Value, (StatusCode, Value)> {
     ask_owner(app, asker, &asker.record, change, card).await
+}
+
+/// What `is_it` names is done: the owner did it, or told an agent to in its own chat. Whoever asked
+/// them for the same on a card before asks no more. Boxed, since the answer to a card can itself be
+/// what does it.
+pub(crate) fn asked_no_more<'a>(
+    app: &'a App,
+    is_it: impl Fn(&Change) -> bool + Send + 'a,
+) -> BoxFuture<'a, ()> {
+    Box::pin(async move {
+        let kept = match app.fleet.kept_listed(ASKED).await {
+            Ok(kept) => kept,
+            Err(why) => {
+                app.fleet.unread(ASKED, &why.0);
+                return;
+            }
+        };
+        let done: Vec<Asked> = kept
+            .iter()
+            .filter_map(|(_, bytes)| serde_json::from_slice::<Asked>(bytes).ok())
+            .filter(|asked| is_it(&asked.change))
+            .collect();
+        for asked in done {
+            take_back(app, &asked).await;
+        }
+    })
+}
+
+async fn take_back(app: &App, asked: &Asked) {
+    let directory = app.fleet.directory();
+    let Some(asker) = directory.by_id(&asked.asker_id) else {
+        return;
+    };
+    let by = Map::from_iter([("session".to_string(), json!(asker.record.session))]);
+    let path = format!("{}/withdraw", asked.decision_id);
+    let taken = crate::library::decide(app, &path, (None, Side::Agent), None, &by).await;
+    if let Err(why) = taken {
+        eprintln!(
+            "clarp-host: a card about what is done could not be taken back: {}",
+            why.message()
+        );
+    }
 }
 
 fn ask_of(card: &Value) -> Ask {

@@ -566,6 +566,42 @@ fn an_agent_follows_something_itself_or_is_named_by_the_owner() {
 }
 
 #[test]
+fn how_often_an_agent_is_woken_is_said_for_all_that_it_follows() {
+    let path = "/orgs/org-alpha/subscriptions/limit";
+    let line = |more: &[&'static str]| -> Vec<&'static str> {
+        [
+            &["org", "subscription", "limit", "--org", "org-alpha"],
+            more,
+        ]
+        .concat()
+    };
+    post(
+        &line(&["--an-hour", "6"]),
+        path,
+        json!({ "an_hour": 6, "session": "agent-alice" }),
+    );
+    post(
+        &line(&[
+            "--session",
+            "agent-bob",
+            "--an-hour",
+            "none",
+            "--max-hops",
+            "4",
+        ]),
+        path,
+        json!({ "an_hour": null, "max_hops": 4, "session": "agent-bob" }),
+    );
+    for wrong in [&[][..], &["--an-hour", "often"], &["--max-hops", "-1"]] {
+        let why = asks(&line(wrong)).unwrap_err();
+        assert!(
+            why.contains("--max-hops") || why.contains("--an-hour"),
+            "{why}"
+        );
+    }
+}
+
+#[test]
 fn only_a_file_is_read_and_none_that_is_longer_than_is_taken() {
     let folder = Scratch::new("named");
     let at = |name: &str| folder.path().join(name);

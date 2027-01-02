@@ -26,7 +26,7 @@ mod follow;
 mod people;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 50] = [
+pub(super) const COMMANDS: [&str; 51] = [
     "org list",
     "org join",
     "org leave",
@@ -36,6 +36,7 @@ pub(super) const COMMANDS: [&str; 50] = [
     "org subscribe",
     "org subscriptions",
     "org unsubscribe",
+    "org subscription limit",
     "org invite create",
     "org bind",
     "org unbind",
@@ -80,7 +81,7 @@ pub(super) const COMMANDS: [&str; 50] = [
 ];
 
 /// The commands here that have commands of their own.
-pub(super) const GROUPS: [&str; 9] = [
+pub(super) const GROUPS: [&str; 10] = [
     "org",
     "org artifact",
     "org call",
@@ -90,6 +91,7 @@ pub(super) const GROUPS: [&str; 9] = [
     "org profile",
     "org room",
     "org shield",
+    "org subscription",
 ];
 
 /// How long it is until something is asked again that has more to tell at once.
@@ -254,6 +256,7 @@ fn read(command: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, Stri
         ("subscribe", _) => follow::subscribe(rest, caller),
         ("subscriptions", _) => follow::subscriptions(rest, caller),
         ("unsubscribe", _) => follow::unsubscribe(rest, caller),
+        ("subscription", _) => follow::limit(rest, caller),
         (verb, _) => membership(verb, rest, caller),
     }
 }
@@ -276,6 +279,17 @@ fn needed<'a>(parsed: &'a Parsed, name: &str) -> Result<&'a str, String> {
         Some(given) if given.trim().is_empty() => Err(format!("argument {name}: is empty")),
         Some(given) => Ok(given),
         None => Err(format!("the following arguments are required: {name}")),
+    }
+}
+
+/// An option's whole number that has to be there, or `none`.
+fn number_or_none(parsed: &Parsed, name: &str) -> Result<Value, String> {
+    match needed(parsed, name)?.trim() {
+        "none" => Ok(Value::Null),
+        number => number
+            .parse::<u32>()
+            .map(|number| json!(number))
+            .map_err(|_| format!("argument {name}: a whole number, or none")),
     }
 }
 
@@ -511,13 +525,7 @@ fn room(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String>
             body.insert("here".to_owned(), json!(true));
         }
         "limit" => {
-            let an_hour = match needed(&parsed, "--an-hour")?.trim() {
-                "none" => Value::Null,
-                number => json!(number.parse::<u32>().map_err(|_| {
-                    "argument --an-hour: a whole number, or none where there is to be no limit"
-                })?),
-            };
-            body.insert("an_hour".to_owned(), an_hour);
+            body.insert("an_hour".to_owned(), number_or_none(&parsed, "--an-hour")?);
         }
         _ => {}
     }

@@ -5841,6 +5841,17 @@ artifacts, one whole, its revisions and its files, and `POST …/pull` of them. 
 said there, in rooms, chats and calls, and who is there, it does not read (`403 other_organization`). What is
 nobody's is refused all of it (`403 owner_only`).
 
+**In the owner's own turn** an agent does at once what it asks them for on a card in every other turn (from
+contract 383 on): it ends that an artifact is shared, changes who can read it, has it removed at the
+organization, or throws it away. The `note` of the answer has it tell them afterwards what it did, and for whom. A
+turn is the owner's own when it began with a message of theirs and nothing but messages of theirs was put into
+it since: each came from an app of theirs, from this computer signed in as its owner, or as their spoken words
+in a call. What another agent, a timer, a command or somebody in a room sent is not theirs, nor what the voice
+assistant made of their words, and a helper's turn is begun by an agent. What the agent reads by itself in such
+a turn, a page, a file or what stands in a room, is not put into it: the turn stays the owner's, and the words
+it read are still nobody's order. Once something is done, in that turn or by the owner in an app, a card that
+still asks for the same is withdrawn.
+
 ### Rooms
 
 An agent of an organization can sit in its rooms: the Host follows `GET /v1/rooms/{id}/events` there,
@@ -5873,8 +5884,8 @@ mentioned.
   computer have there in an hour at most, all of them together: `{ok, org_id, room_id, answers_an_hour}`. There is
   no limit until somebody sets one, and `null` or `0` lifts it (`answers_an_hour: null`). What the owner writes
   there is never counted and waits for no limit. An agent that sits there may set one, or a lower one. To raise or
-  lift it is for the owner, in an app or in a turn that they began with a message of their own (`403
-  owners_limit`). `400 invalid_limit`, `409 not_in_room`.
+  lift it is for the owner, in an app or in [their own turn](#the-line-between-them) (`403 owners_limit`). `400
+  invalid_limit`, `409 not_in_room`.
 
 **What is asked while an agent answers** is read together in its next turn, and so is what waits for the limit.
 None of it is dropped. A turn takes the questions in the order they were asked, up to 120,000 characters of them,
@@ -6105,38 +6116,35 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
   now, changes `auto_push`, or decides a `conflict`: with `over` the own text stands, with `theirs` the
   others'. `stop` ends the sharing, and `without_missing` beside it does without what cannot be saved here
   (from contract 383 on).
-- **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
-  and then removes it. The artifact goes on as its owner's own. What cannot be kept here yet holds up
-  nothing of that but the last: the record is closed, lies there for its owner alone until all of it is
-  here, and the `note` says what it waits for. An artifact that belongs
-  to a chat cannot be closed, and waits with
-  its end for that. Where the others can still read it, it is `stopping`, with a `note` that it is still
-  shared and why, and is done by itself later. Where its owner opens it to
-  others again meanwhile, from another device, it stays shared: `409 shared_again`. An agent asks its owner
-  for it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
+- **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else, and
+  then removes it. The artifact goes on as its owner's own. What cannot be kept here yet holds up nothing of
+  that but the last: the record is closed, lies there for its owner alone until all of it is here, and the
+  `note` says what it waits for. An artifact that belongs to a chat cannot be closed, and waits with its end for
+  that. Where the others can still read it, it is `stopping`, with a `note` that it is still shared and why, and
+  is done by itself later. Where its owner opens it to others again meanwhile, from another device, it stays
+  shared: `409 shared_again`. Outside of [the owner's own turn](#the-line-between-them) an agent asks them for
+  it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
 - **What of it cannot be saved here**: a file that does not come whole, or a version that lies in one.
   `org_sync` is `null` by then, since nobody else reads the artifact. Its owner is told of it on one more card
   of the kind above, at once where they had said yes to an agent's card, and else once the next try has failed
   too. `org-sync` with nothing, or with `stop`, has it tried again now, by an agent too. With `stop` and
-  `without_missing` its owner does without what cannot be had: everything else is saved, the record is
-  removed, and the `note` and a card say how many files and versions are missing. From an agent that is a card
-  for its owner (`asked`), and while others can still read the artifact it is the card of the end alone. A
-  server that does not answer is waited for all the same, and so is room on this computer: nothing is given
-  up because it cannot be kept here now, and neither the `note` nor the card offers that then. Where this
-  computer belongs to the organization no more, `without_missing` leaves the record there, for its owner
-  alone. To `over`, `theirs`, `auto_push` and `push: false` the answer is `409 not_shared`: there is nothing
-  to send or to choose any more. A Host below contract 383 took `over` for `without_missing` there. A file
-  that was sent into a room where the artifact's agent does not sit, or into a chat before what it was let in
-  for, stays there, is told as missing like any other, and its address here leads nowhere from then on.
+  `without_missing` its owner does without what cannot be had: everything else is saved, the record is removed,
+  and the `note` and a card say how many files and versions are missing. From an agent that is a card for its
+  owner (`asked`), but in their own turn. While others can still read the artifact it is the end alone that an
+  agent asks for, or brings about. A server that does not answer is waited for all the same, and so is room on
+  this computer: nothing is given up because it cannot be kept here now, and neither the `note` nor the card
+  offers that then. Where this computer belongs to the organization no more, `without_missing` leaves the record
+  there, for its owner alone. To `over`, `theirs`, `auto_push` and `push: false` the answer is `409 not_shared`:
+  there is nothing to send or to choose any more. A Host below contract 383 took `over` for `without_missing`
+  there. A file that was sent into a room where the artifact's agent does not sit, or into a chat before what it
+  was let in for, stays there, is told as missing like any other, and its address here leads nowhere from then
+  on.
 - **Thrown away here** (`POST /artifacts/{id}/discard`) while others read it, it stays there as it was last:
   an app says that before. Where its end was under way, the record is removed there by itself, also later and
   with what was not saved here, unless its owner has opened it to others again since. An agent throws one
-  away that an organization has only in a turn that its owner began, with a message of their own that asks for
-  it. Then the record is removed there too, whoever reads it, and the answer has a `note` that says so. In
-  every other turn it is `409 still_shared`, with its `org_id`: it asks its owner to end that first. A message
-  is the owner's own when it came from an app of theirs, from this computer signed in as its owner, or as
-  their spoken words in a call. What another agent, a timer or a command sent is not, nor what the voice
-  assistant made of their words.
+  away that an organization has only in [the owner's own turn](#the-line-between-them). Then the record is
+  removed there too, whoever reads it, and the answer has a `note` that says so. In every other turn it is `409
+  still_shared`, with its `org_id`: it asks its owner to end that first.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
   row, `local_only: true` is on one that only this computer has, and `updated_by`, `updated_by_name` and
   `updated_by_agent` say who there made it. `updated_by_agent` names an agent only where it works for that
@@ -6191,14 +6199,16 @@ organization's id, or the one the artifact has on this computer:
   With `removed: false` its server did not answer in the middle of that, and it is done by itself once it does.
   One that is on this computer is shared no more instead and stays here, as with `org-sync` `{stop: true}`,
   whose answer it has. Somebody else's is `403 not_artifact_owner`. From an agent it is a question to its
-  owner (`asked`).
+  owner (`asked`), but in [their own turn](#the-line-between-them).
 - `GET …/{id}/sharing`: `{scope, scope_role, members, owner_user_id, sharing_revision, can_manage,
   my_role}`. `PUT` `{scope, scope_role, members, with, without, expected_sharing_revision}` changes it, for
   its owner alone; `with` and `without` add to and take from who is there. `409 sharing_conflict` has all of
   how it stands now beside its code. From an agent it is a question to its owner that names the artifact and
-  every person (`asked`), also where it is narrowed. One that is not on this computer is called what its
-  server calls it; where that cannot be had, nobody is asked (`409 title_unknown`, or why the server did not
-  answer).
+  every person (`asked`), also where it is narrowed. In [the owner's own turn](#the-line-between-them) an agent
+  does it at once. Where somebody can read it by that who could not, or change it who might not, that holds only
+  for what the agent could share for the first time: it is on this computer, and nobody else had a part in it.
+  One that is not on this computer is called what its server calls it; where that cannot be had, nobody is asked
+  (`409 title_unknown`, or why the server did not answer).
 - `POST /orgs/{org_id}/pull` `{artifact_id}`, `{room_id}`, `{all: true}` or nothing: what is new since the
   caller last asked, `{changed: [{artifact_id, local_id, change, before, revision, state, kind,
   content_type, media_id, size_bytes, files, updated_at, updated_by}], unchanged, gone}`. Without one of
@@ -6246,17 +6256,27 @@ answers `{org_id, changes, at, missed, listening}`, as soon as something happene
 
 **It follows something, and is woken.** `POST /orgs/{org_id}/subscriptions` `{artifact_id | room_id | scope,
 session, brief}`, with `scope` `org` or `group:<slug>`: `{ok, org_id, subscription: {id, session, persona,
-artifact_id|room_id|scope, brief, since_ms, waiting, looking}}`. `GET` lists them, `DELETE …/{id}` ends one.
-An agent has itself follow something; another one is the owner's to name (`403 owner_only`). It lasts through
-a restart, and ends when the agent stops working for the organization or loses its seat in the chat.
+artifact_id|room_id|scope, brief, since_ms, waiting, looking, turns_an_hour, max_hops}}`. `GET` lists them, `DELETE
+…/{id}` ends one. An agent has itself follow something; another one is the owner's to name (`403 owner_only`). It
+lasts through a restart, and ends when the agent stops working for the organization or loses its seat in the chat.
 
 A change by others then starts a turn like that of a room's message: apart from the agent's conversation,
 with nothing in its hands, on its owner's `brief`, with what changed as a quotation. It may read what the
 organization has published, publish there, change what it follows (one place in it: the words that stand
 there, and those instead), answer in the room it follows, ask its owner, or say nothing. Its own changes wake
 nobody. While it looks at one thing the next changes of that thing are one. After `max_hops` changes in a row
-by agents (as many as the room has where it is one's, and else 20) it waits until a person acts, and it has at
-most 60 such turns an hour; what is over waits.
+by agents (as many as the room has where it is one's, and else 20) it waits until a person acts. It is woken for
+all that is new, however often that is, unless somebody has set a limit.
+
+`POST /orgs/{org_id}/subscriptions/limit` `{session, an_hour, max_hops}` (`org_follow_limit`, Rust Host contract
+383) sets one for all that an agent follows there: how many turns it has for that in an hour at most, and after
+how many changes in a row by agents it waits for a person. The answer is `{ok, org_id, session, turns_an_hour,
+max_hops}`, and a subscription's row has the same two, `null` where none is set. What is not named stays as it
+is. `null` lifts it: then there is no limit to its turns (`0` does that too), and the number of changes in a row is
+the one above again. With a `max_hops` of `1` what an agent changes does not wake it, and with `0` nothing does. In
+a room that one's own number stays the most there can be. What is over waits, and none of it is dropped. An agent
+sets either for itself, and only lower than it is. To raise or lift one is for the owner, in an app or in [their
+own turn](#the-line-between-them) (`403 owners_limit`), and so is another agent's (`403 owner_only`).
 
 What the turn wrote is a card in the agent's chat for its owner, a `document` whose payload has `org_change`
 `{org_id, subscription_id, from_user_id, artifact_id?, revision?, room_id?, call_id?}`. The agent reads on it
@@ -6265,7 +6285,8 @@ the same `org_change`, marked `from_room`.
 
 Refusals: `400 nothing_to_follow`, `400 invalid_scope`, `400 session_required`, `404 agent_not_found`, `404
 artifact_not_found`, `404 room_not_found`, `404 subscription_not_found`, `409 agent_not_in_org`, `409
-no_room_sandbox`, `409 not_in_room`, `409 org_server_outdated`, `403 agent_seat_required`, `403 owner_only`.
+no_room_sandbox`, `409 not_in_room`, `409 org_server_outdated`, `403 agent_seat_required`, `403 owner_only`, `400
+invalid_limit`, `403 owners_limit`.
 
 ## Home Screen widgets
 

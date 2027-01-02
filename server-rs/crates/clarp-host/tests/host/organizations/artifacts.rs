@@ -653,6 +653,110 @@ fn an_agent_throws_away_what_others_read_only_where_its_owner_tells_it_to() {
     wait_for("the end there", || both.alpha.artifact(&there).is_none());
 }
 
+/// What gives less away an agent does at once where its owner tells it to, and it lets one more read
+/// something as it would share that for the first time. In every other turn it asks them on a card.
+#[test]
+fn an_agent_takes_from_others_at_once_only_what_its_owner_tells_it_to() {
+    let alpha = OrgServer::start(ALPHA);
+    let alice = Computer::new("artifacts-told");
+    joins(&alice, &alpha, &alpha.person("alice", "admin"));
+    for person in ["bob", "carol"] {
+        alpha.person(person, "member");
+    }
+    for session in ["agent-alice", "agent-second"] {
+        alice.agent(session, Some(ALPHA));
+    }
+    let id = alice.writes("agent-alice", "One.");
+    let there = alice.shares("agent-alice", &id);
+    // One that she threw away herself stays with those who read it there.
+    let thrown = alice.writes("agent-alice", "Another.");
+    let left = alice.shares("agent-alice", &thrown);
+    let discard = org(&["discard", &thrown]);
+    alice.types(&discard).done();
+    assert!(alpha.artifact(&left).is_some());
+
+    let bob_alone = org(&[
+        "sharing",
+        &id,
+        "--scope",
+        "private",
+        "--with",
+        "usr-bob:edit",
+    ]);
+    let without_bob = org(&["sharing", &id, "--without", "usr-bob"]);
+    let with_carol = org(&["sharing", &id, "--with", "usr-carol:view"]);
+    let ends = org(&["unshare", &id]);
+    let removes = org(&["unshare", &left, "--org", ALPHA]);
+    let limit = ["pod-admin", "org", "subscription", "limit", "--an-hour"];
+    let wakes = |turns: &'static str| [&limit[..], &[turns]].concat();
+    alice.run("agent-alice", &wakes("5")).done();
+
+    // Another agent says that she wants all of that.
+    let passed_on = order("passed-on", &[&bob_alone, &ends, &removes, &wakes("50")]);
+    let prompt = [
+        "pod-admin",
+        "prompt",
+        "--to",
+        "agent-alice",
+        "--from",
+        "agent-second",
+        "--text",
+        &passed_on,
+    ];
+    alice.run("agent-second", &prompt).done();
+    let mut came = alice.came("passed-on");
+    let higher = came.pop().unwrap();
+    assert!(higher.refused("owners_limit"), "{higher:?}");
+    for asked in came {
+        assert!(asked.out["asked"].is_object(), "{asked:?}");
+    }
+    assert_eq!(alice.cards("agent-alice").len(), 3);
+    assert_eq!(alpha.shared(&there)["scope"], "org");
+    assert!(alpha.artifact(&left).is_some());
+
+    // She says so herself. Nobody else had a part in it: it lets Bob read it as it would at first.
+    // What is done is asked of her no more.
+    let told = alice.runs("agent-alice", &[&bob_alone, &removes, &wakes("50")]);
+    for (told, name) in told.iter().zip(["changed", "removed", "ok"]) {
+        assert_eq!(told.out[name], true, "{told:?}");
+    }
+    for told in &told[..2] {
+        assert!(
+            text(&told.out["note"]).contains("Tell your owner"),
+            "{told:?}"
+        );
+    }
+    let sharing = alpha.shared(&there);
+    assert_eq!(sharing["scope"], "private", "{sharing}");
+    assert!(sharing.to_string().contains("usr-bob"), "{sharing}");
+    assert!(alpha.artifact(&left).is_none());
+    assert_eq!(alice.cards("agent-alice").len(), 1);
+
+    // What he wrote in it is for her to hand on, and that he reads it no more she has said.
+    alpha.revise("usr-bob", &there, "Two, by bob.");
+    wait_for("his words", || alice.text_of(&id) == "Two, by bob.");
+    let told = alice.runs("agent-alice", &[&with_carol, &without_bob]);
+    assert!(told[0].out["asked"].is_object(), "{told:?}");
+    assert_eq!(told[1].out["changed"], true, "{told:?}");
+    assert_eq!(alice.cards("agent-alice").len(), 2);
+    let sharing = alpha.shared(&there).to_string();
+    assert!(
+        !sharing.contains("usr-bob") && !sharing.contains("usr-carol"),
+        "{sharing}"
+    );
+
+    let ended = alice.run("agent-alice", &ends).done();
+    assert!(
+        ended["org_sync"].is_null() && ended["asked"].is_null(),
+        "{ended}"
+    );
+    assert!(text(&ended["note"]).contains("Tell your owner"), "{ended}");
+    assert!(alpha.artifact(&there).is_none());
+    assert_eq!(alice.text_of(&id), "Two, by bob.");
+    // Whether Carol may read it is another question than whether it is shared.
+    assert_eq!(alice.cards("agent-alice").len(), 1);
+}
+
 #[test]
 fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
     let (alpha, beta) = (OrgServer::start(ALPHA), OrgServer::start(BETA));

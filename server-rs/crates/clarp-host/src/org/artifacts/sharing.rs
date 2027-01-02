@@ -1,7 +1,8 @@
 //! Who can read an artifact at an organization, as its server keeps it.
 //!
 //! All of it is written at once, on top of what was read: two who change it at the same time
-//! never undo each other without knowing. The owner in person does it, and an agent asks them.
+//! never undo each other without knowing. The owner in person does it, and an agent that they told
+//! to. Otherwise an agent asks them.
 
 use std::collections::BTreeMap;
 
@@ -12,8 +13,9 @@ use super::cards::{self, About};
 use super::meant::Meant;
 use super::settle::Work;
 use super::{ANY, Shared};
-use crate::bound_privacy::Reader;
+use crate::bound_privacy::{Change, Reader, asked_no_more};
 use crate::edge::App;
+use crate::org::ask::SAY_SO;
 use crate::org::routes::{beside, org_of};
 use crate::org::says::{People, Person, alike};
 use crate::org::server::{OrgRefusal, Server};
@@ -75,9 +77,22 @@ pub(super) async fn change(
     if same(&now, &next) {
         return Ok(json!({ "ok": true, "changed": false, "sharing": shown }));
     }
-    if asker.0 == Reader::Owner {
-        let made = written(app, org_id, &meant.id, next).await?;
-        return Ok(json!({ "ok": true, "changed": true, "sharing": made }));
+    let in_person = asker.0 == Reader::Owner;
+    let may_be_told = !gives_more(&now, &next) || meant.is_an_agents_to_share();
+    if in_person || (may_be_told && asker.is_told_to(app).await?) {
+        let mut made = written(app, org_id, &meant.id, next).await?;
+        asked_no_more(app, |asked| {
+            matches!(asked, Change::Sharing { org_id: org, artifact_id, sharing, .. }
+                if org == org_id && *artifact_id == meant.id && same(&made, sharing))
+        })
+        .await;
+        if in_person {
+            return Ok(json!({ "ok": true, "changed": true, "sharing": made }));
+        }
+        if !inside {
+            without_names(&mut made);
+        }
+        return Ok(json!({ "ok": true, "changed": true, "sharing": made, "note": SAY_SO }));
     }
     let title = meant.title().await?;
     let (server, people) = (meant.org.server(), people(&now, &next));
@@ -254,6 +269,38 @@ fn same(now: &Value, next: &Value) -> bool {
         && named(now) == named(next)
 }
 
+/// Whether somebody can do more with it by `next` than by `now`. Who is in a group is not known
+/// here: one is somebody new, unless everybody there could read it before.
+fn gives_more(now: &Value, next: &Value) -> bool {
+    let (before, then) = (named(now), named(next));
+    let of = |sharing: &Value, name: &str| {
+        let word = sharing[name].as_str().unwrap_or_default();
+        word.to_owned()
+    };
+    let lets_change = |role: &str| role == "edit";
+    let more = |was: &str, is: &str| lets_change(is) && !lets_change(was);
+    let by_name = then
+        .iter()
+        .any(|(user_id, role)| before.get(user_id).is_none_or(|was| more(was, role)));
+    let (was, is) = (of(now, "scope"), of(next, "scope"));
+    let is_new = is != was && was != "org";
+    let by_scope =
+        is != "private" && (is_new || more(&of(now, "scope_role"), &of(next, "scope_role")));
+    by_name || by_scope
+}
+
+impl Meant {
+    /// Whether an agent would share this for the first time without asking: then it lets one more
+    /// read it in the same way. It is on this computer, its owner is not ending that it is shared,
+    /// and nobody else had a part in it: what others wrote only the owner in person hands on.
+    fn is_an_agents_to_share(&self) -> bool {
+        self.here.as_ref().is_some_and(|shared| {
+            let ends = shared.link().is_some_and(|link| link.is_ending());
+            shared.artifact.there.is_none() && !ends
+        })
+    }
+}
+
 /// A text of the server's that says something.
 fn said(of: &Value, name: &str) -> Option<String> {
     let said = of[name].as_str().filter(|said| !said.trim().is_empty());
@@ -359,6 +406,70 @@ mod tests {
             Ok(whole("org", views.clone()))
         );
         assert_eq!(asked(json!({ "members": [] })), Ok(whole("org", json!([]))));
+    }
+
+    /// Whoever can read it then and could not before, or may change it and might not.
+    #[test]
+    fn somebody_new_and_somebody_with_more_to_do_are_told_from_everything_else() {
+        let of = |scope: &str, role: &str, members: &[(&str, &str)]| {
+            let member =
+                |(user_id, role): &(&str, &str)| json!({ "user_id": user_id, "role": role });
+            let members: Vec<Value> = members.iter().map(member).collect();
+            json!({ "scope": scope, "scope_role": role, "members": members })
+        };
+        let (bob, edits) = (("usr-bob", "view"), ("usr-bob", "edit"));
+        let carol = ("usr-carol", "view");
+        for (now, next, more) in [
+            (of("org", "view", &[bob]), of("org", "view", &[]), false),
+            (
+                of("org", "edit", &[edits]),
+                of("org", "view", &[bob]),
+                false,
+            ),
+            (of("org", "view", &[]), of("group:ops", "view", &[]), false),
+            (
+                of("group:ops", "edit", &[bob]),
+                of("private", "edit", &[bob]),
+                false,
+            ),
+            (
+                of("private", "view", &[bob]),
+                of("private", "edit", &[bob]),
+                false,
+            ),
+            (
+                of("private", "view", &[bob]),
+                of("private", "view", &[bob, carol]),
+                true,
+            ),
+            (
+                of("private", "view", &[bob]),
+                of("private", "view", &[carol]),
+                true,
+            ),
+            (
+                of("private", "view", &[bob]),
+                of("private", "view", &[edits]),
+                true,
+            ),
+            (
+                of("private", "view", &[]),
+                of("group:ops", "view", &[]),
+                true,
+            ),
+            (
+                of("group:ops", "view", &[]),
+                of("group:sales", "view", &[]),
+                true,
+            ),
+            (of("group:ops", "view", &[]), of("org", "view", &[]), true),
+            (of("org", "view", &[]), of("org", "edit", &[]), true),
+            (of("org", "view", &[]), of("group:ops", "edit", &[]), true),
+            // Whether somebody who is named could read it as one of everybody is not known here.
+            (of("org", "view", &[]), of("private", "view", &[bob]), true),
+        ] {
+            assert_eq!(gives_more(&now, &next), more, "{now} -> {next}");
+        }
     }
 
     #[test]

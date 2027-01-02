@@ -1,9 +1,10 @@
 //! What an agent wants changed about who can read an artifact, as its owner is asked for it.
 //!
-//! More readers are shown the work, and fewer have it taken from them: either is for the owner in
-//! person. The card says which artifact it is about and who can read it afterwards, everybody by
-//! role, by name and by what tells them apart from others of that name. Names and addresses are for
-//! the owner alone ([`says`]), and the agent is told the answer with the ids.
+//! More readers are shown the work, and fewer have it taken from them: either is for the owner to
+//! say. Where an agent's turn does not come from them, they are asked. The card says which artifact
+//! it is about and who can read it afterwards, everybody by role, by name and by what tells them
+//! apart from others of that name. Names and addresses are for the owner alone ([`says`]), and the
+//! agent is told the answer with the ids.
 
 use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 use clarp_org::{OrgLink, plain_name};

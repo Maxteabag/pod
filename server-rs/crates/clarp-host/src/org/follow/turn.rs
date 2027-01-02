@@ -14,12 +14,13 @@ use clarp_kernel::turn_error::Said as InBoth;
 use clarp_org::follow::{By, Placed, Span, To, Wakes};
 use clarp_org::{DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, sha256_hex};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 use super::note::{self, Note, Said};
 use super::shown::{Shown, What};
 use super::words::{Call, Change, Step, followed};
 use super::writers::Writers;
-use super::{Subscription, change, one};
+use super::{Subscription, change, limit, one};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::org::artifacts::{self, Changed, Rooms};
@@ -53,11 +54,13 @@ enum Waits {
     Call(String),
 }
 
-/// Looks at the next thing that waits, but for those that are left for `later`.
+/// Looks at the next thing that waits, but for those that are left for `later`. Where its agent has
+/// no turn left in this hour it is waited for one; `anew` has that looked at once more.
 pub(super) async fn next(
     app: &App,
     id: &str,
     later: &mut BTreeSet<String>,
+    anew: &Notify,
 ) -> Result<Look, OrgRefusal> {
     let Some(now) = Now::of(app, id).await? else {
         return Ok(Look::Nothing);
@@ -74,10 +77,7 @@ pub(super) async fn next(
     let Some(waits) = call.or_else(artifact) else {
         return Ok(Look::Nothing);
     };
-    if let Some(until) = app.org.follows().waits(&now.of.agent_id) {
-        let why = "it was woken as often as it is in an hour: what is new waits";
-        now.notes(app, now.entry("too_many").detail(why)).await;
-        tokio::time::sleep(until).await;
+    if limit::had_to_wait(app, &now.of, anew).await? {
         return Ok(Look::Done);
     }
     let looked = match &waits {
@@ -316,18 +316,24 @@ impl Now {
     }
 
     /// How many changes in a row by agents there are to be before a person has a part in it again:
-    /// as many as the room has answers, where it is one's and the agent sits there.
+    /// as many as the room has answers, where it is one's and the agent sits there. Its owner may
+    /// have said how many; what a room has is for all who are in it, and stays the most there.
     async fn max_hops(&self, app: &App, there: &Value) -> Result<u64, OrgRefusal> {
+        let (org_id, agent_id) = (&self.of.org_id, &self.of.agent_id);
         let scope = there["scope"].as_str().unwrap_or_default();
-        let seat = match (&self.seat, scope.strip_prefix("room:")) {
-            (Some(seat), _) => return Ok(seat.max_hops),
+        let in_a_room = match (&self.seat, scope.strip_prefix("room:")) {
+            (Some(seat), _) => Some(seat.max_hops),
             (None, Some(room_id)) => {
-                let (org_id, agent_id) = (&self.of.org_id, &self.of.agent_id);
-                rooms::seat_in(app, org_id, room_id, agent_id).await?
+                let seat = rooms::seat_in(app, org_id, room_id, agent_id).await?;
+                seat.map(|seat| seat.max_hops)
             }
             (None, None) => None,
         };
-        Ok(seat.map_or(DEFAULT_MAX_HOPS, |seat| seat.max_hops))
+        let own = limit::of(app, org_id, agent_id).await?.max_hops;
+        Ok(match (own, in_a_room) {
+            (Some(own), Some(most)) => own.min(most),
+            (own, most) => own.or(most).unwrap_or(DEFAULT_MAX_HOPS),
+        })
     }
 
     async fn at_an_artifact(&self, app: &App, id: &str, span: Span) -> Result<(), OrgRefusal> {
@@ -562,7 +568,9 @@ impl Now {
     /// Has the agent's model answer to something new, and brings what it answers to where it
     /// belongs.
     async fn talks(&self, app: &App, mut news: News, what: What) -> Result<(), OrgRefusal> {
-        if !app.org.follows().takes_a_turn(&self.of.agent_id) {
+        let agent_id = &self.of.agent_id;
+        let most = limit::of(app, &self.of.org_id, agent_id).await?.turns();
+        if !app.org.follows().takes_a_turn(agent_id, most) {
             // Something else that it follows took the last one there was.
             return Ok(());
         }

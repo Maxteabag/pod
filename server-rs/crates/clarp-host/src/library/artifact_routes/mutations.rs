@@ -211,7 +211,7 @@ pub(in crate::library) async fn post_artifact(
     if let Some((id, op @ ("share-to-org" | "org-sync"))) = path.split_once('/') {
         events::full(&principal)?;
         let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
-        let asker = crate::org::who::Asker(reader);
+        let asker = crate::org::who::Asker::of(reader, &headers);
         let asked = if body.is_empty() {
             Map::new()
         } else {
@@ -500,7 +500,7 @@ pub(in crate::library) async fn changed_as(
     let artifact = shown(app, done.row(writer.side()), "", capable).await;
     let mut answer = json!({ "artifact": artifact, "changed": changed });
     if gone_there {
-        answer["note"] = json!(crate::org::artifacts::GOES_THERE_TOO);
+        answer["note"] = json!(crate::org::artifacts::goes_there_too());
     }
     Ok(answer)
 }

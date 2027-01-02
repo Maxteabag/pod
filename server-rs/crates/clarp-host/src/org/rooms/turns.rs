@@ -206,7 +206,7 @@ impl Pace {
     }
 
     /// It is done now, whether there is a limit to it or not.
-    fn had_one(&mut self, now: Instant) {
+    pub(in crate::org) fn had_one(&mut self, now: Instant) {
         self.forgets(now);
         self.0.push_back(now);
     }

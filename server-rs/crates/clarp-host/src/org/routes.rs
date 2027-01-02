@@ -105,8 +105,8 @@ pub(super) fn by_others(asker: &Asker, mut said: Value) -> Value {
 }
 
 /// `GET /orgs`: the organizations this computer belongs to. An agent of one sees that one.
-async fn list(State(app): State<App>, Asker(reader): Asker) -> Result<Response, ApiError> {
-    let of = match &reader {
+async fn list(State(app): State<App>, asker: Asker) -> Result<Response, ApiError> {
+    let of = match &asker.0 {
         Reader::Owner => None,
         Reader::Agent { org_id, .. } => org_id.clone(),
         Reader::Unknown | Reader::Elsewhere => {
@@ -226,10 +226,10 @@ async fn invite_one(
 }
 
 /// `POST /agent-org` `{session, org_id}`: which organization an agent works for; `null` for the
-/// owner alone. What `reader` may not decide by itself is asked of the owner on a card.
+/// owner alone. What an agent may not decide by itself is asked of the owner on a card.
 async fn bind(
     State(app): State<App>,
-    Asker(reader): Asker,
+    asker: Asker,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let asked = fields(&body)?;
@@ -242,7 +242,7 @@ async fn bind(
         }
     };
     let session = text(&asked, "session");
-    binding::bind(&app, &reader, &session, to)
+    binding::bind(&app, &asker.0, &session, to)
         .await
         .map(Json)
         .map_err(|(status, body)| {

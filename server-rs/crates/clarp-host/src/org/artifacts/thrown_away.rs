@@ -20,16 +20,22 @@ use super::begin::found;
 use super::theirs::{Known, Theirs, local_id};
 use super::unshare::nobody_else;
 use super::{ANY, Shared, closed, holders, links, links_in};
+use crate::bound_privacy::{Change, asked_no_more};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::library::Writer;
+use crate::org::ask::SAY_SO;
 use crate::org::members::Membership;
 use crate::org::routes::beside;
 use crate::org::server::OrgRefusal;
 
 /// Said to the agent that threw away what an organization had too.
-pub(crate) const GOES_THERE_TOO: &str = "It was shared with an organization. It is removed there \
-    as well, for everybody who read it: by itself, as soon as its server answers.";
+pub(crate) fn goes_there_too() -> String {
+    format!(
+        "It was shared with an organization. It is removed there as well, for everybody who read \
+         it: by itself, as soon as its server answers. {SAY_SO}"
+    )
+}
 
 /// That an artifact of this member's is to be there no more.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -114,6 +120,8 @@ pub(crate) async fn throws_away(
     if crate::turn_identity::owners_turn(app, writer.turn).await?
         && let Some(left) = LeftThere::for_all(app, artifact_id, &link).await?
     {
+        let ends = |asked: &Change| matches!(asked, Change::Unshare { artifact_id: id, .. } if id == artifact_id);
+        asked_no_more(app, ends).await;
         return Ok(Some(left));
     }
     let then = if app.org.knows(org_id) {

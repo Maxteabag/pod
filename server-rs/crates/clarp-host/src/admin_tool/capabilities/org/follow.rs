@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use super::super::{Ask, one_of, queried, whose};
-use super::{Caller, given, needed, org_of};
+use super::{Caller, given, needed, number_or_none, org_of};
 use crate::artifact_tool::{Parsed, parse};
 use crate::edge::path_segment;
 use crate::org::follow::WAIT_MOST;
@@ -235,4 +235,24 @@ pub(super) fn unsubscribe(rest: &[String], caller: &Caller<'_>) -> Result<Ask, S
         path_segment(&parsed.positional[0]),
     );
     Ok(Ask::delete(format!("/orgs/{org_id}/subscriptions/{id}")))
+}
+
+/// `org subscription limit`: how often what an agent follows there wakes it, and how long agents go
+/// on by themselves.
+pub(super) fn limit(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
+    let valued = ["--org", "--session", "--an-hour", "--max-hops"];
+    let parsed = parse(rest, &valued, &[], &[])?;
+    let mut body = Map::new();
+    for (option, key) in [("--an-hour", "an_hour"), ("--max-hops", "max_hops")] {
+        if parsed.option(option).is_some() {
+            body.insert(key.to_owned(), number_or_none(&parsed, option)?);
+        }
+    }
+    if body.is_empty() {
+        return Err("one of the arguments --an-hour --max-hops is required".to_owned());
+    }
+    let session = whose(parsed.option("--session"), caller.session)?;
+    body.insert("session".to_owned(), json!(session));
+    let path = format!("/orgs/{}/subscriptions/limit", org_of(&parsed, caller)?);
+    Ok(Ask::post(path, Value::Object(body)))
 }

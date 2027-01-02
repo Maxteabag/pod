@@ -2,7 +2,7 @@
 //! comes back, who reads it, and how it ends.
 
 use axum::body::Bytes;
-use axum::http::Method;
+use axum::http::{HeaderMap, Method};
 use serde_json::{Value, json};
 
 use super::Shared;

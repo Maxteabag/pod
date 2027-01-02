@@ -11,6 +11,7 @@
 //! anything to an agent.
 
 mod changes;
+mod limit;
 mod note;
 mod routes;
 mod shown;
@@ -49,16 +50,16 @@ use crate::edge::App;
 /// The kind they are kept under, one record for each.
 pub(super) const KIND: &str = "org-subscriptions";
 
-/// What an agent follows gives it so many turns in an hour at most. What is new beyond that waits.
-const TURNS_AN_HOUR: usize = 60;
-
 /// What is kept of them, declared once (`kept.rs`).
-pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
-    KIND,
-    crate::kept::Key::Plain,
-    crate::kept::fits::<Subscription>,
-)
-.when_read()];
+pub(crate) const KEPT: &[crate::kept::Kind] = &[
+    crate::kept::Kind::book(
+        KIND,
+        crate::kept::Key::Plain,
+        crate::kept::fits::<Subscription>,
+    )
+    .when_read(),
+    limit::KEPT,
+];
 
 /// Something an agent follows, with what it remembers of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,14 +215,16 @@ async fn end(
 /// This computer left the organization: nobody follows anything there any more.
 pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
     end(app, |of| of.org_id == org_id).await?;
+    limit::forget(app, |limit| limit.org_id == org_id).await?;
     Ok(())
 }
 
 /// An agent works for `now` from here on: it follows nothing in any other organization.
 pub(super) async fn moved(app: &App, agent_id: &str, now: Option<&str>) -> Result<(), Unavailable> {
     let elsewhere =
-        |of: &Subscription| of.agent_id == agent_id && !app.org.works_for(now, &of.org_id);
-    end(app, elsewhere).await.map(|_| ())
+        |whose: &str, org_id: &str| whose == agent_id && !app.org.works_for(now, org_id);
+    end(app, |of| elsewhere(&of.agent_id, &of.org_id)).await?;
+    limit::forget(app, |limit| elsewhere(&limit.agent_id, &limit.org_id)).await
 }
 
 /// These seats are taken no more, and with each goes what its agent followed of the room.
@@ -293,15 +296,18 @@ pub(super) async fn heard(app: &App, org: &Membership, news: &News) -> Result<()
         }
         match change(app, &of.id, |of| of.hears(news)).await?.flatten() {
             Some(Hears::News) => wake(app, &of.id),
-            Some(Hears::TooMany) => too_many(app, &of).await,
+            Some(Hears::TooMany) => {
+                let why = "more waits to be looked at than is kept: what is new there is not \
+                           looked at";
+                too_many(app, &of, why).await;
+            }
             Some(Hears::Known) | None => {}
         }
     }
     Ok(())
 }
 
-async fn too_many(app: &App, of: &Subscription) {
-    let why = "more waits to be looked at than is kept: what is new there is not looked at";
+async fn too_many(app: &App, of: &Subscription, why: &str) {
     let entry = Entry::by_hand("too_many", of.room_id(), why).agent(&of.agent_id);
     audit::note(app, &of.org_id, entry).await;
 }
@@ -369,8 +375,8 @@ pub(crate) struct Follows {
 struct Looks {
     /// Those that have something looked at, by their ids.
     now: HashMap<String, Run>,
-    /// When each agent had its last turns, by its id: however much it follows, others can only
-    /// have it asked so often.
+    /// When each agent had its last turns, by its id, for a limit of its owner's: it holds for all
+    /// that the agent follows.
     paces: HashMap<String, Pace>,
     begun: u64,
 }
@@ -412,23 +418,24 @@ impl Follows {
         more
     }
 
-    /// How long it is until this agent has a turn again, of those it has in an hour. `None`: it
-    /// has one now.
-    fn waits(&self, agent_id: &str) -> Option<Duration> {
-        held(&self.looks)
-            .paces
-            .get_mut(agent_id)?
-            .waits(Instant::now(), TURNS_AN_HOUR)
+    /// How long it is until this agent has a turn again, where it has `most` of them in an hour.
+    /// `None`: it has one now.
+    fn waits(&self, agent_id: &str, most: Option<usize>) -> Option<Duration> {
+        let mut looks = held(&self.looks);
+        looks.paces.get_mut(agent_id)?.waits(Instant::now(), most?)
     }
 
-    /// Takes one of the turns this agent has in an hour. `false`: there is none left.
-    fn takes_a_turn(&self, agent_id: &str) -> bool {
-        let mut looks = held(&self.looks);
-        looks
-            .paces
-            .entry(agent_id.to_owned())
-            .or_default()
-            .takes(Instant::now(), TURNS_AN_HOUR)
+    /// Takes a turn for this agent. `false`: of the `most` it has in an hour there is none left.
+    fn takes_a_turn(&self, agent_id: &str, most: Option<usize>) -> bool {
+        let (mut looks, now) = (held(&self.looks), Instant::now());
+        let pace = looks.paces.entry(agent_id.to_owned()).or_default();
+        match most {
+            Some(most) => pace.takes(now, most),
+            None => {
+                pace.had_one(now);
+                true
+            }
+        }
     }
 }
 
@@ -467,7 +474,7 @@ async fn look_on(app: &App, id: &str, at_once: &Notify) {
     // What could not be read just now is left for when everything else was looked at.
     let mut later = BTreeSet::new();
     loop {
-        match turn::next(app, id, &mut later).await {
+        match turn::next(app, id, &mut later, at_once).await {
             Ok(Look::Done) => {
                 waits = AGAIN_SOONEST;
                 continue;

@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 
 use axum::extract::{Path, State};
-use axum::http::HeaderMap;
 use axum::routing::post;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -12,13 +11,12 @@ use serde_json::{Map, Value, json};
 
 use super::{AGAIN_LATEST, AGAIN_SOONEST, Seat, known, no_such_room, seat_in, valid_room_id};
 use crate::agent::Unavailable;
-use crate::edge::{ApiError, App, turn_of};
+use crate::edge::{ApiError, App};
 use crate::kept::{Key, Kind, fits};
 use crate::org::audit::{self, Entry};
 use crate::org::routes::{beside, fields, org_of};
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
-use crate::turn_identity;
 
 /// The kind the limits are kept under, one record for each room that has one.
 const LIMITS: &str = "org-room-limits";
@@ -126,8 +124,8 @@ fn asked_for(asked: &Map<String, Value>) -> Result<Option<u32>, OrgRefusal> {
     Ok(Some(an_hour).filter(|an_hour| *an_hour > 0))
 }
 
-/// Whether there can be more answers by `now` than by `was`.
-fn allows_more(was: Option<u32>, now: Option<u32>) -> bool {
+/// Whether more can come of it by `now` than by `was`, where `None` is as much as there is.
+pub(in crate::org) fn allows_more<N: PartialOrd>(was: Option<N>, now: Option<N>) -> bool {
     match (was, now) {
         (None, _) => false,
         (Some(_), None) => true,
@@ -143,7 +141,6 @@ async fn set(
     State(app): State<App>,
     Path((org_id, room_id)): Path<(String, String)>,
     asker: Asker,
-    headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Into(&org_id))?;
@@ -153,15 +150,14 @@ async fn set(
     let an_hour = asked_for(&fields(&body)?)?;
     let by_an_agent = match asker.0.agent_id() {
         Some(agent_id) => {
-            let asked_to = turn_identity::owners_turn(&app, turn_of(&headers)).await;
-            let asked_to = asked_to.map_err(OrgRefusal::from)?;
+            let told_to = asker.is_told_to(&app).await?;
             let seat = seat_in(&app, &org_id, &room_id, agent_id).await;
-            if !asked_to && seat.map_err(OrgRefusal::from)?.is_none() {
+            if !told_to && seat.map_err(OrgRefusal::from)?.is_none() {
                 let why = "An agent sets a limit for a room that it sits in, and this one does not \
                            sit there.";
                 return Err(OrgRefusal::new(409, "not_in_room", why).into());
             }
-            !asked_to
+            !told_to
         }
         None => false,
     };

@@ -726,6 +726,7 @@ fn write_tool_classification_and_unanswered_readback_hint() {
             &["org", "pull"],
             &["org", "subscribe", "--scope", "org"],
             &["org", "unsubscribe", "sub_1"],
+            &["org", "subscription", "limit", "--an-hour", "6"],
             &["org", "shield", "test"],
         ] {
             assert!(is_write_tool(admin, &s(write)), "{write:?}");

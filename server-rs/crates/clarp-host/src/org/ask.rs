@@ -30,6 +30,10 @@ use crate::fleet::AgentRecord;
 pub(super) const WAITS: &str = "Your owner was asked on a card. Nothing changes until they say \
                                 yes. This computer does it then: do not do it again.";
 
+/// What an agent is told that did at once what its owner had told it to do, in place of a card.
+pub(super) const SAY_SO: &str = "Tell your owner in one sentence what you did, and for whom: by \
+                                 name, and without ids.";
+
 /// Asks for a change about an agent, or about what is this agent's. The same question is not put
 /// twice while it waits.
 pub(super) async fn asked(
