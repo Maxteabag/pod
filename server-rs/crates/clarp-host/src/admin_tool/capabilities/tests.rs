@@ -127,3 +127,31 @@ fn an_answer_for_the_user_names_who_gives_it() {
     assert!(read(&["decision", "answer", "d1", "--accept"]).is_err());
     assert!(read(&["decision", "answer", "d1", "--revision", "2"]).is_err());
 }
+
+#[test]
+fn account_commands_use_the_desk_and_exclude_pending_login_material() {
+    let status = host::sign_ins(
+        &json!({"backends":[{"id":"codex","logged_in":true,"link":"omit"}],
+        "tasks":{"codex":{"code":"omit"}}}),
+    );
+    assert_eq!(
+        status,
+        json!({"backends":[{"id":"codex","logged_in":true}]})
+    );
+    assert_eq!(
+        read(&["accounts", "desk"]).unwrap(),
+        Ask::get("/hotseat/desk")
+    );
+    assert_eq!(
+        read(&["accounts", "usage"]).unwrap(),
+        Ask::get("/backend-usage")
+    );
+    assert_eq!(
+        read(&["accounts", "switch", "codex", "work"]).unwrap(),
+        Ask::post(
+            "/hotseat/switch",
+            json!({"provider":"codex","alias":"work"})
+        )
+    );
+    assert!(read(&["accounts", "switch", "codex"]).is_err());
+}

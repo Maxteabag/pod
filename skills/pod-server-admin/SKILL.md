@@ -71,6 +71,15 @@ Codex and Grok, and the error card's Sign in button runs `claude auth login`,
 Host installed with `--accounts follow`, beside another Host that keeps the
 machine's tools, refuses.
 
+## Accounts from the CLI
+
+With `personal_agent_commands` (contract 387) use `pod-admin accounts status`
+for sign-ins, `accounts usage` for limits and reset times, and `accounts desk`
+for saved account availability. Use the user's choice of service and alias
+for `pod-admin accounts switch PROVIDER ALIAS`. To turn on automatic switching
+when the user asks, run `pod-admin accounts enable-switching` then inspect
+the desk again. A read-only Host cannot move a seat. Never print credentials.
+
 ## Where the installation lives
 
 - `~/.local/share/clarp-host/bin`: `clarp-host` and `clarp-shim` of the release
