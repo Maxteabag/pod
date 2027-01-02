@@ -511,6 +511,47 @@ mod tests {
 
     #[test]
     #[allow(clippy::unwrap_used)]
+    fn an_unchanged_card_check_cannot_erase_an_immediate_retry() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE recording_reviews(id TEXT PRIMARY KEY, due INTEGER, body TEXT NOT NULL)",
+        )
+        .unwrap();
+        let id = "rec_open";
+        let body = json!({
+            "id":id, "status":"waiting_primary","attempts":1, "retry_at_ms":60000,
+            "speakers":"", "raw":"A note", "mended":"A note", "announced":true,
+            "backup":{"phase":"overdue","chosen":"chosen","engine":"local","raw":"A note",
+                      "speaker_segments":[],"requests":[]},
+            "requests":[{"id":"request","status":"ask","decision_id":"card","agent_id":"agent",
+                         "session":"agent","conversation_id":"chat","text":"Check the map",
+                         "confirmed":false,"requires_approval":false}]
+        });
+        for delay in [None, Some(90_000)] {
+            // The worker reads a due card. Its check finds no answer.
+            db.execute(
+                "INSERT OR REPLACE INTO recording_reviews VALUES(?,0,?)",
+                params![id, body.to_string()],
+            )
+            .unwrap();
+            let mut before = load(&db, id).unwrap().unwrap();
+            // The owner retries before that check writes its next deadline.
+            let mut retry = load(&db, id).unwrap().unwrap();
+            retry.status = "queued".into();
+            retry.retry_at_ms = None;
+            save(&db, &retry).unwrap();
+            keep_progress(&db, &mut before, false, delay).unwrap();
+            let due: Option<i64> = db
+                .query_row("SELECT due FROM recording_reviews WHERE id=?", [id], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(due, Some(0), "an explicit retry must remain runnable");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
     fn posting_an_activity_note_cannot_postpone_an_owner_retry() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
