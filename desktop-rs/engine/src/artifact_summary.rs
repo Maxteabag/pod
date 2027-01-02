@@ -11,11 +11,15 @@
 //! the row's marker still names it, so a decision or form never meets a
 //! body of another revision; a reply for a row that has moved on since is
 //! dropped. Another Host or credential empties the cache.
+//!
+//! A later version is read by its number: the Host says of a version whether
+//! others in an organization had a part in it (`others`).
 
 use std::collections::{HashMap, HashSet};
 
 use clarp_core::artifact_summary::{self as summary, Check, Entry, HydrationCache};
 use clarp_core::json::{self, Object};
+use clarp_core::versions::{later_version, version_path};
 use serde_json::Value;
 
 use crate::shared_rows::only_here;
@@ -23,6 +27,8 @@ use crate::{Change, Engine};
 use clarp_core::tr;
 
 // i18n-screen: artifacts
+
+pub(crate) mod others;
 
 /// How many bodies the cache keeps, and their total size.
 pub const CACHE_ENTRIES: usize = 24;
@@ -58,11 +64,24 @@ enum Kind {
     Plan,
 }
 
+/// How a content is read, and with that what is known of who wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// As its artifact is now: a first version.
+    Now,
+    /// As this version, of which the Host says whether others had a part in it.
+    Version(u64),
+    /// As its artifact is now, since the Host does not have that version.
+    /// Nobody says who wrote it.
+    Unsaid,
+}
+
 /// One `GET /artifacts/<id>` in flight, and the marker it was asked for.
 struct Request {
     artifact_id: String,
     key: String,
     kind: Kind,
+    way: Way,
     updated_at: i64,
     version: Value,
     sha256: Option<String>,
@@ -341,16 +360,24 @@ impl Engine {
         row.and_then(summary::content_marker).is_some_and(|m| m.bytes.is_none_or(|bytes| bytes > EVENT_ITEM_BYTES))
     }
 
+    /// The body of this whole item goes to the cache: its list is without.
+    fn puts_aside(&self, item: &Value) -> bool {
+        let s = &self.artifact_summary;
+        s.advertised && !s.refused && s.ready && item["type"] == "html_form" && item["content"].is_string()
+    }
+
     /// A whole item read for an event, as a summary list holds it: an
     /// html_form's body goes to the cache (its hash taken here) and the row
     /// gets a marker, so the list stays the same shape and size whichever
-    /// way its rows came.
-    pub(crate) fn summarize_item(&mut self, mut item: Value) -> Value {
-        let s = &mut self.artifact_summary;
-        if !(s.advertised && !s.refused && s.ready) || item.get("type").and_then(Value::as_str) != Some("html_form") {
+    /// way its rows came. `others`: whether they had a part in it, where
+    /// that was said.
+    pub(crate) fn summarize_item(&mut self, mut item: Value, others: Option<bool>) -> Value {
+        if !self.puts_aside(&item) {
             return item;
         }
-        let Some(object) = item.as_object_mut().filter(|o| o.get("content").is_some_and(Value::is_string)) else { return item };
+        let others = others.or(others::of_row(&item));
+        let s = &mut self.artifact_summary;
+        let Some(object) = item.as_object_mut() else { return item };
         let Some(Value::String(content)) = object.remove("content") else { return item };
         let id = object.get("artifact_id").and_then(Value::as_str).unwrap_or_default().to_owned();
         let updated_at = object.get("updated_at").and_then(Value::as_i64).unwrap_or(0);
@@ -361,7 +388,7 @@ impl Engine {
             serde_json::json!({"reason": "summary", "bytes": content.len(), "sha256": format!("{}{sha}", summary::CONTENT_HASH), "version": version, "updated_at": updated_at}),
         );
         let key = summary::content_key(&s.scope, &id, updated_at, &version);
-        s.cache.insert(key, Entry::content(&id, &content, Some(sha)));
+        s.cache.insert(key, Entry::content(&id, &content, Some(sha)).by(others));
         item
     }
 
@@ -398,6 +425,7 @@ impl Engine {
             if let Some(marker) = summary::content_marker(row) {
                 let key = summary::content_key(&scope, &id, marker.updated_at, &marker.version);
                 current.insert(id.clone(), key.clone());
+                let version = later_version(row);
                 let valid = self.cached_valid(&key, marker.sha256.as_deref());
                 let had = row.get("content").is_some();
                 if valid && !had {
@@ -409,7 +437,8 @@ impl Engine {
                     changed = true;
                 }
                 if !valid && wanted && ready {
-                    needed.push(Request { artifact_id: id, key, kind: Kind::Content, updated_at: marker.updated_at, version: marker.version, sha256: marker.sha256, digest: None });
+                    let way = version.map_or(Way::Now, Way::Version);
+                    needed.push(Request { artifact_id: id, key, kind: Kind::Content, way, updated_at: marker.updated_at, version: marker.version, sha256: marker.sha256, digest: None });
                 }
             } else if let Some(marker) = summary::history_marker(row) {
                 let updated_at = row.get("updated_at").and_then(Value::as_i64).unwrap_or(0);
@@ -440,7 +469,7 @@ impl Engine {
                     changed = true;
                 }
                 if !available && wanted && ready {
-                    needed.push(Request { artifact_id: id, key, kind: Kind::History, updated_at, version: Value::Null, sha256: None, digest: marker.digest });
+                    needed.push(Request { artifact_id: id, key, kind: Kind::History, way: Way::Now, updated_at, version: Value::Null, sha256: None, digest: marker.digest });
                 }
             } else if let Some(marker) = summary::plan_marker(row) {
                 // Stamp a summary `plan_omitted` marker when `has_plan: true`
@@ -470,7 +499,7 @@ impl Engine {
                     changed = true;
                 }
                 if !available && wanted && ready {
-                    needed.push(Request { artifact_id: id, key, kind: Kind::Plan, updated_at: marker.updated_at, version: Value::Null, sha256: None, digest: None });
+                    needed.push(Request { artifact_id: id, key, kind: Kind::Plan, way: Way::Now, updated_at: marker.updated_at, version: Value::Null, sha256: None, digest: None });
                 }
             }
         }
@@ -503,11 +532,12 @@ impl Engine {
         }
     }
 
-    /// The key is cached, and its content has the marker's hash once one
-    /// is known (otherwise it is dropped, to be read again).
+    /// The key is cached with who had a part in it, and its content has the
+    /// marker's hash once one is known (otherwise it is dropped, to be read
+    /// again).
     fn cached_valid(&mut self, key: &str, sha256: Option<&str>) -> bool {
         let cache = &mut self.artifact_summary.cache;
-        let Some(entry) = cache.peek_mut(key) else { return false };
+        let Some(entry) = cache.peek_mut(key).filter(|entry| entry.others.is_some()) else { return false };
         let Some(expected) = sha256 else { return true };
         if entry.has_sha256(expected) {
             return true;
@@ -525,8 +555,13 @@ impl Engine {
         // flat-v1: a summary-capable Host leaves out only the duplicate
         // `payload`; an older one ignores it and answers in full. Either
         // way the top-level fields are read.
-        let item = format!("/artifacts/{}", clarp_core::endpoint::percent_encode_segment(&request.artifact_id));
-        let path = summary::with_representation(&item, clarp_core::update_feeds::FLAT_REPRESENTATION);
+        let path = match request.way {
+            Way::Version(number) => version_path(&request.artifact_id, number),
+            Way::Now | Way::Unsaid => summary::with_representation(
+                &format!("/artifacts/{}", clarp_core::endpoint::percent_encode_segment(&request.artifact_id)),
+                clarp_core::update_feeds::FLAT_REPRESENTATION,
+            ),
+        };
         s.in_flight.insert(request.key.clone(), n);
         s.requests.insert(n, request);
         self.api.get_with_timeout(&format!("artifact-hydrate:{n}"), &path, crate::updates::UPDATES_TIMEOUT);
@@ -555,11 +590,15 @@ impl Engine {
         self.artifact_summary.list_tags.remove(tag);
         let Some(request) = self.take_hydration(tag) else { return false };
         let Some(request) = request else { return true };
-        let item = object.get("artifact").filter(|a| a.is_object()).cloned().unwrap_or(Value::Null);
+        let (read, holds) = match request.way {
+            Way::Version(_) => ("revision", "/payload/content"),
+            Way::Now | Way::Unsaid => ("artifact", "/content"),
+        };
+        let item = object.get(read).filter(|a| a.is_object()).cloned().unwrap_or(Value::Null);
         let id = request.artifact_id.clone();
         match request.kind {
             Kind::Content => {
-                let Some(content) = item.get("content").and_then(Value::as_str) else {
+                let Some(content) = item.pointer(holds).and_then(Value::as_str) else {
                     // i18n: artifact card, why it did not load, after "Not loaded:" (lowercase)
                     return self.hydration_failed(
                         &id,
@@ -567,14 +606,19 @@ impl Engine {
                         &tr!("the computer sent the artifact without its content"),
                     );
                 };
+                let others = match request.way {
+                    Way::Version(_) => others::of_version(object),
+                    Way::Now | Way::Unsaid => others::where_unsaid(&item),
+                };
                 let updated_at = item.get("updated_at").and_then(Value::as_i64).unwrap_or(0);
                 let version = item.get("version").cloned().unwrap_or(Value::Null);
-                if (updated_at, &version) != (request.updated_at, &request.version) {
+                // A version by its number never changes.
+                if !matches!(request.way, Way::Version(_)) && (updated_at, &version) != (request.updated_at, &request.version) {
                     // It changed since the list: kept under its own key; the
                     // list catches up and its new marker finds it.
                     eprintln!("Artifacts: {id} changed since the list was read; reloading the list");
                     let key = summary::content_key(&self.artifact_summary.scope, &id, updated_at, &version);
-                    self.artifact_summary.cache.insert(key, Entry::content(&id, content, None));
+                    self.artifact_summary.cache.insert(key, Entry::content(&id, content, None).by(others::of_row(&item)));
                     self.load_updates();
                     self.reconcile_artifacts();
                     return true;
@@ -598,7 +642,7 @@ impl Engine {
                     }
                     check => {
                         let known = if check == Check::Match { request.sha256.clone() } else { None };
-                        let entry = Entry::content(&id, content, known);
+                        let entry = Entry::content(&id, content, known).by(Some(others));
                         self.artifact_summary.cache.insert(request.key.clone(), entry);
                     }
                 }
@@ -662,6 +706,11 @@ impl Engine {
         }
         let Some(request) = self.take_hydration(tag) else { return false };
         let Some(request) = request else { return true };
+        if matches!(request.way, Way::Version(_)) && matches!(status, 400 | 404 | 409 | 410) {
+            eprintln!("Artifacts: the Host does not have this version of {} any more; reading it as it is", request.artifact_id);
+            self.send_hydration(Request { way: Way::Unsaid, ..request });
+            return true;
+        }
         let (id, key) = (request.artifact_id, request.key);
         if status == 404 {
             eprintln!("Artifacts: {id} was deleted on the Host");

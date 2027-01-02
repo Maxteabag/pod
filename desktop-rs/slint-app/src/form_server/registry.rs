@@ -25,8 +25,10 @@ pub(crate) struct FormContext {
     pub(crate) version: Value,
     schema: Value,
     pub(crate) interactive: bool,
-    /// Somebody else wrote it: `sealed::page`.
+    /// Somebody else wrote it, or may have had a part in it: see `sealed`.
     pub(crate) sealed: bool,
+    /// It is a form of the person's own that hears no answers for that reason.
+    pub(super) asks: bool,
     pub(super) origins: Vec<String>,
     events: bool,
 }
@@ -47,6 +49,7 @@ impl FormContext {
             },
             interactive,
             sealed: false,
+            asks: false,
             origins: if interactive {
                 validated_origins(&row["connect_origins"])
             } else {
@@ -58,14 +61,20 @@ impl FormContext {
 
     /// For a page that somebody else wrote, whatever it says of itself.
     pub(crate) fn sealed(row: &Value, owner: &str, pairing: Option<MediaPairing>) -> Self {
+        Self { pairing, asks: false, ..Self::from_row(row, owner.to_owned(), false).shut() }
+    }
+
+    /// For a page of the person's own that others may have changed. It stays
+    /// the same page, so the one that still took answers ends with it.
+    pub(crate) fn shut(self) -> Self {
         Self {
-            pairing,
             schema: Value::Null,
+            asks: self.interactive,
             interactive: false,
             sealed: true,
             origins: Vec::new(),
             events: false,
-            ..Self::from_row(row, owner.to_owned(), false)
+            ..self
         }
     }
 

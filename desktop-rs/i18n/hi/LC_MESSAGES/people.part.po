@@ -787,6 +787,12 @@ msgstr "संगठन"
 msgid "Others keep it. Delete it only here?"
 msgstr "दूसरों के पास यह बना रहेगा। केवल यहाँ से मिटाएँ?"
 
+#. an opened form, line above it: somebody in the organization could change it, so what is filled in goes nowhere
+msgid ""
+"Others may have changed this form, so it takes no answers. To answer it, restore a version from before that."
+msgstr ""
+"हो सकता है कि दूसरों ने यह फ़ॉर्म बदला हो, इसलिए यह जवाब नहीं लेता। जवाब देने के लिए उससे पहले का वर्शन वापस लाएं।"
+
 #. over the differences between an artifact and what the others have of it, where there are none
 msgid "Others read the same"
 msgstr "दूसरे लोग भी यही पढ़ते हैं"

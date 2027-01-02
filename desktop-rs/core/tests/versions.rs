@@ -46,6 +46,17 @@ fn nothing_kept_in_a_version_names_another_artifact_or_asks_again() {
     assert_eq!((&was["status"], &was["history_revision"]), (&json!("ready"), &json!(2)));
 }
 
+/// Its computer says who had a part in a version. What the version holds
+/// can't.
+#[test]
+fn a_version_says_whether_others_had_a_part_in_it() {
+    let mut theirs = version("html_form", json!({"content": "<p>Which day?</p>", "others": false}));
+    theirs["revision"]["others"] = json!(true);
+    assert_eq!(row(theirs).unwrap()["others"], true);
+    let own = version("html_form", json!({"content": "<p>Which day?</p>", "others": true}));
+    assert_eq!(row(own).unwrap()["others"], false);
+}
+
 /// A layout counts its live changes itself, and is drawn by that number.
 #[test]
 fn a_layout_keeps_its_own_count() {

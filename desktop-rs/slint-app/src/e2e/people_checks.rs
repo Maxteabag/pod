@@ -11,13 +11,14 @@
 //! `person` and `account` for the rest, `things`, `lists`, `versions` and
 //! `page` for what is shared, `drawn` for what the web view makes of it on a
 //! display of its own, `history`, `writing` and `rewriting` for what it
-//! was before and what the person makes of it, `sharing` for who they let read
-//! it, `copying` for what they give others of a chat, `calls`, `calls_behind`
-//! and `calls_back` for calls with a teammate,
-//! `calls_real` for one over the real servers, which another script starts,
-//! `joining` for coming into an organization, `signed_out` for when that is
-//! over, `deciding` for what the member lets their agents do, `again` for a
-//! start while one is away, `alone` without a Host.
+//! was before and what the person makes of it, `own_page` for what somebody
+//! else makes of a form of theirs, `sharing` for who they let read it,
+//! `copying` for what they give others of a chat, `calls`, `calls_behind` and
+//! `calls_back` for calls with a teammate, `calls_real` for one over the real
+//! servers, which another script starts, `joining` for coming into an
+//! organization, `signed_out` for when that is over, `deciding` for what the
+//! member lets their agents do, `again` for a start while one is away, `alone`
+//! without a Host.
 
 mod account;
 mod again;
@@ -31,6 +32,7 @@ mod deleting;
 mod drawn;
 mod history;
 mod joining;
+mod own_page;
 mod page;
 mod person;
 mod places;
@@ -85,6 +87,7 @@ pub(super) fn run(out: String) {
         "history" => history::walk(&out),
         "writing" => writing::walk(&out),
         "rewriting" => writing::again(&out),
+        "own_page" => own_page::walk(&out),
         "sharing" => sharing::walk(&out),
         "copying" => copying::walk(&out),
         "calls" => calls::walk(&out),

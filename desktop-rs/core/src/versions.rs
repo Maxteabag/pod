@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::chat_key::UserId;
+use crate::endpoint::percent_encode_segment;
 use crate::json::{Object, array, boolean, integer, string};
 
 /// Who made a version.
@@ -66,9 +67,22 @@ fn number(row: &Object, key: &str) -> u64 {
     integer(row, key).try_into().unwrap_or(0)
 }
 
+/// The version that a row of one's own computer is of, where others may have
+/// had a part in it. They change what is there already, so they had none in
+/// the first. A computer that keeps no versions takes in nothing of theirs.
+pub fn later_version(row: &Value) -> Option<u64> {
+    row["history_revision"].as_u64().filter(|number| *number > 1)
+}
+
+/// Where one's own computer has one version of an artifact, with what it holds.
+pub fn version_path(artifact_id: &str, number: u64) -> String {
+    format!("/artifacts/{}/revisions?revision={number}", percent_encode_segment(artifact_id))
+}
+
 /// `GET /artifacts/{id}/revisions?revision=N` of one's own computer, as the row
 /// that a window calls `name`: the artifact as it was then, to be looked at.
-/// What it asked its owner is not asked again.
+/// What it asked its owner is not asked again. `others` in it: somebody else
+/// had a part in what it says.
 pub fn row_of_host(name: &str, answer: &Object) -> Option<Value> {
     let version = answer.get("revision")?.as_object()?;
     let number = Some(number(version, "revision")).filter(|number| *number > 0)?;
@@ -88,6 +102,7 @@ pub fn row_of_host(name: &str, answer: &Object) -> Option<Value> {
         ("updated_at", json!(at)),
         ("status", json!("ready")),
         ("read_only", json!(true)),
+        ("others", json!(boolean(version, "others"))),
     ] {
         if field != "read_only" || kind == "html_form" {
             row.insert(field.into(), value);

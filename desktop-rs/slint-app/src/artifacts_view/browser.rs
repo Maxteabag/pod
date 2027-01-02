@@ -482,7 +482,7 @@ impl PendingOpen {
         let Some(row) = scoped_row(engine, &self.id, &self.session) else { return false };
         if row["type"] != "html_form"
             || (!self.publisher.is_empty() && row["agent_id"] != self.publisher)
-            || page_context(engine, &self.id, &row).as_ref() != Some(&self.context)
+            || page_identity(engine, &self.id, &row).as_ref() != Some(&self.context)
         {
             return false;
         }
@@ -543,7 +543,7 @@ fn await_whole(app: &App, window: &AppWindow, id: &str, session: &str, then: The
     let pending = {
         let engine = app.engine.borrow();
         let Some(row) = scoped_row(&engine, id, session) else { return false };
-        let Some(context) = page_context(&engine, id, &row) else { return false };
+        let Some(context) = page_identity(&engine, id, &row) else { return false };
         let surface = window.get_surface();
         let overlay = window.get_overlay();
         PendingOpen {

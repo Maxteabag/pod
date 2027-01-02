@@ -770,6 +770,11 @@ msgstr "组织"
 msgid "Others keep it. Delete it only here?"
 msgstr "其他人会保留它。仅在此处删除吗？"
 
+#. an opened form, line above it: somebody in the organization could change it, so what is filled in goes nowhere
+msgid ""
+"Others may have changed this form, so it takes no answers. To answer it, restore a version from before that."
+msgstr "其他人可能更改过此表单，因此它不接受回答。要回答，请恢复更改之前的版本。"
+
 #. over the differences between an artifact and what the others have of it, where there are none
 msgid "Others read the same"
 msgstr "其他人读到的内容相同"

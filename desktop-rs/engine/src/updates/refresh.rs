@@ -1,5 +1,7 @@
 //! Schedule Updates list reads and artifact fetches for the owning Host.
 
+use clarp_core::versions::version_path;
+
 use super::*;
 
 impl Engine {
@@ -113,7 +115,15 @@ impl Engine {
         let tag = self.updates.next_artifact_tag("artifact-item", artifact_id);
         let path = update_feeds::artifact_item_path(artifact_id, !self.updates.plain_artifacts);
         self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);
-        self.updates.items_pending.insert(artifact_id.to_owned(), ItemRead { tag, again: false });
+        self.updates.items_pending.insert(artifact_id.to_owned(), ItemRead { tag, again: false, item: None });
+    }
+
+    /// The same read goes on with who wrote this version.
+    pub(super) fn ask_who_wrote(&mut self, item: Value, number: u64, again: bool) {
+        let artifact_id = item["artifact_id"].as_str().unwrap_or_default().to_owned();
+        let tag = self.updates.next_artifact_tag("artifact-item", &artifact_id);
+        self.api.get_with_timeout(&tag, &version_path(&artifact_id, number), UPDATES_TIMEOUT);
+        self.updates.items_pending.insert(artifact_id, ItemRead { tag, again, item: Some(item) });
     }
 
     /// `user`: now, past the interval; otherwise an event's, at most once

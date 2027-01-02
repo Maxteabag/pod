@@ -346,10 +346,24 @@ pub(crate) fn row_owner<'a>(engine: &'a Engine, id: &str, row: &Value) -> Option
     Some(owner)
 }
 
+/// What a page may do. One of the person's own that others may have changed
+/// is shut in like a page of theirs.
+pub(crate) fn page_context(engine: &Engine, id: &str, row: &Value) -> Option<FormContext> {
+    let theirs = match engine.shared_keeper(id) {
+        Some(_) => row["others"] == true,
+        None => row_owner(engine, id, row)?.may_be_by_others(row),
+    };
+    let page = page_identity(engine, id, row)?;
+    Some(if theirs { page.shut() } else { page })
+}
+
+/// What a page is known again by while its text is still to come, and nobody
+/// can say yet who wrote it. It is never shown by this.
+///
 /// A read-only page needs no journal or submit route. With a colliding ID
 /// it can still have an isolated loopback URL. Never install a form bridge
 /// unless the engine's submit and journal APIs agree about the owner.
-pub(crate) fn page_context(engine: &Engine, id: &str, row: &Value) -> Option<FormContext> {
+fn page_identity(engine: &Engine, id: &str, row: &Value) -> Option<FormContext> {
     if let Some(keeper) = engine.shared_keeper(id) {
         if keeper.org().is_some() {
             return Some(FormContext::sealed(row, &keeper.scope, engine.media_pairing_for(id)));

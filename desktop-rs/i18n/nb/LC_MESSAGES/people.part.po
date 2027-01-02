@@ -748,6 +748,12 @@ msgstr "Organisasjoner"
 msgid "Others keep it. Delete it only here?"
 msgstr "Andre beholder det. Vil du slette det bare her?"
 
+#. an opened form, line above it: somebody in the organization could change it, so what is filled in goes nowhere
+msgid ""
+"Others may have changed this form, so it takes no answers. To answer it, restore a version from before that."
+msgstr ""
+"Andre kan ha endret dette skjemaet, så det tar ikke imot svar. Gjenopprett en versjon fra før det for å svare."
+
 #. over the differences between an artifact and what the others have of it, where there are none
 msgid "Others read the same"
 msgstr "Andre leser det samme"

@@ -787,6 +787,12 @@ msgstr "Organizaciones"
 msgid "Others keep it. Delete it only here?"
 msgstr "Los demás lo conservan. ¿Eliminarlo solo aquí?"
 
+#. an opened form, line above it: somebody in the organization could change it, so what is filled in goes nowhere
+msgid ""
+"Others may have changed this form, so it takes no answers. To answer it, restore a version from before that."
+msgstr ""
+"Puede que otras personas hayan cambiado este formulario, así que no acepta respuestas. Para responder, restaura una versión anterior a ese cambio."
+
 #. over the differences between an artifact and what the others have of it, where there are none
 msgid "Others read the same"
 msgstr "Los demás leen lo mismo"

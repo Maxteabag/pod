@@ -99,6 +99,8 @@ struct SnoozeWrite {
 struct ItemRead {
     tag: String,
     again: bool,
+    /// It is read, and who wrote it is asked now.
+    item: Option<Value>,
 }
 
 /// A lost receipt leaves only the original Host scope. Reconcile by GET.
@@ -191,12 +193,12 @@ impl Updates {
         format!("{kind}:{}-{}:{id}", self.host_epoch, self.next_item)
     }
 
-    fn take_item<'a>(&mut self, tag: &'a str) -> Option<(&'a str, bool)> {
+    fn take_item<'a>(&mut self, tag: &'a str) -> Option<(&'a str, ItemRead)> {
         let (_, id) = tag.strip_prefix("artifact-item:")?.split_once(':')?;
         if self.items_pending.get(id)?.tag != tag {
             return None;
         }
-        Some((id, self.items_pending.remove(id)?.again))
+        Some((id, self.items_pending.remove(id)?))
     }
 
     fn discard_pending(&self, id: &str) -> bool {

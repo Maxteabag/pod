@@ -208,7 +208,7 @@ fn handle(stream: TcpStream, port: u16) {
             } else if form.context.sealed {
                 let inside = format!("http://{own}/form/{token}/{PAGE_INSIDE}");
                 let extra = format!("Content-Security-Policy: {}{inside}\r\n", sealed::AROUND);
-                respond_with(&stream, 200, mime, &extra, [sealed::BEFORE, &inside, sealed::AFTER]);
+                respond_with(&stream, 200, mime, &extra, [&sealed::before(form.context.asks), &inside, sealed::AFTER]);
             } else {
                 let extra = format!("Content-Security-Policy: {REPORT_POLICY}\r\n");
                 respond_with(&stream, 200, mime, &extra, [report_prefix(), &form.html, ""]);

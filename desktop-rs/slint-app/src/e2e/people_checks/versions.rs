@@ -297,7 +297,7 @@ fn read(out: &str) -> Vec<Stage> {
 }
 
 /// What a browser would get from this address.
-fn get(url: &str) -> String {
+pub(super) fn get(url: &str) -> String {
     let Some((place, path)) = url.strip_prefix("http://").and_then(|rest| rest.split_once('/')) else { return String::new() };
     let path = path.split('#').next().unwrap_or(path);
     let mut answer = Vec::new();
@@ -433,7 +433,7 @@ fn taken_out() -> Vec<Stage> {
         }),
         when("org-alpha takes alice out, and the side panel closes", move |app, window| {
             let out = app.people.borrow().organizations().iter().any(|org| org.link == clarp_engine::people::Link::Removed);
-            out && !is_open(window) && drawn(&row_of(&bob())).is_none()
+            out && !is_open(window) && drawn(&row_of(&bob())).is_none() && !window.get_error().is_empty()
         }, |_, window| {
             check(text(window).is_empty(), "none of its words stay behind");
             check(window.get_error().starts_with("You don’t belong to org-alpha any more."), &format!("the person is told: {:?}", window.get_error()));

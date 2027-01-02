@@ -6,8 +6,9 @@ use clarp_core::update_feeds::{self, Patch};
 use clarp_net::SseSignal;
 use serde_json::{Value, json};
 
+use crate::artifact_summary::others;
 use crate::{Change, Engine, Message};
-use super::{FIRST_UPDATES_DELAY, Feed, Owed, SavedAnswer, StatusTone};
+use super::{FIRST_UPDATES_DELAY, Feed, ItemRead, Owed, SavedAnswer, StatusTone};
 
 pub(crate) fn image_change(tag: &str) -> Change {
     if tag.starts_with("transcript-image:inline:") { Change::Media } else { Change::Updates }
@@ -57,19 +58,24 @@ impl Engine {
                 self.request_list(feed, false);
             }
         } else if tag.starts_with("artifact-item:") {
-            let Some((artifact_id, again)) = self.updates.take_item(tag) else { return true };
+            let Some((artifact_id, ItemRead { again, item: read, .. })) = self.updates.take_item(tag) else { return true };
             let mut item = object.get("artifact").cloned().unwrap_or(Value::Null);
             if !self.updates.plain_artifacts {
                 update_feeds::flatten(&mut item);
             }
-            if item["artifact_id"] == artifact_id {
+            if let Some(read) = read {
+                self.put_item(artifact_id, read, Some(others::of_version(object)));
+            } else if item["artifact_id"] == artifact_id {
                 if !item["deleted_at"].is_null() {
                     self.remove_deleted_artifact(artifact_id);
                     return true;
                 }
                 self.question_card_read(artifact_id, object);
-                let item = self.summarize_item(item);
-                self.patch_artifact(artifact_id, Some(item));
+                if let Some(number) = self.version_to_ask_about(&item) {
+                    self.ask_who_wrote(item, number, again);
+                    return true;
+                }
+                self.put_item(artifact_id, item, None);
             } else {
                 self.observe_media_item(artifact_id, None);
                 eprintln!("Updates: artifact {artifact_id} came without an artifact; reloading the list");
@@ -234,8 +240,11 @@ impl Engine {
             }
             self.finish_list(feed);
         } else if tag.starts_with("artifact-item:") {
-            let Some((artifact_id, mut again)) = self.updates.take_item(tag) else { return true };
-            if status == 404 {
+            let Some((artifact_id, ItemRead { mut again, item: read, .. })) = self.updates.take_item(tag) else { return true };
+            if let Some(read) = read {
+                // Nobody says who wrote it. Its view asks once more, and says why it can't be read.
+                self.put_item(artifact_id, read, None);
+            } else if status == 404 {
                 self.remove_deleted_artifact(artifact_id);
                 return true;
             } else if unsupported && !self.updates.plain_artifacts {
@@ -549,6 +558,13 @@ impl Engine {
     /// Patching also records a removal over any older Updates list in flight.
     pub(crate) fn remove_deleted_artifact(&mut self, id: &str) {
         self.patch_artifact(id, None);
+    }
+
+    /// An artifact that was read for an event into the list, with who had a
+    /// part in it where that was said.
+    fn put_item(&mut self, artifact_id: &str, item: Value, others: Option<bool>) {
+        let item = self.summarize_item(item, others);
+        self.patch_artifact(artifact_id, Some(item));
     }
 
     /// One artifact as the Host has it now (`None`: gone) into the list.

@@ -332,23 +332,31 @@ pub struct Entry {
     /// The content's own sha256, once a marker asked (history is pinned by
     /// its digest instead).
     pub sha256: Option<String>,
+    /// Whether others in an organization had a part in the content, where
+    /// that is known.
+    pub others: Option<bool>,
 }
 
 impl Entry {
     /// `sha256`: the hash it is known to have (it matched a marker).
     pub fn content(artifact_id: &str, content: &str, sha256: Option<String>) -> Self {
-        Entry { artifact_id: artifact_id.to_owned(), value: Value::String(content.to_owned()), bytes: content.len(), sha256 }
+        Entry { artifact_id: artifact_id.to_owned(), value: Value::String(content.to_owned()), bytes: content.len(), sha256, others: None }
+    }
+
+    /// The same content, with what is known of who had a part in it.
+    pub fn by(self, others: Option<bool>) -> Self {
+        Entry { others, ..self }
     }
 
     pub fn history(artifact_id: &str, history: Value) -> Self {
         let bytes = history.to_string().len();
-        Entry { artifact_id: artifact_id.to_owned(), value: history, bytes, sha256: None }
+        Entry { artifact_id: artifact_id.to_owned(), value: history, bytes, sha256: None, others: None }
     }
 
     /// A hydrated full `plan` object.
     pub fn plan(artifact_id: &str, plan: Value) -> Self {
         let bytes = plan.to_string().len();
-        Entry { artifact_id: artifact_id.to_owned(), value: plan, bytes, sha256: None }
+        Entry { artifact_id: artifact_id.to_owned(), value: plan, bytes, sha256: None, others: None }
     }
 
     /// Whether the content has this hash (hashed here the first time).

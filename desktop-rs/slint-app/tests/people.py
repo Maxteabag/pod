@@ -412,6 +412,15 @@ def shared_writing(scene):
     scene.check(not left, f"no text waits to be saved any more: {left}")
 
 
+def own_page(scene):
+    """Somebody else changes a form that the person's agent made."""
+    for what in ("artifact-summary", "artifact-history", "artifact-sharing"):
+        scene.ask_host(what, dict(on=True))
+    scene.run("own_page")
+    scene.told_the_host()
+    scene.told_the_organizations()
+
+
 def sharing(scene):
     """The person says who can read what their agent made."""
     scene.ask_host("artifact-sharing", dict(on=True))
@@ -488,7 +497,7 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = [name for name in os.environ.get("PEOPLE_ONLY", "").split(",") if name]
-    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_drawn, shared_versions, shared_page, shared_history, shared_writing, sharing, copying, calls, joining, signed_out, deciding)
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_drawn, shared_versions, shared_page, shared_history, shared_writing, own_page, sharing, copying, calls, joining, signed_out, deciding)
     if unknown := set(only) - {part.__name__ for part in scenes}:
         raise SystemExit(f"PEOPLE_ONLY names no scene: {sorted(unknown)}")
     parts = [part for part in scenes if not only or part.__name__ in only]
