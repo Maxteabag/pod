@@ -50,7 +50,7 @@ pub async fn run(state: AppState) {
         if let Err(err) = uploads::clear(&state) {
             eprintln!("could not clear old uploads: {err}");
         }
-        if hours % 24 == 0 {
+        if hours.is_multiple_of(24) {
             unshown::look(&state).await;
         }
         hours += 1;
