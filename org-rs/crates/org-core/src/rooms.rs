@@ -372,7 +372,15 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
             // 1: an artifact has shown it, now or once. NULL: it was sent before this was written
             // down.
             "ALTER TABLE room_media ADD COLUMN shown INTEGER",
+            // The member's own tags on this room, a list of names.
+            "ALTER TABLE room_prefs ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'",
         ],
+    )?;
+    // They end with the membership, like everything else that is set for a room.
+    conn.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS tags_of_person_away AFTER UPDATE OF active, role ON users
+         WHEN NEW.active = 0 OR NEW.role = 'external_guest'
+         BEGIN UPDATE room_prefs SET tags_json = '[]' WHERE user_id = NEW.id; END;",
     )?;
     conn.execute_batch(
         "CREATE TRIGGER IF NOT EXISTS room_media_shown AFTER INSERT ON artifact_room_media

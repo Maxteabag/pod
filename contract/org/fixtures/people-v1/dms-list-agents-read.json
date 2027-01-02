@@ -37,7 +37,8 @@
             "muted_until": 1767229200000,
             "notify": "none",
             "calls": "silent",
-            "transcribe": "always"
+            "transcribe": "always",
+            "tags": []
           },
           "agents": [],
           "agents_of": [

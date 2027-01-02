@@ -1,0 +1,17 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/rooms/room_team/settings",
+    "body": {
+      "calls": "silent"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_settings",
+      "message": "only a direct message has more than tags"
+    }
+  }
+}

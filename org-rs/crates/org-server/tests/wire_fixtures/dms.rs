@@ -283,6 +283,8 @@ pub async fn they_talk_in_a_group(wire: &mut Wire) {
     all(
         wire,
         &[
+            "room-tags",
+            "room-tags-alone",
             "rooms-list",
             "rooms-list-host",
             "rooms-list-not-in-it",
@@ -291,6 +293,7 @@ pub async fn they_talk_in_a_group(wire: &mut Wire) {
         ],
     )
     .await;
+    wire.heard("event-room-notice-settings").await;
     wire.heard("event-room-notice-read").await;
 }
 

@@ -26,6 +26,8 @@ mod org;
 mod own;
 #[path = "dms/seats.rs"]
 mod seats;
+#[path = "dms/tags.rs"]
+mod tags;
 #[path = "dms/working.rs"]
 mod working;
 

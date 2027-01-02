@@ -67,6 +67,7 @@ async fn get_peer_card(
         "agent_working",
         "room_max_hops",
         "room_scope",
+        "room_tags",
         "seat_requests",
         "seat_moves",
         "acts_by_agent",

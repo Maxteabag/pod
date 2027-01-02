@@ -330,7 +330,6 @@ fn described(
     let peer = rooms::peer(conn, room_id, &who.user_id)?.ok_or_else(rooms::not_found)?;
     let profile = Profile::load(conn, &peer.user_id)?.ok_or_else(rooms::not_found)?;
     let reading = Reading::of(conn, files, who, room_id, &access)?;
-    // What somebody wants to hear is their own. A Host is not told.
     let person = who.host_id.is_none();
     let prefs = Prefs::load(conn, room_id, &who.user_id)?;
     let created_at: i64 = conn
@@ -355,7 +354,7 @@ fn described(
         "writable": peer.present,
         "stopped": access.stopped,
         "max_hops": access.max_hops,
-        "settings": person.then(|| prefs.settings()),
+        "settings": prefs.shown_to(conn, who, &access)?,
         "agents": seats::shown_to(conn, room_id, who)?,
         "agents_of": open.iter().map(|one| &one.user_id).collect::<Vec<_>>(),
         "active_call": org_calls::active(conn, state, who, room_id, access.since)?,

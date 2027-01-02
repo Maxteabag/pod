@@ -29,7 +29,8 @@
             "muted_until": null,
             "notify": "all",
             "calls": "ring",
-            "transcribe": "default"
+            "transcribe": "default",
+            "tags": []
           },
           "agents": [
             {

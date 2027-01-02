@@ -33,7 +33,13 @@
           "writable": true,
           "stopped": false,
           "max_hops": 20,
-          "settings": null,
+          "settings": {
+            "muted_until": null,
+            "notify": "all",
+            "calls": "ring",
+            "transcribe": "default",
+            "tags": []
+          },
           "agents": [
             {
               "seat_id": "seat_asked",

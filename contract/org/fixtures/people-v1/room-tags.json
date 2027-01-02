@@ -1,0 +1,25 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/rooms/room_team/settings",
+    "body": {
+      "tags": [
+        "Work",
+        " Launch "
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "room_id": "room_team",
+      "settings": {
+        "tags": [
+          "Launch",
+          "Work"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "to": [
+    "bob"
+  ],
+  "stream": "/v1/events",
+  "event": "room_notice",
+  "data": {
+    "org_id": "org_alpha",
+    "room_id": "room_team",
+    "notice": "settings",
+    "seq": null,
+    "ts_ms": 1767225600000
+  }
+}

@@ -1,6 +1,7 @@
 //! The rooms themselves: to make one, to list them, to stop and resume one.
 use crate::dms;
 use crate::files::Files;
+use crate::prefs::Prefs;
 use crate::reading::Reading;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -58,7 +59,10 @@ struct RoomSummary {
     /// The lines in it that are no messages. A direct message has its own in the list of these.
     #[serde(skip_serializing_if = "Option::is_none")]
     notices: Option<Vec<Value>>,
-    /// What is new in it. Not where the messages themselves stand beside it.
+    /// What the caller has set for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<Value>,
+    /// What is new in it. Neither of the two where the messages themselves stand beside it.
     #[serde(flatten)]
     reading: Option<Reading>,
 }
@@ -142,6 +146,7 @@ fn load_summary(
                 stopped: row.get(5)?,
                 created_at: row.get(6)?,
                 notices: None,
+                settings: None,
                 reading: None,
             })
         })?;
@@ -167,6 +172,8 @@ fn shown(
     access: &RoomAccess,
 ) -> Result<RoomSummary, ApiError> {
     let mut room = load_summary(conn, who, room_id)?;
+    let prefs = Prefs::load(conn, room_id, &who.user_id)?;
+    room.settings = Some(prefs.shown_to(conn, who, access)?);
     room.reading = Some(Reading::of(conn, files, who, room_id, access)?);
     Ok(room)
 }
@@ -208,6 +215,7 @@ async fn create_room(
             stopped: false,
             created_at: now_ms(),
             notices: Some(Vec::new()),
+            settings: Some(json!({"tags":[]})),
             reading: Some(Reading::begun(&principal)),
         };
         conn.execute(

@@ -5,7 +5,7 @@ use super::*;
 const ROOMS: &str = "/v1/rooms";
 
 /// A room that alice makes, with what else there is to say of it.
-async fn group(two: &Two, more: Value) -> Value {
+pub async fn group(two: &Two, more: Value) -> Value {
     let mut made = json!({"name":"team"});
     merge(&mut made, more);
     two.org.post(ROOMS, &two.alice, made).await.is(201)
@@ -22,7 +22,7 @@ async fn read(org: &Org, who: &Person, room: &str, seq: &Value) -> Reply {
 }
 
 /// The room in the list of this person, or null.
-async fn listed(org: &Org, who: &Person, room: &str) -> Value {
+pub async fn listed(org: &Org, who: &Person, room: &str) -> Value {
     let rooms = org.get(ROOMS, who).await;
     let mut rooms = rooms["rooms"].as_array().unwrap().iter();
     let found = rooms.find(|listed| listed["room_id"] == room);

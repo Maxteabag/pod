@@ -17,6 +17,9 @@
           "stopped": false,
           "created_at": 1767225600000,
           "notices": [],
+          "settings": {
+            "tags": []
+          },
           "last_message": {
             "seq": 1,
             "from_user_id": "usr_alice",

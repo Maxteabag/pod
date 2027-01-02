@@ -339,7 +339,7 @@ async fn an_agent_sees_what_came_after_it_unless_it_is_shown_all() {
     }
     let listed = two.listed(&new).await;
     assert_eq!(listed["last_message"]["preview"], "fresh");
-    for field in ["last_read_seq", "unread", "settings"] {
+    for field in ["last_read_seq", "unread"] {
         assert_eq!(
             listed[field],
             Value::Null,

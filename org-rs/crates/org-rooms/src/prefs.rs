@@ -3,32 +3,34 @@ use axum::extract::{Path, State};
 use axum::routing::patch;
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::events::record_dm_updated;
-use org_core::rooms::person_in;
+use org_core::events::{record_dm_updated, record_room_notice};
+use org_core::rooms::{self, room_access, Kind, RoomAccess};
 use org_core::settings::DECIDE;
-use org_core::{acts, record_audit, ApiError, AppState};
+use org_core::{acts, hosts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/v1/rooms/{id}/settings", patch(change_settings))
 }
 
-/// What one of the two has decided about the room.
+/// What a member has decided about the room.
 pub(crate) struct Prefs {
     pub muted_until: Option<i64>,
     pub notify: String,
     calls: String,
     transcribe: String,
     pub opened_at: Option<i64>,
+    tags: Vec<String>,
 }
 
 impl Prefs {
     pub fn load(conn: &Connection, room_id: &str, user_id: &str) -> Result<Self, ApiError> {
         let found = conn
             .prepare_cached(
-                "SELECT muted_until, notify, calls, transcribe, opened_at
+                "SELECT muted_until, notify, calls, transcribe, opened_at, tags_json
                  FROM room_prefs WHERE room_id = ?1 AND user_id = ?2",
             )?
             .query_row([room_id, user_id], |row| {
@@ -38,6 +40,7 @@ impl Prefs {
                     calls: row.get(2)?,
                     transcribe: row.get(3)?,
                     opened_at: row.get(4)?,
+                    tags: serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default(),
                 })
             })
             .optional()?;
@@ -47,17 +50,55 @@ impl Prefs {
             calls: "ring".to_string(),
             transcribe: "default".to_string(),
             opened_at: None,
+            tags: Vec::new(),
         }))
     }
 
-    pub fn settings(&self) -> Value {
-        json!({
-            "muted_until": self.muted_until,
-            "notify": self.notify,
-            "calls": self.calls,
-            "transcribe": self.transcribe,
+    /// As they stand in an answer. Only a direct message has more than tags.
+    fn settings(&self, kind: Kind) -> Value {
+        match kind {
+            Kind::Dm => json!({
+                "muted_until": self.muted_until,
+                "notify": self.notify,
+                "calls": self.calls,
+                "transcribe": self.transcribe,
+                "tags": self.tags,
+            }),
+            Kind::Group => json!({"tags": self.tags}),
+        }
+    }
+
+    /// The same for the caller: the member, and a Host that works for them, for whoever adds a tag
+    /// has to know the others. `null`: any other Host, and whoever is not in the room.
+    pub fn shown_to(
+        &self,
+        conn: &Connection,
+        who: &Principal,
+        access: &RoomAccess,
+    ) -> Result<Value, ApiError> {
+        let own = match who.host_id {
+            Some(_) => hosts::serves_from(conn, who)?.is_some(),
+            None => !who.is_runner,
+        };
+        Ok(match own && access.is_in {
+            true => self.settings(access.kind),
+            false => Value::Null,
         })
     }
+}
+
+/// A tag is a name on one line, as on a Host. They are kept sorted, and each of them once.
+fn cleaned(tags: &[String]) -> Result<Vec<String>, ApiError> {
+    let breaks = |ch: char| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}');
+    let tags: BTreeSet<&str> = tags.iter().map(|tag| tag.trim()).collect();
+    if tags
+        .iter()
+        .any(|tag| tag.is_empty() || tag.contains(breaks))
+    {
+        let message = "a tag is a name on one line";
+        return Err(ApiError::bad_request("invalid_settings", message));
+    }
+    Ok(tags.into_iter().map(String::from).collect())
 }
 
 /// Tells `null` from a field that is not there.
@@ -74,6 +115,8 @@ struct SettingsPatch {
     notify: Option<String>,
     calls: Option<String>,
     transcribe: Option<String>,
+    /// All of them. What is left out here goes.
+    tags: Option<Vec<String>>,
 }
 
 impl SettingsPatch {
@@ -83,7 +126,7 @@ impl SettingsPatch {
         matches!(self.transcribe.as_deref(), Some("always" | "default"))
     }
 
-    fn check(&self) -> Result<(), ApiError> {
+    fn check(&self, kind: Kind) -> Result<(), ApiError> {
         let fields: [(&Option<String>, &[&str], &str); 3] = [
             (&self.notify, &["all", "none"], "notify is 'all' or 'none'"),
             (
@@ -111,10 +154,16 @@ impl SettingsPatch {
                 "muted_until is a time in milliseconds, or null",
             ));
         }
-        if self.muted_until.is_none() && fields.iter().all(|(value, ..)| value.is_none()) {
+        let is_of_a_dm =
+            self.muted_until.is_some() || fields.iter().any(|(value, ..)| value.is_some());
+        if is_of_a_dm && kind != Kind::Dm {
+            let message = "only a direct message has more than tags";
+            return Err(ApiError::bad_request("invalid_settings", message));
+        }
+        if !is_of_a_dm && self.tags.is_none() {
             return Err(ApiError::bad_request(
                 "empty_patch",
-                "name at least one of muted_until, notify, calls and transcribe",
+                "name at least one of muted_until, notify, calls, transcribe and tags",
             ));
         }
         Ok(())
@@ -128,9 +177,17 @@ async fn change_settings(
     Json(patch): Json<SettingsPatch>,
 ) -> Result<Json<Value>, ApiError> {
     let (settings, errands) = session.write(&state.db, |conn, who| {
-        let owner = acts::owner(conn, &who, &DECIDE)?;
-        let (who, _) = person_in(conn, owner.unwrap_or(who), &room_id)?;
-        patch.check()?;
+        let who = acts::owner(conn, &who, &DECIDE)?.unwrap_or(who);
+        let access = room_access(conn, &who, &room_id)?;
+        let who = match access.kind {
+            Kind::Dm => Session::require_person(who)?,
+            Kind::Group => Session::require_app(who)?,
+        };
+        if !access.is_in {
+            return Err(rooms::forbidden());
+        }
+        patch.check(access.kind)?;
+        let tags = patch.tags.as_deref().map(cleaned).transpose()?;
         if patch.agrees() {
             acts::only_if_asked(conn, &who, &DECIDE)?;
         }
@@ -141,21 +198,24 @@ async fn change_settings(
             notify: patch.notify.unwrap_or(before.notify),
             calls: patch.calls.unwrap_or(before.calls),
             transcribe: patch.transcribe.unwrap_or(before.transcribe),
-            ..before
+            tags: tags.unwrap_or(before.tags),
+            opened_at: before.opened_at,
         };
         conn.execute(
-            "INSERT INTO room_prefs (room_id, user_id, muted_until, notify, calls, transcribe)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO room_prefs (room_id, user_id, muted_until, notify, calls, transcribe,
+                                     tags_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (room_id, user_id) DO UPDATE SET muted_until = excluded.muted_until,
                  notify = excluded.notify, calls = excluded.calls,
-                 transcribe = excluded.transcribe",
+                 transcribe = excluded.transcribe, tags_json = excluded.tags_json",
             params![
                 room_id,
                 who.user_id,
                 after.muted_until,
                 after.notify,
                 after.calls,
-                after.transcribe
+                after.transcribe,
+                json!(after.tags).to_string()
             ],
         )?;
         let errands = if agreed {
@@ -175,13 +235,14 @@ async fn change_settings(
         } else {
             org_calls::Errands::default()
         };
-        record_dm_updated(
-            conn,
-            &state.org_id,
-            &room_id,
-            "settings",
-            Some(&who.user_id),
-        )?;
+        // Nobody hears it but the devices of their own.
+        let (org, own) = (&state.org_id, Some(who.user_id.as_str()));
+        match access.kind {
+            Kind::Dm => record_dm_updated(conn, org, &room_id, "settings", own)?,
+            Kind::Group => {
+                record_room_notice(conn, org, &room_id, "settings", None, now_ms(), own)?;
+            }
+        }
         // What people set for themselves is nobody's business, but what an agent does for them is
         // written down.
         if who.by.is_some() {
@@ -197,7 +258,7 @@ async fn change_settings(
                 &said,
             )?;
         }
-        Ok((after.settings(), errands))
+        Ok((after.settings(access.kind), errands))
     })?;
     state.org_events.send_replace(());
     errands.begin(&state);

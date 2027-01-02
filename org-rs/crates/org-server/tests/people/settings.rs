@@ -115,7 +115,8 @@ async fn whoever_leaves_leaves_nothing_open_for_the_next() {
     let with_bob = json!({"user_id":bob.id});
     let chat = org.post("/v1/dms", &alice, with_bob.clone()).await.is(201);
     let path = format!("/v1/rooms/{}/settings", text(&chat["room_id"]));
-    let set = json!({"transcribe":"always","calls":"silent","notify":"none","muted_until":1});
+    let set = json!({"transcribe":"always","calls":"silent","notify":"none","muted_until":1,
+        "tags":["Work"]});
     org.ask("PATCH", &path, &alice).json(set).await.is(200);
     org.offboard(&carol, &alice).await;
     let path = format!("/v1/users/{}", alice.id);
