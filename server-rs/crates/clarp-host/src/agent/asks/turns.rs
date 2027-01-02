@@ -479,9 +479,10 @@ impl Worker {
             } => {
                 let reworded = actor.reword_as(turn, &text, speak, editor.as_ref(), now);
                 if matches!(reworded, Ok((Reworded::Done, _))) {
-                    self.queue_edit = actor
-                        .queue_item(turn)?
-                        .map(|item| QueueEdit::Edited { item, text });
+                    self.queue_edit = actor.queue_item(turn)?.map(|item| QueueEdit::Edited {
+                        text: item.text.clone(),
+                        item,
+                    });
                 }
                 answered(reworded, answer)?
             }

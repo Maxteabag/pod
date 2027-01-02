@@ -17,18 +17,6 @@ struct WaitingWords {
     wait_for_turn: bool,
 }
 
-// A direct steer skips the usual prompt builder. Preserve the sender here too.
-fn steering_words(message: &Message) -> std::borrow::Cow<'_, str> {
-    match &message.sender {
-        Some(sender) => format!(
-            "From {} ({}): {}",
-            sender.name, sender.session, message.text
-        )
-        .into(),
-        None => message.text.as_str().into(),
-    }
-}
-
 impl Actor {
     /// Whether the owner's message takes the place of the live turn because that turn, not a
     /// person's, stands between two attempts
@@ -72,7 +60,7 @@ impl Actor {
             let Some(uuid) = message.trace_id.as_deref().and_then(takeover::prompt_uuid) else {
                 break;
             };
-            match self.steer_active(older, uuid, &steering_words(&message), now_ms)? {
+            match self.steer_active(older, uuid, &message.text, now_ms)? {
                 Some(action) => actions.push(action),
                 None => break,
             }
@@ -161,13 +149,13 @@ impl Actor {
             .trace_id
             .as_deref()
             .and_then(takeover::prompt_uuid)
-            .filter(|uuid| takes && self.takes_now(uuid, &steering_words(&message)));
+            .filter(|uuid| takes && self.takes_now(uuid, &message.text));
         let Some(uuid) = uuid else {
             return Ok((Steered::NotSteerable, Outputs::default()));
         };
         let mut out = Outputs::default();
         out.actions.extend(self.steer_older(turn, now_ms)?);
-        let steered = match self.steer_active(turn, uuid, &steering_words(&message), now_ms)? {
+        let steered = match self.steer_active(turn, uuid, &message.text, now_ms)? {
             Some(action) => {
                 out.actions.push(action);
                 Steered::Done

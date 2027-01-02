@@ -197,12 +197,11 @@ impl Agent {
                     });
                 };
                 queued.message_seq = *message_seq;
-                if let Some(id) = editor {
-                    queued.edited_by_agent |= queued.origin.is_user_send();
-                    queued.origin = crate::turn::Origin::Agent {
-                        agent_id: id.clone(),
-                    };
-                    queued.user_word = false;
+                if let Some(author) = editor {
+                    queued.edited_by_agent = !author.is_user_send()
+                        && (queued.edited_by_agent || queued.origin.is_user_send());
+                    queued.origin.clone_from(author);
+                    queued.user_word = author.is_user_send();
                 }
                 // What waits changed: a client that orders queue news by the revision asks again.
                 self.queue_revision += 1;

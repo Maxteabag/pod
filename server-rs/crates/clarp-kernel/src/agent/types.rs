@@ -140,7 +140,7 @@ pub enum Command {
     /// The words of a waiting message were written anew, at `message_seq`: its turn answers
     /// those. It keeps its place among what waits.
     Reword {
-        editor: Option<String>,
+        editor: Option<Origin>,
         turn: TurnId,
         message_seq: u64,
     },
@@ -398,7 +398,7 @@ pub enum AgentEvent {
     /// The words of a waiting turn's message were written anew, at `message_seq`.
     Reworded {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        editor: Option<String>,
+        editor: Option<Origin>,
         turn: TurnId,
         message_seq: u64,
         at_ms: i64,

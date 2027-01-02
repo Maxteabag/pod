@@ -1833,8 +1833,12 @@ fn an_agents_edit_keeps_its_author_after_reopening_and_never_becomes_a_user_inst
         recorder
             .reword_as(
                 TurnId(2),
-                Some("writer".to_owned()),
-                |_| Ok(b"{}".to_vec()),
+                |_| Ok((
+                    b"{}".to_vec(),
+                    Some(Origin::Agent {
+                        agent_id: "writer".to_owned()
+                    })
+                )),
                 3
             )
             .unwrap(),

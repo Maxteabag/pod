@@ -190,23 +190,45 @@ impl Actor {
         let anew = |kept: &[u8]| {
             let mut message: serde_json::Value =
                 serde_json::from_slice(kept).map_err(unreadable)?;
-            message["text"] = text.into();
+            // Keep the attribution in the words all clients and every prompt
+            // already consume. Retain the original separately so another edit
+            // never nests earlier edits or parses a label out of user text.
+            let mut author = None;
             if let Some(sender) = editor {
+                let original = message["_before_agent_edit"]
+                    .as_str()
+                    .or_else(|| message["text"].as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let label = format!(
+                    "Reworded by {} ({}). The new words are from this agent.\n{text}\n\nOriginal message (superseded):\n{original}",
+                    sender.name, sender.session
+                );
+                message["_before_agent_edit"] = original.into();
+                message["text"] = label.into();
                 message["sender"] = serde_json::json!(sender);
-                message["origin"] = serde_json::json!(clarp_kernel::turn::Origin::Agent {
-                    agent_id: sender.agent_id.clone()
+                author = Some(clarp_kernel::turn::Origin::Agent {
+                    agent_id: sender.agent_id.clone(),
                 });
                 message["text_chat"] = false.into();
                 message["client"] = serde_json::Value::Null;
+            } else {
+                message["text"] = text.into();
+                if message["_before_agent_edit"].is_string() {
+                    message["_before_agent_edit"] = serde_json::Value::Null;
+                    message["sender"] = serde_json::Value::Null;
+                    author = Some(clarp_kernel::turn::Origin::User);
+                }
+            }
+            if let Some(origin) = &author {
+                message["origin"] = serde_json::json!(origin);
             }
             if let Some(speak) = speak {
                 message["speak"] = speak.into();
             }
-            serde_json::to_vec(&message).map_err(unreadable)
+            Ok((serde_json::to_vec(&message).map_err(unreadable)?, author))
         };
-        let reworded =
-            self.recorder
-                .reword_as(turn, editor.map(|s| s.agent_id.clone()), anew, now_ms)?;
+        let reworded = self.recorder.reword_as(turn, anew, now_ms)?;
         let out = Outputs {
             changed: Changed {
                 queue: reworded == Reworded::Done,

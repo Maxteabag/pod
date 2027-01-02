@@ -9842,3 +9842,58 @@ fn a_caller_hears_the_written_answer_of_a_turn_that_marked_none_for_the_ear() {
     assert_eq!(lines_after("chat-plain", asked(true, None), plain), [ack]);
     assert!(lines_after("call-mute", asked(false, Some("gcl_1")), plain).is_empty());
 }
+
+#[test]
+fn a_reworded_message_names_the_editor_in_the_queue_conversation_and_prompt_after_restart() {
+    let mut world = World::new("reword-agent");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    world.send(&mut actor, "u-2", "old words", Admission::Queue);
+    let author = clarp_kernel::conversation::Sender {
+        agent_id: "id-lark".into(),
+        name: "Lark".into(),
+        session: "lark".into(),
+    };
+    for text in ["first edit", "last edit"] {
+        actor
+            .reword_as(TurnId(2), text, None, Some(&author), world.tick())
+            .unwrap();
+    }
+    drop(actor);
+    let mut actor = world.open();
+    let item = actor.queue_item(TurnId(2)).unwrap().unwrap();
+    assert_eq!(item.sender_agent_id.as_deref(), Some("id-lark"));
+    assert!(item.text.contains("Reworded by Lark") && item.text.contains("last edit"));
+    assert!(item.text.ends_with("old words") && !item.text.contains("first edit"));
+    world.says(1, "One.");
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    assert!(world.prompts.last().unwrap().contains(&item.text));
+    assert!(
+        shown(&actor)
+            .iter()
+            .any(|(id, text)| id == "u-2" && text.contains(&item.text))
+    );
+}
+
+#[test]
+fn the_users_own_edit_after_a_personal_agents_is_the_users_again() {
+    let mut world = World::new("reword-again");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    world.send(&mut actor, "u-2", "old words", Admission::Queue);
+    let author = clarp_kernel::conversation::Sender {
+        agent_id: "id-lark".into(),
+        name: "Lark".into(),
+        session: "lark".into(),
+    };
+    actor
+        .reword_as(TurnId(2), "edit", None, Some(&author), world.tick())
+        .unwrap();
+    actor
+        .reword(TurnId(2), "my own", None, world.tick())
+        .unwrap();
+    let item = actor.queue_item(TurnId(2)).unwrap().unwrap();
+    assert_eq!(item.text, "my own");
+    assert!(item.origin.is_user_send() && item.sender_agent_id.is_none());
+}

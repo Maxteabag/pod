@@ -444,15 +444,18 @@ impl Recorder {
         rewrite: impl FnOnce(&[u8]) -> Result<Vec<u8>, JournalError>,
         now_ms: i64,
     ) -> Result<Reworded, JournalError> {
-        self.reword_as(turn, None, rewrite, now_ms)
+        self.reword_as(
+            turn,
+            |bytes| rewrite(bytes).map(|body| (body, None)),
+            now_ms,
+        )
     }
 
     /// Keep the edited message and its new author in the same journal batch.
     pub fn reword_as(
         &mut self,
         turn: TurnId,
-        editor: Option<String>,
-        rewrite: impl FnOnce(&[u8]) -> Result<Vec<u8>, JournalError>,
+        rewrite: impl FnOnce(&[u8]) -> Result<(Vec<u8>, Option<Origin>), JournalError>,
         now_ms: i64,
     ) -> Result<Reworded, JournalError> {
         if self.agent.joins().contains_key(&turn) {
@@ -483,7 +486,7 @@ impl Recorder {
         {
             return Ok(Reworded::InConversation);
         }
-        let body = rewrite(&stored.body)?;
+        let (body, editor) = rewrite(&stored.body)?;
         // This recorder is the log's one writer: the item it writes first is the next one.
         let anew = self.last_seq + 1;
         let mut batch = self.batch();
