@@ -280,7 +280,12 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
         let command = json!({"command_id":id,"device_id":device,"action":request.action,
             "params":params,"actor":request.actor,"created_at_ms":now,"status":"pending",
             "result":null,"error":null,"applied_at_ms":null});
-        let sign_in = super::device(&app, device).await?.sign_in;
+        let registration = super::device(&app, device).await?;
+        let sign_in = registration.sign_in;
+        let connection = matches!(request.action.as_str(), "host.add" | "host.edit");
+        // Before an upgraded app reports its key, ordinary owner actions
+        // keep the old live path. Credentials wait for authenticated fetch.
+        let legacy = request.source.is_none() && sign_in.is_none() && !connection;
         let delivered = request.source.is_some()
             && sign_in
                 .as_deref()
@@ -305,9 +310,9 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
         let agent_id = chat
             .and_then(|s| app.anyone(s.trim()))
             .map(|m| m.record.agent_id.clone());
-        let recipient = sign_in
-            .clone()
-            .filter(|_| request.source.is_none() || delivered);
+        let recipient = sign_in.clone().filter(|_| {
+            (request.source.is_none() || delivered) && (!connection || registration.reported)
+        });
         index.0.push(Entry {
             id: id.clone(),
             device: device.into(),
@@ -321,11 +326,11 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             agent_id,
         });
         rows.push(row(COMMANDS, &id, &command)?);
-        commands.push((id, command, recipient));
+        commands.push((id, command, recipient, legacy));
     }
     index.commit(&app, rows).await?;
     let mut pending = Vec::new();
-    for (id, command, recipient) in commands {
+    for (id, command, recipient, legacy) in commands {
         let rx = (request.wait_ms > 0).then(|| {
             let (tx, rx) = oneshot::channel();
             waiters.insert(id, tx);
@@ -346,6 +351,8 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
         }
         if let Some(key) = recipient {
             app.hub.app_command(event, now, key);
+        } else if legacy {
+            app.hub.ephemeral(event, now);
         }
         pending.push((public(command), rx));
     }
@@ -410,6 +417,9 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
         .filter(|e| e.pending && e.device == device_id)
     {
         let cmd = record(app, &e.id).await?;
+        if !device.reported && matches!(cmd["action"].as_str(), Some("host.add" | "host.edit")) {
+            continue;
+        }
         if e.source.is_some() {
             if e.sign_in.as_ref().is_some_and(|id| id != &key) {
                 continue;

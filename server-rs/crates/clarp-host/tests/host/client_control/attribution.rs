@@ -323,3 +323,46 @@ fn re_pairing_a_simulator_works_without_acquiring_a_revoked_owner_registration()
     assert_eq!(at.tool(&place, &["pod-admin", "pair", "revoke", &id]).0, 0);
     assert_eq!(report(&b), 403);
 }
+
+#[test]
+fn older_devices_receive_navigation_but_configuration_waits_for_a_report() {
+    let place = Place::new("control-before-registration");
+    let host = place.start_with_token(OWNER);
+    let (key, _) = pair(&host, "Phone", "full");
+    host.kill();
+    let snapshot = state(APP, "ios", "legacy");
+    keep_record(
+        &place,
+        "client-control-devices",
+        APP,
+        &json!({"revision":1,"last_seen_ms":1,"state":snapshot}),
+    );
+    let host = place.start_with_token(OWNER);
+    let mut stream = stream(&host, &key);
+    let params = json!({"host_id":"destination","token":"example-only"});
+    let saved = host.post(
+        COMMANDS,
+        json!({"target":APP,"action":"host.edit","params":params}),
+    );
+    let id = saved["commands"][0]["command_id"].as_str().unwrap();
+    let cmd = host.post(
+        COMMANDS,
+        json!({"target":APP,"action":"nav.open","params":{"route":"chats"}}),
+    );
+    assert_eq!(
+        event(&mut stream)["command_id"],
+        cmd["commands"][0]["command_id"]
+    );
+    let first = host.ask_as(&key, "GET", PENDING, None).1;
+    assert_eq!(first["commands"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        host.ask_as(&key, "POST", "/client-control/state", Some(&snapshot))
+            .0,
+        200
+    );
+    let work = host.ask_as(&key, "GET", PENDING, None).1;
+    assert_eq!(work["commands"][0]["params"], params);
+    assert_eq!(receipt(&host, &key, id), 200);
+    let inspection = host.get(&format!("{COMMANDS}/{id}"));
+    assert!(!inspection.to_string().contains("example-only"));
+}

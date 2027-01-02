@@ -475,7 +475,8 @@ pub(super) fn event_frames(
                             if (published.is_client_command
                                 && (limited
                                     || control_key.is_none()
-                                    || published.command_key != control_key))
+                                    || (published.command_key.is_some()
+                                        && published.command_key != control_key)))
                                 || !module_filter.allows(published.module)
                             {
                                 continue;
