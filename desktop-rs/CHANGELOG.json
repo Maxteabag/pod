@@ -3,6 +3,52 @@
   "entries": [
     {
       "version": "0.1.0",
+      "date": "2027-01-02",
+      "highlights": [
+        {
+          "en": "Write to the people in your organization, one to one or in a room. A chat with a teammate works like a chat with an agent.",
+          "nb": "Skriv til kollegene i organisasjonen, én til én eller i et rom. En chat med en kollega fungerer som en chat med en agent.",
+          "es": "Escribe a las personas de tu organización, en privado o en una sala. Un chat con un compañero funciona igual que un chat con un agente.",
+          "fr": "Écrivez aux membres de votre organisation, en tête-à-tête ou dans un salon. Une discussion avec un collègue fonctionne comme une discussion avec un agent.",
+          "hi": "अपने संगठन के लोगों को लिखें, अकेले में या किसी कमरे में। टीम के सदस्य के साथ चैट वैसे ही चलती है जैसे एजेंट के साथ।",
+          "zh-Hans": "给组织里的人发消息，可以一对一，也可以在房间里。与团队成员聊天，就像与智能体聊天一样。"
+        },
+        {
+          "en": "Add a picture, your name and a few words about yourself on the Account page, and see who your teammates are.",
+          "nb": "Legg inn bilde, navn og noen ord om deg selv på kontosiden, og se hvem kollegene dine er.",
+          "es": "Añade una foto, tu nombre y unas palabras sobre ti en la página de tu cuenta, y mira quiénes son tus compañeros.",
+          "fr": "Ajoutez une photo, votre nom et quelques mots sur vous dans la page de votre compte, et voyez qui sont vos collègues.",
+          "hi": "खाते के पेज पर अपनी तस्वीर, नाम और अपने बारे में कुछ शब्द जोड़ें, और देखें कि टीम में कौन-कौन है।",
+          "zh-Hans": "在账号页面添加照片、姓名和几句自我介绍，也可以看看团队里都有谁。"
+        },
+        {
+          "en": "Share an artifact with everyone in the organization or only with the people you choose.",
+          "nb": "Del en artefakt med alle i organisasjonen eller bare med dem du velger.",
+          "es": "Comparte un artefacto con toda la organización o solo con las personas que elijas.",
+          "fr": "Partagez un artefact avec toute l’organisation ou seulement avec les personnes de votre choix.",
+          "hi": "आर्टिफ़ैक्ट को पूरे संगठन के साथ या सिर्फ़ चुने हुए लोगों के साथ साझा करें।",
+          "zh-Hans": "将产物共享给组织中的所有人，或只共享给你选择的人。"
+        },
+        {
+          "en": "Look at earlier versions of an artifact, see who changed what, and bring one back.",
+          "nb": "Se tidligere versjoner av en artefakt og hvem som endret hva, og hent tilbake den du vil ha.",
+          "es": "Consulta las versiones anteriores de un artefacto, mira quién cambió qué y recupera la que quieras.",
+          "fr": "Consultez les versions précédentes d’un artefact, voyez qui a changé quoi et rétablissez celle que vous voulez.",
+          "hi": "आर्टिफ़ैक्ट के पुराने वर्शन देखें, जानें कि किसने क्या बदला, और किसी भी वर्शन को वापस लाएँ।",
+          "zh-Hans": "查看产物的早期版本，了解谁改了什么，并可恢复其中任何一个版本。"
+        },
+        {
+          "en": "Let an agent into a chat with teammates when you want its help there.",
+          "nb": "Slipp en agent inn i en chat med kolleger når du vil ha hjelp der.",
+          "es": "Deja entrar a un agente en un chat con compañeros cuando quieras su ayuda.",
+          "fr": "Faites entrer un agent dans une discussion entre collègues quand vous voulez son aide.",
+          "hi": "जब मदद चाहिए, तो टीम के साथ चल रही चैट में किसी एजेंट को शामिल करें।",
+          "zh-Hans": "需要帮助时，可以让智能体加入你与团队成员的聊天。"
+        }
+      ]
+    },
+    {
+      "version": "0.1.0",
       "date": "2026-12-13",
       "highlights": [
         {
