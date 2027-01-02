@@ -575,9 +575,17 @@ impl Agent {
     /// unread. The owner's message steers into a turn that is not his only then; else that
     /// turn makes way for it (issue 839).
     pub fn live_takes_words(&self) -> bool {
+        self.live_takes_words_after(&[])
+    }
+
+    /// The same, where the older words of the user's in `reading` go into the live turn first.
+    pub fn live_takes_words_after(&self, reading: &[TurnId]) -> bool {
         self.live_takes_steers()
             && !self.paused
-            && self.older_words_waiting(TurnId(self.next_turn)).is_empty()
+            && self
+                .older_words_waiting(TurnId(self.next_turn))
+                .iter()
+                .all(|older| reading.contains(older))
     }
 
     /// Whether the live turn can be given a message of the user's on its input now, as far as

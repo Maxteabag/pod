@@ -30,6 +30,9 @@ pub enum Plan {
     /// Read into the running turn as always; where the turn cannot take it yet, it waits and
     /// is read in when it can ([`Worker::steer_when_can`]).
     Steer,
+    /// As [`Plan::Steer`], of a send that did not ask for it, into a turn that is not a person's
+    /// and only has yet to name its session. The answer says nothing of this.
+    SteerSoon,
     /// Waits for the running turn and runs next.
     Wait(Done),
     /// Said direct: the running turn makes way now and it runs next, as a take-over.
@@ -146,7 +149,11 @@ impl Worker {
                     fallback: Some((_, Reason::NotCuttable)),
                     ..
                 }) => actor.live_origin().and_then(Why::uncut),
-                Plan::AsAlways | Plan::Steer | Plan::Direct(_) | Plan::Wait(_) => None,
+                Plan::AsAlways
+                | Plan::Steer
+                | Plan::SteerSoon
+                | Plan::Direct(_)
+                | Plan::Wait(_) => None,
             }
         };
         OwnerWaits {

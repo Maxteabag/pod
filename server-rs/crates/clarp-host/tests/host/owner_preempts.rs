@@ -5,7 +5,7 @@ use super::*;
 /// A Claude Code stand-in: the peer's work reads one more message on its input, says it read
 /// it, and answers both; anything else is answered at once with its last line.
 const CLAUDE: &str = r#"#!/usr/bin/env python3
-import json, pathlib, sys
+import json, pathlib, sys, time
 
 if "--version" in sys.argv:
     print("2.1.321 (Claude Code)")
@@ -111,9 +111,28 @@ fn peer_at_work(place: &Place, host: &Host, target: &str, backend: &str) -> Stri
 /// his chat. The peer's message stays the agents'.
 #[test]
 fn the_owners_message_steers_into_another_agents_turn_and_its_answer_is_his() {
-    let place = Place::new("owner-steers");
+    the_owner_steers_into_the_peers_turn("owner-steers", CLAUDE);
+}
+
+/// The peer's turn has started and has not named its session yet: it will take the owner's
+/// words, and is not cut because it cannot take them at once.
+#[test]
+fn the_owners_message_waits_for_another_agents_turn_that_cannot_take_it_yet() {
+    let init = "say(\"system\", subtype=\"init\")\n";
+    let held = "if \"work for the peer\" in text:
+    (root / \"peer-working\").touch()
+    while not (root / \"go\").exists():
+        time.sleep(0.05)
+";
+    assert!(CLAUDE.contains(init));
+    let slow = CLAUDE.replacen(init, &format!("{held}{init}"), 1);
+    the_owner_steers_into_the_peers_turn("owner-steers-early", &slow);
+}
+
+fn the_owner_steers_into_the_peers_turn(name: &str, tool: &str) {
+    let place = Place::new(name);
     let claude = place.root.join("claude");
-    program(&claude, CLAUDE);
+    program(&claude, tool);
     let home = place.root.join("home");
     let world = [
         ("HOME", home.to_str().unwrap()),
@@ -128,6 +147,7 @@ fn the_owners_message_steers_into_another_agents_turn_and_its_answer_is_his() {
         sent["queued"], true,
         "it is steered, not run in the peer turn's place: {sent}"
     );
+    std::fs::write(place.root.join("go"), "").unwrap();
     wait_for("the owner's words read into the peer's turn", || {
         place.root.join("steered").exists()
     });

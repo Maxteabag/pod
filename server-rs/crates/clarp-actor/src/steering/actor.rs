@@ -81,8 +81,16 @@ impl Actor {
     }
 
     /// Whether the live turn's tool takes steered words on its input now, whatever they say:
-    /// what [`Actor::takes_now`] asks of the turn beside the message itself.
+    /// what [`Actor::takes_now`] asks of the turn beside the message itself. A tool that steers
+    /// on its input takes them once its session is known too.
     fn turn_takes_words(&self) -> bool {
+        self.turn_reads_words()
+            && (self.backend.steers() == Steers::Words
+                || self.recorder.agent().backend_session().is_some())
+    }
+
+    /// Whether the live turn's tool is there and reads steered words, its session named or not.
+    fn turn_reads_words(&self) -> bool {
         let Some(live) = self.live.as_ref() else {
             return false;
         };
@@ -92,11 +100,11 @@ impl Actor {
             && !live.opening
             && live.origin.name() != COMPACTION;
         // A lane takes steered words until its turn ends; a tool that steers on its
-        // input takes them once its process and session are known.
+        // input reads them once its process is known.
         can && if self.backend.steers() == Steers::Words {
             live.steering.lane_open
         } else {
-            live.steering.owner.is_some() && self.recorder.agent().backend_session().is_some()
+            live.steering.owner.is_some()
         }
     }
 
@@ -250,6 +258,24 @@ impl Actor {
             .and_then(takeover::prompt_uuid)
             .is_some_and(|uuid| self.takes_now(&uuid, &message.text))
             && self.recorder.agent().live_takes_words()
+    }
+
+    /// Whether the owner's message, sent now, would be steered into the live turn as soon as its
+    /// tool has named its session: it reads its input, and nothing else is missing. Another's
+    /// turn does not make way for that moment, in which it may have begun its work. `reading`:
+    /// the owner's older messages that wait for the same.
+    pub fn can_steer_soon(&self, message: &Message, reading: &[TurnId]) -> bool {
+        let agent = self.recorder.agent();
+        self.turn_reads_words()
+            && !self.turn_takes_words()
+            && self.backend.steers_message(&message.text)
+            && !message.text.trim().is_empty()
+            && message
+                .trace_id
+                .as_deref()
+                .and_then(takeover::prompt_uuid)
+                .is_some()
+            && agent.live_takes_words_after(reading)
     }
 
     /// Whether `into` began as a turn for another agent that its chat hides, which its tool was

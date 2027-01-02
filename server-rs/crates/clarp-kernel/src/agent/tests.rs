@@ -1618,6 +1618,8 @@ fn the_owners_words_steer_into_another_agents_turn_only_where_it_can_take_them()
     // the turn makes way instead.
     a.user(11);
     assert!(!a.agent.live_takes_words());
+    // Where that older word is to be read in too, the newer one follows it.
+    assert!(a.agent.live_takes_words_after(&[TurnId(2)]));
     // A turn on its way out reads nothing more.
     let mut a = Driven::new();
     a.send(peer(10)).unwrap();

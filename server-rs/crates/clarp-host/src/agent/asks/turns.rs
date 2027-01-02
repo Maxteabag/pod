@@ -118,9 +118,15 @@ impl Worker {
             && let Some(goes) = actor.owner_goes_first(&message.origin)?
             && !(can_offer_steering && actor.can_steer(message))
         {
-            *admission = Admission::Direct;
-            made_way = goes.note.map(|note| (note, goes.coordination));
-            can_offer_steering = false;
+            let reading: Vec<_> = self.steer_pending.iter().map(|(_, turn)| *turn).collect();
+            if can_offer_steering && actor.can_steer_soon(message, &reading) {
+                // It waits for the tool to name its session, and is read in then.
+                *while_busy = Busy::Planned(Plan::SteerSoon);
+            } else {
+                *admission = Admission::Direct;
+                made_way = goes.note.map(|note| (note, goes.coordination));
+                can_offer_steering = false;
+            }
         } else if let Ask::Send {
             message,
             reservation: None,
@@ -263,13 +269,13 @@ impl Worker {
                     // `send_while_busy`). One the turn could not take yet waits, and is read in
                     // once the turn can take it.
                     sent.while_busy = match while_busy {
-                        Busy::Planned(Plan::Steer) if sent.queued => {
+                        Busy::Planned(plan @ (Plan::Steer | Plan::SteerSoon)) if sent.queued => {
                             if steer.is_none()
                                 && let Some(live) = live
                             {
                                 self.steer_pending.push((live, turn));
                             }
-                            Some(BusyDone::as_asked(WhileBusy::Steer))
+                            (plan == Plan::Steer).then(|| BusyDone::as_asked(WhileBusy::Steer))
                         }
                         Busy::Planned(Plan::Wait(done)) if sent.queued => Some(done),
                         Busy::Planned(Plan::Direct(done)) => Some(done),

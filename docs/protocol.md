@@ -1991,7 +1991,9 @@ Rules:
   `audience` is `user`, and the rows it writes after the read are audience
   `user`), until the agent answers the user in a note, after which the rest
   is the agents' again. What it wrote for the other agent before the read
-  stays the agents'. No `made-way` message is left. Where the tool cannot
+  stays the agents'. No `made-way` message is left. A Claude Code or agy-acp turn
+  that runs and has not named its session yet is not cut either: the send waits
+  for that and is read in then. Where the tool cannot
   take it (contract 187, feature
   `owner_preempts`, issue 839): that turn is stopped at once, ending as
   stopped for a newer message, and the send runs next, ahead of everything
