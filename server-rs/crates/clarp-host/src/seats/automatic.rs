@@ -228,6 +228,17 @@ fn model_or_default<'a>(model: &'a str, default_model: &'a str) -> &'a str {
     }
 }
 
+/// Ends the claim of a check whose Janitor was switched off or set anew while it ran. As long as a
+/// claim is open no other check begins, and one is given hours where there are many accounts.
+async fn given_up(app: &App, run: &str) {
+    let ended = app.janitors.with(app, |book, world, at| {
+        book.complete_run(run, "cancelled", None, "", None, world, at)
+    });
+    if !matches!(ended.await, Ok(Ok(_))) {
+        eprintln!("clarp-host: the end of an account check was not written");
+    }
+}
+
 async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str) {
     // A slow desk read must not consume the janitor's claim before it starts.
     let command = app.seats.credential_command.lock().await;
@@ -342,7 +353,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
             .is_ok_and(|body| body["accounts"].is_array() && !body["error"].is_string()),
     );
     if !current(app, &run).await {
-        return;
+        return given_up(app, &run).await;
     }
     let (mut action, mut error) = (String::from("skip"), String::new());
     let mut accounts = read
@@ -446,7 +457,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         error = format!("{tool}: Hotseat reading unavailable");
     }
     if !current(app, &run).await {
-        return;
+        return given_up(app, &run).await;
     }
     let (text, normal) = seat_switch::report(tool, &decision, mode, switched);
     let mut summary = if login_busy || (!error.is_empty() && text.is_empty()) {

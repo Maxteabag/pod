@@ -86,6 +86,69 @@ esac
     });
 }
 
+/// The Janitor is switched off and on again while a check reads the accounts. That check ends there,
+/// and the next one begins at once.
+#[test]
+fn a_check_whose_janitor_is_set_anew_meanwhile_keeps_no_other_from_beginning() {
+    let place = Place::new("hotseat-set-anew");
+    let hotseat = place.root.join("hotseat");
+    // What it was asked for, in `asked`. It answers about Codex only once there is `goes-on`.
+    program(
+        &hotseat,
+        r#"#!/bin/sh
+here=$(dirname "$0")
+printf '%s\n' "$1" >> "$here/asked"
+case "$1" in
+list) printf '%s\n' '{"accounts":[{"alias":"current","is_active":true,"usage":{"used_5h":0.3,"used_7d":0.1}}]}' ;;
+codex)
+  until [ -e "$here/goes-on" ]; do sleep 0.05; done
+  printf '%s\n' '{"accounts":[]}'
+  ;;
+*) exit 2 ;;
+esac
+"#,
+    );
+    let host = place.start_in(
+        "",
+        &[
+            "--accounts",
+            "select",
+            "--seats-tool",
+            hotseat.to_str().unwrap(),
+            "--janitors-checked-every-ms",
+            "100",
+        ],
+        &[("CLARP_CODEX_PROGRAM", "/bin/false")],
+    );
+    let asked = |what: &str| {
+        let asked = std::fs::read_to_string(place.root.join("asked")).unwrap_or_default();
+        asked.lines().filter(|line| *line == what).count()
+    };
+    let scanner = host.post("/agents", json!({"name":"Scanner","backend":"codex"}))["session"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    host.post(
+        "/janitors",
+        json!({"session":scanner,"template_id":"account-hotseat"}),
+    );
+    let enable = |on: bool| {
+        let revision = host.get(&format!("/janitors/{scanner}"))["janitor"]["revision"].clone();
+        let set = host.post(
+            &format!("/janitors/{scanner}/enabled"),
+            json!({"enabled":on,"expected_revision":revision}),
+        );
+        assert_eq!(set["janitor"]["enabled"], on, "{set}");
+    };
+    enable(true);
+    wait_for("a check to read the accounts", || asked("codex") == 1);
+    let before = asked("list");
+    enable(false);
+    enable(true);
+    std::fs::write(place.root.join("goes-on"), "").unwrap();
+    wait_for("the next check to begin", || asked("list") > before);
+}
+
 #[test]
 fn bundled_hotseat_only_reads_multi_profile_services_on_request_and_needs_owner_opt_in() {
     let place = Place::new("bundled-hotseat");
