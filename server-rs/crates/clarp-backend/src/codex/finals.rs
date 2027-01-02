@@ -1,6 +1,12 @@
 //! On legacy threads codex exec can recover the last message again at turn
 //! completion. Its item_N is new even though the rollout has only one native
 //! message. Only the terminal item is suspect. Keep the first answer immediate.
+//!
+//! In 0.180.0 and 0.181.0-alpha.34, exec's recover_final_message compares
+//! the live message ID with a reconstructed ID from legacy thread/read.
+//! Retire this check when all supported versions preserve that native ID
+//! and replaying the synthetic response through exec --json resume on a
+//! legacy thread yields one completed item per final, including two equal finals.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -73,11 +79,29 @@ pub(super) struct Check<'a> {
     turn: Option<String>,
     // Only legacy history pairs the native response with an agent_message event.
     awaiting_event: Option<[u8; 32]>,
-    pub recovered: bool,
+    invalid: bool,
+    recovered: bool,
 }
 
 impl Check<'_> {
-    pub fn observe(&mut self, line: &[u8]) -> Option<()> {
+    pub fn recovered(self) -> bool {
+        if self.turn.is_none() {
+            // Missing or unflushed rollout. Log once per Host, without chat data.
+            static WARN: std::sync::Once = std::sync::Once::new();
+            WARN.call_once(|| {
+                eprintln!("codexFinalUnconfirmed keeping both replies without a matching rollout completion");
+            });
+        }
+        !self.invalid && self.recovered
+    }
+
+    pub fn observe(&mut self, line: &[u8]) {
+        if !self.invalid && self.read(line).is_none() {
+            self.invalid = true;
+        }
+    }
+
+    fn read(&mut self, line: &[u8]) -> Option<()> {
         let line = std::str::from_utf8(line).ok()?;
         if !line.contains("\"task_complete\"")
             && !line.contains("\"turn_context\"")

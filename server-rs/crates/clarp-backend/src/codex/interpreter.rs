@@ -377,15 +377,13 @@ impl CodexInterpreter {
                     .and_then(|(sessions, thread)| crate::past::codex_rollout(sessions, thread))
                     .and_then(|rollout| {
                         crate::past::codex_turn(&rollout, |line| {
-                            if let Some(proof) = &mut check
-                                && proof.observe(line).is_none()
-                            {
-                                check = None;
+                            if let Some(proof) = &mut check {
+                                proof.observe(line);
                             }
                         })
                     })
                     .unwrap_or_default();
-                if check.is_some_and(|proof| proof.recovered) {
+                if check.is_some_and(super::finals::Check::recovered) {
                     self.finals.take();
                 } else {
                     self.flush_final(t, out);

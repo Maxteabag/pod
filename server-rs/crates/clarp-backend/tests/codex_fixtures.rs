@@ -334,6 +334,14 @@ fn exec_recovery_keeps_one_reply_per_native_final() {
     );
     assert_eq!(run(&one, stream), ["r-m1-item_1"]);
     let final_item = stream.lines().nth(3).unwrap();
+    let changed = final_item.replace("ready", "on its way");
+    assert_eq!(run(&one, &stream.replace(final_item, &changed)), both);
+    let tool = r#"{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"true","exit_code":0,"status":"completed"}}"#;
+    let after_tool = stream.replace(
+        final_item,
+        &format!("{tool}\n{}", final_item.replace("item_2", "item_3")),
+    );
+    assert_eq!(run(&one, &after_tool), ["r-m1-item_1", "r-m1-item_3"]);
     let three = stream.replace(
         final_item,
         &format!("{final_item}\n{}", final_item.replace("item_2", "item_3")),
