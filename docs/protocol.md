@@ -7099,6 +7099,66 @@ what the caller calls itself, and a script can say `user` there.
 A Host without this feature sends neither field. A field that is missing is not `null`: it says nothing of who sent the
 command. Take every command of such a Host as an agent's whose turn is not known. Tell the two apart by the feature.
 
+### The page an app shows: `result.ui` (feature `client_control_page_words`, Rust Host contract 400)
+
+An app can tell what is on its page, so that an agent uses it by what stands there. It does so in `result.ui` of a
+receipt, also of one that failed. `state.refresh` presses nothing and answers with the page. `ui.surfaces` has the lists
+in front, the front one first:
+
+- `id`, and `rows`: the name of each thing that can be pressed or read.
+- `about`, by the name of a row: its `kind` (`button`, `switch`, `field` or `text`), its `value`, the `actions` of its own
+  menu, and `off: true` where it cannot be pressed now.
+- `page`: where the user is, from the outside in. `question`: the `title` and `rows` of what lies on top. `session`: whose
+  chat is in front or lies under it, and `""` where the page is of no chat. An app that leaves it out cannot say.
+  Say `""` only where the page can show no chat's words: a page of a file or a form names the chat that it is of, or none.
+
+`ui.row_open`, `ui.row_toggle` (`on`), `ui.row_adjust` (`delta`), `ui.row_write` (`text`), `ui.row_menu` (`title`) and
+`ui.scroll` (`delta`) take `surface` and, but for the last, `row`. A row is named as it is in `rows`, or by how that begins.
+An app lists in its catalog which of them it knows. `error` in the receipt: `not_found`, `ambiguous` (`result.fits` names
+the rows), `off`, `covered`, `not_on_screen`, `ask_user`, `not_allowed`, `use_decision_command`, `use_composer_command`
+or `private_chat`. `error` and `result.message` have no words of the page.
+
+What stands in some fields is sent as the user's own words. An app does not let `ui.row_write` fill them. For a field
+whose text goes to an agent, as the message of a chat, it answers `use_composer_command` (`composer.set`,
+`composer.append` and `composer.send`, or `agent.prompt`: of these the Host knows who wrote it), and for the answer of a
+decision or a form `use_decision_command`.
+
+A `ui.*` command is for the page that is there now. It has `expires_at_ms`, the end of `wait_ms` (15 s without one). Then
+it is over, with `error` `expired`: an app that comes back later is not told of it, and its receipt gets `409`. The app
+does not begin one after that time: where its clock says that it has passed, it asks what still waits.
+
+A caller may not be allowed to read every chat. Its `ui.*` command then has `withheld`, the sessions that it may not read.
+The app answers `private_chat`, and presses nothing, where the page in front is of one of these, or where it cannot say of
+which chat it is. A session that the app does not know counts as one of these. `keyboard.perform` has `withheld` too, for
+the same: a key can press what is in front. A key that only leads to another page may still do so.
+
+Those words are for the caller that waits for the receipt (`wait_ms`), and for no other:
+
+- The Host does not keep `result.ui` and `result.fits`, and of a `ui.*` command nothing of `result`. Of its `params` it
+  shows and keeps only `surface`, `on` and `delta`. `GET /client-control/history`,
+  `GET /client-control/commands/{command_id}` and the answer to the receipt say what was done on which page and whether it
+  worked. Only the app is told the whole command, in its event and when it fetches what waits. A receipt of a
+  `state.refresh` that comes after `wait_ms` is kept without the page: ask again.
+- A caller that may not read the chat in `session` gets that surface with `private chat, not shown` as its `page` and its
+  only row. Where that is the surface that its command named, or the front one where that is not there, it gets no
+  `result.fits` and no `result.message`, and for a press that failed the one `error` `private_chat`. The same goes for a
+  surface without `session`, for a caller that may not read every chat: leave it out where the page can show
+  several chats, as a list beside an open one does. In a state it is the chat in front (`ui.active_chat`, or
+  `active_chat`, `ui.route` or `active_route`) that decides, also for `ui.composer_text`, in every route that gives a
+  state out. In an answer that is the draft of `ui.active_chat`.
+- What an agent has an app write, as the `text` of `composer.send` or the `prompt` of `agent.prompt`, is for that agent and
+  for who may read the chat. Only `agent.prompt` and `recording.send` name their chat. Of any other command a caller that
+  may not read every chat is told numbers, switches, settings, and the names of things (`id`, `session`, `route` and the
+  like). In place of other text it gets `private chat, not shown`, and then no `result` and the one `error`
+  `private_chat`. That goes for the history, one command, what waits and the answer to a receipt. The app is told all.
+  The text of `org.dm.send` goes to a person: it is told only to who sent it and to the user.
+- A caller that may not read every chat gets `private chat, not shown` for `ui.search_query` and for the `title` of what
+  plays, in `ui.audio_playback` and in the answer to `audio.status`: no app says which chat that is of.
+- A state is kept, and every agent can read it. An app puts no words of a page there: of `ui.surfaces` the Host keeps
+  neither `about` nor `page` nor `question`, and `rows` is for names of the app's own.
+
+An app sends what its page says only to a Host with this feature: an older one keeps it, where every agent can read it.
+
 ### App command attribution
 
 On a send, decision answer or dismissal, form submission, or turn retry, set

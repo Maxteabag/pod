@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // The words of an app's page reach the one who asked for them. What is kept of a command has
+    // none, and nothing that was typed. A chat its reader may not read is told only as one.
+    ("client_control_page_words", 400),
     // An administrator of an organization sees somebody's computers there, and signs one out.
     ("org_member_hosts", 398),
     // The recording of an organization's call, and a text that its people add to it.
