@@ -38,3 +38,6 @@ livekit = { version = "=0.15.0", default-features = false, features = ["native",
 nokhwa = { version = "0.10", default-features = false, features = ["input-native", "decoding"], optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros", "sync"] }

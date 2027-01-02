@@ -16,17 +16,19 @@ use livekit::options::TrackPublishOptions;
 use livekit::prelude::*;
 use livekit::webrtc::prelude::*;
 use livekit::webrtc::stats::RtcStats;
-use livekit::webrtc::video_source::RtcVideoSource;
+use livekit::webrtc::video_source::{RtcVideoSource, VideoResolution};
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use livekit::webrtc::video_stream::native::NativeVideoStream;
 use livekit::{DisconnectReason, PlatformAudio};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::task::JoinHandle;
 
 use super::points::{self, Planes};
 use super::pulse::{Arrived, Dead, Pulse};
 use super::voice::Voice;
+use super::wishes::Wishes;
 use super::{Ask, Heard, Out, Picture, PATIENCE, Them, Trouble, WayIn, Whose, write_heard, write_picture};
-use camera::Camera;
+use camera::{Camera, Size};
 
 /// Started with this, the app is the process of a call and nothing else.
 pub const ARGUMENT: &str = "--call-media";
@@ -86,22 +88,26 @@ pub fn serve() -> ! {
 }
 
 async fn carry(mut asks: UnboundedReceiver<Ask>, back: Back) {
-    let (way_in, muted, camera) = loop {
+    let (way_in, wishes) = loop {
         match asks.recv().await {
-            Some(Ask::Join { way_in, muted, camera }) => break (way_in, muted, camera),
+            Some(Ask::Join { way_in, muted, camera }) => break (way_in, Wishes { muted, speaker: true, camera }),
             Some(Ask::Leave) | None => return back.say(Heard::Out(Out::Left)),
             Some(_) => {}
         }
     };
-    let Some(mut call) = Carried::enter(&way_in, muted, &back).await else { return back.say(Heard::Out(Out::Failed)) };
-    drop(way_in);
-    if camera {
-        call.film(true).await;
-    }
-    let why = call.go_on(&mut asks).await;
-    call.leave().await;
+    let why = match Carried::enter(way_in, wishes, &mut asks, &back).await {
+        Ok(mut call) => {
+            let why = call.go_on(&mut asks).await;
+            call.leave().await;
+            why
+        }
+        Err(why) => why,
+    };
     back.say(Heard::Out(why));
 }
+
+/// The camera's track, and where its pictures go in.
+type Film = (NativeVideoSource, LocalTrackPublication);
 
 /// A call this process is in.
 struct Carried {
@@ -118,14 +124,14 @@ struct Carried {
     away: bool,
     audio: Option<PlatformAudio>,
     microphone: Option<LocalTrackPublication>,
-    /// This person is to be heard by nobody.
-    muted: bool,
+    wishes: Wishes,
     /// What would be sent is not what a microphone hears.
     no_microphone: bool,
     camera: Option<Camera>,
-    /// The camera's track stays when the camera goes off.
-    film: Option<(NativeVideoSource, LocalTrackPublication)>,
-    speaker: bool,
+    /// It stays when the camera goes off.
+    film: Option<Film>,
+    /// The same on its way to the others.
+    filming: Option<JoinHandle<Option<Film>>>,
     them: Option<Them>,
     levels: (f32, f32),
     back: Back,
@@ -195,8 +201,26 @@ fn why(reason: DisconnectReason) -> Out {
     }
 }
 
+/// What the camera says next. Without one that is nothing.
+async fn said_by(camera: &mut Option<Camera>) -> Option<Size> {
+    match camera {
+        Some(camera) => camera.says().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The track, once the others can have it. None where that went wrong.
+async fn sent(filming: &mut Option<JoinHandle<Option<Film>>>) -> Option<Film> {
+    let Some(on_its_way) = filming else { return std::future::pending().await };
+    let film = on_its_way.await.ok().flatten();
+    *filming = None;
+    film
+}
+
 impl Carried {
-    async fn enter(way_in: &WayIn, muted: bool, back: &Back) -> Option<Self> {
+    /// Goes in, and does what this person wanted by then. Otherwise it says
+    /// why not.
+    async fn enter(way_in: WayIn, mut wishes: Wishes, asks: &mut UnboundedReceiver<Ask>, back: &Back) -> Result<Self, Out> {
         // Its echo, noise and level are the library's own to take care of.
         let audio = PlatformAudio::new().ok();
         let no_microphone = audio.as_ref().is_none_or(has_no_microphone);
@@ -210,37 +234,50 @@ impl Carried {
         // With one for both directions the other person's picture sometimes
         // stays away after one's own camera went on.
         options.single_peer_connection = false;
-        let entered = tokio::time::timeout(ENTERS, Room::connect(way_in.url(), way_in.token(), options)).await;
-        let (room, events) = entered.ok()?.ok()?;
+        let goes_in = tokio::time::timeout(ENTERS, Room::connect(way_in.url(), way_in.token(), options));
+        let entered = wishes.during(asks, goes_in, |_| {}).await.ok_or(Out::Left)?;
+        drop(way_in);
+        let (room, events) = entered.ok().and_then(Result::ok).ok_or(Out::Failed)?;
         let room = Arc::new(room);
         let mut call = Self {
             arrived: count(&room), room, events, pulse: Pulse::default(), dead: Dead::default(), voice: Voice::default(), broken: false, away: false,
-            audio, microphone: None, muted, no_microphone, camera: None, film: None, speaker: true, them: None, levels: (0., 0.), back: back.clone(),
+            audio, microphone: None, wishes, no_microphone, camera: None, film: None, filming: None, them: None, levels: (0., 0.), back: back.clone(),
         };
-        call.speak().await;
+        if !call.speak(asks).await {
+            call.leave().await;
+            return Err(Out::Left);
+        }
         back.say(Heard::In);
         call.look();
-        Some(call)
+        if call.wishes.camera {
+            call.film(true);
+        }
+        Ok(call)
     }
 
-    async fn speak(&mut self) {
-        let Some(audio) = &self.audio else { return };
+    /// False when this person leaves meanwhile.
+    async fn speak(&mut self, asks: &mut UnboundedReceiver<Ask>) -> bool {
+        let Some(audio) = &self.audio else { return true };
         let track = LocalAudioTrack::create_audio_track("microphone", audio.rtc_source());
-        if self.is_silent() {
-            // Nothing is sent before it is known that nobody is to hear it.
-            track.mute();
-        }
+        let (heard, no_microphone) = (track.clone(), self.no_microphone);
+        // Nothing is sent from the moment on that nobody is to hear it, also
+        // while the track is on its way.
+        let or_not = |wishes: Wishes| if wishes.muted || no_microphone { heard.mute() } else { heard.unmute() };
+        or_not(self.wishes);
         let options = TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() };
-        self.microphone = self.room.local_participant().publish_track(LocalTrack::Audio(track), options).await.ok();
+        let person = self.room.local_participant();
+        let Some(sent) = self.wishes.during(asks, person.publish_track(LocalTrack::Audio(track), options), or_not).await else { return false };
+        self.microphone = sent.ok();
         if self.microphone.is_none() {
             self.back.say(Heard::Trouble(Trouble::NoMicrophone));
         } else if self.is_silent() {
             self.speak_or_not();
         }
+        true
     }
 
     fn is_silent(&self) -> bool {
-        self.muted || self.no_microphone
+        self.wishes.muted || self.no_microphone
     }
 
     fn speak_or_not(&self) {
@@ -261,7 +298,8 @@ impl Carried {
         }
     }
 
-    /// Until somebody leaves. Why it is over.
+    /// Until somebody leaves. Why it is over. Nothing that takes its time is
+    /// waited for here: this person wants to be muted at once.
     async fn go_on(&mut self, asks: &mut UnboundedReceiver<Ask>) -> Out {
         let (mut beat, mut finds) = (tokio::time::interval(LEVELS), tokio::time::interval(BEAT));
         for often in [&mut beat, &mut finds] {
@@ -272,11 +310,11 @@ impl Carried {
                 ask = asks.recv() => match ask {
                     Some(Ask::Leave) | None => return Out::Left,
                     Some(Ask::Mute(on)) => {
-                        self.muted = on;
+                        self.wishes.muted = on;
                         self.speak_or_not();
                     }
                     Some(Ask::Speaker(on)) => self.listen(on),
-                    Some(Ask::Camera(on)) => self.film(on).await,
+                    Some(Ask::Camera(on)) => self.film(on),
                     Some(Ask::Join { .. }) => {}
                 },
                 event = self.events.recv() => match event {
@@ -285,6 +323,8 @@ impl Carried {
                     Some(event) => self.hear(event),
                 },
                 Some(arrived) = self.arrived.recv() => self.feel(arrived),
+                size = said_by(&mut self.camera) => self.sees(size),
+                film = sent(&mut self.filming) => self.is_sent(film),
                 _ = beat.tick() => self.measure(),
                 _ = finds.tick() => self.find_microphone(),
             }
@@ -296,7 +336,7 @@ impl Carried {
             RoomEvent::Reconnecting => return self.breaks(true),
             RoomEvent::Reconnected => self.breaks(false),
             RoomEvent::TrackSubscribed { track: RemoteTrack::Audio(track), participant, .. } if is_person(&participant) => {
-                track.rtc_track().set_enabled(self.speaker);
+                track.rtc_track().set_enabled(self.wishes.speaker);
             }
             RoomEvent::TrackSubscribed { track: RemoteTrack::Video(track), participant, .. } if is_person(&participant) => {
                 let (mut frames, back) = (NativeVideoStream::new(track.rtc_track()), self.back.clone());
@@ -370,7 +410,7 @@ impl Carried {
     }
 
     fn listen(&mut self, on: bool) {
-        self.speaker = on;
+        self.wishes.speaker = on;
         for other in self.room.remote_participants().into_values().filter(is_person) {
             for track in other.track_publications().into_values() {
                 if let Some(RemoteTrack::Audio(track)) = track.track() {
@@ -381,38 +421,54 @@ impl Carried {
     }
 
     /// The camera itself is off whenever nobody sees through it.
-    async fn film(&mut self, on: bool) {
+    fn film(&mut self, on: bool) {
         if !on {
             self.camera = None;
-            if let Some((_, film)) = &self.film {
-                film.mute();
-            }
+            self.show();
             return self.back.say(Heard::Camera(false));
         }
-        if self.camera.is_some() {
-            return;
+        if self.camera.is_none() {
+            let shown = self.back.clone();
+            self.camera = Some(Camera::open(move |own| shown.show(Whose::Mine, &points::smaller(own, MINE))));
         }
-        let shown = self.back.clone();
-        let opened = tokio::task::spawn_blocking(|| Camera::open(move |own| shown.show(Whose::Mine, &points::smaller(own, MINE)))).await;
-        let Some(camera) = opened.ok().flatten() else {
-            self.back.say(Heard::Trouble(Trouble::NoCamera));
-            return self.back.say(Heard::Camera(false));
-        };
-        if let Some((source, film)) = &self.film {
-            camera.sends_to(source.clone());
-            film.unmute();
-        } else {
-            let source = NativeVideoSource::new(camera.resolution(), false);
+    }
+
+    /// The camera has its first picture, or there is none any more.
+    fn sees(&mut self, size: Option<Size>) {
+        let Some((width, height)) = size else { return self.has_no_camera() };
+        if self.film.is_none() && self.filming.is_none() {
+            let source = NativeVideoSource::new(VideoResolution { width, height }, false);
             let track = LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(source.clone()));
             let options = TrackPublishOptions { source: TrackSource::Camera, ..Default::default() };
-            let Ok(film) = self.room.local_participant().publish_track(LocalTrack::Video(track), options).await else {
-                self.back.say(Heard::Trouble(Trouble::NoCamera));
-                return self.back.say(Heard::Camera(false));
-            };
-            camera.sends_to(source.clone());
-            self.film = Some((source, film));
+            let person = self.room.local_participant();
+            self.filming = Some(tokio::spawn(async move {
+                let film = person.publish_track(LocalTrack::Video(track), options).await.ok()?;
+                Some((source, film))
+            }));
         }
-        self.camera = Some(camera);
+        self.show();
+    }
+
+    fn is_sent(&mut self, film: Option<Film>) {
+        self.film = film;
+        if self.film.is_none() && self.camera.is_some() {
+            return self.has_no_camera();
+        }
+        self.show();
+    }
+
+    fn has_no_camera(&mut self) {
+        self.back.say(Heard::Trouble(Trouble::NoCamera));
+        self.film(false);
+    }
+
+    /// The others see through the camera once it is open and they have its
+    /// track, and never while it is off.
+    fn show(&self) {
+        let Some((source, film)) = &self.film else { return };
+        let Some(camera) = self.camera.as_ref().filter(|camera| camera.is_open()) else { return film.mute() };
+        camera.sends_to(source.clone());
+        film.unmute();
         self.back.say(Heard::Camera(true));
     }
 

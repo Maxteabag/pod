@@ -19,6 +19,8 @@ mod process;
 mod pulse;
 #[cfg(any(feature = "media", test))]
 mod voice;
+#[cfg(any(feature = "media", test))]
+mod wishes;
 mod wire;
 
 use std::sync::Arc;
