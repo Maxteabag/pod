@@ -137,6 +137,34 @@ fn said(value: &Value) -> Told {
     Told::Text(python::dumps_ascii(value))
 }
 
+async fn keep_unfinished(keeps: &Named, trace: &str, wav: Vec<u8>) {
+    let root = keeps.root.clone();
+    let session = keeps.session.clone();
+    let model = keeps.model.clone();
+    let trace = trace.to_owned();
+    let now = keeps.clock.now_ms();
+    let saved = tokio::task::spawn_blocking(move || {
+        crate::vocabulary::audio::retain(
+            &root,
+            crate::vocabulary::audio::Clip {
+                trace: &trace,
+                data: &wav,
+                kind: "audio/wav",
+                session: &session,
+                run: 0,
+                model: &model,
+                utterance_id: None,
+                job_id: None,
+            },
+            now,
+        )
+    })
+    .await;
+    if !matches!(saved, Ok(Ok(()))) {
+        eprintln!("clarp-host: could not save unfinished speech: {saved:?}");
+    }
+}
+
 /// Carries one stream: sound up, what the engine says of turns down, until either side is
 /// done.
 async fn carried(
@@ -175,31 +203,7 @@ async fn carried(
                 };
                 if rules::failed(&message).is_some() {
                     if let Some((trace_id, wav)) = ledger.open_wav() {
-                        let root = keeps.root.clone();
-                        let session = keeps.session.clone();
-                        let model = keeps.model.clone();
-                        let trace_id = trace_id.to_string();
-                        let now = keeps.clock.now_ms();
-                        eprintln!(
-                            "clarp-host: listening stream failed; raw clip retained at data/heard/{trace_id}.clip (session={session}): {message}"
-                        );
-                        let _ = tokio::task::spawn_blocking(move || {
-                            let _ = crate::vocabulary::audio::retain(
-                                &root,
-                                crate::vocabulary::audio::Clip {
-                                    trace: &trace_id,
-                                    data: &wav,
-                                    kind: "audio/wav",
-                                    session: &session,
-                                    run: 0,
-                                    model: &model,
-                                    utterance_id: None,
-                                    job_id: None,
-                                },
-                                now,
-                            );
-                        })
-                        .await;
+                        keep_unfinished(&keeps, trace_id, wav).await;
                     } else {
                         eprintln!("clarp-host: listening stream failed: {message}");
                     }
@@ -245,31 +249,7 @@ async fn carried(
     // If the stream ends (engine error, close, flush timeout, or disconnect) with buffered
     // uncompleted turn audio, always retain the raw WAV durably in data/heard/.
     if let Some((trace_id, wav)) = ledger.open_wav() {
-        let root = keeps.root.clone();
-        let session = keeps.session.clone();
-        let model = keeps.model.clone();
-        let trace_id = trace_id.to_string();
-        let now = keeps.clock.now_ms();
-        eprintln!(
-            "clarp-host: listening stream ended with uncompleted turn; raw clip retained at data/heard/{trace_id}.clip (session={session})"
-        );
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = crate::vocabulary::audio::retain(
-                &root,
-                crate::vocabulary::audio::Clip {
-                    trace: &trace_id,
-                    data: &wav,
-                    kind: "audio/wav",
-                    session: &session,
-                    run: 0,
-                    model: &model,
-                    utterance_id: None,
-                    job_id: None,
-                },
-                now,
-            );
-        })
-        .await;
+        keep_unfinished(&keeps, trace_id, wav).await;
     }
     let _ = tokio::time::timeout(ENDS_WITHIN, up.close()).await;
     line.tell(said(&rules::closed(ledger.turns_ended))).await;

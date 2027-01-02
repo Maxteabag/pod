@@ -425,3 +425,65 @@ fn listening_stream_retains_raw_wav_when_stream_fails_mid_turn_with_retain_audio
     );
     assert_eq!(wav_bytes.len(), 44 + 3200);
 }
+
+#[test]
+fn unwritable_storage_does_not_lose_words_or_promise_a_saved_clip() {
+    let place = Place::new("speech-storage");
+    let (url, sent) = scribe_stand_in(r#"{"text":"Understood.","words":[]}"#);
+    let (failed, _) = speech_reply_stand_in("402 Payment Required", "{}");
+    let host = place.start_in(
+        "admin",
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_OPENROUTER_STT_ENDPOINT", &failed),
+            ("OPENROUTER_API_KEY", "test-router"),
+            ("ELEVEN_API_KEY", "test-eleven"),
+        ],
+    );
+    let (phone, _) = pair(&host, "Phone", "full");
+    let session = host.new_agent("Listener");
+    let store = place.root.join("data/heard");
+    let answers = place.root.join("data/transcriptions");
+    let upload = |id: &str, model: &str| {
+        fetch(
+            &host,
+            &phone,
+            "POST",
+            "/transcribe",
+            &[
+                ("X-Transcription-Session", &session),
+                ("X-Transcription-ID", id),
+                ("X-Transcription-Model", model),
+            ],
+            b"example",
+        )
+    };
+    let words = |id: &str| {
+        let reply = upload(id, "elevenlabs:scribe_v3");
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert!(reply.header("x-retained-clip-trace").is_empty());
+        let body: Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(body["text"], "Understood.");
+    };
+    words("complete");
+    std::fs::rename(&store, place.root.join("aside")).unwrap();
+    std::fs::write(&store, b"blocked").unwrap();
+    words("complete");
+    assert_eq!(sent.lock().unwrap().len(), 1);
+    words("clip-blocked");
+    let failure = upload("both-failed", "openrouter:microsoft/mai-transcribe-2.5");
+    assert_eq!(failure.status, 402);
+    assert!(failure.header("x-retained-clip-trace").is_empty());
+    let body: Value = serde_json::from_slice(&failure.body).unwrap();
+    assert_eq!(body["clip_retained"], false);
+    assert_eq!(body["error_code"], "provider_quota_exceeded");
+    assert!(body["error"].as_str().unwrap().contains("couldn’t save"));
+    // Neither the incoming audio nor the answer can be stored. Do not
+    // turn already transcribed words into a retryable failure.
+    std::fs::rename(&answers, place.root.join("answers")).unwrap();
+    std::fs::write(&answers, b"blocked").unwrap();
+    words("both-stores-blocked");
+    assert_eq!(sent.lock().unwrap().len(), 3);
+}
