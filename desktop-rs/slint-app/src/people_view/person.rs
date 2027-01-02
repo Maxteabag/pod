@@ -18,7 +18,7 @@ use slint::ComponentHandle;
 use super::{invite, menu, things};
 use crate::commands::Below;
 use crate::model_sync::{sync_model_rc, sync_strings};
-use crate::{App, AppWindow, PersonAgent, PersonBridge, PersonThing, artifact_panel, avatar_view, commands, control, view};
+use crate::{App, AppWindow, PersonAgent, PersonBridge, PersonThing, avatar_view, commands, control, view};
 
 // i18n-screen: Colleague's profile
 
@@ -58,14 +58,16 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
     super::settle(app, window);
 }
 
-/// Shows the profile again that something was opened over. False without one.
-pub(crate) fn resume(app: &App, window: &AppWindow) -> bool {
-    if shown().is_none() {
-        return false;
-    }
-    commands::open_overlay(app, window, OVERLAY);
-    fill(app, window);
-    true
+/// Something opens over the profile.
+pub(crate) fn put_aside() -> Below {
+    let Some((chat, below)) = OPEN.take() else { return Below::default() };
+    let choice = invite::put_aside();
+    Below::dialog(below.panel(), move |app, window| {
+        choice.put_back();
+        OPEN.set(Some((chat, below)));
+        commands::open_overlay(app, window, OVERLAY);
+        fill(app, window);
+    })
 }
 
 pub(crate) fn close(app: &App, window: &AppWindow) {
@@ -79,6 +81,13 @@ pub(crate) fn give_back(app: &App, window: &AppWindow) -> bool {
     let Some((_, below)) = OPEN.take() else { return false };
     below.show(app, window);
     true
+}
+
+/// The profile closes for what it leads to.
+fn leave(app: &App, window: &AppWindow) {
+    let below = OPEN.with_borrow_mut(|open| open.as_mut().map(|(_, below)| std::mem::take(below))).unwrap_or_default();
+    close(app, window);
+    below.leave(app, window);
 }
 
 /// Something about teammates changed.
@@ -193,11 +202,7 @@ pub(crate) fn wire(window: &AppWindow) {
     });
     bridge.bind_close(|| crate::with_window(|app, window| close(app, window)));
     bridge.bind_write(|| act(|app, window, chat| {
-        let below = OPEN.take().map(|(_, below)| below).unwrap_or_default();
-        close(app, window);
-        below.show_panel(app, window);
-        // What fills the window would hide the chat.
-        artifact_panel::leave_fullscreen(window);
+        leave(app, window);
         super::open(app, window, chat);
         app.focus_composer();
     }));
@@ -221,8 +226,7 @@ pub(crate) fn wire(window: &AppWindow) {
         }
     }));
     bridge.bind_call(|video| act(|app, window, chat| {
-        OPEN.take();
-        close(app, window);
+        leave(app, window);
         crate::call_view::start(app, window, chat, video);
     }));
     bridge.bind_stop_agents(|| act(|app, _, chat| {

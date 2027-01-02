@@ -28,6 +28,7 @@ mod calls;
 mod calls_real;
 mod choices;
 mod copying;
+mod covered;
 mod deciding;
 mod deleting;
 mod drawn;

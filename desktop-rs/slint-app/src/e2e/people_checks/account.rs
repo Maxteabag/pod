@@ -18,7 +18,7 @@ pub(super) fn heard_goodbye() -> usize {
 }
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {
-    [opened(out), written(), everywhere(), picture(out), device(), lost(out), beside(), left(out)].into_iter().flatten().collect()
+    [opened(out), written(), everywhere(), picture(out), device(), lost(out), beside(), left(out), leads_on()].into_iter().flatten().collect()
 }
 
 fn organization(window: &AppWindow, name: &str) -> Option<crate::AccountOrganization> {
@@ -273,5 +273,24 @@ fn left(out: &str) -> Vec<Stage> {
             press(Key::Escape);
         }),
         when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, _| {}),
+    ]
+}
+
+/// The page leads to the Organization page, and nothing that it was opened
+/// over lies over that.
+fn leads_on() -> Vec<Stage> {
+    vec![
+        when("nothing is open", |_, window| window.get_overlay().is_empty(), |app, window| {
+            crate::people_view::person::open(app, window, &person("org-alpha", "bob"));
+        }),
+        when("the page is opened over a profile", |_, window| window.get_overlay() == "person", crate::account_view::open),
+        when("it leads to the organization", |_, window| window.get_overlay() == "account" && organization(window, "org-alpha").is_some(), |_, window| {
+            window.global::<AccountBridge>().invoke_open_organization(organization(window, "org-alpha").unwrap_or_default().id);
+        }),
+        when("the profile does not lie over that", |_, window| window.get_surface() == "organization", |_, window| {
+            check(window.get_overlay().is_empty(), &format!("nor anything else: {:?}", window.get_overlay()));
+            ctrl("1");
+        }),
+        when("Ctrl+1 goes back to the chats", |_, window| window.get_surface() == "chats", |_, _| {}),
     ]
 }

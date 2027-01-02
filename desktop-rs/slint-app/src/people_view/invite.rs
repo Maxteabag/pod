@@ -12,7 +12,7 @@ use crate::model_sync::sync_strings;
 use crate::{App, PersonBridge};
 
 #[derive(Default)]
-struct Choice {
+pub(super) struct Choice {
     offers: Vec<(Offer, String)>,
     agent: Option<Session>,
     history: SeatHistory,
@@ -28,6 +28,17 @@ pub(super) fn begin(app: &App, chat: &ChatKey) {
     CHOICE.take();
     let computers = app.engine.borrow().own_computers();
     app.people.borrow_mut().look_at_own_agents(chat, computers);
+}
+
+/// Somebody else's profile can be opened before this one is there again.
+pub(super) fn put_aside() -> Choice {
+    CHOICE.take()
+}
+
+impl Choice {
+    pub(super) fn put_back(self) {
+        CHOICE.set(self);
+    }
 }
 
 pub(super) fn pick_agent(index: i32) {

@@ -177,7 +177,7 @@ pub(super) fn toggle() -> bool {
     overlays(&main.global::<PlaybackBridge>());
     main.global::<PublicationsBridge>().set_playing(false);
     if publications_view::is_open(&app) {
-        crate::commands::close_overlay(&app, &main);
+        publications_view::leave(&app, &main);
     }
     true
 }

@@ -24,7 +24,7 @@ use sheet::{Open, Stands, What};
 use crate::artifact_panel::{self, show_save_toast};
 use crate::commands::Below;
 use crate::people_view::{self, names};
-use crate::{App, AppWindow, ShareBridge, artifacts_view, commands, control, publications_view};
+use crate::{App, AppWindow, ShareBridge, artifacts_view, commands, control};
 
 pub(crate) const OVERLAY: &str = "share";
 /// How long typing waits before the organization is asked.
@@ -95,9 +95,6 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow, name: &str) {
             Below::now(app, window)
         }
     };
-    if below.overlay() == publications_view::OVERLAY {
-        publications_view::covered();
-    }
     let mut open = Open::new(app, what, wake);
     open.asks_who(app);
     OPEN.set(Some((open, below)));
@@ -137,18 +134,35 @@ pub(crate) fn escape(app: &App, window: &AppWindow) {
     fill(app, window);
 }
 
+/// Something opens over the sheet. What the person chose stays for when it is
+/// there again. What it asked them goes, and whom they were looking for.
+pub(crate) fn put_aside(app: &App, window: &AppWindow) -> Below {
+    let Some((mut open, below)) = OPEN.take() else { return Below::default() };
+    TYPING.with(slint::Timer::stop);
+    drawn::clear(app, window);
+    if open.is_busy() {
+        // Nothing is left to choose, and they hear what became of it.
+        leave_behind(open);
+        return below;
+    }
+    while open.steps_back() {}
+    Below::dialog(below.panel(), move |app, window| {
+        OPEN.set(Some((open, below)));
+        commands::open_overlay(app, window, OVERLAY);
+        look_again(app);
+        keep_up(app, window, false);
+    })
+}
+
 /// What lay below is there again, and has the keyboard where it was. False
-/// where somebody else sees to that.
+/// without a sheet.
 pub(crate) fn give_back(app: &App, window: &AppWindow) -> bool {
     let Some((open, below)) = OPEN.take() else { return false };
     TYPING.with(slint::Timer::stop);
     leave_behind(open);
     drawn::clear(app, window);
-    let elsewhere = below.overlay() == publications_view::OVERLAY;
-    if !elsewhere {
-        below.show(app, window);
-    }
-    !elsewhere
+    below.show(app, window);
+    true
 }
 
 /// What the person said is done also when they don't wait for it.

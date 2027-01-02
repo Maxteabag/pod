@@ -32,8 +32,6 @@ pub(crate) const OVERLAY: &str = "account";
 
 #[derive(Default)]
 struct Page {
-    /// What it was opened over.
-    below: Below,
     /// Whose copy of the profile is shown.
     key: Option<OrgKey>,
     /// What the person wrote and did not save yet.
@@ -56,6 +54,8 @@ struct Page {
 
 thread_local! {
     static PAGE: RefCell<Page> = RefCell::default();
+    /// What it was opened over.
+    static BELOW: RefCell<Below> = RefCell::default();
 }
 
 pub(crate) fn is_open(app: &App) -> bool {
@@ -63,18 +63,36 @@ pub(crate) fn is_open(app: &App) -> bool {
 }
 
 pub(crate) fn open(app: &Rc<App>, window: &AppWindow) {
+    for org in organizations::mine(app) {
+        app.people.borrow_mut().look_at_account(&org.key);
+    }
+    // What somebody is writing on it stays.
+    if !is_open(app) {
+        BELOW.set(Below::now(app, window));
+        show(app, window, Page { key: organizations::on_screen(app), ..Page::default() });
+    }
+    people_view::settle(app, window);
+}
+
+fn show(app: &Rc<App>, window: &AppWindow, page: Page) {
     let bridge = window.global::<AccountBridge>();
     bridge.set_name("".into());
     bridge.set_bio("".into());
     bridge.set_drop_here(false);
-    let below = if is_open(app) { PAGE.take().below } else { Below::now(app, window) };
-    PAGE.set(Page { below, key: organizations::on_screen(app), ..Page::default() });
-    for org in organizations::mine(app) {
-        app.people.borrow_mut().look_at_account(&org.key);
-    }
+    PAGE.set(Page { shown: Words::default(), ..page });
     fill(app, window);
     commands::open_overlay(app, window, OVERLAY);
-    people_view::settle(app, window);
+}
+
+/// Something opens over the page.
+pub(crate) fn put_aside() -> Below {
+    let (page, below) = (PAGE.take(), BELOW.take());
+    Below::dialog(below.panel(), move |_, window| {
+        if let Some(app) = crate::app() {
+            BELOW.set(below);
+            show(&app, window, page);
+        }
+    })
 }
 
 pub(crate) fn close(app: &App, window: &AppWindow) {
@@ -85,9 +103,15 @@ pub(crate) fn close(app: &App, window: &AppWindow) {
 
 /// What it was opened over is there again.
 pub(crate) fn give_back(app: &App, window: &AppWindow) -> bool {
-    let below = PAGE.with_borrow_mut(|page| std::mem::take(&mut page.below));
-    below.show(app, window);
+    BELOW.take().show(app, window);
     true
+}
+
+/// The page closes for what it leads to.
+fn leave(app: &App, window: &AppWindow) {
+    let below = BELOW.take();
+    close(app, window);
+    below.leave(app, window);
 }
 
 /// Something about the member or their organizations changed.
@@ -387,7 +411,7 @@ fn go(id: Option<&str>, place: Place) {
         if key.as_ref().is_some_and(Option::is_none) {
             return;
         }
-        close(app, window);
+        leave(app, window);
         organizations::visit(app, window, key.flatten().as_ref(), place);
     });
 }

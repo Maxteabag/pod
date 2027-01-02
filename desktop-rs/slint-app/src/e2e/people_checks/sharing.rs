@@ -13,14 +13,14 @@ use super::versions::text;
 use super::*;
 use crate::{ArtifactPanelBridge, OrgBridge, ShareBridge, artifacts_view, playback, share_view};
 
-const PLAN: &str = "Count plan";
+pub(super) const PLAN: &str = "Count plan";
 /// As long as the plan, so that their cards can be compared.
 pub(super) const TIDES: &str = "Tide table";
 const TALK: &str = "Lake talk";
 /// What bob lets the person read.
 const RULES: &str = "House rules";
 /// What these are called on the agent's computer.
-const PLAN_ID: &str = "thing-0";
+pub(super) const PLAN_ID: &str = "thing-0";
 pub(super) const TIDES_ID: &str = "thing-1";
 const TALK_ID: &str = "thing-2";
 const AWAY: &str = "Still shared, will stop when connected";
@@ -32,7 +32,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     })];
     steps.extend(made(Side::Agent, mine));
     for part in [
-        places::walk(out), shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), apart(out),
+        places::walk(out), shared(out), changed(), outrun(out), for_everybody(out), covered::walk(), beside(out), taken_back(out), on_its_way(out), apart(out),
         left_out(out), recording(out), theirs(out), saving::walk(out), on_the_page(out), driven(), choices::walk(out),
         asking::walk(out), deleting::walk(out),
     ] {
@@ -186,7 +186,7 @@ pub(super) fn there(app: &App, id: &str) -> String {
 }
 
 /// Every change of who can read it that its computer was asked for.
-fn changes(app: &App, id: &str) -> Vec<Value> {
+pub(super) fn changes(app: &App, id: &str) -> Vec<Value> {
     bodies("PUT", &format!("/orgs/org_alpha/artifacts/{}/sharing", there(app, id)))
 }
 
@@ -352,11 +352,16 @@ fn for_everybody(out: &str) -> Vec<Stage> {
         }),
         when("Escape is a no, and the keyboard is where it was", |_, window| {
             is_up(window) && sheet(window).get_question().is_empty() && on("share-stop")(window, focused(window))
-        }, |_, _| {
+        }, |app, window| {
             check(readers(PLAN) == ["private", "usr_bob view", "usr_carol view"], &format!("nobody else can read it yet: {:?}", readers(PLAN)));
             ctrl(Key::Return);
+            // The person goes on while it is being done.
+            crate::account_view::open(app, window);
         }),
-        when("everybody there can read it", |_, window| is_down(window) && sign(window, PLAN) == quiet("Shared with everyone in org-alpha"), |_, window| {
+        when("it is done all the same", |_, window| window.get_overlay() == "account" && sign(window, PLAN) == quiet("Shared with everyone in org-alpha"), |_, _| press(Key::Escape)),
+        when("everybody there can read it, and the sheet is not there again", |_, window| {
+            window.get_overlay().is_empty() && is_down(window) && height(window, PLAN) >= BEFORE.get()
+        }, |_, window| {
             check(readers(PLAN) == ["org", "usr_bob view", "usr_carol view"], &format!("the organization has it so: {:?}", readers(PLAN)));
             is_as_before(window, "its card is as high as before");
         }),

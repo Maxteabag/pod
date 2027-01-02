@@ -3,6 +3,8 @@
 //! projection and shortcut hints live in [`clarp_presenter::publications`]; this
 //! module holds the Slint bridge bindings, thumbnail decode LRU, and media player hooks.
 
+mod aside;
+
 use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,7 +16,10 @@ use clarp_presenter::ports::PublicationsDataPort;
 use clarp_presenter::publications as presenter;
 use slint::ComponentHandle;
 
-use crate::people_view::{person, rows, shelf, things};
+pub(crate) use aside::{leave, put_aside, uncover};
+
+use crate::commands::Below;
+use crate::people_view::{rows, shelf, things};
 use crate::{App, AppWindow, MessageImage, PublicationFilter, PublicationRow, PublicationsBridge, commands};
 use crate::artifacts_library_view::{ArtifactList, DeleteTarget};
 
@@ -34,6 +39,8 @@ struct Panel {
     session: String,
     selected: String,
     from_profile: bool,
+    /// The dialog about people that it was opened over.
+    below: Option<Below>,
     returning: bool,
     shown: Vec<Publication>,
     viewer: Vec<String>,
@@ -162,7 +169,13 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
     if session.is_empty() || session.starts_with("pair:") {
         return;
     }
-    let from_profile = matches!(app.overlay.borrow().as_str(), "profile" | person::OVERLAY);
+    let from_profile = *app.overlay.borrow() == "profile";
+    let below = if is_open(app) {
+        // Another list takes its place.
+        PANEL.with_borrow_mut(|panel| panel.below.take())
+    } else {
+        Below::about_people(app, window)
+    };
     PANEL.with(|p| {
         let mut panel = p.borrow_mut();
         if panel.session != session {
@@ -172,6 +185,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: &str) {
         panel.kind = None;
         panel.armed_delete = None;
         panel.from_profile = from_profile;
+        panel.below = below;
         panel.returning = false;
         panel.viewer.clear();
     });
@@ -203,9 +217,6 @@ pub fn close(app: &App, window: &AppWindow) {
     });
     crate::model_sync::clear_model_rc(&bridge.get_rows(), |m| bridge.set_rows(m));
     crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
-    if from_profile && between_people(&session()) && person::resume(app, window) {
-        return;
-    }
     if from_profile && !crate::profile_view::session().is_empty() {
         crate::profile_view::resume(app, window);
     } else {
@@ -217,10 +228,17 @@ pub fn give_back(app: &App, window: &AppWindow, closed: &str) -> bool {
     if closed == OVERLAY || !PANEL.with(|p| std::mem::take(&mut p.borrow_mut().returning)) {
         return false;
     }
+    resume(app, window);
+    true
+}
+
+/// What was opened over the gallery is closed.
+fn resume(app: &App, window: &AppWindow) {
     let _ = crate::artifacts_view::take_return();
     commands::open_overlay(app, window, OVERLAY);
     fill(app, window);
-    true
+    // It can have been left meanwhile.
+    people_changed(app, window);
 }
 
 pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {

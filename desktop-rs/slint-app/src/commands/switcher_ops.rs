@@ -596,6 +596,7 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
         crate::share_view::OVERLAY => crate::share_view::give_back(app, window),
         crate::account_view::OVERLAY => crate::account_view::give_back(app, window),
         crate::people_view::person::OVERLAY => crate::people_view::person::give_back(app, window),
+        crate::publications_view::OVERLAY => crate::publications_view::uncover(app, window),
         _ => false,
     };
     if given_back {

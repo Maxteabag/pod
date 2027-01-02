@@ -535,6 +535,7 @@ fn nameless() -> Vec<Stage> {
             presses("person", &["set_mute", "set_notify", "set_ring", "set_transcribe", "allow", "decline", "take_out", "invite"]);
             press(Key::Escape);
         }),
+        when("under it is the member's own page", |_, window| window.get_overlay() == "account", |_, _| press(Key::Escape)),
         when("and on the organization's", |_, window| window.get_overlay().is_empty() && !window.global::<OrgBridge>().get_busy(), move |_, window| {
             // Where the member would only come in, nobody knows them yet.
             let page = window.global::<OrgBridge>();

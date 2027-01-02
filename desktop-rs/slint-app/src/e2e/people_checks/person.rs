@@ -344,7 +344,10 @@ fn shared(out: &str) -> Vec<Stage> {
         when("Ctrl+I opens bob's profile from there", |_, window| window.get_overlay() == "person", |_, _| press(Key::Escape)),
         when("the plan is there again", move |_, window| after_one(window), crate::account_view::open),
         when("the Account page lies over it too", |_, window| window.get_overlay() == "account", |_, _| press(Key::Escape)),
-        when("and gives it back", move |_, window| after_both(window), |_, window| {
+        when("and gives it back", move |_, window| after_both(window), crate::account_view::open),
+        when("the page lies over it again", |_, window| window.get_overlay() == "account", |app, window| crate::people_view::person::open(app, window, &person("org-alpha", "bob"))),
+        when("and bob's profile over that", |_, window| window.get_overlay() == "person", |_, window| window.global::<PersonBridge>().invoke_write()),
+        when("to write to bob goes to the chat, with the plan beside it", move |_, window| window.get_overlay() == "report" && panel(window).0 && report().composer_focused, |_, window| {
             window.global::<ArtifactPanelBridge>().invoke_close();
         }),
         when("a message opens there too", move |_, window| !panel(window).0, |app, window| {
