@@ -101,7 +101,7 @@ pub(super) async fn asked(
         }
         return ended(app, shared, link, asking, one).await;
     }
-    shared.may(asker, &link.org_id)?;
+    shared.may(app, asker, &link.org_id)?;
     let closed = link.is_closed();
     if closed && !without {
         return ended(app, shared, link, asking, one).await;

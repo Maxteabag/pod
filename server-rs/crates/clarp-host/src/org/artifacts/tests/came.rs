@@ -283,7 +283,7 @@ async fn what_an_agent_here_made_itself_it_shares_in_every_turn() {
     );
     assert!(shared.out["asked"].is_null() && scene.cards(OWN).is_empty());
     let other = scene.writes(OWN, "Two.").await;
-    let shared = done(scene.is_shared_by_an_app(&other).await);
+    let shared = done(scene.by_an_app_of(&[OWN], &other, "share-to-org").await);
     assert_eq!(shared["org_sync"]["state"], "live", "{shared}");
     assert!(scene.cards(OWN).is_empty());
 }

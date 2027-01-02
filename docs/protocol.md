@@ -82,16 +82,16 @@ It reads, writes to agents, sends them files, answers what they ask and shares w
 device does. What an agent would ask its user for it does not do before their yes:
 
 - It makes and ends no [link](#sharing-with-a-link-share_links), and shares nothing with an organization that
-  came by one.
+  came by one or that an agent with a model provider of its own made.
 - It does not change who reads something at an organization, and ends nothing there.
 - It does not change what the user decided for an organization (`PATCH /orgs/{org_id}/settings`) or which one an
   agent works for (`POST /agent-org`). It lets nobody read an agent that is kept apart, and does not change the
   provider of one that is bound to it (`POST /agent-provider`, and `POST /agents` with `replace_sid`). It raises
   and lifts no limit on how often agents answer (`…/limit`). A lower one it sets.
 - What is written or said on it is not the user's word where an agent needs that to do one of these.
-- It changes no connectors, answers no card that the Host itself puts, and neither lists nor removes the files
-  that were sent (`/uploads`). This holds for a device that an agent paired before contract 395 too. That one
-  does all the rest as it always did, and sends files as well.
+- It changes no connectors, says yes to no card that the Host itself puts, and neither lists nor removes the
+  files that were sent (`/uploads`). This holds for a device that an agent paired before contract 395 too. That
+  one does all the rest as it always did, and sends files as well.
 
 Each of these is answered with `403 {"error": "device_unconfirmed", "message", "device_id"}`. An app shows the
 `message`: it says where to say yes. Nothing that was refused is done by itself later, so the user tries again.
@@ -6982,9 +6982,17 @@ What an agent asks the user for, it asks for where it has an app do it, too. `PO
 `POST /agent-provider`, `PATCH /orgs/{org_id}/profile` and, for what came by a link,
 `POST /artifacts/{id}/share-to-org` answer with `asked` then. What no agent does is refused with the same
 `403`: `PATCH /orgs/{org_id}/settings`, a reader that is taken back, a limit on how often agents answer that
-is raised or lifted, and a link that is made or ended (`POST /artifacts/{id}/links`,
-`DELETE /artifacts/{id}/links/{link_id}`), for which an agent has its own command. Use the header on these
-requests as well.
+is raised or lifted, a link that is made or ended (`POST /artifacts/{id}/links`,
+`DELETE /artifacts/{id}/links/{link_id}`), for which an agent has its own command, and sharing what an agent
+with a model provider of its own made, which only the user in person does. Use the header on these requests as
+well.
+
+What an agent shares with an organization through an app is what it may share itself (`share-to-org`,
+`org-sync`): what was made on the other side of the line gets `403 other_organization`. The Host goes by the
+commands that the app is at work on. Which agent it is nobody can tell where the request has the header and the
+app no such command, where the commands are from more than one agent, and where that agent is not on the
+computer any more. While agents that work for an organization are on the computer beside the user's own, such a
+request gets `403 verified_turn_required`, and the agent uses its own command (`pod-admin org artifact share`).
 
 The app that owns a call keeps sending its speech while it is under
 control. The command still disqualifies those words as proof of consent.

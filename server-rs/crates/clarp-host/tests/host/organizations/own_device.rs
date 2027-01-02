@@ -202,3 +202,74 @@ fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
     assert_eq!(now["answers"], 9, "{now}");
     assert_eq!(now["apart"]["state"], "live", "{now}");
 }
+
+/// What an agent shares through its user's app is what it may share itself. Where the app does not
+/// say which agent it is, nobody can tell, and nothing goes while agents of both sides are there.
+#[test]
+fn an_app_lends_the_agent_that_uses_it_nothing_of_what_it_shares() {
+    const APP: &str = "app-test";
+    let alpha = OrgServer::start(ALPHA);
+    let alice = Computer::new("own-device-lends");
+    joins(&alice, &alpha, &alpha.person("alice", "admin"));
+    alice.agent("agent-own", None);
+    let host = alice.host();
+    let (phone, _) = pair(host, "Own phone", "full");
+    let app = json!({
+        "device_id": APP, "platform": "ios", "name": "Phone", "settings": {},
+        "supported_actions": ["window.pointer"],
+    });
+    let asks = |method: &str, path: &str, body: Option<&Value>| {
+        let (status, said) = host.ask_as(&phone, method, path, body);
+        assert_eq!(status, 200, "{said}");
+        said
+    };
+    asks("POST", "/client-control/state", Some(&app));
+    let shares = |is_marked: bool, id: &str, what: &str| {
+        let mut headers = vec![("content-type", "application/json")];
+        headers.extend(is_marked.then_some(("x-pod-agent-action", "1")));
+        let (path, body) = (
+            format!("/artifacts/{id}/{what}"),
+            json!({ "org_id": ALPHA }),
+        );
+        let body = body.to_string();
+        let said = fetch(host, &phone, "POST", &path, &headers, body.as_bytes());
+        let told: Value = serde_json::from_slice(&said.body).unwrap();
+        let code = told["error"].as_str().unwrap_or_default().to_owned();
+        (said.status, code)
+    };
+    let (done, other_org) = ((200, String::new()), (403, "other_organization".to_owned()));
+    let unsaid = (403, "verified_turn_required".to_owned());
+
+    // All agents here are the user's own: whichever it is, it may.
+    let plan = alice.writes("agent-own", "The plan.");
+    assert_eq!(shares(true, &plan, "share-to-org"), done);
+    alice.agent("agent-alice", Some(ALPHA));
+    let more = alice.writes("agent-own", "More of it.");
+    let hers = alice.writes("agent-alice", "Of Alpha.");
+    for id in [&more, &hers] {
+        assert_eq!(shares(true, id, "share-to-org"), unsaid);
+        assert!(alice.shown(id)["org_sync"].is_null());
+    }
+    assert_eq!(shares(true, &plan, "org-sync"), unsaid);
+
+    // A command that the app is at work on says which one it is.
+    let point = ["pod-app", "do", "window.pointer", "--device", APP];
+    let point = [&point[..], &["--params", "{}", "--json"]].concat();
+    let sent = alice.run("agent-own", &point).done();
+    asks(
+        "GET",
+        &format!("/client-control/devices/{APP}/pending"),
+        None,
+    );
+    assert_eq!(shares(true, &hers, "share-to-org"), other_org);
+    assert!(alice.shown(&hers)["org_sync"].is_null());
+    assert_eq!(shares(true, &more, "share-to-org"), done);
+    assert_eq!(shares(true, &plan, "org-sync"), done);
+
+    // And what the user taps is theirs.
+    let id = sent["commands"][0]["command_id"].as_str().unwrap();
+    let receipt = json!({ "device_id": APP, "status": "applied" });
+    let path = format!("/client-control/commands/{id}/receipt");
+    asks("POST", &path, Some(&receipt));
+    assert_eq!(shares(false, &hers, "share-to-org"), done);
+}

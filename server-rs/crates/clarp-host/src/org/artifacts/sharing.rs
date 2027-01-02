@@ -69,7 +69,7 @@ pub(super) async fn change(
     let meant = Meant::of(app, org_id, id)?;
     let inside = meant.is_for(app, asker).await?;
     if let Some(shared) = &meant.here {
-        shared.may(asker, org_id)?;
+        shared.may(app, asker, org_id)?;
     }
     let (server, path) = (meant.org.server(), at(&meant.id));
     let now = beside(move || server.get(&path)).await?;

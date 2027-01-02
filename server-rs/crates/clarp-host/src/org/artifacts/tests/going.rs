@@ -435,7 +435,7 @@ async fn an_organizations_agent_shares_nothing_that_an_agent_of_the_owners_own_m
     let may = |by: &str, id: &str| {
         let reader = Reader::agent(&scene.host.record(by));
         let asker = Asker::of(app, None, reader, &HeaderMap::new());
-        let may = Shared::find(app, id).unwrap().may(&asker, "org-alpha");
+        let may = Shared::find(app, id).unwrap().may(app, &asker, "org-alpha");
         may.map_err(|why| (why.status, why.code))
     };
     let refused = Err((403, OTHER_ORG.to_string()));
@@ -446,8 +446,54 @@ async fn an_organizations_agent_shares_nothing_that_an_agent_of_the_owners_own_m
     assert_eq!((may(HERS, &hers), may(OWN, &own)), (Ok(()), Ok(())));
     let owner = Shared::find(app, &own).unwrap();
     let in_person = Asker::of(app, None, Reader::Owner, &HeaderMap::new());
-    assert!(owner.may(&in_person, "org-alpha").is_ok());
+    assert!(owner.may(app, &in_person, "org-alpha").is_ok());
     assert!(!scene.org.knows("canary-own"));
+}
+
+/// An app of its owner's lends an agent nothing: through it, one shares what it may share itself.
+/// Where the app does not say which one it is, nobody can tell on which side of the line it stands.
+#[tokio::test]
+async fn an_agent_shares_by_an_app_what_it_may_share_itself() {
+    let scene = Scene::new("artifacts-lent").await;
+    let own = scene.writes(OWN, "canary-own").await;
+    let hers = scene.writes(HERS, "canary-hers").await;
+    let shared = scene.writes(OWN, "One.").await;
+    let there = scene.shares(&shared).await;
+    let refused = async |by: &[&str], id: &str, what: &str, code: &str| {
+        let before = scene.sync_of(id).await;
+        let (status, why) = scene.by_an_app_of(by, id, what).await;
+        let told = (status, &why["error"]);
+        assert_eq!(told, (403, &json!(code)), "{by:?}: {why}");
+        assert_eq!(scene.sync_of(id).await, before, "{by:?}: {id}");
+    };
+    // Which one it is nobody can say: the app does not, that one is gone, or it is one of two.
+    for by in [
+        &[][..],
+        &["gone"],
+        &[OWN, HERS],
+        &[HERS, OWN],
+        &[OWN, "gone"],
+    ] {
+        for (id, what) in [
+            (&own, "share-to-org"),
+            (&hers, "share-to-org"),
+            (&shared, "org-sync"),
+        ] {
+            refused(by, id, what, "verified_turn_required").await;
+        }
+    }
+    refused(&[HERS], &own, "share-to-org", OTHER_ORG).await;
+    refused(&[OWN], &hers, "share-to-org", OTHER_ORG).await;
+    refused(&[HERS], &shared, "org-sync", OTHER_ORG).await;
+    assert!(!scene.org.knows("canary-"));
+    assert_eq!(scene.org.revisions(&there).len(), 1);
+
+    done(scene.by_an_app_of(&[OWN, OWN], &shared, "org-sync").await);
+    for (by, id) in [(OWN, &own), (HERS, &hers)] {
+        let shared = done(scene.by_an_app_of(&[by], id, "share-to-org").await);
+        assert_eq!(shared["org_sync"]["state"], "live", "{by}: {shared}");
+    }
+    assert!(scene.cards(OWN).is_empty() && scene.cards(HERS).is_empty());
 }
 
 /// A server that does not keep what an artifact is gets it in words, as it always did, and is not

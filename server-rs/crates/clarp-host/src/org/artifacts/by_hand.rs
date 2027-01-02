@@ -18,8 +18,8 @@ use super::routes::{for_whom, may_put_there};
 use super::settle::{Asking, Now, Settled, Work, written};
 use super::signed::by_agent;
 use super::{Shared, no_such_artifact, outgoing, theirs, unshare};
-use crate::bound_privacy::Reader;
-use crate::client_control::controlled;
+use crate::bound_privacy::{Reader, local_script};
+use crate::client_control::{controlled, nameless};
 use crate::edge::App;
 use crate::library::sides;
 use crate::org::routes::{org_of, text};
@@ -53,9 +53,12 @@ pub(crate) async fn share(
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
     in_person_where_it_has_to_be(app, asker, &shared).await?;
-    shared.may(asker, &wish.org_id)?;
+    shared.may(app, asker, &wish.org_id)?;
     refuses(app, &shared, &wish.org_id, wish.by_owner)?;
     let is_handed_on = handed_on::is_so(&shared, &wish);
+    if !is_handed_on {
+        says_which_agent(app)?;
+    }
     if asker.is_unconfirmed()
         && (is_handed_on || refuses(app, &shared, &wish.org_id, false).is_err())
     {
@@ -88,6 +91,19 @@ async fn in_person_where_it_has_to_be(
         true => asker.is_confirmed(app).await,
         false => Ok(()),
     }
+}
+
+/// Where the app that an agent uses does not say which one that is, nobody can tell on which side of
+/// the line it stands. While an organization's agents are here beside the owner's own, it has
+/// nothing sent so that no card asks its owner for: its own command says whose turn it is.
+fn says_which_agent(app: &App) -> Result<(), OrgRefusal> {
+    if nameless().is_none() || local_script(app) {
+        return Ok(());
+    }
+    let why = "An agent has an app do this, and the app does not say which one. Agents that work \
+               for an organization are on this computer as well, so do it from your own turn: \
+               pod-admin org artifact share, or pod-admin org artifact sync.";
+    Err(OrgRefusal::new(403, "verified_turn_required", why))
 }
 
 /// What stands against it as things are, and is said before anybody is asked for it: it is none
@@ -195,7 +211,8 @@ pub(crate) async fn change(
         return unshare::asked(app, asker, &shared, &link, without, one).await;
     }
     in_person_where_it_has_to_be(app, asker, &shared).await?;
-    shared.may(asker, &link.org_id)?;
+    shared.may(app, asker, &link.org_id)?;
+    says_which_agent(app)?;
     let asking = match (over, theirs) {
         (true, _) => Asking::Mine,
         (_, true) => Asking::Theirs,

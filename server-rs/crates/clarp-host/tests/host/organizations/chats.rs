@@ -170,14 +170,18 @@ fn app_commands_and_queue_edits_are_not_the_owners_word_for_a_chat_or_removal() 
     } else {
         "private"
     };
-    let (status, asked) = host.ask_as(
+    // Who reads it is not for an agent from the other side of the line to say, in the app either.
+    let (status, refused) = host.ask_as(
         &phone,
         "PUT",
         &share,
         Some(&json!({"scope":scope,"scope_role":"view"})),
     );
-    assert_eq!(status, 200, "{asked}");
-    assert!(asked["asked"].is_object(), "{asked}");
+    assert_eq!(
+        (status, &refused["error"]),
+        (403, &json!("other_organization"))
+    );
+    assert_eq!(host.get(&share)["scope"], now["scope"]);
     end(&id);
     wait_for("the first turn to end", || host.state(session) == "done");
     send("wait", &order("wait", &[&["/usr/bin/sleep", "4"]]));

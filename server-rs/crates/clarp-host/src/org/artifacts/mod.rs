@@ -70,7 +70,7 @@ use super::routes::beside;
 use super::server::OrgRefusal;
 use super::who::Asker;
 use crate::bound_privacy::{OTHER_ORG, Reader, may_read};
-use crate::client_control::controlled;
+use crate::client_control::{controlled, nameless};
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
 use crate::library;
@@ -449,8 +449,9 @@ impl Shared {
     }
 
     /// Whether this one may have it sent there. What an agent with a provider of its own says is
-    /// kept to that provider: only the owner in person has it leave.
-    fn may(&self, asker: &Asker, org_id: &str) -> Result<(), OrgRefusal> {
+    /// kept to that provider: only the owner in person has it leave. An agent that has an app do it
+    /// may have sent what it may by itself.
+    fn may(&self, app: &App, asker: &Asker, org_id: &str) -> Result<(), OrgRefusal> {
         let record = &self.member.record;
         if let Some(refused) = crosses(record, org_id) {
             return Err(refused);
@@ -465,7 +466,11 @@ impl Shared {
         }
         // Whoever may not read it does not have it sent. The guard at the routes refuses that
         // before it comes this far; nothing leaves by a way that leads past the guard either.
-        if !may_read(&asker.0, record) {
+        let by = match nameless() {
+            Some(_) => asker.0.clone(),
+            None => asker.who_acts(app).0,
+        };
+        if !may_read(&by, record) {
             let why = "This artifact is from an agent on the other side of the line: what the \
                        owner's own agents make, and what the agents of an organization make, is \
                        shared by the owner or by an agent on the same side.";
