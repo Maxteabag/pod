@@ -597,3 +597,215 @@ fn a_limited_device_still_gets_the_lockdown_answer_for_an_ordinary_message() {
     assert_eq!(status, 423, "{reply}");
     assert_eq!(reply["error"], "lockdown_active");
 }
+
+#[test]
+fn task_plan_waive_and_unwaive_require_a_direct_owner_request() {
+    use super::super::agent_capabilities::scene;
+
+    let place = Place::new("plan-waive-guard");
+    let at = scene(&place);
+    let host = &at.host;
+    let key = phone(host);
+    let (private, _) = at.private(&place);
+
+    let plan = goal(
+        host,
+        &place.root,
+        &[
+            "create",
+            &at.open,
+            "ship",
+            "Ship",
+            "[]",
+            r#"{"outcome":"Ship","limits":"Local","criteria":["Verified"]}"#,
+        ],
+    );
+    let plan_id = plan["plan_id"].as_str().unwrap();
+    let private_plan = goal(
+        host,
+        &place.root,
+        &[
+            "create",
+            &private,
+            "secret",
+            "Secret",
+            "[]",
+            r#"{"outcome":"Keep","limits":"Local","criteria":["Private"]}"#,
+        ],
+    );
+    let private_plan_id = private_plan["plan_id"].as_str().unwrap();
+
+    let post_action = |token: &str, extra: &[(&str, &str)], body: &Value| -> (u16, Value) {
+        let mut headers = vec![("Content-Type", "application/json")];
+        headers.extend_from_slice(extra);
+        let bytes = body.to_string().into_bytes();
+        let reply = fetch(host, token, "POST", "/task-plan/action", &headers, &bytes);
+        let parsed = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
+        (reply.status, parsed)
+    };
+    let waive = |id: &str, rev: i64| {
+        json!({
+            "plan_id": id,
+            "revision": rev,
+            "action": "waive",
+            "data": { "criterion_id": "criterion-1", "reason": "No longer needed" },
+        })
+    };
+    let unwaive = |id: &str, rev: i64| {
+        json!({
+            "plan_id": id,
+            "revision": rev,
+            "action": "unwaive",
+            "data": { "criterion_id": "criterion-1" },
+        })
+    };
+
+    let marked = [("X-Pod-Agent-Action", "1")];
+
+    // Paired device carrying X-Pod-Agent-Action is refused for waive.
+    let (status, reply) = post_action(&key, &marked, &waive(plan_id, 0));
+    assert_eq!(status, 403, "{reply}");
+    assert_eq!(reply["error"], "verified turn identity required");
+
+    // Local administrator carrying X-Pod-Agent-Action is refused for waive.
+    let (status, reply) = post_action(&host.token, &marked, &waive(plan_id, 0));
+    assert_eq!(status, 403, "{reply}");
+    assert_eq!(reply["error"], "verified turn identity required");
+
+    // Paired device during an active delivered agent command (without header) is refused.
+    let cmd = dispatch(host, &at.tools, "window.pointer", &at.open);
+    fetch_pending(host, &key);
+    let (status, reply) = post_action(&key, &[], &waive(plan_id, 0));
+    assert_eq!(status, 403, "{reply}");
+    assert_eq!(reply["error"], "verified turn identity required");
+    assert_eq!(receipt(host, &key, &cmd), 200);
+
+    // Direct agent requests that lack authority are refused.
+    let (status, reply) = post_action(&key, &[("X-Clarp-Turn", &at.turn)], &waive(plan_id, 0));
+    assert_eq!(status, 403, "{reply}");
+    let (status, reply) = post_action(
+        &at.tools,
+        &[("X-Clarp-Turn", &at.turn)],
+        &waive(private_plan_id, 0),
+    );
+    assert_eq!(status, 403, "{reply}");
+    let (status, reply) = post_action(
+        &at.tools,
+        &[("X-Clarp-Turn", "invalid-turn")],
+        &waive(plan_id, 0),
+    );
+    assert_eq!(status, 403, "{reply}");
+    assert_ne!(
+        tool(
+            host,
+            &place.root,
+            None,
+            &[
+                "pod-goal",
+                "act",
+                plan_id,
+                "0",
+                "waive",
+                r#"{"criterion_id":"criterion-1","reason":"skip"}"#,
+            ],
+        )
+        .0,
+        0
+    );
+
+    // Agent-driven non-waive action cannot touch a bound private agent's plan.
+    let pause_private = json!({
+        "plan_id": private_plan_id,
+        "revision": 0,
+        "action": "pause",
+        "data": { "reason": "pause private" },
+    });
+    let (status, reply) = post_action(&key, &marked, &pause_private);
+    assert_eq!(status, 403, "{reply}");
+    assert_eq!(reply["error"], "bound_conversation");
+    assert_eq!(
+        goal(host, &place.root, &["get", private_plan_id])["status"],
+        "active"
+    );
+
+    // An unconfirmed agent-paired device cannot waive until confirmed by the user.
+    let issued = at.done(
+        "POST",
+        "/pairing/issue",
+        &json!({
+            "device_name": "Agent phone",
+            "scope": "full",
+            "url": "https://host.example:7690",
+        }),
+    );
+    let (status, exchanged) = host.ask_as(
+        "",
+        "POST",
+        "/pairing/exchange",
+        Some(&json!({ "code": issued["code"], "device_name": "" })),
+    );
+    assert_eq!(status, 201, "{exchanged}");
+    let agent_device_token = exchanged["device"]["token"].as_str().unwrap().to_owned();
+    let agent_device_id = exchanged["device"]["device_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, reply) = post_action(&agent_device_token, &[], &waive(plan_id, 0));
+    assert_eq!(status, 403, "{reply}");
+    assert_eq!(reply["error"], "device_unconfirmed");
+
+    // Criterion is still untouched after all refused attempts.
+    let untouched = goal(host, &place.root, &["get", plan_id]);
+    assert_eq!(untouched["revision"], 0);
+    assert!(untouched["goal"]["criteria"][0]["waived"].is_null());
+
+    // Genuine owner request from the user-paired device succeeds for waive.
+    let (status, waived) = post_action(&key, &[], &waive(plan_id, 0));
+    assert_eq!(status, 200, "{waived}");
+    assert_eq!(waived["plan"]["revision"], 1);
+    assert_eq!(
+        waived["plan"]["goal"]["criteria"][0]["waived"]["by"],
+        "user"
+    );
+
+    // Paired device with X-Pod-Agent-Action or active command is refused for unwaive.
+    let (status, reply) = post_action(&key, &marked, &unwaive(plan_id, 1));
+    assert_eq!(status, 403, "{reply}");
+    assert_eq!(reply["error"], "verified turn identity required");
+    let (status, reply) = post_action(&host.token, &marked, &unwaive(plan_id, 1));
+    assert_eq!(status, 403, "{reply}");
+    let cmd = dispatch(host, &at.tools, "window.pointer", &at.open);
+    fetch_pending(host, &key);
+    let (status, reply) = post_action(&key, &[], &unwaive(plan_id, 1));
+    assert_eq!(status, 403, "{reply}");
+    assert_eq!(reply["error"], "verified turn identity required");
+    assert_eq!(receipt(host, &key, &cmd), 200);
+    assert_eq!(
+        goal(host, &place.root, &["get", plan_id])["goal"]["criteria"][0]["waived"]["by"],
+        "user"
+    );
+
+    // Genuine owner requests succeed for unwaive (paired device) and waive (administrator).
+    let (status, restored) = post_action(&key, &[], &unwaive(plan_id, 1));
+    assert_eq!(status, 200, "{restored}");
+    assert_eq!(restored["plan"]["revision"], 2);
+    assert!(restored["plan"]["goal"]["criteria"][0]["waived"].is_null());
+
+    let (status, waived_again) = post_action(&host.token, &[], &waive(plan_id, 2));
+    assert_eq!(status, 200, "{waived_again}");
+    assert_eq!(waived_again["plan"]["revision"], 3);
+    assert_eq!(
+        waived_again["plan"]["goal"]["criteria"][0]["waived"]["by"],
+        "user"
+    );
+
+    // Confirming the agent-paired device allows direct owner unwaive from it.
+    host.post(
+        "/paired-devices/confirm",
+        json!({ "device_id": agent_device_id }),
+    );
+    let (status, confirmed_unwaive) = post_action(&agent_device_token, &[], &unwaive(plan_id, 3));
+    assert_eq!(status, 200, "{confirmed_unwaive}");
+    assert_eq!(confirmed_unwaive["plan"]["revision"], 4);
+    assert!(confirmed_unwaive["plan"]["goal"]["criteria"][0]["waived"].is_null());
+}
