@@ -212,6 +212,8 @@ impl Actor {
                     serde_json::json!({"text":text,"original":original,"editor":editor});
                 message["text"] = label.into();
                 message["sender"] = serde_json::json!(sender);
+                // The new words are not the owner's, whoever sent the message first.
+                message["in_person"] = false.into();
                 author = Some(clarp_kernel::turn::Origin::Agent {
                     agent_id: sender.agent_id.clone(),
                 });

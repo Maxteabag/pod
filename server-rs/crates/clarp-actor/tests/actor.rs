@@ -9993,6 +9993,44 @@ fn a_reworded_message_names_the_editor_in_the_queue_conversation_and_prompt_afte
     );
 }
 
+/// What an agent writes into a message its user has waiting is not their word, though they sent the
+/// message themselves.
+#[test]
+fn a_waiting_message_that_an_agent_rewords_begins_no_turn_of_its_owners() {
+    for edited in [false, true] {
+        let mut world = World::new(&format!("reword-whose-turn-{edited}"));
+        let mut actor = world.open();
+        world.send(&mut actor, "u-1", "go", Admission::Queue);
+        let theirs = Message {
+            in_person: true,
+            ..message("u-2", "keep it")
+        };
+        let (_, out) = actor.send(&theirs, Admission::Queue, world.tick()).unwrap();
+        world.carry_out(&mut actor, out);
+        if edited {
+            let author = clarp_kernel::conversation::Sender {
+                agent_id: "id-lark".into(),
+                name: "Lark".into(),
+                session: "lark".into(),
+            };
+            actor
+                .reword_as(
+                    TurnId(2),
+                    "throw it away",
+                    None,
+                    Some(&author),
+                    world.tick(),
+                )
+                .unwrap();
+        }
+        world.says(1, "One.");
+        world.exits(1, Some(0), None);
+        world.hint(&mut actor);
+        assert!(actor.status().live.is_some(), "the second turn runs");
+        assert_eq!(actor.owners_turn(2).unwrap(), !edited);
+    }
+}
+
 #[test]
 fn the_users_own_edit_after_a_personal_agents_is_the_users_again() {
     let mut world = World::new("reword-again");
