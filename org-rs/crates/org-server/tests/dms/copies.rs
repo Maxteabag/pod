@@ -344,3 +344,35 @@ async fn a_copy_of_what_was_said_in_a_call_is_a_text_like_any_other() {
         .await
         .is(200);
 }
+
+/// Bob may not open a file of alice's, and writes its address into something in the chat. Nobody
+/// opens it because she shares a copy of that, whole or with a word of her own in it.
+#[tokio::test]
+async fn a_copy_opens_no_file_that_was_named_in_vain() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &two;
+    two.say(bob, "look at this").await;
+    let file = org.ask("POST", "/v1/media", alice).send("a secret").await;
+    let secret = format!("/v1/media/{}", text(&file.is(201)["media_id"]));
+    let mine = json!({"title":"Mine","scope":"private","content":"-","payload":{"url":secret}});
+    org.post("/v1/artifacts", alice, mine).await.is(201);
+    let says = format!("Look ![here]({secret}) first.");
+    let plan = two.shows(bob, json!({ "content": says })).await;
+    for more in [
+        json!({"scope":"org"}),
+        json!({"scope":"org","content":says.replace("first", "now")}),
+    ] {
+        two.copies(alice, &plan, more).await.is(201);
+        for who in [bob, carol] {
+            let read = org.read(&secret, who).await;
+            read.refused(404, "media_not_found");
+        }
+    }
+    org.get(&path(&plan), alice).await;
+}

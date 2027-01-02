@@ -23,6 +23,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sharing::{Given, Shared, Sharing};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 mod change;
@@ -415,7 +416,8 @@ async fn create_artifact(
             updated_by_agent: agent,
             ..Artifact::new(&who, req.scope, shared.scope_role, version, file.as_ref())
         };
-        artifact.publish(conn, &state.org_id, &who, &shared, "artifact.create")?;
+        let shown = files::named(&artifact.version);
+        artifact.publish(conn, &state.org_id, &who, &shared, shown, "artifact.create")?;
         once::note(conn, &who, name, &artifact.id)?;
         let told = told(conn, &who, &state.org_id, &artifact.id)?;
         Ok((StatusCode::CREATED, told))
@@ -456,18 +458,20 @@ impl Artifact {
         }
     }
 
-    /// Puts it among the others, for these readers and with its files, and tells whoever listens.
+    /// Puts it among the others, for these readers and with the files that are `shown` to them, and
+    /// tells whoever listens.
     fn publish(
         &self,
         conn: &Connection,
         org_id: &str,
         who: &Principal,
         shared: &Shared,
+        shown: BTreeSet<String>,
         action: &str,
     ) -> Result<(), ApiError> {
         self.insert(conn)?;
         shared.give(conn, &self.id)?;
-        files::show(conn, self, who, files::named(&self.version))?;
+        files::show(conn, self, who, shown)?;
         self.record(conn, org_id, ARTIFACT_CREATED)?;
         let said = json!({"scope": self.scope, "members": shared.said()});
         self.log(conn, who, action, said)

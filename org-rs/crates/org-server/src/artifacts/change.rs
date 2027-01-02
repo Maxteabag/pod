@@ -464,6 +464,15 @@ fn step(
     }
     let agent = fields::agent(who, req.updated_by_agent.take(), None)?;
     let change = req.checked(conn, who, room)?;
+    // Whoever changes another word of a text says the rest of it again, whoever wrote that.
+    let in_vain = match seen == now.revision {
+        true => files::named_in_vain(conn, id, &now.version)?,
+        false => match now.at(conn, seen)? {
+            Some(read) => files::named_in_vain(conn, id, &read.version)?,
+            None => BTreeSet::new(),
+        },
+    };
+    shown.retain(|file| !in_vain.contains(file));
 
     // What the answer says of how the two came together.
     let mut merged = None;

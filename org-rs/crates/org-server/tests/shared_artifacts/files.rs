@@ -248,3 +248,103 @@ async fn a_player_fetches_the_part_it_asks_for() {
     assert_eq!(head.header("content-length"), "600000");
     assert_eq!(head.header("accept-ranges"), "bytes");
 }
+
+/// Alice's private artifact with a file in it, and one that she shares with erin, who may change it,
+/// and bob, who may read it.
+async fn both(scene: &Scene, fields: Value) -> (String, String) {
+    let secret = scene.upload("alice", "a secret").await;
+    let private = json!({ "payload": { "url": address(&secret) } });
+    scene.publish("alice", private).await;
+    let mut shared = json!({ "members": scene.members(&[("erin", "edit"), ("bob", "view")]) });
+    merge(&mut shared, fields);
+    let shared = scene.publish("alice", shared).await;
+    is_closed(scene, &secret, "before").await;
+    (secret, shared)
+}
+
+async fn is_closed(scene: &Scene, secret: &str, when: &str) {
+    assert!(scene.opens("alice", secret).await);
+    let mut open = Vec::new();
+    for name in ["erin", "erin-host", "bob", "bob-host", "frank"] {
+        if scene.opens(name, secret).await {
+            open.push(name);
+        }
+    }
+    assert!(open.is_empty(), "{when} it is open to {open:?}");
+}
+
+/// A text. Alice changes one line of it, and her Host sends all of it, as it does on main.
+#[tokio::test]
+async fn an_address_in_the_text_opens_nothing_when_somebody_else_changes_a_word() {
+    let scene = Scene::memory().await;
+    let (secret, shared) = both(&scene, json!({ "content": "One.\n\nTwo." })).await;
+    let hers = format!("One.\n\nTwo.\n\n![x]({})", address(&secret));
+    let changed = json!({ "content": hers });
+    scene.change("erin", &shared, changed).await.is(200);
+    is_closed(&scene, &secret, "after erin's change").await;
+    let changed = json!({ "content": hers.replace("One", "Uno") });
+    scene.change("alice", &shared, changed).await.is(200);
+    is_closed(&scene, &secret, "after alice's change").await;
+    // Where she wants them to have it, she takes it out and puts it in again.
+    for content in ["Uno.\n\nTwo.", &hers] {
+        let changed = json!({ "content": content });
+        scene.change("alice", &shared, changed).await.is(200);
+    }
+    for name in ["erin", "bob"] {
+        assert!(scene.opens(name, &secret).await, "{name}");
+    }
+}
+
+/// The same text, brought back from before by alice.
+#[tokio::test]
+async fn an_address_in_the_text_opens_nothing_when_that_version_is_brought_back() {
+    let scene = Scene::memory().await;
+    let (secret, shared) = both(&scene, json!({ "content": "One." })).await;
+    let hers = format!("One.\n\n![x]({})", address(&secret));
+    let changed = json!({ "content": hers });
+    scene.change("erin", &shared, changed).await.is(200);
+    let changed = json!({ "content": "Three." });
+    scene.change("erin", &shared, changed).await.is(200);
+    scene.restore("alice", &shared, 2, 3).await.is(200);
+    is_closed(&scene, &secret, "after alice brought it back").await;
+}
+
+/// Two changes at once: erin's has the address in it, and alice's was made before she saw that. And
+/// what alice puts into it herself is open to whoever reads it, as before, also where the two meet.
+#[tokio::test]
+async fn what_somebody_puts_there_themselves_is_open_to_its_readers() {
+    let scene = Scene::memory().await;
+    let text = "One.\n\nTwo.\n\nThree.";
+    let (secret, shared) = both(&scene, json!({ "content": text })).await;
+    let hers = format!("{text}\n\n![x]({})", address(&secret));
+    scene
+        .change("erin", &shared, json!({ "content": hers }))
+        .await
+        .is(200);
+    let picture = scene.upload("alice", "a picture").await;
+    let other = text.replace("One.", &format!("![y]({})", address(&picture)));
+    let path = format!("{ARTIFACTS}/{shared}");
+    let late = json!({ "content": other, "expected_revision": 1, "on_conflict": "merge" });
+    let made = scene.ask("PUT", "alice", &path, late).await.is(200);
+    assert_eq!(made["merged_from"], json!([1, 2]), "{made}");
+    for name in ["erin", "bob"] {
+        assert!(scene.opens(name, &picture).await, "{name}");
+    }
+    is_closed(&scene, &secret, "after the two met").await;
+    // One more that she puts into what stands there now, in the text and in the fields.
+    let (one, two) = (
+        scene.upload("alice", "one").await,
+        scene.upload("alice", "two").await,
+    );
+    let content = format!(
+        "{}\n\n![z]({})",
+        made["content"].as_str().unwrap(),
+        address(&one)
+    );
+    let fields = json!({ "content": content, "payload": { "url": address(&two) } });
+    scene.change("alice", &shared, fields).await.is(200);
+    for file in [&one, &two, &picture] {
+        assert!(scene.opens("bob", file).await);
+    }
+    is_closed(&scene, &secret, "after she put two more there").await;
+}

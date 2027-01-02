@@ -223,7 +223,10 @@ fetched as a whole. `If-Range` takes the `ETag`.
 A file is open to whoever sent it, and to those who may read an artifact that
 shows it or did at an earlier revision. One that no artifact has ever shown is
 open to every member who has its ID. Everybody else gets 404 `media_not_found`,
-and cannot show it in an artifact either.
+and cannot show it in an artifact either. Its address in a text of theirs shows
+nothing, also when somebody who may open the file changes another part of that
+text. To show it after all, they take the address out and put it in again, in
+two changes.
 
 Some servers delete a file that no artifact has ever shown, seven days after it
 was last sent and unless a message names it. Send it once more if you get 404

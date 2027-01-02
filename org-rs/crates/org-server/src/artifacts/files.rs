@@ -114,6 +114,26 @@ pub(super) fn take_along(
     Ok(())
 }
 
+/// The files that a version of this artifact names and that only others show: whoever wrote them
+/// there may not open them. Nobody else opens them either by saying the same again.
+pub(super) fn named_in_vain(
+    conn: &Connection,
+    artifact_id: &str,
+    version: &Version,
+) -> Result<BTreeSet<String>, ApiError> {
+    let mut elsewhere = conn.prepare_cached(
+        "SELECT 1 FROM media_blobs WHERE id = ?1 AND shown = 1 AND NOT EXISTS (
+             SELECT 1 FROM artifact_media WHERE media_id = ?1 AND artifact_id = ?2)",
+    )?;
+    let mut in_vain = BTreeSet::new();
+    for id in named(version) {
+        if elsewhere.exists([&*id, artifact_id])? {
+            in_vain.insert(id);
+        }
+    }
+    Ok(in_vain)
+}
+
 /// Opens those of these files that the writer may read themselves to the readers of the artifact.
 /// What is a room's stays the room's, and it is only noted that the artifact shows it.
 pub(super) fn show(

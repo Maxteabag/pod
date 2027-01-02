@@ -105,6 +105,7 @@ pub(super) async fn copy(
         }
         artifacts::authorize_publish(conn, &who, &req.scope)?;
         let (mut version, changed) = req.applied_to(&there.version)?;
+        let in_vain = files::named_in_vain(conn, &there.id, &there.version)?;
         let shared = sharing::for_new(conn, &who, &req.scope, None, req.scope_role, req.members)?;
         files::take_along(conn, &reader, &mut version, room)?;
         files::check_payload(conn, &who, &version.payload, None)?;
@@ -132,7 +133,9 @@ pub(super) async fn copy(
             })),
             ..new
         };
-        copy.publish(conn, org_id, &who, &shared, "artifact.copy")?;
+        let mut shown = files::named(&copy.version);
+        shown.retain(|file| !in_vain.contains(file));
+        copy.publish(conn, org_id, &who, &shared, shown, "artifact.copy")?;
         let line = json!({
             "by_agent": by_agent,
             "title": copy.version.title,
