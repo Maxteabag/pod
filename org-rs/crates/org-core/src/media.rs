@@ -6,6 +6,7 @@ mod disk;
 use crate::crypto::hex_encode;
 use crate::ApiError;
 use disk::Disk;
+pub use disk::{Level, Room};
 use ring::digest::{Context, SHA256};
 use std::collections::HashMap;
 use std::fs;
@@ -81,6 +82,12 @@ impl MediaStore {
             temporary,
             seen: Mutex::default(),
         }
+    }
+
+    /// What the disk of the files has free. `None`: it does not say, or they are there only for as
+    /// long as the server runs.
+    pub fn room(&self) -> Option<Room> {
+        self.disk.room().ok().filter(|_| !self.temporary)
     }
 
     fn path(&self, sha256: &str) -> PathBuf {

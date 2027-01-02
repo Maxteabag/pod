@@ -113,6 +113,7 @@ PUT /v1/org/artifact-types
 DELETE /v1/org/artifact-types/{type_id}
 GET /v1/org/artifact-types/{type_id}
 PUT /v1/org/artifact-types/{type_id}
+GET /v1/org/attention
 POST /v1/org/compliance/attestations
 GET /v1/org/compliance/audit
 PUT /v1/org/compliance/frameworks

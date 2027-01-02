@@ -8,6 +8,8 @@ use phones::{with_phones, Phones};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[path = "push/attention.rs"]
+mod attention;
 #[path = "push/calls.rs"]
 mod calls;
 #[path = "push/delivery.rs"]

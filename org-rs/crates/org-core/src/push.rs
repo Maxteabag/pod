@@ -198,6 +198,20 @@ pub fn message_came(
     Ok(())
 }
 
+/// Has the phones of those told who run the organization that something needs them. `id` is what.
+pub fn administrators_needed(conn: &Connection, id: &str, now: i64) -> Result<(), ApiError> {
+    conn.prepare_cached(
+        "INSERT INTO push_queue (device_id, topic, id, mark, due_ms)
+         SELECT p.device_id, 'attention', ?1, ?2, ?2
+         FROM push_devices p JOIN devices d ON d.id = p.device_id JOIN users u ON u.id = d.user_id
+         WHERE p.alert IS NOT NULL AND u.role IN ('org_owner', 'org_admin')
+         ON CONFLICT (device_id, topic, id) DO UPDATE SET
+             mark = excluded.mark, due_ms = excluded.due_ms, tries = 0",
+    )?
+    .execute(params![id, now])?;
+    Ok(())
+}
+
 /// Has the phones of this person told that something about a call of theirs changed. What there is
 /// to say is looked up when it is said: that it rings, that they missed it, or nothing at all.
 pub fn call_changed(

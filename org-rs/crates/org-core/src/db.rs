@@ -602,7 +602,7 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(include_str!("artifact_access.sql"))?;
     tx.execute_batch(include_str!("people.sql"))?;
     tx.execute_batch(include_str!("settings.sql"))?;
-    tx.execute_batch(include_str!("push.sql"))?;
+    renew_push_queue(&tx)?;
     crate::rooms::migrate(&tx)?;
     tx.execute_batch(include_str!("subscriptions.sql"))?;
     tx.execute_batch(include_str!("calls.sql"))?;
@@ -619,6 +619,32 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     crate::hosts::leave_all_waiting(&tx)?;
     crate::rooms::end_requests(&tx)?;
     tx.commit()?;
+    Ok(())
+}
+
+/// A table keeps the topics that it was made with. What phones are still to be told goes along into
+/// the one that has them all.
+fn renew_push_queue(conn: &Connection) -> Result<(), ApiError> {
+    let is_old: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'push_queue'
+                        AND sql NOT LIKE '%''attention''%')",
+        [],
+        |row| row.get(0),
+    )?;
+    if is_old {
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS pushes_by_time;
+             ALTER TABLE push_queue RENAME TO push_queue_before;",
+        )?;
+    }
+    conn.execute_batch(include_str!("push.sql"))?;
+    if is_old {
+        conn.execute_batch(
+            "INSERT INTO push_queue (device_id, topic, id, mark, due_ms, tries)
+             SELECT device_id, topic, id, mark, due_ms, tries FROM push_queue_before;
+             DROP TABLE push_queue_before;",
+        )?;
+    }
     Ok(())
 }
 
@@ -819,6 +845,42 @@ mod tests {
         conn.execute("UPDATE artifacts SET content = 'two'", [])
             .unwrap();
         assert_eq!(row(published), "0");
+    }
+
+    #[test]
+    fn what_a_phone_was_still_to_be_told_goes_along_when_there_are_more_topics() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA_SQL).unwrap();
+        run_migrations(&conn).unwrap();
+        // As it was before anything needed an administrator.
+        conn.execute_batch("DROP TABLE push_queue").unwrap();
+        let before = include_str!("push.sql").replace(", 'attention'", "");
+        conn.execute_batch(&before).unwrap();
+        conn.execute_batch(
+            "INSERT INTO users(id,email,display_name,role,created_at)
+                 VALUES ('u','u@example.test','U','member',1);
+             INSERT INTO devices(id,user_id,name,created_at) VALUES ('d','u','D',1);
+             INSERT INTO push_devices(device_id,platform,environment,updated_at)
+                 VALUES ('d','ios','production',1);
+             INSERT INTO push_queue(device_id,topic,id,mark,due_ms,tries)
+                 VALUES ('d','message','r',5,6,7);",
+        )
+        .unwrap();
+        let needed = "INSERT INTO push_queue(device_id,topic,id,mark,due_ms)
+                          VALUES ('d','attention','disk:files',8,9)";
+        assert!(conn.execute(needed, []).is_err());
+        let row = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        for _ in 0..2 {
+            run_migrations(&conn).unwrap();
+            assert_eq!(
+                row(
+                    "SELECT json_group_array(json_array(device_id,topic,id,mark,due_ms,tries))
+                     FROM push_queue INDEXED BY pushes_by_time WHERE due_ms > 0"
+                ),
+                r#"[["d","message","r",5,6,7]]"#
+            );
+        }
+        conn.execute(needed, []).unwrap();
     }
 
     #[test]

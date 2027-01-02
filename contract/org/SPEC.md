@@ -474,7 +474,7 @@ To say no, or to take one of these back, an agent needs no more than the setting
 
 ### `me_updated`
 
-`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts"}`. Whoever hears it reads that again. `devices`: somebody signed in as them or [asks to](#the-next-device), or one of their devices was let in or signed out. `hosts`: a Host was signed in or out, or works for them now, or does not any more.
+`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts|attention"}`. Whoever hears it reads that again. `devices`: somebody signed in as them or [asks to](#the-next-device), or one of their devices was let in or signed out. `hosts`: a Host was signed in or out, or works for them now, or does not any more. `attention`: there is more or less that [needs an administrator](#what-needs-an-administrator), and only those who run the organization hear it.
 
 ## Direct messages
 
@@ -577,7 +577,7 @@ A server whose operator has set up a way to phones names `org_push` on its peer 
 - A message that is not read within two seconds is told to the phones of everybody in the direct message but its writer, in a push of the kind `org-message` with `org_id`, `origin`, `device_id`, `room_id` and `seq`. Several of one room become one. Nothing is sent for a room that is muted, that has `notify` at `none`, or that the device may not read.
 - The push says "New message from alice". What the message says is in it only if that person asked for `previews`, and never under a policy that keeps such words from services outside.
 - Every push goes through Apple, and through the push relay where there is one. Both can read all that is in it: the name of who wrote or calls, `origin`, and the IDs and numbers named here. Both also see that a phone was told something by this organization, and when.
-- Every alert has `"mutable-content":1`, so that the app can look at it before the phone shows it. Where the words are the server's own, they are in English in `aps`. Beside `aps` stand `body_loc_key` and `body_loc_args`, by which an app says them in the language of the phone: `notify.body.message_from`, `notify.body.call_ringing` and `notify.body.call_missed`, each with the name.
+- Every alert has `"mutable-content":1`, so that the app can look at it before the phone shows it. Where the words are the server's own, they are in English in `aps`. Beside `aps` stand `body_loc_key` and `body_loc_args`, by which an app says them in the language of the phone: `notify.body.message_from`, `notify.body.call_ringing` and `notify.body.call_missed`, each with the name. Those of what [needs an administrator](#what-needs-an-administrator) are told there.
 - `device_id` is the device whose session registered the phone. An app that has signed in anew since then shows none that is for another device.
 - Only direct messages are told to phones, and not what is said in other rooms.
 
@@ -777,4 +777,13 @@ The audit log says who called whom, when, with sound or video, how it ended, and
 ### Between the servers
 
 - `POST /v1/calls/webhook` is for the media server alone, which signs what it sends with the key that both have (`401 invalid_signature`). What it says is taken as a reason to ask it who is in the room, and never as the answer.
-- `/v1/scribe/jobs`, what is below it, and `/v1/scribe/doctor` are for the transcriber alone, with a credential of its own that opens nothing else. See [the operator's guide](../../org-rs/docs/calls.md#the-transcriber).
+- `/v1/scribe/jobs`, what is below it, and `/v1/scribe/doctor` are for the recorder alone, with a credential of its own that opens nothing else. See [the operator's guide](../../org-rs/docs/calls.md#the-recorder).
+
+## What needs an administrator
+
+A disk that has little room left. Nobody finds that out only when it is full. A server that tells of it names `attention` on its peer card. The examples are in [`fixtures/calls-v1`](fixtures/README.md).
+
+- `GET /v1/org/attention` -> `{"as_of","items":[...]}`, for the owner and the administrators, in an app and on a [Host](#hosts) of their own (`403 forbidden` for everybody else, and for a Host that the organization runs). `items` is empty when there is nothing to do.
+- An item has `id`, `kind` and `text`. `text` says in English what it is about, and an app that does not know the `kind` shows that.
+- `{"kind":"disk","holds":["files","recordings"],"level":"low|full","free_bytes","stays_free_bytes"}`: a disk, and what of the organization is on it. At `full` the server takes no more [files](#files), and calls go on [without a recording](#consent-to-being-recorded). At `low` there is still time. `stays_free_bytes` is what the server leaves free of it, for the database as well. When somebody has made room it goes away by itself.
+- Administrators hear [`me_updated`](#me_updated) with `attention` when the list is another one. Their phones are told once of each item that is new or worse, in a push of the kind `org-attention` with `org_id`, `origin`, `device_id` and the `id`. Of what was gone and came back they are told a day later at the earliest. The keys are `notify.body.disk_low` and `notify.body.disk_full`, with the name of the organization. Only a full disk makes a sound.

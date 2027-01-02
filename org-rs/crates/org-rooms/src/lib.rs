@@ -59,6 +59,7 @@ async fn get_peer_card(
         "signed_bundles",
         "member_profiles",
         "member_hosts",
+        "attention",
         "stolen_devices",
         "direct_messages",
         "agent_working",

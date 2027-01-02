@@ -3,7 +3,7 @@
 //! get to its end.
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -20,6 +20,71 @@ const BEGINS_IN: Duration = Duration::from_secs(5 * 60);
 /// tenth of it.
 fn stays_free(disk: u64, largest: u64) -> u64 {
     largest.saturating_add(GIB).min(disk / 10)
+}
+
+/// What a disk has free, and how much of that has to stay free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    disk: u64,
+    size: u64,
+    pub free: u64,
+    pub stays: u64,
+}
+
+/// How little of it is left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// Enough for now, and somebody has the time to make room.
+    Low = 1,
+    Full = 2,
+}
+
+impl Level {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Full => "full",
+        }
+    }
+}
+
+impl Room {
+    /// Of the disk that this directory is on. It need not be there yet. `largest` is how large a
+    /// file may be.
+    pub fn at(dir: &Path, largest: u64) -> io::Result<Self> {
+        let there = dir.ancestors().find(|dir| dir.exists());
+        let disk = rustix::fs::statvfs(there.unwrap_or(dir))?;
+        let bytes = |blocks: u64| blocks.saturating_mul(disk.f_frsize);
+        let size = bytes(disk.f_blocks);
+        Ok(Self {
+            disk: disk.f_fsid,
+            size,
+            free: bytes(disk.f_bavail),
+            stays: stays_free(size, largest),
+        })
+    }
+
+    pub fn shares_disk_with(&self, other: &Self) -> bool {
+        self.disk == other.disk
+    }
+
+    /// `None`: there is enough.
+    pub fn level(&self) -> Option<Level> {
+        let soon = (self.size / 10).min(10 * GIB);
+        if !self.has(0) {
+            Some(Level::Full)
+        } else if self.free <= self.stays + soon {
+            Some(Level::Low)
+        } else {
+            None
+        }
+    }
+
+    /// Whether so much fits beside what stays free. On a small disk it is enough if as much fits as
+    /// stays free.
+    pub fn has(&self, bytes: u64) -> bool {
+        self.free > self.stays + bytes.min(self.stays)
+    }
 }
 
 /// A file on its way in.
@@ -62,12 +127,8 @@ impl Disk {
         self.coming.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// What is free, and how much of that has to stay free.
-    fn free(&self) -> io::Result<(u64, u64)> {
-        let disk = rustix::fs::statvfs(&self.dir)?;
-        let bytes = |blocks: u64| blocks.saturating_mul(disk.f_frsize);
-        let stays = stays_free(bytes(disk.f_blocks), self.largest);
-        Ok((bytes(disk.f_bavail), stays))
+    pub fn room(&self) -> io::Result<Room> {
+        Room::at(&self.dir, self.largest)
     }
 
     /// Fails where there is no room for what has not arrived of a file. One that is new has that
@@ -75,7 +136,7 @@ impl Disk {
     pub fn promise(&self, name: &str, bytes: u64, arrived: u64) -> io::Result<()> {
         let mut coming = self.coming();
         if !coming.get(name).is_some_and(Coming::has_room) {
-            let (free, stays) = self.free()?;
+            let Room { free, stays, .. } = self.room()?;
             let left = bytes.saturating_sub(arrived);
             check(left, free, stays + promised(&coming))?;
         }
@@ -93,7 +154,7 @@ impl Disk {
     /// had their room before. One that lost its room has it again with these, if all of it fits.
     pub fn take(&self, name: &str, arrived: u64, more: u64) -> io::Result<()> {
         let mut coming = self.coming();
-        let (free, stays) = self.free()?;
+        let Room { free, stays, .. } = self.room()?;
         let end = arrived + more;
         match coming.get(name) {
             Some(file) if file.has_room() && end <= file.bytes => check(more, free, stays / 4)?,
@@ -138,6 +199,38 @@ mod tests {
         for (disk, largest, free) in sizes {
             let stays = stays_free(disk * GIB, largest * GIB);
             assert_eq!(stays, free * GIB, "{disk} GiB, files of {largest}");
+        }
+    }
+
+    fn room(size: u64, free: u64) -> Room {
+        let stays = stays_free(size, GIB);
+        Room {
+            disk: 1,
+            size,
+            free,
+            stays,
+        }
+    }
+
+    #[test]
+    fn there_is_room_for_what_fits_beside_what_stays_free() {
+        let has = |free, bytes| room(1_000, free).has(bytes);
+        assert!(has(101, 0) && !has(100, 0));
+        assert!(has(131, 30) && !has(130, 30));
+        // A small disk would never have room for what a large one has to have.
+        assert!(has(201, 9_999) && !has(200, 9_999));
+        assert!(!room(0, 0).has(0));
+    }
+
+    /// On a large disk a tenth of it would be more than anybody has to hear of.
+    #[test]
+    fn a_disk_is_low_while_there_is_still_time_to_make_room() {
+        for (size, full, low) in [(1_000, 100, 200), (400 * GIB, 2 * GIB, 12 * GIB)] {
+            let level = |free| room(size, free).level();
+            assert_eq!(level(full), Some(Level::Full));
+            assert_eq!(level(full + 1), Some(Level::Low));
+            assert_eq!(level(low), Some(Level::Low));
+            assert_eq!(level(low + 1), None);
         }
     }
 }

@@ -8,7 +8,7 @@ const RING: i64 = 45_000;
 
 impl Scene {
     /// alice and bob in an organization that has calls. bob's phone can be made to ring.
-    async fn with_calls() -> Self {
+    pub async fn with_calls() -> Self {
         let phones = Arc::default();
         let mut state = AppState::new_in_memory("org-alpha").unwrap();
         state.calls = Some(Arc::new(sfu::calls(&Arc::default(), None)));

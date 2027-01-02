@@ -2,6 +2,7 @@
 //! database, so a server that stops leaves it to the next, and of two servers one tells it. What
 //! there is to say is looked up only when it is said: what was read by then, or concerns nobody
 //! any more, is not.
+use crate::attention;
 use crate::usage::Remote;
 use org_core::push::{Address, Kind, Notification, Outcome, Push};
 use org_core::ringing::RUNG_BY;
@@ -33,6 +34,8 @@ struct Phone {
     voip: Option<String>,
     origin: Option<String>,
     previews: bool,
+    /// Whether they run the organization.
+    is_administrator: bool,
 }
 
 /// What a phone is to be told now.
@@ -48,12 +51,12 @@ pub struct Due {
     push: Notification,
 }
 
-/// Adds what an alert says. By the key the app has it in the language of the phone, and puts the name
+/// Adds what an alert says. By the key the app has it in the language of the phone, and puts these
 /// into it. An app that does not know the key shows the English words.
-fn say(payload: &mut Value, key: &str, name: &str, english: String) {
+fn say(payload: &mut Value, key: &str, args: &[&str], english: String) {
     payload["aps"]["alert"] = json!({"body": english});
     payload["body_loc_key"] = json!(format!("notify.body.{key}"));
-    payload["body_loc_args"] = json!([name]);
+    payload["body_loc_args"] = json!(args);
 }
 
 impl Phone {
@@ -61,7 +64,8 @@ impl Phone {
     fn load(conn: &Connection, device_id: &str) -> Result<Option<Self>, ApiError> {
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT d.id, d.user_id, d.private_from_ms, p.environment, p.alert, p.origin, p.previews,
-                    {RUNG_BY}
+                    {RUNG_BY},
+                    u.role IN ('org_owner', 'org_admin')
              FROM push_devices p JOIN devices d ON d.id = p.device_id
              JOIN users u ON u.id = d.user_id
              WHERE d.id = ?1 AND d.revoked = 0 AND d.kind = 'app' AND u.active != 0
@@ -77,6 +81,7 @@ impl Phone {
                 origin: row.get(5)?,
                 previews: row.get(6)?,
                 voip: row.get(7)?,
+                is_administrator: row.get(8)?,
             })
         };
         let mut found = stmt.query_map([device_id], read)?;
@@ -119,7 +124,7 @@ impl Phone {
             payload["aps"]["alert"] = json!({"title": name, "body": message.preview()});
         } else {
             let english = format!("New message from {name}");
-            say(&mut payload, "message_from", name, english);
+            say(&mut payload, "message_from", &[name], english);
         }
         let name = format!("org-message:{room_id}");
         Ok(Some((alert_to, Notification::alert(name, payload))))
@@ -160,7 +165,7 @@ impl Phone {
                 "mutable-content": 1,
             });
             let english = format!("Missed call from {caller}");
-            say(&mut payload, "call_missed", caller, english);
+            say(&mut payload, "call_missed", &[caller], english);
             let alert = self.alert.clone();
             return Ok(alert.map(|to| (to, Notification::alert(name, payload))));
         };
@@ -184,9 +189,35 @@ impl Phone {
             "mutable-content": 1,
         });
         let english = format!("{caller} is calling");
-        say(&mut payload, "call_ringing", caller, english);
+        say(&mut payload, "call_ringing", &[caller], english);
         let alert = Notification::alert(name, payload).until(expiration);
         Ok(self.alert.clone().map(|to| (to, alert)))
+    }
+
+    /// Something that needs them, if it still does. What can wait makes no sound.
+    fn attention(&self, state: &AppState, id: &str) -> Option<(String, Notification)> {
+        if !self.is_administrator {
+            return None;
+        }
+        let mut items = attention::items(state).into_iter();
+        let item = items.find(|item| item.id == id);
+        let (item, alert_to) = item.zip(self.alert.clone())?;
+        let mut payload = json!({
+            "aps": {"mutable-content": 1},
+            "kind": "org-attention",
+            "org_id": state.org_id,
+            "origin": self.origin,
+            "device_id": self.device_id,
+            "id": id,
+        });
+        if item.level > 1 {
+            payload["aps"]["sound"] = json!("default");
+        }
+        let (key, args, english) = item.words;
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        say(&mut payload, key, &args, english);
+        let name = format!("org-attention:{id}");
+        Some((alert_to, Notification::alert(name, payload)))
     }
 }
 
@@ -214,10 +245,11 @@ pub fn due(state: &AppState, now: i64) -> Result<Vec<Due>, ApiError> {
         for (device_id, topic, id, mark, tries) in taken {
             let phone = Phone::load(conn, &device_id)?;
             let push = match &phone {
-                Some(phone) if topic == "message" => {
-                    phone.message(conn, &state.org_id, &id, now)?
-                }
-                Some(phone) => phone.call(conn, &state.org_id, &id, tries, now)?,
+                Some(phone) => match topic.as_str() {
+                    "message" => phone.message(conn, &state.org_id, &id, now)?,
+                    "attention" => phone.attention(state, &id),
+                    _ => phone.call(conn, &state.org_id, &id, tries, now)?,
+                },
                 None => None,
             };
             match (phone, push) {

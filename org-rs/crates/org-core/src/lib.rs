@@ -253,6 +253,12 @@ impl AppState {
         Ok((state, plain_bootstrap))
     }
 
+    /// What the disk has free that recordings of calls are on. `None`: there are none, or it does
+    /// not say.
+    pub fn room_for_calls(&self) -> Option<media::Room> {
+        media::Room::at(self.call_audio.as_ref()?, self.max_file_bytes).ok()
+    }
+
     pub fn bump_policy_revision(&self) -> Result<u64, ApiError> {
         self.db.with_conn(bump_policy_revision_conn)
     }

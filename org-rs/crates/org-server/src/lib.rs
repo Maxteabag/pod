@@ -1,6 +1,7 @@
 pub mod activity;
 mod artifact_types;
 pub mod artifacts;
+pub mod attention;
 pub mod audit;
 pub mod auth;
 mod by_agent;
@@ -58,6 +59,7 @@ pub fn try_build_app(state: AppState) -> Result<Router, org_core::ApiError> {
         .merge(pull::router())
         .merge(artifact_types::router())
         .merge(audit::router())
+        .merge(attention::router())
         .merge(live::router())
         .merge(org_mcp::router())
         .merge(org_rooms::router())

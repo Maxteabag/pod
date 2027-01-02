@@ -14,11 +14,11 @@ CREATE TABLE IF NOT EXISTS push_devices (
     updated_at INTEGER NOT NULL
 );
 
--- What a phone is still to be told: one line for each conversation and each call, however much
--- happened. What there is to say is looked up when it is said.
+-- What a phone is still to be told: one line for each conversation, each call, and each thing that
+-- needs an administrator, however much happened. What there is to say is looked up when it is said.
 CREATE TABLE IF NOT EXISTS push_queue (
     device_id TEXT NOT NULL REFERENCES push_devices(device_id) ON DELETE CASCADE,
-    topic TEXT NOT NULL CHECK (topic IN ('message', 'call')),
+    topic TEXT NOT NULL CHECK (topic IN ('message', 'call', 'attention')),
     id TEXT NOT NULL,
     -- Grows with everything that happens, so that whoever sent the one leaves the next.
     mark INTEGER NOT NULL,
