@@ -122,6 +122,11 @@ fn the_owners_message_steers_into_another_agents_turn_and_its_answer_is_his() {
     let host = place.start_in("", &[], &world);
     let target = "desk";
     peer_at_work(&place, &host, target, "claude");
+    // The tool says that it is at work before the Host has read its first line. Until then the
+    // turn takes no words, and makes way for the owner's.
+    wait_for("the turn to take words", || {
+        host.get(&format!("/turn-queue?session={target}"))["steerable"] == true
+    });
 
     let sent = host.send(target, "owner says hi", "owner");
     assert_eq!(
