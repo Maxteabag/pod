@@ -669,7 +669,9 @@ fn paused_then_restarted_wakes_obey_each_source_and_ownership_of_quiet_hours() {
             .unwrap()["agent_id"]
             .clone()
     };
-    let now = jiff::Zoned::now().hour();
+    // The hour where the Host is, which need not be this machine's.
+    let there = jiff::tz::TimeZone::get(clarp_sealed::TZ).unwrap();
+    let now = jiff::Timestamp::now().to_zoned(there).hour();
     assert_eq!(
         host.ask(
             "PUT",
