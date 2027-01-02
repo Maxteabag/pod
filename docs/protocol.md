@@ -6950,6 +6950,36 @@ what the caller calls itself, and a script can say `user` there.
 A Host without this feature sends neither field. A field that is missing is not `null`: it says nothing of who sent the
 command. Take every command of such a Host as an agent's whose turn is not known. Tell the two apart by the feature.
 
+### The page an app shows: `result.ui` (feature `client_control_page_words`, Rust Host contract 400)
+
+An app can tell what is on its page, so that an agent uses it by what stands there. It does so in `result.ui` of a
+receipt, also of one that failed. `state.refresh` presses nothing and answers with the page. `ui.surfaces` has the lists
+in front, the front one first:
+
+- `id`, and `rows`: the name of each thing that can be pressed or read.
+- `about`, by the name of a row: its `kind` (`button`, `switch`, `field` or `text`), its `value`, the `actions` of its own
+  menu, and `off: true` where it cannot be pressed now.
+- `page`: where the user is, from the outside in. `question`: the `title` and `rows` of what lies on top. `session`: whose
+  chat is in front.
+
+`ui.row_open`, `ui.row_toggle` (`on`), `ui.row_adjust` (`delta`), `ui.row_write` (`text`), `ui.row_menu` (`title`) and
+`ui.scroll` (`delta`) take `surface` and, but for the last, `row`. A row is named as it is in `rows`, or by how that begins.
+An app lists in its catalog which of them it knows. `error` in the receipt: `not_found`, `ambiguous` (`result.fits` names
+the rows), `off`, `covered`, `not_on_screen`, `ask_user`, `not_allowed` or `use_decision_command`.
+
+Those words are for the caller that waits for the receipt (`wait_ms`), and for no other:
+
+- The Host does not keep `result.ui` and `result.fits`. Of the `params` of a `ui.*` command it shows and keeps only
+  `surface`, `on` and `delta`. `GET /client-control/history`, `GET /client-control/commands/{command_id}` and the answer
+  to the receipt say what was done on which page and whether it worked. Only the app is told the whole command, in its
+  event and when it fetches what waits. A receipt that comes after `wait_ms` is kept without the page: ask again with
+  `state.refresh`.
+- A caller that may not read the chat in `session` gets that surface with `private chat, not shown` as its `page` and its
+  only row, and no `result.fits`. The same goes for `ui.composer_text` and `ui.surfaces` of a state whose `active_chat` it
+  may not read, in every route that gives a state out.
+
+An app sends what its page says only to a Host with this feature: an older one keeps it, where every agent can read it.
+
 ### App command attribution
 
 On a send, decision answer or dismissal, form submission, or turn retry, set

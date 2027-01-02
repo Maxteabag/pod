@@ -54,6 +54,30 @@ Use `do` with **any** advertised ID and a JSON object matching its `params_schem
 
 `commands` and `ui` return the last report even offline. Check `devices` for freshness. Schema includes `device_commands` and `ui` for the most recently seen online device matching the selector. UI can include the active sheet, chat and item, draft, search, tabs, Theme Studio and focus. Treat drafts as private. Check the active chat before sending. `composer get` reads the reported text. A missing UI or draft returns null.
 
+### Use the page in front
+
+On Hosts advertising `client_control_page_words` (contract 400), use any page of an app that lists `ui.row_open` in
+`commands` by what stands there. Prefer a command of its own where there is one: it does not depend on what is open.
+
+```text
+ui show                       where the app is, and every button, switch, field and text there by name
+ui press ROW                  also answers a question or picks from a menu
+ui switch ROW [on|off]
+ui adjust ROW up|down
+ui type ROW TEXT              replaces what stands in the field
+ui menu ROW [ITEM]            without ITEM it opens the row's menu
+ui scroll down|up | ui back
+```
+
+Each waits for the app and prints the page as it is then, so look at that before the next step. Name a row as it is
+printed, or by how that begins. The list in front is meant; `--surface ID` names another one. With `--json` the page is in
+`.commands[0].result.ui`.
+
+`failed: ambiguous` lists the rows that fit. `ask_user` means that your user's yes is missing: ask them first.
+`use_decision_command` means that the button answers a decision card, which only your user's own words do: see
+"Whose words reach the Host". A password or a code reads `hidden`, and what another person wrote is not shown. A chat
+that you may not read is `private chat, not shown`. Nobody else can read later what the page said or what you typed.
+
 ### Desktop Host workspaces
 
 On Desktop builds listing these tabs, use `nav.open` with a `route` of

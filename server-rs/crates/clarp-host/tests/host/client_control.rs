@@ -869,3 +869,5 @@ fn a_delta_is_refused_unless_it_names_the_catalog_its_device_has() {
 mod attribution;
 #[path = "client_control/by_agent.rs"]
 pub(super) mod by_agent;
+#[path = "client_control/page.rs"]
+mod page;

@@ -147,7 +147,7 @@ pub(super) fn accepts(state: &Value, action: &str, force: bool) -> bool {
                 || contains(&state["capabilities"]["features"], "client_control_v2")))
 }
 
-pub(super) async fn describe(app: &App, target: &str) -> Result<Value> {
+pub(super) async fn describe(app: &App, target: &str, readers: &LeftOut) -> Result<Value> {
     let mut settings = canonical();
     let mut supported = BTreeSet::new();
     let devices = devices(app, target).await?;
@@ -178,6 +178,7 @@ pub(super) async fn describe(app: &App, target: &str) -> Result<Value> {
         result["device_id"] = d["device_id"].clone();
         result["device_commands"] = json!(catalog(&d["state"]));
         result["ui"] = d["state"]["ui"].clone();
+        screen::ui_for(readers, &mut result["ui"]);
     }
     Ok(result)
 }

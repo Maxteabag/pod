@@ -11,6 +11,7 @@ pub(crate) use attribution::{
 mod http;
 mod queue;
 mod schema;
+mod screen;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
@@ -22,6 +23,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use tokio::sync::{Mutex, oneshot};
 
+use crate::bound_privacy::{LeftOut, Reader};
 use crate::edge::{ApiError, App};
 use crate::kept::{self, Key, Kind};
 use clarp_kernel::python;
@@ -273,7 +275,7 @@ async fn keep_state(app: &App, id: &str, state: Value, sign_in: Option<String>) 
 }
 
 /// Has one device do something, and waits for its receipt for `wait_ms` at most. Answers the
-/// command as it then stands.
+/// command as it then stands, without what the page says: this answer is kept elsewhere.
 pub(crate) async fn run(
     app: &App,
     device: &str,
@@ -290,8 +292,9 @@ pub(crate) async fn run(
         wait_ms,
         force: false,
     };
-    let mut sent = queue::dispatch(app.clone(), request, false, None).await?;
-    Ok(sent["commands"][0].take())
+    let readers = LeftOut::of(app, Reader::Unknown);
+    let mut sent = queue::dispatch(app.clone(), request, false, None, &readers).await?;
+    Ok(screen::without_words(sent["commands"][0].take()))
 }
 
 /// A command as it stands now.

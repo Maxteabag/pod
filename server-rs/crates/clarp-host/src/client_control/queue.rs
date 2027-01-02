@@ -171,7 +171,7 @@ pub(super) async fn command(app: &App, id: &str) -> Result<Value> {
     let index = Index::load(app).await?;
     let entry = index.0.iter().find(|e| e.id == id);
     let entry = entry.ok_or_else(|| missing("unknown_command"))?;
-    let command = public(record(app, id).await?);
+    let command = screen::without_words(public(record(app, id).await?));
     Ok(entry.told(app.fleet.directory().names(), command))
 }
 
@@ -193,7 +193,8 @@ pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool
         .take(limit)
     {
         let item = record(app, &e.id).await?;
-        commands.push(e.told(app.fleet.directory().names(), public(item)));
+        let item = screen::without_words(public(item));
+        commands.push(e.told(app.fleet.directory().names(), item));
     }
     Ok(json!({"commands":commands}))
 }
@@ -247,8 +248,9 @@ pub(super) async fn receipt(
             if cmd["status"] != body["status"] {
                 return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
             }
-            let cmd = entry.told(app.fleet.directory().names(), public(cmd));
-            return Ok(json!({"ok":true,"command":cmd}));
+            let kept = screen::without_words(public(cmd));
+            let kept = entry.told(app.fleet.directory().names(), kept);
+            return Ok(json!({"ok":true,"command":kept}));
         }
         if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
             return Err(bad("invalid_device_state"));
@@ -299,14 +301,20 @@ pub(super) async fn receipt(
             cmd[k] = body[k].clone();
         }
         cmd["applied_at_ms"] = json!(app.clock.now_ms());
-        let cmd = public(cmd);
-        rows.push(row(COMMANDS, &id, &cmd)?);
-        let cmd = entry.told(app.fleet.directory().names(), cmd);
+        // What the page says goes to the one that waits for it, and is not kept.
+        let answer = public(cmd);
+        let kept = screen::without_words(answer.clone());
+        rows.push(row(COMMANDS, &id, &kept)?);
+        let agents = app.fleet.directory();
+        let (answer, kept) = (
+            entry.told(agents.names(), answer),
+            entry.told(agents.names(), kept),
+        );
         index.commit(&app, rows).await?;
         if let Some(tx) = waiters.remove(&id) {
-            let _ = tx.send(cmd.clone());
+            let _ = tx.send(answer);
         }
-        Ok(json!({"ok":true,"command":cmd}))
+        Ok(json!({"ok":true,"command":kept}))
     })
     .await
     .map_err(storage)?
@@ -459,6 +467,7 @@ pub(super) async fn dispatch(
     request: Dispatch,
     rollback: bool,
     turn: Option<&str>,
+    readers: &LeftOut,
 ) -> Result<Value> {
     if request.source.is_some()
         && matches!(
@@ -480,8 +489,9 @@ pub(super) async fn dispatch(
     let commands =
         futures_util::future::join_all(pending.into_iter().map(|(cmd, rx)| async move {
             if let Some(rx) = rx
-                && let Ok(Ok(receipt)) = timeout_at(deadline, rx).await
+                && let Ok(Ok(mut receipt)) = timeout_at(deadline, rx).await
             {
+                screen::answer_for(readers, &mut receipt);
                 return receipt;
             }
             cmd

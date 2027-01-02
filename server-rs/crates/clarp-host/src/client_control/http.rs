@@ -42,12 +42,30 @@ pub(crate) fn routes() -> Router<App> {
 
 type Reply = Result<Json<Value>>;
 
-async fn all(State(app): State<App>) -> Reply {
-    Ok(Json(json!({"devices":devices(&app,"all").await?})))
+/// Which chats the one who asks may read.
+async fn readers(app: &App, p: &Principal, headers: &HeaderMap) -> Result<LeftOut> {
+    let by = crate::bound_privacy::reader_of(app, Some(p), headers).await?;
+    Ok(LeftOut::of(app, by))
 }
 
-async fn state(State(app): State<App>, Path(id): Path<String>) -> Reply {
-    Ok(Json(device(&app, &id).await?.view(app.clock.now_ms())))
+async fn all(State(app): State<App>, Extension(p): Extension<Principal>, h: HeaderMap) -> Reply {
+    let mut devices = devices(&app, "all").await?;
+    let readers = readers(&app, &p, &h).await?;
+    for device in &mut devices {
+        screen::state_for(&readers, &mut device["state"]);
+    }
+    Ok(Json(json!({ "devices": devices })))
+}
+
+async fn state(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+) -> Reply {
+    let mut state = device(&app, &id).await?.view(app.clock.now_ms());
+    screen::state_for(&readers(&app, &p, &headers).await?, &mut state);
+    Ok(Json(state))
 }
 
 async fn upload(
@@ -80,8 +98,14 @@ async fn catalog(State(app): State<App>, Path(id): Path<String>) -> Reply {
     ))
 }
 
-async fn ui(State(app): State<App>, Path(id): Path<String>) -> Reply {
-    let d = device(&app, &id).await?;
+async fn ui(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+) -> Reply {
+    let mut d = device(&app, &id).await?;
+    screen::state_for(&readers(&app, &p, &headers).await?, &mut d.state);
     Ok(Json(
         json!({"device_id":id, "online":d.online(app.clock.now_ms()),
         "last_seen_ms":d.last_seen_ms, "ui":d.state["ui"]}),
@@ -108,10 +132,15 @@ struct Filter {
     limit: Option<usize>,
 }
 
-async fn describe(State(app): State<App>, Query(filter): Query<Filter>) -> Reply {
-    schema::describe(&app, filter.device_id.as_deref().unwrap_or("all"))
-        .await
-        .map(Json)
+async fn describe(
+    State(app): State<App>,
+    Query(filter): Query<Filter>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+) -> Reply {
+    let readers = readers(&app, &p, &headers).await?;
+    let target = filter.device_id.as_deref().unwrap_or("all");
+    schema::describe(&app, target, &readers).await.map(Json)
 }
 
 async fn send(
@@ -126,7 +155,9 @@ async fn send(
     } else {
         None
     };
-    queue::dispatch(app, req, false, crate::edge::turn_of(&headers))
+    let readers = LeftOut::of(&app, by);
+    let turn = crate::edge::turn_of(&headers);
+    queue::dispatch(app, req, false, turn, &readers)
         .await
         .map(Json)
 }
@@ -215,6 +246,7 @@ async fn rollback(
     } else {
         None
     };
+    let readers = LeftOut::of(&app, by);
     queue::dispatch(
         app,
         Dispatch {
@@ -228,6 +260,7 @@ async fn rollback(
         },
         true,
         crate::edge::turn_of(&headers),
+        &readers,
     )
     .await
     .map(Json)
