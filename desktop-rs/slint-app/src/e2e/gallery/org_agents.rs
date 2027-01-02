@@ -104,12 +104,14 @@ fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
             caption(w, scene, "shared-form", &label);
         }
     }
-    if matches!(scene, "zero" | "one" | "many") {
+    if matches!(scene, "zero" | "one" | "many" | "left-in") {
         let report = b.get_dlp_report();
         check(b.get_dlp_redacted() == (scene != "zero") && match scene {
             "zero" => report.as_str() == tr!("No redactions reported."),
             "one" => report.contains(tr!("Redactions: {}", 1).as_str())
                 && report.contains(tr!("Summary").as_str()),
+            "left-in" => report.contains(tr!("Redactions: {}", 1).as_str())
+                && report.contains(tr!("Something that looks private, such as a key, is still in it.").as_str()),
             _ => report.contains(tr!("Redactions: {}", 4).as_str())
                 && report.contains(tr!("Message {}", 1).as_str()),
         }, &format!("{scene} redaction feedback"));
@@ -237,21 +239,27 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         b.set_grad_name("".into());
         b.set_grad_summary("".into());
         b.set_grad_transcript("".into());
-        crate::org_view::check::gallery_redactions(w, 0, &[]);
+        crate::org_view::check::gallery_redactions(w, 0, &[], false);
     }));
     stages.push(reveal("shared-report"));
     stages.push(feeds::capture(out, "agents-11-zero", ready, |w| {
         placement(w, "zero", &["shared-publish", "shared-report"]);
-        crate::org_view::check::gallery_redactions(w, 1, &["summary".into()]);
+        crate::org_view::check::gallery_redactions(w, 1, &["summary".into()], false);
     }));
     stages.push(reveal("shared-report"));
     stages.push(feeds::capture(out, "agents-12-one", ready, |w| {
         placement(w, "one", &["shared-publish", "shared-report"]);
-        crate::org_view::check::gallery_redactions(w, 4, &["summary".into(), "transcript[0].text".into()]);
+        crate::org_view::check::gallery_redactions(w, 4, &["summary".into(), "transcript[0].text".into()], false);
     }));
     stages.push(reveal("shared-report"));
     stages.push(feeds::capture(out, "agents-13-many", ready, |w| {
         placement(w, "many", &["shared-publish", "shared-report"]);
         check(!w.global::<OrgBridge>().get_dlp_report().is_empty(), "synthetic redaction report");
+        // The organization held one thing back, and the member left the rest in.
+        crate::org_view::check::gallery_redactions(w, 1, &["summary".into()], true);
+    }));
+    stages.push(reveal("shared-report"));
+    stages.push(feeds::capture(out, "agents-14-left-in", ready, |w| {
+        placement(w, "left-in", &["shared-report"]);
     }));
 }

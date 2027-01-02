@@ -988,6 +988,10 @@ msgstr "En av dem du valgte, er ikke lenger med i organisasjonen."
 msgid "Something that looks private, such as a key"
 msgstr "Noe som ser privat ut, for eksempel en nøkkel"
 
+#. Shared agents, status after sharing one, below how much was taken out: the member has chosen that the rest stays
+msgid "Something that looks private, such as a key, is still in it."
+msgstr "Noe som ser privat ut, for eksempel en nøkkel, er fortsatt med."
+
 #. of an artifact that was to be shared no more while the organization could not be reached
 msgid "Still shared, will stop when connected"
 msgstr "Fortsatt delt, stopper ved tilkobling"

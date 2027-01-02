@@ -1042,6 +1042,10 @@ msgstr "आपके चुने हुए लोगों में से क
 msgid "Something that looks private, such as a key"
 msgstr "कुछ ऐसा जो निजी लगता है, जैसे कोई कुंजी"
 
+#. Shared agents, status after sharing one, below how much was taken out: the member has chosen that the rest stays
+msgid "Something that looks private, such as a key, is still in it."
+msgstr "इसमें अब भी कुछ ऐसा है जो निजी लगता है, जैसे कोई कुंजी।"
+
 #. of an artifact that was to be shared no more while the organization could not be reached
 msgid "Still shared, will stop when connected"
 msgstr "अब भी शेयर है, कनेक्ट होने पर बंद होगा"

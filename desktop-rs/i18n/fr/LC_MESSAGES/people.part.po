@@ -1047,6 +1047,10 @@ msgstr "L’une des personnes choisies ne fait plus partie de l’organisation."
 msgid "Something that looks private, such as a key"
 msgstr "Quelque chose qui semble privé, comme une clé"
 
+#. Shared agents, status after sharing one, below how much was taken out: the member has chosen that the rest stays
+msgid "Something that looks private, such as a key, is still in it."
+msgstr "Quelque chose qui semble privé, comme une clé, s’y trouve encore."
+
 #. of an artifact that was to be shared no more while the organization could not be reached
 msgid "Still shared, will stop when connected"
 msgstr "Toujours partagé, s’arrêtera à la reconnexion"

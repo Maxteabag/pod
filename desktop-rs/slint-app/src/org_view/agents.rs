@@ -136,13 +136,23 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
 
 pub(super) fn show_redactions(bridge: &OrgBridge<'_>, count: usize, fields: &[String], left_in: bool) {
     bridge.set_dlp_redacted(count > 0 || left_in);
-    let report = if left_in {
+    bridge.set_dlp_report(private_text(count, fields, left_in).into());
+}
+
+/// What the member is told about the private text in an agent that they shared. The organization takes out what it
+/// holds back itself, also where the member leaves everything in.
+fn private_text(count: usize, fields: &[String], left_in: bool) -> String {
+    let removed = org_client::format_dlp_redaction_summary(count, fields);
+    if !left_in {
+        return removed;
+    }
+    if count == 0 {
         // i18n: Shared agents, status after sharing one: the member has chosen that nothing is taken out, and something was found
-        tr!("Nothing was removed, though something in it looks private, such as a key.")
-    } else {
-        org_client::format_dlp_redaction_summary(count, fields)
-    };
-    bridge.set_dlp_report(report.into());
+        return tr!("Nothing was removed, though something in it looks private, such as a key.");
+    }
+    // i18n: Shared agents, status after sharing one, below how much was taken out: the member has chosen that the rest stays
+    let left = tr!("Something that looks private, such as a key, is still in it.");
+    format!("{removed}\n{left}")
 }
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
@@ -286,4 +296,20 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             });
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::private_text;
+
+    #[test]
+    fn what_was_removed_is_told_also_where_the_rest_stays_in() {
+        let told = |count: usize, left_in| private_text(count, &["summary".to_owned()][..count.min(1)], left_in);
+        assert_eq!(told(0, false), "No redactions reported.");
+        assert_eq!(told(1, false), "Redactions: 1, Summary");
+        assert_eq!(told(0, true), "Nothing was removed, though something in it looks private, such as a key.");
+        // An address went as the organization wants it, and a path stays as the member does.
+        let both = "Redactions: 1, Summary\nSomething that looks private, such as a key, is still in it.";
+        assert_eq!(told(1, true), both);
+    }
 }

@@ -1023,6 +1023,10 @@ msgstr "你选择的人中有人已不在组织中。"
 msgid "Something that looks private, such as a key"
 msgstr "看起来涉及隐私的内容，例如密钥"
 
+#. Shared agents, status after sharing one, below how much was taken out: the member has chosen that the rest stays
+msgid "Something that looks private, such as a key, is still in it."
+msgstr "其中仍有看起来涉及隐私的内容，例如密钥。"
+
 #. of an artifact that was to be shared no more while the organization could not be reached
 msgid "Still shared, will stop when connected"
 msgstr "仍在共享，连接后将停止"
