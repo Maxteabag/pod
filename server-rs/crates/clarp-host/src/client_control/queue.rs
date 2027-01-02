@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 use tokio::time::{Duration, Instant, timeout_at};
 
 const DAY: i64 = 86_400_000;
@@ -44,10 +45,11 @@ impl Entry {
     /// The command as it is told: with who has the app do it, and whether the user had asked them
     /// to. Both are null where it is the user's own, and only there. That goes by what the queue
     /// knows of the caller, not by what the caller wrote.
-    fn told(&self, mut command: Value) -> Value {
+    /// `agents`: what the agents of this Host are called.
+    fn told(&self, agents: &HashSet<String>, mut command: Value) -> Value {
         let by = self.source.as_ref().map(|source| {
             let actor = command["actor"].as_str().unwrap_or_default();
-            attribution::name(source, actor)
+            attribution::name(source, actor, agents)
         });
         let turn = by.as_ref().map(|_| match self.asked_for {
             true => "owner",
@@ -166,7 +168,8 @@ pub(super) async fn command(app: &App, id: &str) -> Result<Value> {
     let index = Index::load(app).await?;
     let entry = index.0.iter().find(|e| e.id == id);
     let entry = entry.ok_or_else(|| missing("unknown_command"))?;
-    Ok(entry.told(public(record(app, id).await?)))
+    let command = public(record(app, id).await?);
+    Ok(entry.told(app.fleet.directory().names(), command))
 }
 
 pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool) -> Result<Value> {
@@ -187,7 +190,7 @@ pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool
         .take(limit)
     {
         let item = record(app, &e.id).await?;
-        commands.push(e.told(public(item)));
+        commands.push(e.told(app.fleet.directory().names(), public(item)));
     }
     Ok(json!({"commands":commands}))
 }
@@ -241,7 +244,8 @@ pub(super) async fn receipt(
             if cmd["status"] != body["status"] {
                 return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
             }
-            return Ok(json!({"ok":true,"command":entry.told(public(cmd))}));
+            let cmd = entry.told(app.fleet.directory().names(), public(cmd));
+            return Ok(json!({"ok":true,"command":cmd}));
         }
         if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
             return Err(bad("invalid_device_state"));
@@ -294,7 +298,7 @@ pub(super) async fn receipt(
         cmd["applied_at_ms"] = json!(app.clock.now_ms());
         let cmd = public(cmd);
         rows.push(row(COMMANDS, &id, &cmd)?);
-        let cmd = entry.told(cmd);
+        let cmd = entry.told(app.fleet.directory().names(), cmd);
         index.commit(&app, rows).await?;
         if let Some(tx) = waiters.remove(&id) {
             let _ = tx.send(cmd.clone());
@@ -410,7 +414,8 @@ async fn enqueue(
             draft: draft && agent_id.is_some() && request.source.is_some(),
             agent_id,
         };
-        commands.push((id, entry.told(command), recipient, legacy));
+        let command = entry.told(app.fleet.directory().names(), command);
+        commands.push((id, command, recipient, legacy));
         index.0.push(entry);
     }
     index.commit(&app, rows).await?;
@@ -530,7 +535,7 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
                 changed = true;
             }
         }
-        commands.push(e.told(cmd));
+        commands.push(e.told(app.fleet.directory().names(), cmd));
     }
     if changed || !rows.is_empty() {
         index.commit(app, rows).await?;
@@ -636,12 +641,21 @@ mod tests {
     fn a_command_from_before_its_sender_was_kept_is_somebodys_but_not_the_users() {
         let told = |kept: Value, actor: &str| {
             let entry: Entry = serde_json::from_value(kept).unwrap();
-            let told = entry.told(json!({"actor": actor}));
+            let told = entry.told(&HashSet::from(["Cedar".into()]), json!({"actor": actor}));
             (told["by_agent"].clone(), told["turn"].clone())
         };
         let old = json!({"id": "c", "device": "d", "created": 1, "pending": true});
         let script = clarp_kernel::conversation::SCRIPT_AUTHOR;
-        for (actor, by) in [("", script), ("user", script), ("nightly", "nightly")] {
+        let long = "n".repeat(90);
+        for (actor, by) in [
+            ("", script),
+            ("user", script),
+            ("nightly", "nightly"),
+            // It goes by no agent's name, and by none that an organization would not take.
+            ("cedar", script),
+            ("nightly\nrun", "nightly run"),
+            (&long, &long[..80]),
+        ] {
             assert_eq!(told(old.clone(), actor), (json!(by), json!("person")));
         }
         // One that kept its sender, and not yet whether the user had asked for it.

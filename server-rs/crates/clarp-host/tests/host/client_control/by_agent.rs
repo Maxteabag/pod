@@ -27,6 +27,7 @@ fn an_app_is_told_by_name_who_has_it_do_something_and_nobody_where_its_user_does
     assert_eq!(info["contract"]["features"]["client_control_by_agent"], 394);
     let key = phone(&host);
     let tools = clarp_host::tool_token(OWNER);
+    host.new_agent("Cedar");
     let mut events = stream(&host, &key);
     let named = |name: &str| (json!(name), json!("person"));
     let nobody = (Value::Null, Value::Null);
@@ -38,6 +39,9 @@ fn an_app_is_told_by_name_who_has_it_do_something_and_nobody_where_its_user_does
         // Of a script the Host knows only what it calls itself. It is never nobody, nor the user.
         (tools.as_str(), json!("nightly"), named("nightly")),
         (tools.as_str(), json!(" User "), named(SCRIPT)),
+        // Nor does it pass for an agent, whose name an organization would write down then.
+        (tools.as_str(), json!("Cedar"), named(SCRIPT)),
+        (tools.as_str(), json!("night\nrun"), named("night run")),
         (tools.as_str(), json!("  "), named(SCRIPT)),
         (tools.as_str(), Value::Null, named(SCRIPT)),
     ] {

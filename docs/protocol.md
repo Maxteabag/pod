@@ -6929,7 +6929,8 @@ Every command says who has the app do it. The fields are in the event `client_co
 `GET /client-control/history`, and in the answers to sending a command and to its receipt.
 
 - `by_agent`: the agent's name, or what a script calls itself. `null` where the command is the user's own, and only
-  there. It is never empty.
+  there. It is never empty, and one line of at most 80 characters. A script that calls itself what an agent of this
+  Host is called goes by `a script or tool without a turn`.
 - `turn`: whether the user had asked for it when the agent sent it. `"owner"`: everything the agent had been given in
   that turn was written by the user in person. `"person"`: somebody else's words had a part in it, or the Host does not
   know. `null` where `by_agent` is `null`.

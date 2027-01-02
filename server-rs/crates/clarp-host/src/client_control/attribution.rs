@@ -4,6 +4,8 @@ use super::*;
 use crate::{bound_privacy::Reader, edge::Principal};
 use clarp_kernel::control;
 use clarp_kernel::conversation::{SCRIPT_AUTHOR, Sender};
+use clarp_org::plain_name;
+use std::collections::HashSet;
 
 pub(super) fn unknown() -> Sender {
     Sender {
@@ -31,15 +33,26 @@ pub(super) fn source(app: &App, reader: &Reader) -> Option<Sender> {
 }
 
 /// The name of whoever has the app do something, where that is not its user. It is never empty:
-/// an app would take that for nobody. What a caller calls itself counts only where the Host knows
-/// no agent, and never as the user.
-pub(super) fn name(source: &Sender, actor: &str) -> String {
-    let known = !source.agent_id.is_empty();
-    let as_the_user = actor.trim().eq_ignore_ascii_case(control::USER);
-    let actor = if known || as_the_user { "" } else { actor };
-    let names = [actor, &source.name, &source.session, SCRIPT_AUTHOR].map(str::trim);
-    let name = names.into_iter().find(|name| !name.is_empty());
-    name.unwrap_or_default().to_owned()
+/// an app would take that for nobody. It is one line that an organization takes for a name. What a
+/// caller calls itself counts only where the Host knows no agent, and never as the user or as one
+/// of `agents`: an organization would write down that it was that one.
+pub(super) fn name(source: &Sender, actor: &str, agents: &HashSet<String>) -> String {
+    let is_script = source.agent_id.is_empty();
+    let called = if is_script {
+        actor
+    } else if source.name.trim().is_empty() {
+        &source.session
+    } else {
+        &source.name
+    };
+    let is_somebody_else = |name: &str| {
+        let mut others = agents.iter().map(String::as_str).chain([control::USER]);
+        is_script && others.any(|other| other.eq_ignore_ascii_case(name))
+    };
+    let called = Some(called).filter(|name| !name.trim().is_empty());
+    let called = called.map(plain_name);
+    let called = called.filter(|name| !is_somebody_else(name));
+    called.unwrap_or_else(|| SCRIPT_AUTHOR.to_owned())
 }
 
 /// A pairing can identify its own app without speaking for a person.
