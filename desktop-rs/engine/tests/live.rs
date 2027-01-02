@@ -259,3 +259,65 @@ fn after_a_reconnect_the_selected_chat_and_the_ones_opened_last_stay_live() {
     assert!(d.engine.live_view("c2").is_some(), "the selected chat keeps its live view");
     assert!(d.engine.live_view("c1").is_none(), "c1 was let go");
 }
+
+/// A turn of the Host's own that is over, as `/live` tells it. `closed`: the
+/// revision that ended it, where the Host names one.
+fn check_in(host: &Host, closed: Option<i64>) {
+    let mut over = json!({"turn_id": "check", "status": "completed"});
+    if let Some(revision) = closed {
+        over["head_revision"] = json!(revision);
+    }
+    let said = json!({"id": "check-said", "turn_id": "check", "kind": "message", "status": "completed", "phase": "final", "ordinal": 1,
+        "row_id": "check-row", "text": "Nothing has changed."});
+    host.control("/__control/live", json!({"on": true}));
+    host.control("/__control/live-event", json!({"session": "rachel", "event": {"ops": [
+        {"op": "turn", "turn": {"turn_id": "check", "status": "running"}},
+        {"op": "upsert", "id": "check-said", "rev": 1, "item": said},
+        {"op": "turn", "turn": over}]}}));
+}
+
+/// Nothing more of rachel's last turn can come from `/log`.
+fn is_filed(engine: &clarp_engine::Engine) -> bool {
+    engine.live_view("rachel").is_some_and(|view| view.turn().is_some_and(|turn| view.is_filed(turn)))
+}
+
+#[test]
+fn a_reply_that_the_log_leaves_out_is_known_by_the_revision_that_closed_its_turn() {
+    let host = Host::start("live-left-out");
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select(&Session::new("rachel"));
+    d.until("rachel's log", |e| e.conversation("rachel").is_some_and(|c| c.latest_revision() > 0));
+    let head = d.engine.conversation("rachel").unwrap().latest_revision();
+    drop(d);
+
+    check_in(&host, Some(head + 1));
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select(&Session::new("rachel"));
+    d.until("the turn and the log", |e| e.live_view("rachel").is_some_and(|v| v.item("check-said").is_some()) && e.conversation("rachel").is_some_and(|c| c.latest_revision() == head));
+    d.settle(std::time::Duration::from_millis(300));
+    assert!(!is_filed(&d.engine), "its row may be late");
+    host.control("/__control/upsert", json!({"session": "rachel", "turns": [{"id": "u-9", "role": "user", "text": "Still green?"}]}));
+    d.until("the log is past it", is_filed);
+}
+
+/// A Host before contract 369: one more read of `/log`, which begins when
+/// the turn is known to be over.
+#[test]
+fn an_older_host_is_asked_once_more_for_a_reply_without_a_row() {
+    let host = Host::start("live-left-out-older");
+    check_in(&host, None);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.select(&Session::new("rachel"));
+    d.until("the log was read after the turn", is_filed);
+    d.settle(std::time::Duration::from_millis(400));
+    let paths: Vec<Value> = host.log().into_iter().map(|request| request["path"].clone()).collect();
+    let (live, log) = (paths.iter().position(|path| path == "/live"), paths.iter().rposition(|path| path == "/log"));
+    assert!(live < log, "{paths:?}");
+    let reads = host.requests("GET", "/log").len();
+    host.control("/__control/live-event", json!({"session": "rachel", "event": {"ops": [{"op": "status", "activity": {"state": "idle"}}]}}));
+    d.settle(std::time::Duration::from_millis(300));
+    assert_eq!(host.requests("GET", "/log").len(), reads, "once");
+}

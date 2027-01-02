@@ -527,6 +527,11 @@ impl Engine {
         {
             self.clear_error();
         }
+        let to_its_end = kind != LoadKind::Delta || !json::boolean(object, "has_more");
+        // A chat that has to be read anew is being read already.
+        if kind != LoadKind::Older && to_its_end && !self.log_in_flight.contains(session) {
+            self.live_log_read(session);
+        }
         if kind == LoadKind::Delta {
             self.mutate_roster(|r| r.apply_log_delta(session, object));
         }
@@ -561,6 +566,7 @@ impl Engine {
             }
         }
         self.continue_pending_log_request(session);
+        self.ask_for_a_late_reply(session);
         self.viewport_log_settled(session);
         self.catch_up_log(session, answered);
         self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);

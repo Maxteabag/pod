@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::i18n::{self, format};
 use crate::json::Object;
-use crate::live::LiveView;
+use crate::live::{LiveView, reply_row};
 use crate::protocol::Message;
 use crate::tr;
 
@@ -461,6 +461,12 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
         }
     }
     let durable = durable_for(rows, &wanted_rows, &wanted_calls);
+    // The transcript has all that the turn left in it: a turn without any
+    // row was never meant for it, nor was a reply that has none.
+    let filed = turn.is_some_and(|turn| view.is_filed(turn));
+    if filed && durable.by_row.is_empty() && !rows.iter().any(|row| row.trace_id == turn_id) {
+        return presented;
+    }
     let settled = turn.is_some_and(|t| !matches!(text(t, "status"), "running" | ""));
     // Taken over (§7.5): a durable row with the message's row_id, or a
     // tool or cell with the tool's call_id. A message (it never folds) is
@@ -516,7 +522,9 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     let mut owned_rows: Vec<&str> = Vec::new();
     for item in &items {
         let Some(row) = owner_of(item) else {
-            shown.push(*item);
+            if !filed || reply_row(item).is_none() {
+                shown.push(*item);
+            }
             continue;
         };
         presented.taken_over.insert(text(item, "id").to_owned(), row.to_owned());

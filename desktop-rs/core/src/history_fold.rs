@@ -235,7 +235,8 @@ fn retain_unfiled_messages(
         let trace = turn.get("turn_id").and_then(Value::as_str).unwrap_or_default();
         // A matching prompt admits this retained turn into this transcript.
         // A reset/new conversation must not revive a previous chat's reply.
-        if trace.is_empty() || !user_traces.contains(trace) {
+        // Nor is a reply late when the transcript was read past its turn.
+        if trace.is_empty() || !user_traces.contains(trace) || live.is_filed(turn) {
             continue;
         }
         let pieces: Vec<Piece> = items.iter().filter(|item| {

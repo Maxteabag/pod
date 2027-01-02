@@ -395,6 +395,9 @@ impl Engine {
         self.outage
             .log_sent
             .insert(session.to_owned(), (number, kind));
+        if kind != LoadKind::Older && let Some(view) = self.live.views.get_mut(session) {
+            view.log_asked();
+        }
         let mode = match kind {
             LoadKind::Tail => "tail",
             LoadKind::Replace => "replace",

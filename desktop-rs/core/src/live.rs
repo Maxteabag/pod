@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 
 use crate::json::Object;
 
+mod filed;
+pub use filed::reply_row;
+
 /// The effect asking the client to fetch `GET /live?session=`.
 pub const FETCH_LIVE: &str = "fetch_live";
 /// `tool.output.tail` holds at most this many lines.
@@ -150,6 +153,10 @@ pub struct LiveView {
     /// folds them as they read live.
     retired: VecDeque<(Object, Vec<Object>)>,
     veil: Veil,
+    /// The conversation the turn belongs to (`conv`), and how far its
+    /// transcript was read.
+    conversation: String,
+    filed: filed::Filed,
 }
 
 /// How many replaced turns a view keeps.
@@ -174,6 +181,8 @@ impl Default for LiveView {
             generation: 0,
             retired: VecDeque::new(),
             veil: Veil::default(),
+            conversation: String::new(),
+            filed: filed::Filed::default(),
         }
     }
 }
@@ -357,6 +366,10 @@ impl LiveView {
             HashSet::new()
         };
         self.turn = next.cloned();
+        self.conversation = snapshot.get("conv").and_then(Value::as_str).unwrap_or_default().to_owned();
+        if !same {
+            self.filed.ran = filed::over(next).is_empty();
+        }
         self.veil.follow(self.turn.as_ref());
         self.main_turn = snapshot
             .get("main_turn")
@@ -449,6 +462,10 @@ impl LiveView {
             items_cleared |=
                 apply_op_in_place(&mut self.activity, &mut self.turn, &mut self.items, op);
             if name == "turn" {
+                self.filed.ran = true;
+                if let Some(conversation) = op.get("conv").or_else(|| event.get("conv")).and_then(Value::as_str) {
+                    self.conversation = conversation.to_owned();
+                }
                 self.veil.follow(self.turn.as_ref());
             } else if begins {
                 self.veil.begin(self.turn.as_ref(), id);
