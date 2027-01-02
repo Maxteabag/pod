@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde_json::{Map, Value, json};
 
 use crate::crypto::sha256_hex;
-use crate::egress::{self, EgressDlpResult, Scrub, scrub_egress};
+use crate::egress::{self, EgressDlpResult, Scrub};
 
 pub use files::{File, Named, files_in, renamed};
 pub use followed::Followed;
@@ -88,11 +88,7 @@ pub struct TakenOut {
 }
 
 impl TakenOut {
-    /// Takes out of a text everything that is known here.
-    pub fn scrub(&mut self, text: &str) -> String {
-        self.note(scrub_egress(text))
-    }
-
+    /// Counts what was taken out of a text, and answers what is left of it.
     pub fn note(&mut self, done: EgressDlpResult) -> String {
         self.count += done.redactions_count;
         self.adds(&done.by_category);

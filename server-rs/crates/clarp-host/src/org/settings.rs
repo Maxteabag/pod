@@ -1,10 +1,10 @@
 //! What the owner decides for themselves in an organization, where its policy leaves that to them.
 //!
-//! There are two questions. Whether e-mail addresses and phone numbers are taken out of what the
-//! owner shares there in person, and whether agents that work for the owner alone may read what
-//! is published there. Until the owner says otherwise contact details stay in, and those agents
-//! read. An organization that says nothing about one of them decides it itself, the strict way, and
-//! its word holds at once, whatever was chosen here before.
+//! There are two questions. Whether e-mail addresses and phone numbers are taken out of what goes
+//! there from this computer, the owner's words and their agents', and whether agents that work for
+//! the owner alone may read what is published there. Until the owner says otherwise contact details
+//! stay in, and those agents read. An organization that says nothing about one of them decides it
+//! itself, the strict way, and its word holds at once, whatever was chosen here before.
 
 use std::fs;
 use std::io;
@@ -13,6 +13,7 @@ use std::path::Path;
 use axum::extract::{Path as At, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use clarp_org::Scrub;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -31,7 +32,7 @@ const KEPT: &str = "settings.json";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Settings {
-    /// E-mail addresses and phone numbers are taken out of what the owner shares.
+    /// E-mail addresses and phone numbers are taken out of what goes there.
     pub scrub_contact_info: bool,
     /// Agents that work for the owner alone may read what is published there.
     pub personal_agent_read: bool,
@@ -96,9 +97,17 @@ impl Membership {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Whether e-mail addresses and phone numbers stay in what the owner shares in person.
-    pub(crate) fn keeps_contact_details(&self) -> bool {
+    /// Whether e-mail addresses and phone numbers stay in what goes there.
+    fn keeps_contact_details(&self) -> bool {
         self.left_to_owner().contact_details && !self.chosen().scrub_contact_info
+    }
+
+    /// What is taken out of everything that goes there from this computer, whoever wrote it.
+    pub(crate) fn scrub(&self) -> Scrub {
+        match self.keeps_contact_details() {
+            true => Scrub::AllButContactDetails,
+            false => Scrub::Everything,
+        }
     }
 
     /// Whether agents that work for the owner alone read what is published there.

@@ -66,7 +66,7 @@ async fn an_agent_does_not_go_on_with_what_its_owner_ended() {
 }
 
 /// Who is to read it is the owner's to say from the moment they said it, and not only once it is
-/// there. With it stay the contact details they left in it for those.
+/// there.
 #[tokio::test]
 async fn an_agent_does_not_open_to_others_what_its_owner_shares() {
     let scene = Scene::new("decided-readers").await;
@@ -111,21 +111,6 @@ async fn an_agent_does_not_open_to_others_what_its_owner_shares() {
     scene
         .may_not_share(HERS, &id, &wider, "already_shared")
         .await;
-
-    // What an agent shares goes without them.
-    let id = scene.writes(HERS, words).await;
-    scene.org.away(true);
-    scene.artifact(HERS, &["share", &id]).await;
-    scene.org.away(false);
-    scene.stands(&id, "live", 1).await;
-    let there = scene.sync_of(&id).await["org_artifact_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(
-        scene.org.artifact(&there).unwrap()["content"],
-        "Call me: [REDACTED:PHONE], [REDACTED:EMAIL]."
-    );
 }
 
 /// An agent that cannot be told whether others read it already is refused, and not put off: nothing

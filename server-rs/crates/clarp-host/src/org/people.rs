@@ -218,12 +218,8 @@ async fn change(
     asker.may(&app, Wants::Into(&org_id))?;
     let org = org_of(&app, &org_id)?;
     let in_person = asker.0 == Reader::Owner;
-    let scrub = match in_person && org.keeps_contact_details() {
-        true => Scrub::AllButContactDetails,
-        false => Scrub::Everything,
-    };
     let asked = fields(&body)?;
-    let (words, taken_out) = Words::read(&asked, scrub)?;
+    let (words, taken_out) = Words::read(&asked, org.scrub())?;
     let picture = beside(move || Picture::read(&asked)).await?;
     if words == Words::default() && picture.is_none() {
         let why = "Say what to change: display_name, bio, avatar_base64 or remove_avatar.";

@@ -19,7 +19,7 @@ use clarp_kernel::artifacts::history::{self as revisions, Author, InOrg, REVISIO
 use clarp_kernel::artifacts::reports::Page;
 use clarp_kernel::artifacts::shared::{Linked, Says};
 use clarp_org::link::{Conflict, State};
-use clarp_org::{OrgLink, Said, Scrub, TakenOut};
+use clarp_org::{OrgLink, Said, TakenOut};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::OwnedMutexGuard;
@@ -475,14 +475,6 @@ impl Work {
         Some((own, names::outwards(&theirs, &now.link)))
     }
 
-    pub(super) fn scrub(&self, now: &Now, there: &There) -> Scrub {
-        if now.link.by_owner && there.org.keeps_contact_details() {
-            Scrub::AllButContactDetails
-        } else {
-            Scrub::Everything
-        }
-    }
-
     /// `whole` as it goes there, where the others have `known` now.
     pub(super) fn outgoing(
         &self,
@@ -491,7 +483,7 @@ impl Work {
         whole: &Said,
         known: Option<&Said>,
     ) -> Outgoing {
-        Outgoing::of(whole, &now.link, self.scrub(now, there), known)
+        Outgoing::of(whole, &now.link, there.org.scrub(), known)
     }
 
     // ---- what was made there -------------------------------------------------------------------
@@ -581,7 +573,7 @@ impl Work {
             card: there.card,
             blobs: self.app.blobs.as_ref(),
             published: &now.books.media,
-            scrub: self.scrub(now, there),
+            scrub: there.org.scrub(),
             chat: outgoing::chat_of(scope),
         }
     }
@@ -593,7 +585,7 @@ impl Work {
         let way = self.way(now, there, &current["scope"]);
         let link = self.bring(now, &way)?;
         let (_, whole) = self.shown(now, &link)?;
-        let out = Outgoing::of(&whole, &link, self.scrub(now, there), Some(&at.shared));
+        let out = Outgoing::of(&whole, &link, there.org.scrub(), Some(&at.shared));
         let mut fields = out.over(&at.shared, there.card);
         if fields.is_empty() {
             // The others have it already, or it says nothing they could see.

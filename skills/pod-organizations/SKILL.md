@@ -41,8 +41,8 @@ Quote a link: the shell reads `&` and `#` otherwise. One without `url=` needs `-
 sign-in on standard input (`-`), never as an argument. `invite create` works where `org list` says
 `can_invite` and answers `join_url`, and `join_page_url` for a browser where there is one: hand that
 to the user, and send it to nobody yourself unless they said whom. `settings` shows whether e-mail
-addresses and phone numbers are taken out of what the user shares there, whether the user's own agents
-read what is published there, and who decides each; only the user in person changes them. After `leave`,
+addresses and phone numbers are taken out of what goes there from this computer, whether the user's own
+agents read what is published there, and who decides each; only the user in person changes them. After `leave`,
 the agents in `agents_still_bound` run no turn until
 the organization is joined again or they are unbound. Before you leave one for the user, end what is
 shared from here with `org artifact unshare`: afterwards it stays there, out of reach from here.
@@ -308,7 +308,9 @@ of it, also of what others made of it.
 
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the
-user keeps them in what they share in person. `taken_out` says how many of which kinds (`by_kind`), and
+user keeps them (`org settings`). Then they stay in what you say, write and share there as well: put
+none into it that its readers are not meant to have. `taken_out` says how many of which kinds
+(`by_kind`), and
 the text here stays as it was written. It is a net and not a review: it does not know passwords, names
 and figures go as they are, and nothing in a picture, a recording or a PDF is looked at. Read what
 you share first.

@@ -283,8 +283,8 @@ async fn a_report_too_long_for_a_request_is_a_file_there_until_it_is_short_again
     );
 }
 
-/// Contact details stay in what the owner shares in person, where the organization and the owner
-/// both let them. An agent's own share is always the strict one, and so is a key.
+/// Contact details stay in what is shared, by the owner or by an agent, where the organization and
+/// the owner both let them. A key never does.
 #[tokio::test]
 async fn contact_details_stay_only_where_both_let_them() {
     let scene = Scene::new("artifacts-contact").await;
@@ -327,12 +327,9 @@ async fn contact_details_stay_only_where_both_let_them() {
             policy.insert("contact_details".to_owned(), json!("owner_decides"));
         })
         .await;
-    assert_eq!(shares("").await, (true, true));
-    assert_eq!(
-        shares(HERS).await,
-        (false, false),
-        "an agent shared it on its own"
-    );
+    for by in ["", HERS] {
+        assert_eq!(shares(by).await, (true, true), "{by}");
+    }
     let scrub = json!({ "scrub_contact_info": true });
     done(
         scene
@@ -340,7 +337,13 @@ async fn contact_details_stay_only_where_both_let_them() {
             .asks(Method::PATCH, "/orgs/org-alpha/settings", scrub)
             .await,
     );
-    assert_eq!(shares("").await, (false, false), "she does not want it");
+    for by in ["", HERS] {
+        assert_eq!(
+            shares(by).await,
+            (false, false),
+            "she does not want it: {by}"
+        );
+    }
 }
 
 #[tokio::test]

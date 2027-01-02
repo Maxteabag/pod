@@ -13,6 +13,44 @@ async fn in_the_room(name: &str, sits_for: &str, follows_for: &str) -> Scene {
     scene
 }
 
+/// Where its owner keeps contact details, what it writes and says about a change may have some.
+#[tokio::test]
+async fn it_says_how_somebody_is_reached_where_its_owner_lets_it() {
+    let scene = in_the_room("follow-room-contact", "", "").await;
+    let org = &scene.org;
+    let leaves_it = |policy: &mut serde_json::Map<String, Value>| {
+        policy.insert("contact_details".to_owned(), json!("owner_decides"));
+    };
+    scene.host.goes_by(org, leaves_it).await;
+    let id = org.publish("usr-bob", &format!("room:{ROOM}"), "The plan", "Ask me.");
+    scene.answers(|_, _| says(""));
+    scene.rests().await;
+    let about = id.clone();
+    scene.answers(move |_, before| match before {
+        0 => wants(
+            "change_org_artifact",
+            &about,
+            "Ask me.",
+            &format!("Ask bob@example.test. {KEY}"),
+        ),
+        _ => says(&format!("It is bob@example.test now. {KEY}")),
+    });
+    org.revise("usr-bob", &id, "Ask me. Soon.");
+    until("its word in the room", async || {
+        !org.said_by(ROOM, HERS).is_empty()
+    })
+    .await;
+    assert_eq!(
+        org.artifact(&id).unwrap()["content"],
+        format!("Ask bob@example.test. {TAKEN_OUT} Soon.")
+    );
+    assert_eq!(
+        org.said_by(ROOM, HERS)[0]["body"],
+        format!("It is bob@example.test now. {TAKEN_OUT}")
+    );
+    assert!(!org.knows(KEY));
+}
+
 #[tokio::test]
 async fn a_change_in_a_room_is_spoken_of_there() {
     let scene = in_the_room("follow-room", "", "Say so when a day moves.").await;

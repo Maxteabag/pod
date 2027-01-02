@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use clarp_org::{RoomAction, Scrub, TakenOut, quoted};
+use clarp_org::{RoomAction, TakenOut, quoted};
 use serde_json::{Value, json};
 
 use super::{Seat, files, seat_in};
@@ -278,7 +278,8 @@ impl Hands<'_> {
 
     async fn publish(&mut self, title: &str, content: &str) -> Result<String, String> {
         let mut taken_out = TakenOut::default();
-        let [title, content] = [title, content].map(|text| taken_out.scrub(text));
+        let scrub = self.member.scrub();
+        let [title, content] = [title, content].map(|text| taken_out.note(scrub.done(text)));
         let mut artifact = json!({
             "title": title,
             "content": content,
@@ -318,7 +319,7 @@ impl Hands<'_> {
         let known = artifacts::words_there(&about.there);
         let there = |found: &str| known.contains(found);
         let mut taken_out = TakenOut::default();
-        let now = taken_out.note(Scrub::Everything.done_but_for(now, &there));
+        let now = taken_out.note(self.member.scrub().done_but_for(now, &there));
         let (field, text) = replaced(&about.there, was, &now)?;
         let revision = about.there["revision"].as_u64();
         let revision = revision.ok_or("it cannot be changed from here.")?;

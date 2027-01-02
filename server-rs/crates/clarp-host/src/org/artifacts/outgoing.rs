@@ -144,17 +144,19 @@ pub(in crate::org) fn words_there(there: &Value) -> String {
     says.map(|name| there[name].to_string()).join("\n")
 }
 
-/// The fields of a change that somebody makes in what stands there, without the contact details
-/// that are new in it: the ones that stand there already, whoever reads it has. `read` is the
-/// revision it was made from, which is only looked at where there is such a thing in the change.
+/// The fields of a change that somebody makes in what stands there, without what `scrub` takes out
+/// of it. Of contact details that is what is new: the ones that stand there already, whoever reads
+/// it has. `read` is the revision it was made from, which is only looked at where there is such a
+/// thing in the change.
 pub(super) fn over_what_was_read(
     mut fields: Map<String, Value>,
+    scrub: Scrub,
     read: impl FnOnce() -> Result<Value, OrgRefusal>,
 ) -> Result<(Map<String, Value>, TakenOut), OrgRefusal> {
     let has_some = |value: &Value| {
         value
             .as_str()
-            .is_some_and(|text| Scrub::Everything.done(text).redactions_count > 0)
+            .is_some_and(|text| scrub.done(text).redactions_count > 0)
     };
     let mut taken_out = TakenOut::default();
     if !fields.values().any(has_some) {
@@ -169,7 +171,7 @@ pub(super) fn over_what_was_read(
     for value in fields.values_mut() {
         if let Value::String(text) = value {
             let there = |found: &str| known.contains(found);
-            *text = taken_out.note(Scrub::Everything.done_but_for(text, &there));
+            *text = taken_out.note(scrub.done_but_for(text, &there));
         }
     }
     Ok((fields, taken_out))

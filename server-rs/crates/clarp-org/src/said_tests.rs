@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::egress::Scrub;
+use crate::egress::{Scrub, scrub_egress};
 use crate::said::{Followed, Named, Said, TakenOut, files_in, renamed};
 
 const MAIL: &str = "alice@example.test";
@@ -376,7 +376,10 @@ fn how_many_of_each_kind_were_taken_out_is_told_where_it_is_known() {
     let mut taken_out = TakenOut::default();
     let nothing = json!({ "count": 0, "kinds": [], "by_kind": {} });
     assert_eq!(taken_out.row(), nothing);
-    taken_out.scrub(&format!("{MAIL}, carol@example.test and {}", key()));
+    taken_out.note(scrub_egress(&format!(
+        "{MAIL}, carol@example.test and {}",
+        key()
+    )));
     let some = json!({
         "count": 3, "kinds": ["email_address", "github_token"],
         "by_kind": { "email_address": 2, "github_token": 1 },

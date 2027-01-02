@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use clarp_org::{
     AChange, Capability, CapabilityProfile, Outside, OwnerRequest, RoomAction, Verdict, envelope,
-    plain_name, scrub_egress, sha256_hex,
+    plain_name, sha256_hex,
 };
 use serde_json::json;
 
@@ -133,7 +133,7 @@ pub(super) async fn answer(app: &App, key: &str, turn: ToAnswer) {
     let Some(now) = Now::once_read(app, key).await else {
         return;
     };
-    let reply = scrub_egress(&said.reply);
+    let reply = now.member.scrub().done(&said.reply);
     let message = json!({
         "body": reply.scrubbed,
         "from_agent": now.seat.name_of(&now.agent.record),

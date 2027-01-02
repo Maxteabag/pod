@@ -24,12 +24,11 @@ pub struct EgressDlpResult {
 /// How much is taken out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Scrub {
-    /// Everything that is known here. Whatever an agent sends by itself, and everything said in a
-    /// room, goes through this one.
+    /// Everything that is known here.
     #[default]
     Everything,
-    /// Everything but e-mail addresses and phone numbers: for what the owner shares in person,
-    /// where the organization leaves that to them and they chose it.
+    /// Everything but e-mail addresses and phone numbers: where the organization leaves those to
+    /// its members, and the owner of this computer does not have them taken out.
     AllButContactDetails,
 }
 

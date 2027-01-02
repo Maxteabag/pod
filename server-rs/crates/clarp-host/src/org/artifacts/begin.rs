@@ -97,7 +97,7 @@ impl Work {
         let way = self.way(now, &there, &begun.asked["scope"]);
         let link = self.bring(now, &way)?;
         let (_, whole) = self.shown(now, &link)?;
-        let out = Outgoing::of(&whole, &link, self.scrub(now, &there), None);
+        let out = Outgoing::of(&whole, &link, there.org.scrub(), None);
         let mut fields = out.whole(there.card);
         way.fits(&fields)?;
         way.as_file(&mut fields)?;

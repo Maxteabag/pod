@@ -12,9 +12,7 @@ use std::sync::Arc;
 use clarp_kernel::artifacts::history::InOrg;
 use clarp_kernel::turn_error::Said as InBoth;
 use clarp_org::follow::{By, Placed, Span, To, Wakes};
-use clarp_org::{
-    DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress, sha256_hex,
-};
+use clarp_org::{DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, sha256_hex};
 use serde_json::{Value, json};
 
 use super::note::{self, Note, Said};
@@ -669,7 +667,7 @@ impl Now {
         done: &[(String, RoomAction)],
         hops: u64,
     ) -> Option<Said> {
-        let clean = scrub_egress(reply);
+        let clean = self.org.scrub().done(reply);
         let mut shows = vec![&news.artifact_id];
         for (id, _) in done {
             if !shows.contains(&id) {

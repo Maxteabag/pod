@@ -465,7 +465,7 @@ async fn sent(
         }
         let mut over = edit.base_revision;
         let read = || server.get(&format!("{path}/revisions/{over}"));
-        let (fields, taken_out) = over_what_was_read(edit.fields, read)?;
+        let (fields, taken_out) = over_what_was_read(edit.fields, org.scrub(), read)?;
         edit.fields = fields;
         if how != How::First {
             let current = server.get(&path)?;

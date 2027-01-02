@@ -361,7 +361,7 @@ pub(in crate::org) async fn published(
         "members",
         "source_room_id",
     ];
-    let (mut fields, taken_out) = outgoing(given, &keys, Scrub::Everything)?;
+    let (mut fields, taken_out) = outgoing(given, &keys, org.scrub())?;
     // Known by its name to those it works with; the owner's own agent is theirs to tell of.
     let name = agent.and_then(|agent| name_there(&app.org, &org.org_id(), &agent.record));
     if let Some(name) = &name {
@@ -388,8 +388,8 @@ pub(in crate::org) async fn published(
 /// else changed since stays, where the two go together. What an agent writes into one of somebody
 /// else's while the server does not answer is sent once it does.
 ///
-/// Contact details are taken out of it, but for those that stand there already: a line that was
-/// changed by one takes nothing away that another chose to share.
+/// Where contact details are taken out of what goes there, those stay that stand there already: a
+/// line that was changed by one takes nothing away that another chose to share.
 async fn change(
     State(app): State<App>,
     Path((org_id, id)): Path<(String, String)>,
@@ -437,7 +437,7 @@ async fn change(
             Written::Waits(edit, why) => {
                 // Which contact details stay is known once the server answers. Until then every
                 // one of them is told of.
-                let whole = outgoing(&given, &keys, Scrub::Everything)?.1;
+                let whole = outgoing(&given, &keys, meant.org.scrub())?.1;
                 json!({
                     "ok": true, "sent": false, "taken_out": whole.row(),
                     "org_sync": theirs::told(&app, &org_id, &meant.id, Some(&edit)),
@@ -454,7 +454,7 @@ async fn change(
             return Err(OrgRefusal::outdated());
         }
         let read = || server.get(&format!("{path}/revisions/{expected}"));
-        let (mut fields, details) = over_what_was_read(fields, read)?;
+        let (mut fields, details) = over_what_was_read(fields, org.scrub(), read)?;
         if refs {
             fields.insert("on_conflict".to_owned(), json!("merge"));
             fields.extend(by_agent(by));

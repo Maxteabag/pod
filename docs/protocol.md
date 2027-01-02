@@ -5768,7 +5768,8 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   them. `{ok, org_id, scrub_contact_info, personal_agent_read}` is what holds now, `chosen` what the owner
   chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}` and
   `decided_by` who decides each (`organization` or `owner`). `scrub_contact_info` takes e-mail addresses and
-  phone numbers out of what the owner shares; `personal_agent_read` lets agents of the owner's own read what
+  phone numbers out of what goes there from this computer, what the owner shares and what their agents say,
+  write and share; `personal_agent_read` lets agents of the owner's own read what
   is published for the whole organization or a group, as quoted data, and nothing of a chat. Where the policy
   leaves them to the owner and nothing was chosen, the first is off and the second is on. `PATCH` changes
   either, for the owner in person alone (`403 owner_only`). What the policy decides is `409
@@ -5981,7 +5982,7 @@ the agent's own chat, marked `from_room`, which only the owner in person can acc
 for an agent, `on_behalf_session` included). The Host tells the room nothing of it, a push of it does
 not show what is asked, and one waits at a time for each person there. Accepted, it is handed to the
 agent as the owner's request, with exactly what the card showed. What is said in the room, published
-or shared is scrubbed (`scrub_egress`).
+or shared goes the way of everything that leaves for an organization ("What is taken out" below).
 
 - `GET /orgs/{org_id}/shield`: `{tiers, agents, record}`. `record` is what was tried, the newest 200:
   `{at_ms, kind, room_id, agent_id, message_id, artifact_id, from, tier, signals, detail, again}` with `kind`
@@ -6164,16 +6165,17 @@ deleted or works for the organization no more, it becomes its owner's: an artifa
 with `org-kept:`, in a chat they see, which no agent reads.
 
 **What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths,
-always; e-mail addresses and phone numbers unless the organization leaves that to its members, the owner
-keeps them (`GET /orgs/{org_id}/settings`) and shares it in person. Passwords are not known, and nothing
+always; e-mail addresses and phone numbers unless the organization leaves that to its members and the owner
+keeps them (`GET /orgs/{org_id}/settings`). That holds for everything that goes there, whether the owner or an
+agent wrote it. Passwords are not known, and nothing
 in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds, by_kind?}` tells it, and the own
 text stays as it was written. The `kinds` are `private_key`, `bearer_token`, `org_token`, `api_secret_key`,
 `github_token`, `slack_token`, `aws_access_key`, `org_invitation` (a link that lets somebody into an
 organization, or a device into this Host), `local_home_path`, `email_address` and `international_phone`;
 an app shows one it does not know as something else that was private. `by_kind` says how many there were of each
 (`{"email_address": 2, "org_token": 1}`). It is left out where that is not known: of what was shared by an older
-Host. Where somebody changes an artifact, the contact details that stand in the revision they changed stay in it,
-and no new ones get there.
+Host. Where contact details are taken out and somebody changes an artifact, those that stand in the revision they
+changed stay in it, and no new ones get there.
 
 Refusals: `404 artifact_not_found`, `404 media_not_found`, `404 org_not_joined`, `409 already_shared` (one
 organization for each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a

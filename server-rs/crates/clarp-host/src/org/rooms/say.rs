@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use clarp_org::scrub_egress;
 use serde_json::{Map, Value, json};
 
 use super::{Post, history, turn, two};
@@ -78,7 +77,7 @@ impl Saying {
         let org_id = org.org_id();
         let mut shows = artifacts::in_message(app, asker, (&org_id, room_id), self.shows).await?;
         let hops = hops_after(org, room_id, &self.answers, agent.is_some()).await?;
-        let clean = scrub_egress(&self.text);
+        let clean = org.scrub().done(&self.text);
         let mut mentions = turn::mentioned(&clean.scrubbed);
         for named in self.mentions {
             if !mentions.contains(&named) {

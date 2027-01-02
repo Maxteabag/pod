@@ -4,6 +4,7 @@
 mod before;
 mod calls;
 mod chats;
+mod contact;
 mod limits;
 mod missed;
 mod moved;
