@@ -170,8 +170,8 @@ fn members(app: &App, s: &Installed, background: bool) -> Vec<(Arc<Member>, i64)
         .collect()
 }
 
-// The first briefing favors the newest material. For a busy incremental
-// review, defer the tail to the next interval without skipping over it.
+// Keep one chronological part in memory. The deferred positions are
+// saved with a private draft, never with a partly drawn page.
 const INPUT: usize = 165_000;
 struct Evidence {
     value: Value,
@@ -181,9 +181,8 @@ struct Evidence {
 }
 #[derive(Default)]
 struct Recent {
-    rows: BTreeMap<(i64, String), Evidence>,
+    rows: BTreeMap<(i64, u64, String), Evidence>,
     size: usize,
-    incremental: bool,
     deferred: BTreeMap<String, u64>,
     omitted: bool,
 }
@@ -191,6 +190,7 @@ impl Recent {
     fn add(&mut self, value: Value, source: Source, revision: Option<u64>) {
         let key = (
             value["at_ms"].as_i64().unwrap_or_default(),
+            revision.unwrap_or_default(),
             value["reference"].as_str().unwrap_or_default().to_string(),
         );
         let bytes = value.to_string().len() + 1;
@@ -207,18 +207,12 @@ impl Recent {
         }
         self.size += bytes;
         while self.size > INPUT {
-            let Some((_, removed)) = (if self.incremental {
-                self.rows.pop_last()
-            } else {
-                self.rows.pop_first()
-            }) else {
+            let Some((_, removed)) = self.rows.pop_last() else {
                 break;
             };
             self.size -= removed.bytes;
             self.omitted = true;
-            if self.incremental
-                && let Some(rev) = removed.revision
-            {
+            if let Some(rev) = removed.revision {
                 self.deferred
                     .entry(removed.source.conversation)
                     .and_modify(|n| *n = (*n).min(rev))
@@ -227,9 +221,7 @@ impl Recent {
         }
     }
     fn finish(self, s: &mut Installed) -> Window {
-        if !self.incremental && self.omitted {
-            s.memory.reached = self.rows.first_key_value().map(|((at, _), _)| *at);
-        }
+        s.memory.more = self.omitted;
         for (chat, rev) in &self.deferred {
             if let Some(cursor) = s.memory.cursors.get_mut(chat) {
                 *cursor = (*cursor).min(rev.saturating_sub(1));
@@ -239,8 +231,7 @@ impl Recent {
             messages: Vec::new(),
             commits: Vec::new(),
         };
-        s.memory.shortened = self.incremental && self.omitted;
-        for ((at, key), row) in self.rows.into_iter().rev() {
+        for ((at, _, key), row) in self.rows {
             if let Some(rev) = row.revision
                 && self
                     .deferred
@@ -263,8 +254,17 @@ impl Recent {
     }
 }
 
-fn prepare(app: &App, s: &mut Installed) -> bool {
-    let incremental = s.page.is_some() && !s.memory.rebuild && allowed(app, s);
+fn prepare(app: &App, s: &mut Installed, now: i64) -> bool {
+    let resume = s.draft.is_some();
+    if let Some(draft) = s.draft.take() {
+        s.memory = draft;
+    }
+    let incremental = (resume
+        || s.memory
+            .built_ms
+            .is_some_and(|at| now.saturating_sub(at) < 86_400_000))
+        && !s.memory.rebuild
+        && allowed(app, s);
     let memory = &mut s.memory;
     memory.rebuild = false;
     if !incremental {
@@ -274,12 +274,18 @@ fn prepare(app: &App, s: &mut Installed) -> bool {
         memory.sources.clear();
         memory.times.clear();
         memory.git.clear();
-        memory.reached = None;
+        memory.built_ms = Some(now);
+        memory.unreviewed = None;
+        memory.reached = Some(now);
+        memory.shortened = false;
         return false;
     }
     let directory = app.fleet.directory();
     memory.git.retain(|_, at| *at >= s.since);
-    memory.reached = memory.reached.filter(|at| *at > s.since);
+    memory.reached = Some(now);
+    if !resume {
+        memory.shortened = false;
+    }
     memory.sources.retain(|key, source| {
         memory.times.get(key).is_some_and(|at| *at >= s.since)
             && directory.member_by_id(&source.agent).is_some()
@@ -342,10 +348,11 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
         return Err(bad("Dashboard paused during Lockdown"));
     }
     s.since = now.saturating_sub(i64::from(page.history_hours) * 3_600_000);
-    let mut recent = Recent {
-        incremental: prepare(app, s),
-        ..Recent::default()
-    };
+    let incremental = prepare(app, s, now);
+    // This is the state before the next model call. It is the recovery
+    // point if the reader repeatedly returns an invalid answer.
+    s.draft = Some(s.memory.clone());
+    let mut recent = Recent::default();
     let background = b.package.access.background();
     let which = if background {
         Which::Dashboard
@@ -385,17 +392,16 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
             .copied()
             .unwrap_or_default()
             .max(floor);
-        if recent.incremental && member.agent.view().status.head_revision <= cursor {
+        if incremental && member.agent.view().status.head_revision <= cursor {
             continue;
         }
-        let mut slice = if recent.incremental {
+        let mut slice = if incremental {
             member.agent.after(cursor, 256, which).await
         } else {
             member.agent.tail(256, which).await
         }
         .map_err(store::disk)?;
         let head = slice.head_revision;
-        let mut through = head;
         let mut position = cursor;
         loop {
             for row in &slice.entries {
@@ -403,7 +409,7 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
                     continue;
                 }
                 if row.live {
-                    through = through.min(row.revision.saturating_sub(1));
+                    // The persisted reply enters at a later revision.
                     continue;
                 }
                 if row.prompt.is_none_or(hidden)
@@ -440,8 +446,9 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
             if !slice.has_more {
                 break;
             }
-            if recent.incremental {
-                if slice.latest_revision >= head {
+            if incremental {
+                if slice.latest_revision >= head || recent.deferred.contains_key(&r.conversation_id)
+                {
                     break;
                 }
                 if slice.latest_revision <= position {
@@ -460,14 +467,6 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
                 if first.ts_ms < since || first.revision <= floor {
                     break;
                 }
-                if recent.omitted
-                    && recent
-                        .rows
-                        .first_key_value()
-                        .is_some_and(|((at, _), _)| *at > first.ts_ms)
-                {
-                    break;
-                }
                 let Some(older) = member
                     .agent
                     .before(first.entry.id().to_owned(), 256, which)
@@ -479,8 +478,27 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
                 slice = older;
             }
         }
-        s.memory.cursors.insert(r.conversation_id.clone(), through);
+        s.memory.cursors.insert(r.conversation_id.clone(), head);
     }
     let window = recent.finish(s);
-    review_once(app, s, b, Some(window)).await
+    review_once(app, s, b, Some(window)).await?;
+    // A long build can span activity that was not in its first snapshot.
+    // Catch it before publishing the completed briefing.
+    if !s.memory.more
+        && (!incremental
+            || s.page
+                .as_ref()
+                .is_none_or(|p| s.memory.built_ms.is_some_and(|at| at > p.at)))
+    {
+        s.memory.more = members(app, s, background).iter().any(|(member, _)| {
+            let through = s
+                .memory
+                .cursors
+                .get(&member.record.conversation_id)
+                .copied()
+                .unwrap_or_default();
+            member.agent.view().status.head_revision > through
+        });
+    }
+    Ok(())
 }

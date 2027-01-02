@@ -19,6 +19,8 @@ pub(super) struct Installed {
     pub memory: worker::Memory,
     #[serde(default)]
     pub page: Option<dashboard::Published>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<worker::Memory>,
     pub next_ms: i64,
     pub since: i64,
     pub runs: Vec<Value>,
@@ -286,6 +288,9 @@ pub(super) fn switch(
     if !s.installed_digests.contains(&b.digest) {
         s.installed_digests.push(b.digest.clone());
     }
+    if s.draft.take().is_some() {
+        s.memory.rebuild = true;
+    }
     s.digest = b.digest.clone();
     if s.enabled && !b.package.dashboards.is_empty() {
         s.next_ms = app.clock.now_ms();
@@ -331,6 +336,7 @@ pub(super) fn remove(db: &Connection, id: &str, keep: bool, revision: u64) -> Re
         s.previous = None;
         s.memory.wakes.clear();
         s.memory.rebuild = s.page.is_some();
+        s.draft = None;
         s.page = None;
         save(db, id, &mut s)?;
     } else {

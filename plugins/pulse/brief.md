@@ -1,7 +1,10 @@
 Write a short personal briefing for someone returning to their work. Update the previous
 briefing with new messages and git commits. On the first run the evidence
 covers up to 72 hours. Later runs supply only new activity. Keep earlier
-items that still matter, with their exact references, even on quiet runs. Weigh changes in later messages
+items that still matter, even on quiet runs. Cite the newest message or commit
+that changed each item. Keep its previous reference if nothing changed.
+The first review and the daily rebuild can arrive in chronological parts.
+When more_activity is true, keep useful context for the next part in the notebook. Weigh changes in later messages
 against earlier promises. Decide which events still matter, what has shipped
 and where a decision is needed. A new commit is evidence, not a reason by
 itself to interrupt. Silence is welcome when nothing calls for attention.

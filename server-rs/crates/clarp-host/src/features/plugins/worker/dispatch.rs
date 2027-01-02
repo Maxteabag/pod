@@ -112,34 +112,42 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
     };
     // A view action is independent of the review revision. Only serialize
     // drawing the new page and committing its state, never the model call.
-    let _draw = if result.is_ok() && !b.package.dashboards.is_empty() && allowed(app, &s) {
-        let draw = app.schedules.dashboard_draw.lock().await;
-        let key = id.clone();
-        let current = access(app, move |_, db| load(db, &key)).await?;
-        if current.revision != s.revision || !current.enabled {
-            return Ok(());
-        }
-        s.page = current.page;
-        match dashboard::render(app, &s, &b, None).await {
-            Ok(page) => s.page = Some(page),
-            Err(e) => {
-                render_failed = true;
-                result = Err(e)
+    let _draw =
+        if result.is_ok() && !s.memory.more && !b.package.dashboards.is_empty() && allowed(app, &s)
+        {
+            let draw = app.schedules.dashboard_draw.lock().await;
+            let key = id.clone();
+            let current = access(app, move |_, db| load(db, &key)).await?;
+            if current.revision != s.revision || !current.enabled {
+                return Ok(());
             }
-        }
-        Some(draw)
-    } else {
-        None
-    };
+            s.page = current.page;
+            match dashboard::render(app, &s, &b, None).await {
+                Ok(page) => s.page = Some(page),
+                Err(e) => {
+                    render_failed = true;
+                    result = Err(e)
+                }
+            }
+            Some(draw)
+        } else {
+            None
+        };
     let _guard = app.schedules.plugin_gate.lock().await;
     access(app, move |app, db| {
         let mut stored = load(db, &id)?;
         if stored.revision != s.revision || !stored.enabled {
             return Ok(());
         }
-        let more = s.memory.more && result.is_ok();
+        let mut more = s.memory.more && result.is_ok() && allowed(app,&s);
         let status = match result {
+            Ok(()) if more && !b.package.dashboards.is_empty() => {
+                s.memory.unreviewed=None;
+                stored.draft=Some(s.memory);
+                "Building briefing. This part is saved."
+            }
             Ok(()) if allowed(app, &s) => {
+                stored.draft=None;
                 let idle = s.memory.idle;
                 if stored.page.as_ref().is_none_or(|p| p.switching)
                     && let Some(page) = &mut s.page
@@ -157,25 +165,32 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
             Err(ref e) if render_failed && allowed(app,&s)=>{
                 // Keep the last published page and its source map together. Feed
                 // the error back once. A bad draft never becomes the next input.
-                if stored.memory.refusals.is_empty(){
-                    stored.memory.refusals.push(json!({"reason":e.message(),"expected":"Return the notebook in the format requested by the dashboard instructions."}));
+                let prior=stored.draft.as_mut().unwrap_or(&mut stored.memory);
+                if prior.refusals.is_empty(){
+                    prior.refusals.push(json!({"reason":e.message(),"expected":"Return the notebook in the format requested by the dashboard instructions."}));
                 }else{
-                    stored.memory.refusals.clear();
+                    prior.refusals.clear();
                 }
 
                 e.message()
             }
-            Err(_) if b.package.dashboards.is_empty() && s.memory.invalid_plan && allowed(app,&s)=>{
+            Err(_) if s.memory.invalid_plan && allowed(app,&s)=>{
+                if !b.package.dashboards.is_empty() {
+                    stored.draft=s.draft;
+                }
+                let prior=stored.draft.as_mut().unwrap_or(&mut stored.memory);
                 // Only advance past the first failed batch. Messages arriving
                 // during a retry still get a review of their own.
-                if let Some(first)=stored.memory.unreviewed.take(){
-                    stored.memory.cursors=first.cursors;
-                    stored.memory.pieces=first.pieces;
-                    stored.memory.retry_refusals=false;
-                    stored.memory.imported=false;
+                if let Some(first)=prior.unreviewed.take(){
+                    more = !b.package.dashboards.is_empty() && s.memory.more;
+                    prior.cursors=first.cursors;
+                    prior.pieces=first.pieces;
+                    prior.git=first.git;
+                    prior.retry_refusals=false;
+                    prior.imported=false;
                     "Reader returned no plan twice. These messages were not reviewed. Previous notes and reminders were kept."
                 }else{
-                    stored.memory.unreviewed=Some(Unreviewed{cursors:s.memory.cursors,pieces:s.memory.pieces});
+                    prior.unreviewed=Some(Unreviewed{cursors:s.memory.cursors,pieces:s.memory.pieces,git:s.memory.git});
                     "Reader returned no plan. Messages will be reviewed again."
                 }
             }

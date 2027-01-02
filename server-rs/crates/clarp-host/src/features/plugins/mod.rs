@@ -267,6 +267,7 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
             if !s.enabled || b.package.dashboards.is_empty() {
                 return Err(bad("Enable this dashboard before rebuilding it"));
             }
+            s.draft = None;
             s.memory.rebuild = true;
             s.next_ms = app.clock.now_ms();
             save(db, &key, &mut s)?;
@@ -342,6 +343,10 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
         if previous.get("excluded_chats") != s.options.get("excluded_chats") {
             s.memory.readmitted(app, &previous, &s.options);
             s.memory.narrow(app, &s.options);
+            if !b.package.dashboards.is_empty() {
+                s.draft = None;
+                s.memory.rebuild = true;
+            }
             if let Some(page) = &mut s.page {
                 page.visible = false;
                 // Keep local time selection and hidden references. The

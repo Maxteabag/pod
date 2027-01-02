@@ -38,12 +38,16 @@ You can also choose Claude or Codex. Antigravity may use
 its built-in search. No paid API key is needed. This option is only for the
 owner’s local dashboard. Follow-up keeps its existing access controls.
 
-Each refresh updates the saved briefing with new activity in one model call.
-Messages contribute up to 360 characters from the owner or 280 from other
-sources. The first review favors the latest evidence within 165,000 bytes and
-shows how far back it reached when older material was omitted. Additional
-activity that does not fit a later review waits for the next one. A failed
-review or render advances no positions. To replace a mistaken briefing the
+Each refresh updates the saved briefing with new activity. The first review
+and the daily rebuild use the whole window. The Host reads oldest first in
+parts of up to 165,000 bytes, with up to 360 characters per owner message and
+280 per other message or commit. It saves each finished part as a private draft,
+then continues immediately. Only the completed briefing replaces the page.
+A restart resumes the draft. A failed call or render leaves the last successful
+positions intact. After two invalid plans the Host skips the first failed batch
+and records that it was never reviewed. Hidden references stay hidden until
+they leave the window, even when a later review omits them.
+To replace a mistaken briefing the
 owner can use `pod-admin plugin rebuild ID REVISION` or POST /plugins/{id}/rebuild
 with the current revision. The old page remains until the rebuild succeeds
 unless its access has changed. The 24 and 72 hour views

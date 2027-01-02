@@ -35,6 +35,8 @@ pub(crate) struct Wake {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Unreviewed {
+    #[serde(default)]
+    git: BTreeMap<String, i64>,
     cursors: BTreeMap<String, u64>,
     pieces: BTreeMap<String, (u64, usize)>,
 }
@@ -50,6 +52,8 @@ pub(super) struct Memory {
     pub(super) rebuild: bool,
     #[serde(default)]
     pub(super) reached: Option<i64>,
+    #[serde(default)]
+    built_ms: Option<i64>,
     #[serde(default)]
     reopened: BTreeMap<String, i64>,
     #[serde(default)]
@@ -603,7 +607,7 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
             s.memory
                 .times
                 .entry(format!("origin-{}", source.conversation))
-                .and_modify(|t| *t = (*t).min(at))
+                .and_modify(|t| *t = (*t).max(at))
                 .or_insert(at);
         }
         provenance.insert(
@@ -704,9 +708,10 @@ async fn review_once(
         input["commits"] = json!(commits);
         input["history_shortened"] = json!(s.memory.shortened);
         input["history_since_ms"] = json!(s.since);
+        input["more_activity"] = json!(s.memory.more);
     }
     if let Some(page) = &s.page {
-        input["dashboard_state"] = page.state.clone();
+        input["dashboard_state"] = page.state_since(s.since);
     }
     let reading = clarp_backend::Reading {
         instructions: format!("{}\n{BOUNDARY}", s.instructions(b)),

@@ -55,7 +55,9 @@ menu = [{"label": "Refresh", "icon": "arrow.clockwise", "action": {"type": "acti
 made = data.get("generated_at", "")
 stamp = f"Last {hours} hours · {made}"
 if data.get("reached"):
-    stamp += " · History since " + data["reached"]
+    stamp = f"Last {hours} hours · Through {data['reached']}"
+    if made != data["reached"]:
+        stamp += " · Prepared " + made
 if data.get("shortened"):
     stamp += " · Some messages shortened"
 top = {"type": "hero", "title": "10-Second Briefing",

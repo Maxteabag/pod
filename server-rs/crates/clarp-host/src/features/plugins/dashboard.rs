@@ -16,6 +16,8 @@ pub(super) struct Published {
     pub token: String,
     spec: Value,
     pub state: Value,
+    #[serde(default)]
+    hidden_at: BTreeMap<String, i64>,
     pub previous_timer: bool,
     pub switching: bool,
 }
@@ -76,11 +78,24 @@ pub(super) async fn render(
             .unwrap_or_default()
     };
     let previous = s.page.as_ref();
+    let since = app
+        .clock
+        .now_ms()
+        .saturating_sub(i64::from(job.history_hours) * 3_600_000);
+    let mut times = s.memory.times.clone();
+    if let Some(old) = previous {
+        times.extend(
+            old.hidden_at
+                .iter()
+                .filter(|(_, at)| **at >= since)
+                .map(|(k, t)| (k.clone(), *t)),
+        );
+    }
     let input = json!({
         "notebook":s.memory.notebook,
-        "now_ms":app.clock.now_ms(),"times":s.memory.times,"generated_at":local(at),"reached":s.memory.reached.map(local),"shortened":s.memory.shortened,
+        "now_ms":app.clock.now_ms(),"times":times,"generated_at":local(at),"reached":s.memory.reached.map(local),"shortened":s.memory.shortened,
         "sources":s.memory.links(app),
-        "state":previous.map(|p|p.state.clone()).unwrap_or_else(||json!({})),
+        "state":previous.map(|p|p.state_since(since)).unwrap_or_else(||json!({})),
         "action":action.map(|a|&a.action),
         "payload":action.map(|a|&a.payload),
         "page":token,
@@ -124,6 +139,15 @@ pub(super) async fn render(
         token,
         at,
         spec: spec.clone(),
+        hidden_at: data["state"]["hidden"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|k| {
+                let key = k.as_str()?;
+                Some((key.to_owned(), *times.get(key)?))
+            })
+            .collect(),
         state: data["state"].clone(),
         previous_timer: previous.is_some_and(|p| p.previous_timer),
         switching: false,
@@ -131,6 +155,17 @@ pub(super) async fn render(
 }
 
 impl Published {
+    pub(super) fn state_since(&self, since: i64) -> Value {
+        let mut state = self.state.clone();
+        if let Some(keys) = state["hidden"].as_array_mut() {
+            keys.retain(|k| {
+                k.as_str()
+                    .and_then(|id| self.hidden_at.get(id))
+                    .is_none_or(|at| *at >= since)
+            });
+        }
+        state
+    }
     fn native(&self, b: &Bundle, refreshing: bool) -> Dashboard {
         let mut spec = self.spec.clone();
         if refreshing && spec["header"].is_object() {
