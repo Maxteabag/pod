@@ -113,6 +113,7 @@ mod open;
 mod pump;
 mod queries;
 mod retries;
+mod room_reply;
 mod session_ops;
 mod shown;
 mod turn_failures;
@@ -130,9 +131,9 @@ pub(crate) use queries::explain_into;
 pub use types::{
     Action, ActorError, ByHand, Changed, CutShort, GoesFirst, ImportedRow, JobEvent, JoinedRead,
     Kept, LaunchDefaults, LaunchPreferences, LiveStatus, LiveTool, MADE_WAY, Marks, Noted,
-    OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, SameReaders, Sent,
-    ShimOrder, Status, Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver, TraceTaken,
-    TurnFate, TurnPreferences, TurnSettings, Unrun, Waiting,
+    OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, RoomReply, SameReaders,
+    Sent, ShimOrder, Status, Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver,
+    TraceTaken, TurnFate, TurnPreferences, TurnSettings, Unrun, Waiting,
 };
 
 use open::{after_stop, io_error, record_item, records, write_whole};

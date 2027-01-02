@@ -95,7 +95,7 @@ impl Room {
 
 impl Computer {
     /// What Alice's agent was told in its own conversation.
-    fn told(&self) -> Vec<String> {
+    pub(super) fn told(&self) -> Vec<String> {
         let turns = self.given("turns");
         let own = turns.iter().filter(|turn| turn["session"] == "agent-alice");
         own.map(|turn| turn["asked"].as_str().unwrap().to_string())

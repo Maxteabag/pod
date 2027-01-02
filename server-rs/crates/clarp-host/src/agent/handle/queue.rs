@@ -48,6 +48,14 @@ impl AgentHandle {
         self.ask(|answer| Ask::Fate { message_id, answer }).await
     }
 
+    pub async fn room_reply(
+        &self,
+        message_id: String,
+    ) -> Result<clarp_actor::RoomReply, Unavailable> {
+        self.ask(|answer| Ask::RoomReply { message_id, answer })
+            .await
+    }
+
     pub(crate) async fn unrun_request(
         &self,
         message_id: &str,

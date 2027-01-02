@@ -145,6 +145,10 @@ pub(super) enum Ask {
         message_id: String,
         answer: Answer<TurnFate>,
     },
+    RoomReply {
+        message_id: String,
+        answer: Answer<clarp_actor::RoomReply>,
+    },
     /// What became of these messages of the user's at the agent's tool, by their ids.
     Became {
         message_ids: Vec<String>,
@@ -592,6 +596,7 @@ impl Ask {
             Self::Experience { .. } => "Experience",
             Self::OpeningRow { .. } => "OpeningRow",
             Self::Fate { .. } => "Fate",
+            Self::RoomReply { .. } => "RoomReply",
             Self::Became { .. } => "Became",
             Self::UnrunRequest { .. } => "UnrunRequest",
             Self::Standing { .. } => "Standing",
@@ -691,6 +696,7 @@ impl Ask {
                 | Self::Queue { .. }
                 | Self::OpeningRow { .. }
                 | Self::Fate { .. }
+                | Self::RoomReply { .. }
                 | Self::Correctable { .. }
                 | Self::AnswersTheUser { .. }
                 | Self::Became { .. }

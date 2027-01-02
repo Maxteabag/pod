@@ -296,11 +296,8 @@ impl Stream {
                     if let Some(room_id) = agents_changed_in(&event) {
                         rooms::agents_changed(app, &self.org, Some(&room_id));
                     }
-                    if is_about(&event, &self.org.joined().user_id) {
+                    if is_about(&event, &self.org.joined().user_id) || is_settings_update(&event) {
                         people::look_up_owner(app, &self.org);
-                    }
-                    if is_settings_update(&event) {
-                        people::look_up_owner_settings(app, &self.org);
                     }
                     let Some(news) = News::of(&event) else {
                         continue;

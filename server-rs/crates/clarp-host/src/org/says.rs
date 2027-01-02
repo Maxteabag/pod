@@ -23,7 +23,7 @@ pub(crate) use asked::{
 };
 pub(crate) use from_there::{Came, CameUp, LOOK_TWICE, Somebody, came_up, everybody};
 pub(crate) use handed_on::HandedOn;
-pub(crate) use settings::changes_settings;
+pub(crate) use settings::{NotPosted, changes_settings, room_not_posted};
 
 /// A name as it is filled in. Empty: it is not known here.
 fn name(called: Option<&str>) -> String {

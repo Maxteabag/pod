@@ -324,6 +324,7 @@ async fn unseat(
         gone
     };
     for seat in &gone {
+        full_access::withdraw_waiting(app, &seat.org_id, Some(&seat.key())).await;
         bridge.turns.halt(&seat.key());
         let there = serde_json::json!({ "org_id": seat.org_id, "room_id": seat.room_id });
         approval::take_back(app, &seat.agent_id, approval::ROOM, there).await;
@@ -486,6 +487,7 @@ fn follow_rooms(app: &App, org_id: Option<String>) {
 pub(crate) struct Bridge {
     followed: Mutex<HashMap<(String, String), stream::Follower>>,
     turns: Turns,
+    full_access: full_access::Waiting,
     unsure: post::Unsure,
     /// One change of a seat at a time.
     changing: tokio::sync::Mutex<()>,

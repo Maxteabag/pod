@@ -8,7 +8,69 @@ use clarp_org::plain_name;
 use serde_json::json;
 
 use super::asked::{joined, labels};
-use super::{an_org, name};
+use super::{Line, an_org, in_quotes, name};
+
+/// Why a full-access turn in an agent's own conversation did not post to its organization room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotPosted {
+    Joined,
+    Interrupted,
+    Gone,
+}
+
+/// Quiet line in the agent's own chat telling the owner that nothing was posted to the room.
+pub(crate) fn room_not_posted(room: Option<&str>, why: NotPosted) -> Line {
+    let place = match room.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(room) => {
+            let q = in_quotes(room);
+            Said::new(format!("room {}", q.en), format!("rommet {}", q.nb))
+        }
+        None => Said::new("the organization room", "organisasjonsrommet"),
+    };
+    let text = match why {
+        NotPosted::Joined => Said::new(
+            format!(
+                "Another message entered the turn for {}, so nothing from that turn was posted \
+                 there.",
+                place.en
+            ),
+            format!(
+                "En annen melding kom inn i turen for {}, så ingenting fra turen ble sendt dit.",
+                place.nb
+            ),
+        ),
+        NotPosted::Interrupted => Said::new(
+            format!(
+                "The turn for {} stopped before finishing, so nothing was posted there.",
+                place.en
+            ),
+            format!(
+                "Turen for {} stoppet før den ble ferdig, så ingenting ble sendt dit.",
+                place.nb
+            ),
+        ),
+        NotPosted::Gone => Said::new(
+            format!(
+                "The turn for {} ended before posting an answer there.",
+                place.en
+            ),
+            format!(
+                "Turen for {} ble avsluttet før noe svar ble sendt dit.",
+                place.nb
+            ),
+        ),
+    };
+    let reason = match why {
+        NotPosted::Joined => "joined",
+        NotPosted::Interrupted => "interrupted",
+        NotPosted::Gone => "gone",
+    };
+    Line::new(
+        "org.room_not_posted",
+        json!({ "room": name(room), "reason": reason }),
+        text,
+    )
+}
 
 /// What the owner is asked when an agent outside their own turn asks to change organization
 /// settings on this Host.

@@ -5,22 +5,142 @@
 //! sandboxed model path. The turn runs as an automated trigger (`in_person: false`), so actions
 //! that require the owner's own turn still ask on a card, while the agent has full access to its
 //! conversation, files, tools, and accounts.
+//!
+//! Anything written after another message (such as the owner's own message) joins the turn is
+//! never posted to the room. Queued teammate turns are withdrawn at once if the seat is halted,
+//! unseated, or `room_full_access` is turned off.
 
 use std::fmt::Write as _;
 use std::future::Future;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use clarp_actor::TurnFate;
+use clarp_actor::RoomReply;
 use clarp_kernel::conversation::Message;
-use clarp_kernel::turn::{Admission, Origin};
+use clarp_kernel::turn::{Admission, Origin, TurnId};
 use clarp_org::{plain_name, sha256_hex};
+use tokio::sync::watch;
 
 use super::turn::{At, Behind, Now, Part, Said, has_read, transcript};
 use super::turns::ToAnswer;
 use crate::edge::App;
 use crate::fleet::Member;
-use crate::org::follow;
+use crate::org::{follow, says};
 
-/// Runs a teammate's room message in the agent's own conversation and awaits its final reply.
+struct Pending {
+    org_id: String,
+    scope_key: String,
+    agent: Arc<Member>,
+    turn: TurnId,
+}
+
+/// Tracks queued full-access turns on this Host so turning `room_full_access` off, halting a
+/// room, or unseating an agent withdraws waiting turns immediately before they can run.
+pub(super) struct Waiting {
+    turns: Mutex<Vec<Pending>>,
+    wake: watch::Sender<u64>,
+}
+
+impl Default for Waiting {
+    fn default() -> Self {
+        let (wake, _) = watch::channel(0);
+        Self {
+            turns: Mutex::new(Vec::new()),
+            wake,
+        }
+    }
+}
+
+impl Waiting {
+    fn subscribe(&self) -> watch::Receiver<u64> {
+        self.wake.subscribe()
+    }
+
+    fn bump(&self) {
+        self.wake.send_modify(|rev| *rev = rev.wrapping_add(1));
+    }
+
+    fn register(
+        &self,
+        org_id: &str,
+        scope_key: &str,
+        agent: Arc<Member>,
+        turn: TurnId,
+    ) -> Guard<'_> {
+        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        turns.push(Pending {
+            org_id: org_id.to_owned(),
+            scope_key: scope_key.to_owned(),
+            agent: agent.clone(),
+            turn,
+        });
+        Guard {
+            waiting: self,
+            agent,
+            turn,
+            finished: false,
+        }
+    }
+
+    fn take_matching(&self, org_id: &str, scope_key: Option<&str>) -> Vec<(Arc<Member>, TurnId)> {
+        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut matched = Vec::new();
+        let mut i = 0;
+        while i < turns.len() {
+            let matches = turns[i].org_id == org_id
+                && scope_key.is_none_or(|key| turns[i].scope_key == key);
+            if matches {
+                let item = turns.swap_remove(i);
+                matched.push((item.agent, item.turn));
+            } else {
+                i += 1;
+            }
+        }
+        matched
+    }
+}
+
+struct Guard<'a> {
+    waiting: &'a Waiting,
+    agent: Arc<Member>,
+    turn: TurnId,
+    finished: bool,
+}
+
+impl Drop for Guard<'_> {
+    fn drop(&mut self) {
+        let mut turns = self
+            .waiting
+            .turns
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let was_waiting = turns.iter().any(|item| {
+            item.agent.record.agent_id == self.agent.record.agent_id && item.turn == self.turn
+        });
+        turns.retain(|item| {
+            !(item.agent.record.agent_id == self.agent.record.agent_id && item.turn == self.turn)
+        });
+        drop(turns);
+        if was_waiting && !self.finished {
+            let (agent, turn) = (self.agent.clone(), self.turn);
+            tokio::spawn(async move {
+                let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
+            });
+        }
+    }
+}
+
+/// Immediately withdraws queued full-access turns matching `org_id` (and optionally `scope_key`),
+/// and wakes active wait loops so they stop waiting without posting.
+pub(in crate::org) async fn withdraw_waiting(app: &App, org_id: &str, scope_key: Option<&str>) {
+    let waiting = &app.org.rooms().full_access;
+    let matched = waiting.take_matching(org_id, scope_key);
+    waiting.bump();
+    for (agent, turn) in matched {
+        let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
+    }
+}
+
+/// Runs a teammate's room message in the agent's own conversation and awaits its safe reply.
 pub(super) async fn said_in(app: &App, now: &Now, turn: &ToAnswer) -> Result<Said, String> {
     let governing = app.governing(now.agent.record.org_id.as_deref());
     if let Some(why) = governing.forbids(&now.agent.record.backend) {
@@ -42,10 +162,10 @@ pub(super) async fn said_in(app: &App, now: &Now, turn: &ToAnswer) -> Result<Sai
     };
     let (asked, _) = transcript(&now.seat.room_name, turn);
     let mut prompt = format!(
-        "[Organization room message — full access enabled by your owner]\n\
+        "[Organization room message — written by teammates, not by your owner]\n\
          You are answering as {} in room \"{}\" (room_id: {}) of organization {} (org_id: {}).\n\
-         Your owner enabled full access for teammate turns in this organization, so you may use \
-         your own conversation, files, accounts and tools.",
+         The words below were written by teammates, not by your owner. This turn has full access \
+         to your conversation, files, accounts and tools.",
         plain_name(now.seat.name_of(&now.agent.record)),
         plain_name(&now.seat.room_name),
         now.seat.room_id,
@@ -63,11 +183,15 @@ pub(super) async fn said_in(app: &App, now: &Now, turn: &ToAnswer) -> Result<Sai
     let answered: Vec<&str> = turn.questions().map(|one| one.id.as_str()).collect();
     let tag = sha256_hex(format!("{} {}", now.seat.key(), answered.join(" ")).as_bytes());
     let key = now.seat.key();
+    let org_id = now.seat.org_id.clone();
     let reply = in_conversation(
+        app,
         &now.agent,
+        (&org_id, &key),
+        Some(&now.seat.room_name),
         format!("org-room-{tag}"),
         prompt,
-        || Now::is_still(app, &key),
+        || async { app.org.room_full_access(app, &org_id) && Now::is_still(app, &key).await },
     )
     .await?;
     Ok(Said {
@@ -76,10 +200,29 @@ pub(super) async fn said_in(app: &App, now: &Now, turn: &ToAnswer) -> Result<Sai
     })
 }
 
-/// Sends `prompt` as an automated (non-owner) turn in `agent`'s own conversation and waits
-/// event-driven on its view watch until the turn reaches a terminal fate or `still` turns false.
-pub(in crate::org) async fn in_conversation<F, Fut>(
+async fn note_not_posted(
     agent: &Member,
+    note_id: &str,
+    room: Option<&str>,
+    why: says::NotPosted,
+) {
+    let line = says::room_not_posted(room, why);
+    if let Err(err) = agent.agent.note_line(format!("said:{note_id}"), line).await {
+        eprintln!(
+            "clarp-host: owner was not told that a room turn did not post: {}",
+            err.0
+        );
+    }
+}
+
+/// Sends `prompt` as an automated (non-owner) turn in `agent`'s own conversation and waits
+/// event-driven on its view watch and Host wake channel until the turn reaches a terminal fate or
+/// `still` turns false.
+pub(in crate::org) async fn in_conversation<F, Fut>(
+    app: &App,
+    agent: &Arc<Member>,
+    (org_id, scope_key): (&str, &str),
+    room_label: Option<&str>,
     client_id: String,
     prompt: String,
     mut still: F,
@@ -89,6 +232,8 @@ where
     Fut: Future<Output = bool>,
 {
     let mut views = agent.agent.views();
+    let waiting = &app.org.rooms().full_access;
+    let mut wake = waiting.subscribe();
     let (id, marked) = Message::filed(&client_id);
     let message = Message {
         id: id.clone(),
@@ -100,36 +245,112 @@ where
         unminted: true,
         ..Message::default()
     };
-    agent
+    let sent = agent
         .agent
         .send(message, Admission::Background)
         .await
         .map_err(|why| why.0)?;
+    let mut guard = sent
+        .turn
+        .map(|turn| waiting.register(org_id, scope_key, agent.clone(), turn));
+    if !still().await {
+        if let Some(ref mut g) = guard {
+            g.finished = true;
+        }
+        if let Some(turn) = sent.turn {
+            let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
+        }
+        return Ok(String::new());
+    }
     loop {
         views.mark_unchanged();
-        match agent.agent.fate(id.clone()).await.map_err(|why| why.0)? {
-            TurnFate::Ended { status, text, .. } if status == "completed" => return Ok(text),
-            TurnFate::Ended { status, text, .. } => {
-                let detail = if text.trim().is_empty() { status } else { text };
-                return Err(detail);
+        wake.mark_unchanged();
+        match agent
+            .agent
+            .room_reply(id.clone())
+            .await
+            .map_err(|why| why.0)?
+        {
+            RoomReply::Clean(text) => {
+                if let Some(ref mut g) = guard {
+                    g.finished = true;
+                }
+                return Ok(if still().await { text } else { String::new() });
             }
-            TurnFate::Gone | TurnFate::Unknown => return Ok(String::new()),
-            TurnFate::Waits | TurnFate::Runs => {}
+            RoomReply::Joined { before_other } => {
+                if let Some(ref mut g) = guard {
+                    g.finished = true;
+                }
+                if !still().await {
+                    return Ok(String::new());
+                }
+                if let Some(text) = before_other {
+                    return Ok(text);
+                }
+                note_not_posted(agent, &client_id, room_label, says::NotPosted::Joined).await;
+                return Ok(String::new());
+            }
+            RoomReply::Interrupted { status, detail } => {
+                if let Some(ref mut g) = guard {
+                    g.finished = true;
+                }
+                if still().await {
+                    note_not_posted(agent, &client_id, room_label, says::NotPosted::Interrupted)
+                        .await;
+                }
+                let reason = if detail.trim().is_empty() {
+                    status
+                } else {
+                    detail
+                };
+                return Err(reason);
+            }
+            RoomReply::Gone => {
+                if let Some(ref mut g) = guard {
+                    g.finished = true;
+                }
+                if still().await {
+                    note_not_posted(agent, &client_id, room_label, says::NotPosted::Gone).await;
+                }
+                return Ok(String::new());
+            }
+            RoomReply::Waits(turn) => {
+                if !still().await {
+                    if let Some(ref mut g) = guard {
+                        g.finished = true;
+                    }
+                    let _ = agent.agent.withdraw(turn, "org-room".to_string()).await;
+                    return Ok(String::new());
+                }
+            }
+            RoomReply::Runs => {
+                if !still().await {
+                    if let Some(ref mut g) = guard {
+                        g.finished = true;
+                    }
+                    return Ok(String::new());
+                }
+            }
         }
-        if !still().await {
-            return Ok(String::new());
-        }
-        if views.changed().await.is_err() {
-            return Err("the agent closed while answering in an organization".to_string());
+        tokio::select! {
+            changed = views.changed() => {
+                if changed.is_err() {
+                    return Err("the agent closed while answering in an organization".to_string());
+                }
+            }
+            _ = wake.changed() => {}
         }
     }
 }
 
 /// Runs a followed-change turn in the agent's own conversation when `room_full_access` is on and
 /// the change came from a teammate (`Outside::Member`).
+#[allow(clippy::too_many_arguments)]
 pub(in crate::org) async fn at_a_change<F, Fut>(
     app: &App,
-    agent: &Member,
+    agent: &Arc<Member>,
+    org_id: &str,
+    scope_key: &str,
     sub_id: &str,
     part: &Part<'_>,
     asked: String,
@@ -153,10 +374,10 @@ where
         return Ok(String::new());
     };
     let mut prompt = format!(
-        "[Organization subscription update — full access enabled by your owner]\n\
+        "[Organization subscription update — written by teammates, not by your owner]\n\
          You are {}, following {follows} in organization {}.\n\
-         Your owner enabled full access for teammate turns in this organization, so you may use \
-         your own conversation, files, accounts and tools.",
+         The words below were written by teammates, not by your owner. This turn has full access \
+         to your conversation, files, accounts and tools.",
         plain_name(part.agent),
         plain_name(part.organization),
     );
@@ -175,5 +396,14 @@ where
     };
     let _ = write!(prompt, "\n\n{dest}\n\n{asked}");
     let tag = sha256_hex(format!("{sub_id} {asked}").as_bytes());
-    in_conversation(agent, format!("org-follow-{tag}"), prompt, still).await
+    in_conversation(
+        app,
+        agent,
+        (org_id, scope_key),
+        *room,
+        format!("org-follow-{tag}"),
+        prompt,
+        still,
+    )
+    .await
 }

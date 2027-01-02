@@ -425,6 +425,25 @@ pub enum TurnFate {
     Gone,
 }
 
+/// What became of a turn run in the agent's own conversation for an organization room or
+/// subscription, ensuring nothing written after another message joined the turn can be posted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoomReply {
+    /// The turn ended cleanly with nothing else joined or read into it.
+    Clean(String),
+    /// Another message joined or entered the turn. `before_other` holds the last final reply
+    /// (without tool calls) written strictly before that join, if any.
+    Joined { before_other: Option<String> },
+    /// The turn ended without completing cleanly (for example preempted by the owner or failed).
+    Interrupted { status: String, detail: String },
+    /// The message is waiting in the mailbox under this turn id and can still be withdrawn.
+    Waits(TurnId),
+    /// The turn is currently running.
+    Runs,
+    /// Not found, or already withdrawn before running.
+    Gone,
+}
+
 /// Where an agent's queue stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct QueueState {

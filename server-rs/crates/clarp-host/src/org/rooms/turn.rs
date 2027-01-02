@@ -180,6 +180,9 @@ pub(super) async fn answer(app: &App, key: &str, turn: &ToAnswer) {
     let Some(now) = Now::once_read(app, key).await else {
         return;
     };
+    if full && !now.member.room_full_access(crate::features::package_control::managed(app)) {
+        return;
+    }
     let reply = now.member.scrub().done(&said.reply);
     let message = json!({
         "body": reply.scrubbed,

@@ -22,6 +22,7 @@ mod people;
 mod podcast;
 mod real;
 mod rooms;
+mod rooms_full_access;
 #[path = "../../orgs/server.rs"]
 mod server;
 mod told;

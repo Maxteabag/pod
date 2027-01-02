@@ -141,6 +141,7 @@ impl Worker {
             | Ask::Experience { .. }
             | Ask::OpeningRow { .. }
             | Ask::Fate { .. }
+            | Ask::RoomReply { .. }
             | Ask::Correctable { .. }
             | Ask::AnswersTheUser { .. }
             | Ask::Became { .. }

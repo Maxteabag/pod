@@ -150,7 +150,7 @@ fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
     let called = json!({ "display_name": "Alice of Alpha" });
     let shares = format!("/artifacts/{apart}/share-to-org");
     let acts = [
-        (("PATCH", of("settings"), settings), "owner_only"),
+        (("PATCH", of("settings"), settings), "asked"),
         (("POST", "/agent-org".to_owned(), moves), "asked"),
         (("POST", "/agent-provider".to_owned(), reads), "asked"),
         (wakes(9), "owner_only"),
@@ -177,7 +177,7 @@ fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
     let (about_the_phone, asked): (Vec<&Value>, Vec<&Value>) = cards
         .iter()
         .partition(|card| card.to_string().contains("Is it a phone"));
-    assert_eq!((about_the_phone.len(), asked.len()), (1, 3), "{cards:?}");
+    assert_eq!((about_the_phone.len(), asked.len()), (1, 4), "{cards:?}");
     let is_nameless = |card: &&Value| card.to_string().contains("An app command asks");
     assert!(asked.iter().all(is_nameless), "{cards:?}");
 
@@ -201,4 +201,64 @@ fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
     );
     assert_eq!(now["answers"], 9, "{now}");
     assert_eq!(now["apart"]["state"], "live", "{now}");
+}
+
+#[test]
+fn a_legacy_agent_paired_phone_cannot_change_org_settings_until_confirmed() {
+    use clarp_ports::kv::KeyValueEngine as _;
+
+    let alpha = OrgServer::start(ALPHA);
+    let mut alice = Computer::new("own-device-legacy-settings");
+    let me = alpha.person("alice", "admin");
+    joins(&alice, &alpha, &me);
+    alice.agent("agent-own", None);
+    let phone = paired_by(&alice, "agent-own");
+    let devices = alice.host().get("/paired-devices")["devices"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let id = devices[0]["device_id"].as_str().unwrap().to_owned();
+
+    // Strip "unconfirmed" from fleet.db to simulate a phone paired by an agent before 395.
+    alice.host.take().unwrap().kill();
+    let fleet = alice.place.root.join("data/fleet.db");
+    let mut kept = clarp_store_sqlite::SqliteKeyValue.open(&fleet).unwrap();
+    let row = kept.get("device", &id).unwrap().unwrap();
+    let mut row: Value = serde_json::from_slice(&row).unwrap();
+    assert_eq!(
+        row.as_object_mut().unwrap().remove("unconfirmed"),
+        Some(json!(true))
+    );
+    kept.put("device", &id, row.to_string().as_bytes()).unwrap();
+    drop(kept);
+    alice.starts();
+
+    let path = format!("/orgs/{ALPHA}/settings");
+    let (status, why) = alice.host().ask_as(
+        &phone,
+        "PATCH",
+        &path,
+        Some(&json!({ "room_full_access": true, "org_agents_reach_owner": true })),
+    );
+    assert_eq!(
+        (status, &why["error"]),
+        (403, &json!("device_unconfirmed")),
+        "{why}"
+    );
+    let after = alice.host().get(&path);
+    assert_eq!(after["room_full_access"], false, "{after}");
+    assert_eq!(after["org_agents_reach_owner"], false, "{after}");
+
+    // Confirming the phone lifts the refusal.
+    let cards = alice.cards("agent-own");
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    alice.answers(&cards[0], "accepted");
+    let (status, changed) = alice.host().ask_as(
+        &phone,
+        "PATCH",
+        &path,
+        Some(&json!({ "room_full_access": true })),
+    );
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(changed["room_full_access"], true, "{changed}");
 }

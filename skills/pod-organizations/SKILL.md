@@ -83,7 +83,7 @@ What does change:
 
 - The user's own agents, and those of other organizations, are out of your reach, and you are out
   of theirs (`other_organization`), unless the user turned on `org_agents_reach_owner` for your
-  organization (395), which lets you reach the user's location, calendar, recordings, connected
+  organization (399), which lets you reach the user's location, calendar, recordings, connected
   accounts, owner routes, and personal agents (never other organizations). Do not carry anything
   between organizations another way, such as a file.
 - Unless `org_agents_reach_owner` is on for your organization, you do not open or read the user's
@@ -220,7 +220,7 @@ pod-admin org room leave --room ROOM
 `join` seats an agent (`--session` for another than you). It is woken when somebody mentions its
 name, or by every message with `--wake every`. By default, only agents that work with Claude, Codex
 or the organization's gateway can sit in a room, and not with a model provider of their own
-(`no_room_sandbox` otherwise); when the user turns on `room_full_access` for the organization (395),
+(`no_room_sandbox` otherwise); when the user turns on `room_full_access` for the organization (399),
 any agent of that organization may sit there and teammate turns run in its own conversation with its
 full files, accounts and tools (external guests stay sandboxed).
 
@@ -347,7 +347,7 @@ list` still names it, without a `local_id`. `unshare` with its id there and `--o
 of it: do it at once only where the user's own message asks for that, and else it is a card for them.
 
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, unless the
-user turned off `scrub_secrets` (`org settings --secrets keep`, 395); e-mail addresses and phone
+user turned off `scrub_secrets` (`org settings --secrets keep`, 399); e-mail addresses and phone
 numbers too, unless the organization leaves that to its members and the user keeps them (`org
 settings`). Then they stay in what you say, write and share there as well: put none into it that its
 readers are not meant to have. `taken_out` says how many of which kinds (`by_kind`), and

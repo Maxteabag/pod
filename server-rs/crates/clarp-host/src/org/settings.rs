@@ -189,7 +189,7 @@ impl Membership {
         let scrub_secrets = self.scrub_secrets();
         let mut chosen_map = json!({
             "scrub_contact_info": chosen.scrub_contact_info,
-            "scrub_secrets": scrub_secrets,
+            "scrub_secrets": chosen.scrub_secrets,
             "personal_agent_read": chosen.personal_agent_read,
         });
         let mut decided_by = json!({
@@ -240,27 +240,6 @@ impl Orgs {
             && self
                 .reach(org_id)
                 .is_some_and(|org| org.agents_reach_owner(false))
-    }
-
-    /// Keeps `scrub_secrets` in step when `/v1/events` reports `me_updated` (`change: "settings"`).
-    pub(super) fn sync_before_sharing(
-        &self,
-        member: &Membership,
-        clean: bool,
-    ) -> Result<(), OrgRefusal> {
-        member.set_before_sharing(Some(clean));
-        let mut settings = member
-            .settings
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if settings.scrub_secrets == Some(clean) {
-            return Ok(());
-        }
-        let mut next = *settings;
-        next.scrub_secrets = Some(clean);
-        self.write_settings(member, next)?;
-        *settings = next;
-        Ok(())
     }
 
     /// Writes down what the owner chose, and goes by it from then on.
@@ -379,7 +358,11 @@ pub(super) async fn apply(
         .map(|(k, &v)| (k.clone(), json!(v)))
         .collect();
     let orgs = app.org.clone();
-    beside(move || orgs.choose(&member, managed, &asked)).await
+    beside(move || orgs.choose(&member, managed, &asked)).await?;
+    if changes.get("room_full_access") == Some(&false) {
+        super::rooms::full_access::withdraw_waiting(app, org_id, None).await;
+    }
+    Ok(())
 }
 
 pub(super) fn routes() -> Router<App> {
@@ -458,7 +441,11 @@ async fn change(
     let (orgs, of) = (app.org.clone(), member.clone());
     let scrubs_contact = asked.get("scrub_contact_info") == Some(&json!(true));
     let scrubs_secrets = asked.get("scrub_secrets") == Some(&json!(true));
+    let closes_rooms = asked.get("room_full_access") == Some(&json!(false));
     beside(move || orgs.choose(&of, managed, &asked)).await?;
+    if closes_rooms {
+        super::rooms::full_access::withdraw_waiting(&app, &org_id, None).await;
+    }
     asked_no_more(&app, |pending| match pending {
         Change::OrgSettings {
             org_id: org,

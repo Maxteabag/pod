@@ -607,8 +607,11 @@ impl Now {
         };
         let full = self.org.room_full_access(crate::features::package_control::managed(app));
         let said = if full && news.from == Outside::Member {
-            let still = || Self::is_still(app, &self.of.id);
-            rooms::full_access::at_a_change(app, &self.agent, &self.of.id, &part, asked, &mut behind, still).await
+            let scope = self.seat.as_ref().map_or_else(|| self.of.id.clone(), |s| s.key());
+            let still = || async {
+                app.org.room_full_access(app, &self.of.org_id) && Self::is_still(app, &self.of.id).await
+            };
+            rooms::full_access::at_a_change(app, &self.agent, &self.of.org_id, &scope, &self.of.id, &part, asked, &mut behind, still).await
         } else {
             match Mind::of(app, &self.agent.record).await {
                 Ok(mind) => talk(app, &mind, &part, news.from, asked, &mut behind).await,

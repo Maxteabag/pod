@@ -452,28 +452,173 @@ async fn agents_change_settings_in_the_owners_own_turn_and_put_a_card_otherwise(
 }
 
 #[tokio::test]
-async fn before_sharing_from_org_server_is_followed_until_changed_and_synced_on_update() {
+async fn before_sharing_from_org_server_is_followed_until_changed_and_never_overwritten_by_events() {
     let (host, _alpha, _beta) = scene("settings-before-sharing").await;
     let member = host.app.org.reach("org-alpha").unwrap();
 
-    // Default when neither local choice nor /v1/me sets it: scrub secrets is true.
+    // Default when neither local choice nor /v1/me sets it: effective true, chosen null.
     assert!(member.scrub_secrets());
+    let shown = done(host.asks(Method::GET, ALPHA, Value::Null).await);
+    assert_eq!(shown["scrub_secrets"], true);
+    assert_eq!(shown["chosen"]["scrub_secrets"], Value::Null);
 
-    // Initial /v1/me reporting before_sharing="keep" applies when not locally chosen.
+    // /v1/me reporting before_sharing="keep" applies while unset, and chosen stays null.
     member.set_before_sharing(Some(false));
     assert!(!member.scrub_secrets());
     let shown = done(host.asks(Method::GET, ALPHA, Value::Null).await);
     assert_eq!(shown["scrub_secrets"], false);
-    assert_eq!(shown["chosen"]["scrub_secrets"], false);
+    assert_eq!(shown["chosen"]["scrub_secrets"], Value::Null);
 
-    // Explicit PATCH on the Host wins over initial /v1/me.
+    // A later /v1/me refresh reporting before_sharing="clean" restores true while still unset.
+    member.set_before_sharing(Some(true));
+    assert!(member.scrub_secrets());
+    let shown = done(host.asks(Method::GET, ALPHA, Value::Null).await);
+    assert_eq!(shown["scrub_secrets"], true);
+    assert_eq!(shown["chosen"]["scrub_secrets"], Value::Null);
+
+    // Explicit PATCH on this Host persists the owner's choice; subsequent me_updated refreshes
+    // (such as changing new_devices while account before_sharing is "keep") MUST NOT overwrite it.
     done(
         host.asks(Method::PATCH, ALPHA, json!({ "scrub_secrets": true }))
             .await,
     );
+    member.set_before_sharing(Some(false));
     assert!(member.scrub_secrets());
+    let shown = done(host.asks(Method::GET, ALPHA, Value::Null).await);
+    assert_eq!(shown["scrub_secrets"], true);
+    assert_eq!(shown["chosen"]["scrub_secrets"], true);
+}
 
-    // A later me_updated (change: "settings") syncs the Host to the server's new word.
-    host.app.org.sync_before_sharing(&member, false).unwrap();
-    assert!(!member.scrub_secrets());
+#[tokio::test]
+async fn device_trust_enforced_for_settings_changes() {
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt as _;
+
+    use crate::pairing::Scope;
+
+    let (host, alpha, _beta) = scene("settings-device-trust").await;
+    leaves(&host, &alpha, true).await;
+    let with_token = |base: &crate::edge::App| {
+        let mut cfg = (*base.config).clone();
+        cfg.auth_token = "test-owner-token".to_string();
+        let mut out = base.clone();
+        out.config = std::sync::Arc::new(cfg);
+        out
+    };
+    let app = with_token(&host.app);
+
+    let ask_as = async |target: &crate::edge::App,
+                        token: &str,
+                        agent_action: bool,
+                        body: Value|
+           -> (u16, Value) {
+        let payload = body.to_string();
+        let mut req = Request::builder()
+            .method(Method::PATCH)
+            .uri(ALPHA)
+            .header("content-type", "application/json")
+            .header("content-length", payload.len().to_string())
+            .header("authorization", format!("Bearer {token}"));
+        if agent_action {
+            req = req.header("x-pod-agent-action", "1");
+        }
+        let req = req.body(Body::from(payload)).unwrap();
+        let resp = crate::edge::router(target.clone())
+            .oneshot(req)
+            .await
+            .unwrap();
+        let status = resp.status().as_u16();
+        let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let json: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, json)
+    };
+
+    // 1. Unconfirmed agent-paired phone -> 403 device_unconfirmed, changes nothing.
+    let by = Some("agent:agent-own".to_owned());
+    let code = app
+        .fleet
+        .issue_for("Agent Phone".to_owned(), Scope::Full, 60, by)
+        .await
+        .unwrap()
+        .unwrap()
+        .code;
+    let agent_dev = app
+        .fleet
+        .exchange(code, String::new())
+        .await
+        .unwrap()
+        .unwrap();
+    let (status, said) = ask_as(
+        &app,
+        &agent_dev.token,
+        false,
+        json!({ "room_full_access": true }),
+    )
+    .await;
+    assert_eq!(
+        (status, &said["error"]),
+        (403, &json!("device_unconfirmed")),
+        "{said}"
+    );
+    assert_eq!(
+        done(host.asks(Method::GET, ALPHA, Value::Null).await)["room_full_access"],
+        false
+    );
+
+    // 2. Owner's own phone (paired directly, not by an agent) -> applies immediately.
+    let own_code = app
+        .fleet
+        .issue_for("Own Phone".to_owned(), Scope::Full, 60, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .code;
+    let own_dev = app
+        .fleet
+        .exchange(own_code, String::new())
+        .await
+        .unwrap()
+        .unwrap();
+    let (status, said) = ask_as(
+        &app,
+        &own_dev.token,
+        false,
+        json!({ "room_full_access": true }),
+    )
+    .await;
+    assert_eq!(status, 200, "{said}");
+    assert!(said.get("asked").is_none(), "{said}");
+    assert_eq!(said["room_full_access"], true);
+
+    // 3. Same own phone while an agent uses it (X-Pod-Agent-Action: 1) -> puts a card, changes nothing.
+    let (status, said) = ask_as(
+        &app,
+        &own_dev.token,
+        true,
+        json!({ "org_agents_reach_owner": true }),
+    )
+    .await;
+    assert_eq!(status, 200, "{said}");
+    assert!(said["asked"]["decision_id"].is_string(), "{said}");
+    assert_eq!(said["org_agents_reach_owner"], false);
+
+    // 4. Confirming the agent-paired phone lifts the refusal -> changes immediately.
+    app.fleet
+        .confirm(agent_dev.device_id.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    let (status, said) = ask_as(
+        &app,
+        &agent_dev.token,
+        false,
+        json!({ "org_agents_reach_owner": true }),
+    )
+    .await;
+    assert_eq!(status, 200, "{said}");
+    assert!(said.get("asked").is_none(), "{said}");
+    assert_eq!(said["org_agents_reach_owner"], true);
 }

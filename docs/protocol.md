@@ -5972,35 +5972,43 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   with what the server answers and a `join_url` that also says where the organization is. Needs a
   computer that joined with an invitation or a renewable sign-in (`can_invite`).
 - `GET /orgs/{org_id}/settings`: what the owner decides for themselves there, where the policy leaves it to
-  them (`org_owner_settings`, Rust Host contract 395). `{ok, org_id, scrub_contact_info, scrub_secrets,
+  them (`org_owner_settings`, Rust Host contract 399). `{ok, org_id, scrub_contact_info, scrub_secrets,
   personal_agent_read, room_full_access?, org_agents_reach_owner?}` is what holds now, `chosen` what the
   owner chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}`
   and `decided_by` who decides each (`organization` or `owner`).
   - `scrub_contact_info` (default `false` where `contact_details` is `owner_decides`) takes e-mail addresses
     and phone numbers out of what goes there from this computer, what the owner shares and what their agents
     say, write and share.
-  - `scrub_secrets` (default `true`; follows `/v1/me` `settings.before_sharing` until explicitly set here,
-    and updates on `me_updated` `change: "settings"`) takes known kinds of keys, tokens, invitations and home
-    paths out of what goes there. Turning it off leaves contact details governed independently by
-    `contact_details` and `scrub_contact_info`.
+  - `scrub_secrets` (default `true`; follows `/v1/me` `settings.before_sharing` while unset locally, with
+    `chosen.scrub_secrets: null`, and updates on `me_updated` `change: "settings"` without overwriting an
+    explicit local choice) takes known kinds of keys, tokens, invitations and home paths out of what goes
+    there. Turning it off leaves contact details governed independently by `contact_details` and
+    `scrub_contact_info`.
   - `personal_agent_read` (default `true` where the policy leaves it to the owner) lets agents of the owner's
     own read what is published for the whole organization or a group, as quoted data, and nothing of a chat.
   - `room_full_access` (default `false`; omitted on a managed Host) lets turns started by a teammate's
     message in a room or chat run in the agent's own conversation with its full files, accounts and tools,
     and lifts `no_room_sandbox` when seating agents there; external guests stay sandboxed, and
-    `GET /orgs/{org_id}/shield` reflects the active `room_peer` capabilities.
+    `GET /orgs/{org_id}/shield` reflects the active `room_peer` capabilities. If another message (such as the
+    owner's own message) enters a running full-access turn, only what the agent wrote before that message
+    entered may be posted to the room; otherwise nothing is posted and a quiet line (`org.room_not_posted`)
+    tells the owner. Turning `room_full_access` off, halting a room, or unseating an agent immediately
+    withdraws any queued full-access turn so it does not run later; a turn that is already running finishes
+    as it does elsewhere without posting to the room.
   - `org_agents_reach_owner` (default `false`; omitted on a managed Host) lets agents of this organization
     reach the owner's own things on this computer — location (`/location*`), calendar (`/calendar*`),
     recordings (`/recordings*`, `pod-recordings`), personal connected accounts (`/connectors*`), the owner's
     personal agents (respecting provider bindings), and owner routes/tools — while keeping other
     organizations strictly isolated (`403 other_organization`).
-  `PATCH` changes any of these. The owner in person, or a verified agent of the organization or personal
-  agent in the owner's own turn, applies the change at once (withdrawing matching pending cards). An agent
-  acting outside the owner's own turn (or via `client_control`) raises an owner-approval card (`asked`,
-  `said.key` `org.ask.change_settings`, accepted only by the owner in person). What the policy decides is
-  `409 org_policy_forbids`; `room_full_access` and `org_agents_reach_owner` on a managed Host are `409
-  host_is_managed`; unverified callers are `403 owner_only`; a policy that says nothing decides it the strict
-  way, and one that changes holds at once.
+  `PATCH` changes any of these. The owner in person (from an own confirmed device or local terminal; an
+  unconfirmed or agent-paired device is refused with `403 device_unconfirmed`), or a verified agent of the
+  organization or personal agent in the owner's own turn, applies the change at once (withdrawing matching
+  pending cards). An agent acting outside the owner's own turn — or through an owner's app (`client_control`
+  / `X-Pod-Agent-Action`) — raises an owner-approval card (`asked`, `said.key` `org.ask.change_settings`,
+  accepted only by the owner in person). What the policy decides is `409 org_policy_forbids`;
+  `room_full_access` and `org_agents_reach_owner` on a managed Host are `409 host_is_managed`; unverified
+  callers are `403 owner_only`; a policy that says nothing decides it the strict way, and one that changes
+  holds at once.
 - `POST /agent-org` `{session, org_id}`: which organization an agent works for, `null` for the owner
   alone. Its helpers move with it, and so does its conversation. `{ok, session, org_id, moved}`. An
   agent that asks for a move that would open a conversation to other readers is answered with `asked`,
