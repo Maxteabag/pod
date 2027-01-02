@@ -42,7 +42,9 @@ An app that is open hears by itself of a message or a call. To tell a phone whos
 
 The server does not start with a value it cannot use, and says what is wrong with it. `key_file` must be readable by the server alone (mode 0600). A client has no say in where a push is sent.
 
-A push names the sender and the room. The words of a message are in it only for those who ask for previews, and never where the policy of the organization keeps such words from outside services.
+A push goes through Apple, and through the relay where you use one. Both can read what is in it: who wrote or calls, the address of your server, and the IDs of the organization, the phone, the conversation and the call. Both also see when a phone is told something. An iPhone is told nothing in any other way while the app is closed, so to send nothing there, leave `POD_ORG_PUSH` unset.
+
+The words of a message are in a push only for those who ask for previews, and never where the policy of the organization keeps such words from outside services.
 
 ## Data
 
