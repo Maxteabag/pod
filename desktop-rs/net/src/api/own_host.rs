@@ -92,14 +92,19 @@ impl OwnHost {
         self.ask(Method::POST, asked.path(), Some(asked.body())).await.map(drop)
     }
 
-    /// What changes something is done for whoever asks. An agent only reads
-    /// where the computer cannot be told of it.
+    /// Whether it can be asked to change something. An agent only reads where
+    /// the computer cannot be told of it.
+    pub fn may_change(&self) -> Result<(), HostRefusal> {
+        if self.by_agent && !self.hears_agents { Err(HostRefusal::here("owner_only")) } else { Ok(()) }
+    }
+
+    /// What changes something is done for whoever asks.
     pub(crate) async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<Object, HostRefusal> {
         let changes = method != Method::GET;
-        let by_agent = changes && self.by_agent;
-        if by_agent && !self.hears_agents {
-            return Err(HostRefusal::here("owner_only"));
+        if changes {
+            self.may_change()?;
         }
+        let by_agent = changes && self.by_agent;
         let url = resolve(&self.base, path).filter(|_| self.generation.load(Ordering::SeqCst) == self.made_at);
         let request = self.http.request(method, url.ok_or(HostRefusal::Unreachable)?).timeout(TIMEOUT);
         let request = request.headers(auth_headers_with_value(self.auth.as_ref(), JSON_ACCEPT));

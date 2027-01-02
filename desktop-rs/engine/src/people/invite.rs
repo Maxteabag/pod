@@ -1,7 +1,7 @@
 //! Brings an agent of one's own into a chat with a teammate. The organization
 //! gives it a seat, and then the computer it runs on has it sit there. That
-//! computer hears which room and which agent, and nothing of who else is
-//! there or what they said.
+//! computer hears which room and which agent, and whether it was an agent that
+//! wanted it. It hears nothing of who else is there or what they said.
 
 use clarp_core::all_hosts;
 use clarp_core::chat_key::{ChatKey, Session};
@@ -11,7 +11,7 @@ use clarp_core::tr;
 use clarp_net::{HostRefusal, OwnHost};
 
 use super::chats::{Known, seated};
-use super::{People, PeopleChange};
+use super::{People, PeopleChange, Remote};
 use crate::Engine;
 
 // i18n-screen: Colleague's profile
@@ -138,21 +138,25 @@ impl People {
         });
         let Some((computer, host_id, there)) = found else { return };
         let (key, name) = (org.key.clone(), name.to_owned());
+        let host = computer.host.for_agent(self.acting.as_ref().is_some_and(Remote::is_agent));
         self.with_room(chat, |people, at, user, room| {
             let asked = SeatRequest::new(&key, &room, &there, &name);
             let invite = |client: clarp_net::org::OrgHttpClient| async move {
+                let refused = |refusal| Some(why(&computer.name, &name, refusal));
+                // No agent is let in that its computer would not bring.
+                if let Err(refusal) = host.may_change() {
+                    return Ok((None, refused(refusal)));
+                }
                 let seat = client.invite_agent(&room, &host_id, &name, history).await?;
-                // Whoever asked may do that: the organization has said so, and
-                // the computer only has its agent sit there.
-                let Err(refusal) = computer.host.seat(&asked).await else { return Ok((seat, None)) };
+                let Err(refusal) = host.seat(&asked).await else { return Ok((Some(seat), None)) };
                 // Nobody answers from a seat that its computer knows nothing of.
                 let seat = client.remove_seat(&room, &seat.id).await.unwrap_or(seat);
-                Ok((seat, Some(why(&computer.name, &name, refusal))))
+                Ok((Some(seat), refused(refusal)))
             };
-            people.ask_about(at, user, invite, |known: &mut Known, answer: Result<(AgentSeat, Option<String>), OrgFailure>| {
+            people.ask_about(at, user, invite, |known: &mut Known, answer: Result<(Option<AgentSeat>, Option<String>), OrgFailure>| {
                 let (seat, problem) = answer?;
                 known.problem = problem;
-                seated(known, Ok(seat))
+                seat.map_or(Ok(()), |seat| seated(known, Ok(seat)))
             });
         });
     }

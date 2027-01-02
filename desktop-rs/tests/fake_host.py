@@ -3012,7 +3012,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"path": f"/srv/uploads/{name}", "name": name})
         body = json.loads(raw or b"{}")
         if org_side["rows"] is not None and url.path.startswith("/orgs/") and url.path.endswith("/join"):
-            record({"method": "POST", "path": url.path, "body": body})
+            record({"method": "POST", "path": url.path, "body": body, "agent_action": self.headers.get("X-Pod-Agent-Action")})
             if not self.authorized():
                 return self.reply(401, {"error": "unauthorized"})
             refuse = org_side["refuse"]
