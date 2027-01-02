@@ -5,9 +5,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, patch};
 use axum::{Json, Router};
+use org_core::act_cards::{self, quoted};
 use org_core::auth::Session;
 use org_core::events::record_me_updated;
-use org_core::settings::DECIDE;
 use org_core::{acts, devices, hosts, record_audit, ApiError, AppState, Principal};
 use org_rooms::telling_of_agents;
 use rusqlite::Connection;
@@ -44,7 +44,16 @@ async fn change(
     let host = state.db.write(|conn| {
         let person = session.themselves(conn)?;
         if patch.for_owner {
-            acts::only_if_asked(conn, &person, &DECIDE)?;
+            let host = hosts::own(conn, &person.user_id, &id)?;
+            let name = quoted(host["name"].as_str().unwrap_or(&id));
+            let whose = match host["managed"].as_bool() {
+                Some(true) => format!(", which {} runs and can read,", state.org_name),
+                _ => String::new(),
+            };
+            let question = format!("Let the agents on {name}{whose} work for you in person?");
+            let about = json!({"host_id":id,"host_name":host["name"],"managed":host["managed"],
+                "for_owner":true});
+            act_cards::only_with_a_yes(conn, &person, question, about)?;
         }
         let host = telling_of_agents(conn, &state.org_id, &person.user_id, || {
             hosts::employ(conn, &person, &id, patch.for_owner)

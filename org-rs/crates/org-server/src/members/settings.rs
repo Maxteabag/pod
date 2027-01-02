@@ -7,8 +7,9 @@ use org_core::events::record_me_updated;
 use org_core::settings::{
     self, Setting, ACTS, AGENTS_READ_CHATS, BEFORE_SHARING, DECIDE, NEW_DEVICES,
 };
-use org_core::{acts, devices, record_audit, ApiError, AppState};
+use org_core::{act_cards, acts, devices, record_audit, ApiError, AppState, Principal};
 use org_rooms::telling_of_agents;
+use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -29,12 +30,6 @@ struct SettingsPatch {
 }
 
 impl SettingsPatch {
-    /// Whether it is about who gets at what is the member's.
-    fn is_about_access(&self) -> bool {
-        let of_agents = self.agents_read_chats.is_some() || !self.agents_may.is_empty();
-        of_agents || self.new_devices.is_some()
-    }
-
     fn named(&self) -> Result<Vec<(&'static Setting, &str)>, ApiError> {
         let all = [
             (&NEW_DEVICES, &self.new_devices),
@@ -65,6 +60,69 @@ impl SettingsPatch {
     }
 }
 
+/// What somebody may do for the member, or read of theirs, with this word and not before, as the
+/// member is asked about it. `None`: nothing.
+fn opened(
+    conn: &Connection,
+    user_id: &str,
+    setting: &Setting,
+    word: &str,
+) -> Result<Option<String>, ApiError> {
+    let what = match (setting.name(), word) {
+        ("new_devices", "open") => {
+            "every new device that signs in as you reads your messages at once".to_string()
+        }
+        ("agents_read_chats", "all") => "your agents read all of your direct messages".to_string(),
+        ("new_devices" | "agents_read_chats" | "before_sharing", _) => return Ok(None),
+        (act, _) => {
+            let words = ["never", "asked", "always"];
+            let how_far = |word: &str| words.iter().position(|one| *one == word);
+            if how_far(word) <= how_far(&setting.word(conn, user_id)?) {
+                return Ok(None);
+            }
+            let does = match act {
+                "seat" => "let each other into your direct messages",
+                "call" => "ring people for you",
+                "share" => "share what is in your direct messages",
+                "write" => "write messages in your name",
+                _ => "change what you can change in your app",
+            };
+            let when = match word {
+                "always" => "by themselves",
+                _ => "when you ask for it",
+            };
+            format!("your agents {does} {when}")
+        }
+    };
+    Ok(Some(what))
+}
+
+/// What opens something takes the member's own word, and from a Host their yes in an app. Any other
+/// change of who gets at what is theirs takes their own word.
+fn require_their_word(
+    conn: &Connection,
+    person: &Principal,
+    patch: &SettingsPatch,
+) -> Result<(), ApiError> {
+    let named = patch.named()?;
+    let mut opens = Vec::new();
+    for (setting, word) in &named {
+        opens.extend(opened(conn, &person.user_id, setting, word)?);
+    }
+    let of_access = |(setting, _): &&(&Setting, &str)| setting.name() != BEFORE_SHARING.name();
+    if named.iter().filter(of_access).count() > opens.len() {
+        acts::only_if_asked(conn, person, &DECIDE)?;
+    }
+    if opens.is_empty() {
+        return Ok(());
+    }
+    let question = format!("From now on: {}. Do you want that?", opens.join("; "));
+    let named = named
+        .into_iter()
+        .map(|(setting, word)| (setting.name(), word));
+    act_cards::only_with_a_yes(conn, person, question, named.collect())
+}
+
 async fn change(
     State(state): State<AppState>,
     session: Session,
@@ -72,9 +130,7 @@ async fn change(
 ) -> Result<Json<Value>, ApiError> {
     let settings = state.db.write(|conn| {
         let person = session.themselves(conn)?;
-        if patch.is_about_access() {
-            acts::only_if_asked(conn, &person, &DECIDE)?;
-        }
+        require_their_word(conn, &person, &patch)?;
         let changed = telling_of_agents(conn, &state.org_id, &person.user_id, || {
             let mut changed = Vec::new();
             for (setting, word) in patch.named()? {

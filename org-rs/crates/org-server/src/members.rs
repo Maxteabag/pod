@@ -13,7 +13,7 @@ use axum::extract::{FromRequest, Path, Request, State};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use directory::directory;
-use org_core::settings::DECIDE;
+use org_core::act_cards::{self, quoted};
 use org_core::{
     acts, bump_policy_revision_conn, record_audit, ApiError, AppState, Principal, Role,
 };
@@ -160,7 +160,17 @@ async fn patch_user(
         // Somebody who had left comes in again like somebody new.
         let is_new_admin = active && !was_active && role.is_above(&Role::Member);
         if role.is_above(&old_role) || is_new_admin {
-            acts::only_if_asked(conn, &actor, &DECIDE)?;
+            let whom = in_words(conn, &id)?;
+            let question = match active && !was_active {
+                true => format!(
+                    "Let {whom} come back to {} as {}?",
+                    state.org_name,
+                    role.in_words()
+                ),
+                false => format!("Make {whom} {} of {}?", role.in_words(), state.org_name),
+            };
+            let about = json!({"user_id":id,"previous_role":old_role,"role":role,"active":active});
+            act_cards::only_with_a_yes(conn, &actor, question, about)?;
         }
         if was_active && old_role == Role::OrgOwner && (!active || role != Role::OrgOwner) {
             require_other_owner(conn, &id)?;
@@ -205,6 +215,16 @@ async fn patch_user(
         result["pending_stops"] = json!(retire::flush(&state, &id).await?);
     }
     Ok(Json(result))
+}
+
+/// What somebody is asked about this member, so that there is no mistaking them.
+pub(crate) fn in_words(conn: &Connection, id: &str) -> Result<String, ApiError> {
+    let (name, email): (String, String) = conn.query_row(
+        "SELECT display_name, email FROM users WHERE id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(format!("{} ({})", quoted(&name), quoted(&email)))
 }
 
 pub(crate) fn update_memberships(

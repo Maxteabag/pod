@@ -1,6 +1,6 @@
 use super::*;
 use axum::response::{IntoResponse, Response};
-use org_core::{acts, auth::Session, desk_cards, settings::DECIDE, Db};
+use org_core::{act_cards, acts, auth::Session, desk_cards, settings::DECIDE, Db};
 use rusqlite::Connection;
 
 pub(super) async fn list_approvals(
@@ -31,6 +31,7 @@ pub(super) async fn list_approvals(
         )?;
         let mut rows = stmt.query([now_ms()])?;
         let mut out = desk_cards::inbox(conn, &principal)?;
+        out.extend(act_cards::of(conn, &principal)?);
         let in_person = acts::reads_in_person(conn, principal.clone()).is_ok();
         while let Some(r) = rows.next()? {
             let scope: String = r.get(10)?;
@@ -121,6 +122,15 @@ pub(super) async fn resolve_approval(
             ));
         }
     };
+
+    if id.starts_with(act_cards::PREFIX) {
+        let card = state.db.write(|conn| {
+            let person = session.person(conn)?;
+            act_cards::resolve(conn, &state.org_id, &person, &id, normalized)
+        })?;
+        state.org_events.send_replace(());
+        return Ok(Json(card));
+    }
 
     let (server_id, tool_name, resolved_by, now) = state
         .db

@@ -487,6 +487,14 @@ What lets somebody get at what is the member's, and their yes to something, no s
 - **To be recorded:** `yes` [in a call](#consent-to-being-recorded), `always` once for all calls, and `always` or `default` for those of one conversation.
 - **What an agent asks for:** `yes` to one that wants [into a direct message](#agents), `approved` on a card (`POST /v1/approvals/:id/resolve`), also on one of a front desk, and the yes to a [proposed skill](#opt-in-skill-proposals).
 
+**From a Host, what opens a lasting way in takes a tap.** The server has only the word of the Host for what its owner wants, and its sign-in is good for a year. So these few wait for a yes in an app of the owner's, to the very request: an invitation for somebody who is a member already or for a new administrator, a higher role or an administrator who comes back, an administrator of a group, how people sign in with an identity provider, the token for SCIM, a Host or a runner for the organization, `"new_devices":"open"`, `"agents_read_chats":"all"`, an act of `agents_may` that is left further than before, and `"for_owner":true`. Otherwise a `never` would hold only as long as the Host keeps to it. So does what reaches the agents of everybody: another `gateway_url`, a new text in the `rules` or a new `prompt` in the `modules` of a policy, and a new address for a connector (`PUT /v1/connectors/:id`, `POST /v1/connectors/apply`).
+
+1. The agent sends the request as always. It is `403 app_required`, with the `question` that its owner is asked, the same in parts in `about`, and the `approval_id` and `expires_in` of a card. Nothing has changed yet. The same request again is the same card as long as that waits, which is ten minutes.
+2. The card stands in `GET /v1/approvals`, in each app of the owner's that may read their direct messages, and they hear `me_updated` with `approvals`. Only they say `approved` to it (`POST /v1/approvals/:id/resolve`): no Host, and no agent that uses their app (`403 person_required`).
+3. The Host sees in `GET /v1/approvals` what became of it, and after the yes it sends the same request once more. That is done then, and answers as always. The yes is good for this one request and this one time, and only as long as nothing has changed that stood in the question: it has the whole new text or address, and `about` has what was there before. After a no the request is `403 agents_may_not` with `"ask_owner":false`, until the card is over.
+
+What somebody wrote stands in such a question in quotation marks, so that nobody takes a name for a part of it. In an app these take the owner's own word and no more.
+
 To say no, or to take one of these back, an agent needs no more than the setting: to refuse a device or sign it out, to sign a Host out, `"for_owner":false`, a lower role, `no` and `withdrawn` in a call, `ask`, `off` and `never` beside it, and `rejected` on a card.
 
 #### What an administrator's agent does
@@ -515,7 +523,7 @@ A [Host that works for its owner](#hosts) does for them what they do in their ap
 
 ### `me_updated`
 
-`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|device_asks|hosts|attention"}`. Whoever hears it reads that again. `devices`: somebody signed in as them or [asks to](#the-next-device), or one of their devices was let in or signed out. `device_asks`: [an agent asks](#an-agent-asks-for-one) for a new one, or somebody has answered. `hosts`: a Host was signed in or out, or works for them now, or does not any more. `attention`: there is more or less that [needs an administrator](#what-needs-an-administrator), and only those who run the organization hear it.
+`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|device_asks|approvals|hosts|attention"}`. Whoever hears it reads that again. `devices`: somebody signed in as them or [asks to](#the-next-device), or one of their devices was let in or signed out. `device_asks`: [an agent asks](#an-agent-asks-for-one) for a new one, or somebody has answered. `approvals`: an agent waits for [a yes in the app](#what-waits-for-the-owners-own-word), or it was said. `hosts`: a Host was signed in or out, or works for them now, or does not any more. `attention`: there is more or less that [needs an administrator](#what-needs-an-administrator), and only those who run the organization hear it.
 
 ## Direct messages
 

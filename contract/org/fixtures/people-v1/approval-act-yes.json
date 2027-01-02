@@ -1,0 +1,45 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "POST",
+    "path": "/v1/approvals/act_bob/resolve",
+    "body": {
+      "decision": "approved"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "approval_id": "act_bob",
+      "server_id": "“agent-carol” on “host-example”",
+      "tool_name": "Make “bob” (“bob@example.test”) a group administrator of org-alpha?",
+      "arguments": {
+        "user_id": "usr_bob",
+        "previous_role": "member",
+        "role": "group_admin",
+        "active": true
+      },
+      "requested_by_user_id": "usr_carol",
+      "agent_id": "agent-carol",
+      "host_id": "hst_carol",
+      "status": "approved",
+      "resolved_by_user_id": "usr_carol",
+      "resolved_at": 1735689660000,
+      "created_at": 1735689600000,
+      "expires_at": 1735690200000,
+      "kind": "decision",
+      "decision_id": "act_bob",
+      "response_type": "approval",
+      "title": "“agent-carol” on “host-example” asks",
+      "question": "Make “bob” (“bob@example.test”) a group administrator of org-alpha?",
+      "context": "With your yes it does exactly this, and only once.",
+      "yes_label": "Yes",
+      "no_label": "No",
+      "urgency": "normal",
+      "blocks_progress": false,
+      "response_effort": "review",
+      "revision": 2,
+      "actions": []
+    }
+  }
+}

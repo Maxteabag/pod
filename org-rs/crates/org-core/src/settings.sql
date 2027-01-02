@@ -62,6 +62,25 @@ CREATE TABLE IF NOT EXISTS device_asks (
     answer TEXT
 );
 
+-- What an agent on a Host of a member's may only do once they have said yes to it in an app of
+-- theirs. `request` is the hash of the very request.
+CREATE TABLE IF NOT EXISTS act_cards (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    host_id TEXT NOT NULL,
+    by_agent TEXT NOT NULL,
+    request TEXT NOT NULL,
+    -- What its owner is asked, and the same in parts.
+    question TEXT NOT NULL,
+    about_json TEXT NOT NULL,
+    -- `pending`, `approved` or `rejected`, and `used` once the request was done.
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    resolved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS act_cards_by_user ON act_cards(user_id);
+
 -- And so they hear that a Host was signed in as theirs, or out.
 CREATE TRIGGER IF NOT EXISTS host_came AFTER INSERT ON tokens
 WHEN NEW.kind = 'host' AND NEW.user_id IS NOT NULL

@@ -8,7 +8,9 @@
       "Pod-Turn": "other"
     },
     "body": {
-      "agents_read_chats": "all"
+      "agents_may": {
+        "seat": "never"
+      }
     }
   },
   "response": {

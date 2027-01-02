@@ -5,10 +5,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use axum::{Json, Router};
-use org_core::settings::DECIDE;
+use org_core::act_cards::{self, quoted};
 use org_core::{
-    acts, now_ms, random_token_hex, record_audit, sha256_hex, ApiError, AppState,
-    HOST_TOKEN_TTL_MS, RUNNER_ENROLLMENT_TTL_MS,
+    now_ms, random_token_hex, record_audit, sha256_hex, ApiError, AppState, HOST_TOKEN_TTL_MS,
+    RUNNER_ENROLLMENT_TTL_MS,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -56,7 +56,11 @@ async fn create_runner(
 
     state.db.write(|conn| {
         let principal = session.admin(conn)?;
-        acts::only_if_asked(conn, &principal, &DECIDE)?;
+        let name = req.name.trim();
+        let (machine, org) = (quoted(name), &state.org_name);
+        let question = format!("Let the machine {machine} run agents for {org}?");
+        let about = json!({"name":name,"groups":req.groups,"ttl_seconds":req.ttl_seconds});
+        act_cards::only_with_a_yes(conn, &principal, question, about)?;
         conn.execute(
             "INSERT INTO runners (id, name, groups_json, enrollment_token_hash, enrolled,
                                   enrollment_expires_at, created_at)

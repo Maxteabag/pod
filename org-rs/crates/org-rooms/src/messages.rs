@@ -334,6 +334,7 @@ impl PostMessageRequest {
             name,
             turn: who.by.as_ref().map_or(Turn::Person, |by| by.turn),
             host_id,
+            request: None,
         });
         match acts::owner(conn, &who, &WRITE)? {
             Some(owner) => Ok(owner),

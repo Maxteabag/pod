@@ -1,15 +1,14 @@
-use crate::members::Session;
+use crate::members::{in_words, Session};
 use crate::oidc::percent_encode;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use org_core::act_cards::{self, quoted};
 use org_core::rooms::{self, Kind};
-use org_core::settings::DECIDE;
 use org_core::{
-    acts, bump_policy_revision_conn, load_user_groups, now_ms, people, random_token_hex,
-    record_audit, settings, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role,
-    UserProfile,
+    bump_policy_revision_conn, load_user_groups, now_ms, people, random_token_hex, record_audit,
+    settings, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role, UserProfile,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -135,10 +134,6 @@ async fn create_invite(
         }
         let existing = target(conn, email, false)?;
         validate_groups(&role, &req.groups)?;
-        // Whoever has the code is signed in as somebody who is here already, or is an administrator.
-        if existing.is_some() || role.is_above(&Role::Member) {
-            acts::only_if_asked(conn, &principal, &DECIDE)?;
-        }
         if let Some(user) = &existing {
             validate_groups(&user.role, &req.groups)?;
             if user.role == Role::OrgAdmin && !principal.is_org_owner() {
@@ -156,6 +151,25 @@ async fn create_invite(
             .ok_or_else(|| {
                 ApiError::bad_request("invalid_ttl", "invitation lifetime out of range")
             })?;
+        // Whoever has the code is signed in as somebody who is here already, or is an administrator.
+        if existing.is_some() || role.is_above(&Role::Member) {
+            let org = &state.org_name;
+            let question = match &existing {
+                Some(user) => {
+                    let whom = in_words(conn, &user.id)?;
+                    format!("Make a code with which {whom} signs in to {org} on another device?")
+                }
+                None => {
+                    let (email, role) = (quoted(email), role.in_words());
+                    format!("Invite {email} to {org} as {role}?")
+                }
+            };
+            let name = req.display_name.trim();
+            let about = json!({"email":email,"display_name":name,"role":role,"groups":req.groups,
+                "room_ids":req.room_ids,"ttl_seconds":req.ttl_seconds,
+                "is_member_already":existing.is_some()});
+            act_cards::only_with_a_yes(conn, &principal, question, about)?;
+        }
         let superseded = conn.execute(
             "UPDATE invites SET revoked = 1 WHERE email = ?1 COLLATE NOCASE
              AND used = 0 AND revoked = 0 AND expires_at > ?2",

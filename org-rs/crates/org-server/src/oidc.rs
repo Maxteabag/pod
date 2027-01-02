@@ -7,9 +7,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use jwt::{verify_jwt_with_jwks, JwksDocument};
+use org_core::act_cards::{self, quoted};
 use org_core::{
-    acts, bump_policy_revision_conn, constant_time_eq, get_meta_conn, load_user_groups, now_ms,
-    people, random_token_hex, record_audit, resolve_and_pin_outbound_url, set_meta_conn, settings,
+    bump_policy_revision_conn, constant_time_eq, get_meta_conn, load_user_groups, now_ms, people,
+    random_token_hex, record_audit, resolve_and_pin_outbound_url, set_meta_conn, settings,
     validate_outbound_url, ApiError, AppState, DeviceKind, NewDevice, Principal, Role, UserProfile,
 };
 use rusqlite::{params, OptionalExtension};
@@ -104,7 +105,15 @@ async fn put_oidc_config(
     let raw = serde_json::to_string(&cfg)?;
     state.db.write(|conn| {
         let principal = check_owner(&session, conn)?;
-        acts::only_if_asked(conn, &principal, &settings::DECIDE)?;
+        let question = match cfg.enabled {
+            true => format!("Let everybody in to {} whom {} signs in?", state.org_name, quoted(&cfg.issuer_url)),
+            false => format!("Change how people sign in to {} with an identity provider?", state.org_name),
+        };
+        let mut about = serde_json::to_value(&cfg)?;
+        if let Some(fields) = about.as_object_mut() {
+            fields.remove("client_secret");
+        }
+        act_cards::only_with_a_yes(conn, &principal, question, about)?;
         // Invalidate challenges started under the previous issuer or client.
         conn.execute("DELETE FROM oidc_states", [])?;
         set_meta_conn(conn, "oidc_config", &raw)?;

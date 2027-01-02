@@ -35,6 +35,17 @@ impl Role {
         }
     }
 
+    /// As somebody reads it who is asked about it.
+    pub fn in_words(&self) -> &'static str {
+        match self {
+            Role::OrgOwner => "an owner",
+            Role::OrgAdmin => "an administrator",
+            Role::GroupAdmin => "a group administrator",
+            Role::Member => "a member",
+            Role::ExternalGuest => "a guest",
+        }
+    }
+
     /// Whether whoever has this role may do more in the organization than with the other one.
     pub fn is_above(&self, other: &Self) -> bool {
         let rank = |role: &Self| match role {

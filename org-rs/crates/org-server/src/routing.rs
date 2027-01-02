@@ -9,11 +9,11 @@ use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use org_core::settings::DECIDE;
+use org_core::act_cards::{self, quoted, whole};
 use org_core::{
-    acts, bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn,
-    merge_routing_policies, now_ms, record_audit, ApiError, AppState, GroupRoutingPolicy,
-    ModelProfile, ModelProfilePublic, Principal, RoutingPolicy,
+    bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn, merge_routing_policies,
+    now_ms, record_audit, ApiError, AppState, GroupRoutingPolicy, ModelProfile, ModelProfilePublic,
+    Principal, RoutingPolicy,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -113,18 +113,26 @@ fn validate_gateway_url_syntax(raw: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// The computers of everybody send there what their agents say, and do what comes back. Without an
-/// address they take that of a group, or their own.
-fn require_word_for_address(
+/// The computers of everybody in there send what their agents say to this address, and do what comes
+/// back. Without one they take that of a group, or their own.
+fn require_a_yes(
     conn: &Connection,
     who: &Principal,
+    there: &str,
     before: &str,
     now: &str,
 ) -> Result<(), ApiError> {
-    match before.trim() == now.trim() {
-        true => Ok(()),
-        false => acts::only_if_asked(conn, who, &DECIDE),
+    let (before, now) = (before.trim(), now.trim());
+    if before == now {
+        return Ok(());
     }
+    let what = "what the agents of everybody";
+    let question = match now {
+        "" => format!("Send {what} in {there} say no longer to {}, and let each computer take another address?", whole(before)),
+        _ => format!("Send {what} in {there} say to {}, and let them do what comes back?", whole(now)),
+    };
+    let about = json!({"for":there,"gateway_url":now,"previous_gateway_url":before});
+    act_cards::only_with_a_yes(conn, who, question, about)
 }
 
 fn validate_profiles(
@@ -244,12 +252,9 @@ async fn put_org_routing(
     let rev = state.db.write(|conn| {
         let principal = session.admin(conn)?;
         org_core::control::check(conn, &headers)?;
-        require_word_for_address(
-            conn,
-            &principal,
-            &load_org_routing_conn(conn)?.gateway_url,
-            &policy.gateway_url,
-        )?;
+        let before = load_org_routing_conn(conn)?.gateway_url;
+        let (there, now_there) = (&state.org_name, &policy.gateway_url);
+        require_a_yes(conn, &principal, there, &before, now_there)?;
         conn.execute(
             "INSERT INTO routing_policies (scope, policy_json, updated_by, updated_at_ms)
              VALUES ('org', ?1, ?2, ?3)
@@ -361,12 +366,10 @@ async fn put_group_routing(
         };
 
         let before = load_group_routing_conn(conn, &slug)?.gateway_url;
-        require_word_for_address(
-            conn,
-            &principal,
-            before.as_deref().unwrap_or_default(),
-            policy.gateway_url.as_deref().unwrap_or_default(),
-        )?;
+        let before = before.as_deref().unwrap_or_default();
+        let now_there = policy.gateway_url.as_deref().unwrap_or_default();
+        let there = format!("the group {}", quoted(&slug));
+        require_a_yes(conn, &principal, &there, before, now_there)?;
         let org_routing = load_org_routing_conn(conn)?;
         if org_routing.managed_mode && policy.managed_mode == Some(false) {
             return Err(ApiError::bad_request(

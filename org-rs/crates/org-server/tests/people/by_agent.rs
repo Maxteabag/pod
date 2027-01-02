@@ -5,6 +5,25 @@ const CONSENT: &str = "/v1/me/transcription-consent";
 const FRAMEWORKS: &str = "/v1/org/compliance/frameworks";
 const PROPOSALS: &str = "/v1/skills/proposals";
 
+/// What opens a lasting way in or reaches the agents of everybody, where it has this in it. An agent
+/// on a Host needs its owner's yes in an app to it.
+const LASTING: [(&str, &str, &str); 14] = [
+    ("POST", "/v1/invites", "email"),
+    ("PATCH", "/v1/users/", "role"),
+    ("POST", "/v1/groups/", "is_group_admin"),
+    ("PUT", "/v1/auth/oidc/config", "enabled"),
+    ("POST", "/v1/auth/scim/token", ""),
+    ("POST", "/v1/managed-hosts", "host_url"),
+    ("POST", "/v1/runners", "name"),
+    ("PATCH", "/v1/me/hosts/", "for_owner"),
+    ("PATCH", settings::SETTINGS, ""),
+    ("PUT", "/v1/policies/org", "rules"),
+    ("PUT", "/v1/groups/", "rules"),
+    ("PUT", "/v1/groups/", "gateway_url"),
+    ("PUT", "/v1/routing/org", "gateway_url"),
+    ("PATCH", "/v1/users/", "active"),
+];
+
 /// What goes by another word than `decide`.
 const BY: [(&str, &str); 16] = [
     ("POST /v1/artifacts/{id}/copies", "share"),
@@ -128,6 +147,29 @@ impl Change {
         };
         let tag = org.read(read, &self.by).await.header("etag").to_string();
         ask.header("if-match", &tag)
+    }
+
+    /// Whether the owner has to say yes to it in an app of theirs.
+    fn waits_for_a_tap(&self) -> bool {
+        let lasting = |(method, path, has): &(&str, &str, &str)| {
+            let has = has.is_empty() || !self.body[has].is_null();
+            has && self.method == *method && self.path.starts_with(path)
+        };
+        let is_lasting = self.opens && LASTING.iter().any(lasting);
+        // In an app a new connector goes by what its owner leaves to their agents.
+        let is_lasting = is_lasting || self.path == "/v1/connectors/notes" && self.method == "PUT";
+        is_lasting && self.by.device.starts_with("hst_")
+    }
+
+    /// The same request by an agent, once its owner has said yes to it in this app.
+    async fn with_a_tap(&self, org: &Org, app: &Person) -> Reply {
+        let asks = self.because_of(org, Some("other")).await;
+        asks.refused(403, "app_required");
+        let card = text(&asks.json()["approval_id"]);
+        let yes = format!("/v1/approvals/{card}/resolve");
+        let yes = org.post(&yes, app, json!({"decision":"approved"})).await;
+        yes.is(200);
+        self.because_of(org, Some("other")).await
     }
 
     /// Whether the owner is asked about it, after this refusal.
@@ -371,6 +413,8 @@ pub async fn of_the_organization(
     }
     let policy = json!({"rules":[],"data_classification":"internal"});
     let budget = json!({"group_slug":"team","monthly_usd":5,"enforcement":"hard"});
+    let rule = json!({"rules":[{"id":"log","text":"Check the log.","enforcement":"advisory"}]});
+    let gateway = json!({"gateway_url":"https://gateway.example.test"});
     let connector = json!({"id":"notes","url":"https://notes.example.test/mcp",
         "require_approval_for_writes":false});
     // bob is signed in to this one, and is asked before something is written in his name.
@@ -455,7 +499,9 @@ pub async fn of_the_organization(
             json!({"contact_details":"scrub","device_codes":"never"}),
         ),
         (false, "PUT", "/v1/groups/team/policy", json!({})),
+        (true, "PUT", "/v1/groups/team/policy", rule),
         (false, "PUT", "/v1/routing/org", json!({})),
+        (true, "PUT", "/v1/routing/org", gateway),
         (false, "PUT", "/v1/groups/team/routing", json!({})),
         (
             false,
@@ -588,7 +634,7 @@ pub async fn goes_by_what_they_leave_to_it(org: &Org, owners: &[&Person], change
             let refused = change.because_of(org, turn).await;
             assert!(change.refused(&refused, "always"));
         }
-        if change.opens {
+        if change.opens && !change.waits_for_a_tap() {
             let refused = change.because_of(org, Some("other")).await;
             assert!(change.refused(&refused, "always"));
         }
@@ -612,8 +658,12 @@ pub async fn goes_by_what_they_leave_to_it(org: &Org, owners: &[&Person], change
     }
     let last = org.look("SELECT max(seq) FROM audit_log");
     for change in changes {
-        let turn = if change.opens { "owner" } else { "other" };
-        let done = change.because_of(org, Some(turn)).await;
+        let app = owners.iter().find(|owner| owner.id == change.by.id);
+        let done = match (change.waits_for_a_tap(), change.opens) {
+            (true, _) => change.with_a_tap(org, app.unwrap()).await,
+            (_, true) => change.because_of(org, Some("owner")).await,
+            _ => change.because_of(org, Some("other")).await,
+        };
         let (path, said) = (&change.path, done.json());
         assert!(done.status < 300, "{} {path}: {said}", change.method);
     }
@@ -624,7 +674,11 @@ pub async fn goes_by_what_they_leave_to_it(org: &Org, owners: &[&Person], change
              WHERE seq > {last} AND json_extract(metadata_json, '$.by_agent') {by} 'agent-alice'"
         ))
     };
-    assert_eq!(log("IS NOT"), json!([]));
+    let unnamed = log("IS NOT");
+    let unnamed = unnamed.as_array().unwrap().iter();
+    // What the owner said in their app was no agent.
+    let unnamed = unnamed.filter(|action| **action != "agent.act_answer");
+    assert_eq!(unnamed.collect::<Vec<_>>(), Vec::<&Value>::new());
     assert!(log("IS").as_array().unwrap().len() > 15, "{}", log("IS"));
 }
 

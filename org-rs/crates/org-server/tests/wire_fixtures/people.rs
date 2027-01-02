@@ -39,13 +39,17 @@ pub async fn member_profiles(wire: &mut Wire) {
     wire.heard("event-member-updated-joined").await;
 
     // An agent of carol's does for her on her own Host what she does in her app, and an administrator.
-    wire.sign_in("carol-host", &wire.org.host(&carol).await);
+    let host = wire.org.host(&carol).await;
+    wire.sign_in("carol-host", &host);
+    wire.name("hst_carol", &host.device);
+    wire.name("dev_carol_phone", &carol.device);
     wire.exchange("invite-create-by-agent").await;
     wire.exchange("invite-create-by-host").await;
-    wire.exchange("user-role-may-not").await;
+    for step in ["user-role-asks", "approvals-act", "approval-act-yes"] {
+        wire.exchange(step).await;
+    }
     wire.exchange("me-settings-by-agent").await;
     wire.exchange("me-settings-by-agent-asks").await;
-    wire.name("dev_carol_phone", &carol.device);
     wire.exchange("me-device-last-app").await;
 
     wire.exchange("me-new").await;

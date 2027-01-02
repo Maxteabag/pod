@@ -8,11 +8,11 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use org_core::act_cards::{self, quoted};
 use org_core::auth::device_not_approved;
-use org_core::settings::DECIDE;
 use org_core::{
-    acts, devices, hosts, now_ms, random_token_hex, record_audit, sha256_hex,
-    validate_outbound_url, ApiError, AppState, ManagedHostPublic, Principal, HOST_TOKEN_TTL_MS,
+    devices, hosts, now_ms, random_token_hex, record_audit, sha256_hex, validate_outbound_url,
+    ApiError, AppState, ManagedHostPublic, Principal, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -184,8 +184,6 @@ async fn create_managed_host(
 
     let created_at_ms = state.db.write(|conn| {
         let principal = session.admin(conn)?;
-        // From then on the apps of those it is for go to this address, and their agents work there.
-        acts::only_if_asked(conn, &principal, &DECIDE)?;
         check_owner_assignment(conn, &principal, &id, user_id.as_deref())?;
         if let Some(uid) = &user_id {
             let (role, active) = crate::members::account(conn, uid)?;
@@ -223,6 +221,17 @@ async fn create_managed_host(
                 "cannot reuse a managed Host or credential",
             ));
         }
+        // From then on the apps of those it is for go to this address, and their agents work there.
+        let for_whom = match (&user_id, &group_slug) {
+            (Some(user), _) => crate::members::in_words(conn, user)?,
+            (_, Some(group)) => format!("everybody in the group {}", quoted(group)),
+            _ => format!("everybody in {}", state.org_name),
+        };
+        let (name, url) = (quoted(&host_name), quoted(&host_url));
+        let question = format!("Let the agents of {for_whom} work on {name} at {url}?");
+        let about = json!({"host_id":id,"host_name":host_name,"host_url":host_url,"user_id":user_id,
+            "group_slug":group_slug,"host_mode":host_mode});
+        act_cards::only_with_a_yes(conn, &principal, question, about)?;
         let existing_created: Option<i64> = conn
             .query_row(
                 "SELECT created_at_ms FROM managed_hosts WHERE id = ?1",

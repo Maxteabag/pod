@@ -1,0 +1,30 @@
+{
+  "as": "carol-host",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/users/usr_bob",
+    "headers": {
+      "Pod-By-Agent": "agent-carol",
+      "Pod-Turn": "other"
+    },
+    "body": {
+      "role": "group_admin"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "app_required",
+      "message": "its owner has to say yes to this in an app of theirs",
+      "question": "Make “bob” (“bob@example.test”) a group administrator of org-alpha?",
+      "about": {
+        "user_id": "usr_bob",
+        "previous_role": "member",
+        "role": "group_admin",
+        "active": true
+      },
+      "approval_id": "act_bob",
+      "expires_in": 600
+    }
+  }
+}

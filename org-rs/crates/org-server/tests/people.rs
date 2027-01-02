@@ -32,5 +32,7 @@ mod renewal;
 mod rules;
 #[path = "people/settings.rs"]
 mod settings;
+#[path = "people/tap.rs"]
+mod tap;
 #[path = "people/told.rs"]
 mod told;

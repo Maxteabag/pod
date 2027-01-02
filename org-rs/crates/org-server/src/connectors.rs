@@ -9,12 +9,13 @@ use axum::{
     routing::get,
     Router,
 };
+use org_core::act_cards::{self, quoted, whole};
 use org_core::acts::{self, Turn};
 use org_core::settings::DECIDE;
 use org_core::{record_audit, ApiError, AppState, GroupPolicy, OrgPolicy, PolicyRule, Principal};
 use pod_oauth::{Access, Error, Identity, Policy, Result};
 use rusqlite::{Connection, OptionalExtension};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// What an administrator does about a connector for everybody. All else is for the caller alone.
@@ -44,7 +45,8 @@ struct Caller {
     task: Option<Task>,
     /// The connector that it is about.
     id: String,
-    is_logged: AtomicBool,
+    body: Bytes,
+    has_begun: AtomicBool,
 }
 impl Caller {
     /// Whoever administers the connectors: an administrator on a device of theirs, or an agent of
@@ -73,20 +75,56 @@ impl Caller {
         who.map(Some)
     }
 
-    /// What an agent is refused because its owner has not asked for it.
+    /// What an agent is refused because its owner has not asked for it, or has not said yes.
     fn asked_for(&self, db: &Connection) -> std::result::Result<(), ApiError> {
         match (self.task, self.manager(db)?) {
-            (Some(Task::Change(_)), Some(who)) => acts::only_if_asked(db, &who, &DECIDE),
+            (Some(Task::Change(_)), Some(who)) => {
+                self.require_a_yes(db, &who)?;
+                acts::only_if_asked(db, &who, &DECIDE)
+            }
             _ => Ok(()),
         }
     }
 
-    /// A request asks more than once who it is from. The first time is where the change is made, and
-    /// if that fails the line in the log goes with it.
-    fn log(&self, db: &Connection, who: &Principal, action: &str) -> Result<()> {
-        if self.is_logged.swap(true, Relaxed) {
+    /// The agents of whoever signs in to a connector send there what they work on, and do what comes
+    /// back. So from a Host a new address for one waits for a yes in the app.
+    fn require_a_yes(&self, db: &Connection, who: &Principal) -> std::result::Result<(), ApiError> {
+        if who.by.as_ref().is_none_or(|by| by.host_id.is_none()) {
             return Ok(());
         }
+        let said: Value = serde_json::from_slice(&self.body).unwrap_or_default();
+        let (mut asks, mut about) = (Vec::new(), Vec::new());
+        let all = said["connectors"]
+            .as_array()
+            .map_or_else(|| vec![&said], |all| all.iter().collect());
+        for one in all {
+            let (Some(id), Some(url)) = (one["id"].as_str(), one["url"].as_str()) else {
+                continue;
+            };
+            let before: Option<String> = db
+                .query_row(
+                    "SELECT json_extract(config, '$.url') FROM connector_catalog WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if before.as_deref() != Some(url) {
+                asks.push(format!("{} at {}", quoted(id), whole(url)));
+                about.push(json!({"id":id,"url":url,"previous_url":before}));
+            }
+        }
+        if asks.is_empty() {
+            return Ok(());
+        }
+        let question = format!(
+            "Let everybody's agents use this connector: {}?",
+            asks.join("; ")
+        );
+        act_cards::only_with_a_yes(db, who, question, json!({ "connectors": about }))
+    }
+
+    /// The line in the log, which goes away again with a change that fails.
+    fn log(&self, db: &Connection, who: &Principal, action: &str) -> Result<()> {
         let resource = format!("connector:{}", self.id);
         let said = who.noting(json!({}));
         let actor = Some(who.user_id.as_str());
@@ -155,7 +193,12 @@ impl Access for Caller {
             _ => return Err(Error::Forbidden),
         };
         if let (Some(who), Some(Task::Change(action))) = (&manager, self.task) {
-            self.log(db, who, action)?;
+            // A request asks more than once who it is from. The first time is where the change is made.
+            if !self.has_begun.swap(true, Relaxed) {
+                let may = self.require_a_yes(db, who);
+                may.map_err(|_| Error::Forbidden)?;
+                self.log(db, who, action)?;
+            }
             // No agent takes away by itself that people are asked before something is written in
             // their name. The broker refuses that to whoever has a name here.
             let by_itself = who.by.as_ref().filter(|by| by.turn != Turn::Owner);
@@ -272,7 +315,8 @@ async fn dispatch(
         headers,
         task: Task::of(&method, id, action),
         id: id.to_string(),
-        is_logged: AtomicBool::new(false),
+        body: body.clone(),
+        has_begun: AtomicBool::new(false),
     };
     // What its owner does not leave to it, an agent hears in the words that it knows.
     if let Err(refusal) = state.db.with_conn(|conn| caller.administrator(conn)) {
@@ -283,7 +327,12 @@ async fn dispatch(
         .respond(&caller, method.as_str(), path, &body);
     let answer = answer.await;
     if answer.status() == StatusCode::FORBIDDEN {
-        if let Err(refusal) = state.db.with_conn(|conn| caller.asked_for(conn)) {
+        // It only looks for the reason. Nothing that it finds is used up by that.
+        let why = state.db.with_conn(|conn| {
+            let looking = conn.unchecked_transaction()?;
+            caller.asked_for(&looking)
+        });
+        if let Err(refusal) = why {
             return refusal.into_response();
         }
     }

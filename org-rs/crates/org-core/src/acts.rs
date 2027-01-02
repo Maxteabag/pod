@@ -54,7 +54,13 @@ pub struct ByAgent {
     pub turn: Turn,
     /// The Host that it runs on. `None`: it uses an app of its owner.
     pub host_id: Option<String>,
+    /// Which request this is, where its owner may have to say yes to this very one.
+    pub request: Option<String>,
 }
+
+/// What tells this request from every other one. It goes along with the request.
+#[derive(Debug, Clone)]
+pub struct ThisRequest(pub String);
 
 /// A header holds what ASCII has, and anything else as `%C3%A5`.
 fn unescaped(raw: &[u8]) -> String {
@@ -87,6 +93,7 @@ impl ByAgent {
             turn: Turn::of(headers)?,
             name: agent_name(&unescaped(name.as_bytes()))?,
             host_id: None,
+            request: None,
         }))
     }
 }

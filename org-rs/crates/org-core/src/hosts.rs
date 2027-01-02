@@ -125,6 +125,12 @@ pub fn serves_from(conn: &Connection, host: &Principal) -> Result<Option<i64>, A
     Ok(OwnHost::load(conn, &host.user_id, id)?.and_then(|host| host.serves_from))
 }
 
+/// This Host of the member's, as they are told of it.
+pub fn own(conn: &Connection, user_id: &str, id: &str) -> Result<Value, ApiError> {
+    let host = OwnHost::load(conn, user_id, id)?.ok_or_else(not_found)?;
+    Ok(host.described_to_its_member())
+}
+
 /// This Host as its member is told of it, if it works for them in person.
 pub fn serving(conn: &Connection, user_id: &str, id: &str) -> Result<Option<Value>, ApiError> {
     let host = OwnHost::load(conn, user_id, id)?;

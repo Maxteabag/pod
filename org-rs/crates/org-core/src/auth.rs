@@ -1,4 +1,4 @@
-use crate::acts::{self, ByAgent};
+use crate::acts::{self, ByAgent, ThisRequest};
 use crate::artifacts;
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
 use crate::devices::DeviceKind;
@@ -391,10 +391,12 @@ pub struct Session {
 impl FromRequestParts<AppState> for Session {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, ApiError> {
-        Ok(Self {
-            token: extract_bearer_token(parts)?,
-            by: ByAgent::of(&parts.headers)?,
-        })
+        let token = extract_bearer_token(parts)?;
+        let mut by = ByAgent::of(&parts.headers)?;
+        if let (Some(by), Some(ThisRequest(this))) = (&mut by, parts.extensions.get()) {
+            by.request = Some(this.clone());
+        }
+        Ok(Self { token, by })
     }
 }
 

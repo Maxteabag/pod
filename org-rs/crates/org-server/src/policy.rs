@@ -1,4 +1,4 @@
-use crate::members::{account, protect_owner, Session};
+use crate::members::{account, in_words, protect_owner, Session};
 use org_core::Role;
 mod effective;
 mod skill_catalog;
@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 pub(crate) use effective::{resolve_modules, scope_applies_to_principal};
+use org_core::act_cards::{self, quoted};
 use org_core::devices::has_provider;
 use org_core::settings::DECIDE;
 use org_core::{
@@ -21,7 +22,7 @@ use org_core::{
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use told::told;
+use told::{require_a_yes, told};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -163,7 +164,13 @@ async fn add_group_member(
             ));
         }
         if req.is_group_admin {
-            acts::only_if_asked(conn, &principal, &DECIDE)?;
+            let whom = in_words(conn, &req.user_id)?;
+            let question = format!(
+                "Make {whom} an administrator of the group {}?",
+                quoted(&slug)
+            );
+            let about = json!({"user_id":req.user_id,"group":slug,"is_group_admin":true});
+            act_cards::only_with_a_yes(conn, &principal, question, about)?;
         }
 
         conn.execute(
@@ -398,9 +405,8 @@ async fn put_org_policy(
                 acts::only_if_asked(conn, &principal, &DECIDE)?;
             }
         }
-        if !told(&policy.rules, policy.modules.as_ref()).is_subset(&told_before) {
-            acts::only_if_asked(conn, &principal, &DECIDE)?;
-        }
+        let told_now = told(&policy.rules, policy.modules.as_ref());
+        require_a_yes(conn, &principal, &state.org_name, told_now, &told_before)?;
         store_org_policy(conn, Some(&principal), &policy)
     })?;
 
@@ -459,9 +465,9 @@ async fn put_group_policy(
         if policy.modules.is_none() {
             policy.modules = previous.modules;
         }
-        if !told(&policy.rules, policy.modules.as_ref()).is_subset(&told_before) {
-            acts::only_if_asked(conn, &principal, &DECIDE)?;
-        }
+        let told_now = told(&policy.rules, policy.modules.as_ref());
+        let group = format!("the group {}", quoted(&slug));
+        require_a_yes(conn, &principal, &group, told_now, &told_before)?;
         let policy_json = serde_json::to_string(&policy)?;
         conn.execute(
             "UPDATE groups SET policy_json = ?1, data_classification = ?2 WHERE id = ?3",
