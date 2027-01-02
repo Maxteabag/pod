@@ -94,7 +94,7 @@ pub(super) async fn list_artifacts(
         }
         let (fleet, books) =
             Fleet::scoped_with_books(&directory, &listing.session, &listing.agent_id);
-        let selected = select_artifacts(&fleet, &listing, &reader);
+        let selected = select_artifacts(&fleet, &listing, &reader, &directory)?;
         drop(fleet);
         let mut selected = load_pages_for_selected(&app, selected, representation, full).await;
         hydrate_plans_for_selected(&mut selected, now_ms, representation, full).await;
@@ -167,7 +167,7 @@ pub(super) async fn list_artifacts(
         listing.sublibraries = library_tree::sublibraries(&directory, &listing.library_id)?;
     }
     let (fleet, books) = Fleet::scoped_with_books(&directory, &listing.session, &listing.agent_id);
-    let selected = select_artifacts(&fleet, &listing, &reader);
+    let selected = select_artifacts(&fleet, &listing, &reader, &directory)?;
     drop(fleet);
     let mut selected = load_pages_for_selected(&app, selected, representation, full).await;
     hydrate_plans_for_selected(&mut selected, now_ms, representation, full).await;
@@ -416,15 +416,30 @@ pub(super) async fn get_artifact(
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
     let side = read_by(&principal, &headers);
     let memberships = libraries::memberships(&query)?;
+    let projection = memberships
+        .then(|| libraries::catalog(&app.fleet.directory()))
+        .transpose()?;
     let project = |source: detail::Source| {
         let mut row = source.row(app.clock.now_ms());
-        if memberships {
-            source.artifact.show_memberships(&mut row);
+        if let Some(catalog) = &projection {
+            libraries::visible_placements(std::borrow::Cow::Borrowed(&source.artifact), catalog)
+                .show_memberships(&mut row);
         }
         row
     };
     let mut row = match detail::Source::find(&app, rest, side) {
-        Some(source) if source.large_static_body() && owner_reader => {
+        Some(source)
+            if source.large_static_body()
+                && owner_reader
+                && !projection.as_ref().is_some_and(|libs| {
+                    source
+                        .artifact
+                        .memberships
+                        .extras()
+                        .iter()
+                        .any(|(id, at)| !libraries::still_here(libs, id, *at))
+                }) =>
+        {
             let format = match (flat, memberships) {
                 (true, false) => detail::Format::Flat,
                 (false, false) => detail::Format::Full,

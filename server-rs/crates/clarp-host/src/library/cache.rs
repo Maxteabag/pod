@@ -14,6 +14,7 @@ fn matching_artifacts<'a>(
     listing: &Listing,
     reader: &crate::bound_privacy::Reader,
     side: Side,
+    catalog: Option<&libraries::Catalog>,
     matches: impl Fn(&Artifact) -> bool,
 ) -> Vec<Listed<'a>> {
     let matches = &matches;
@@ -26,7 +27,13 @@ fn matching_artifacts<'a>(
             view.books
                 .artifacts
                 .artifacts()
-                .map(move |artifact| artifact.for_side(side))
+                .map(move |artifact| {
+                    let row = artifact.for_side(side);
+                    match catalog {
+                        Some(libs) => libraries::visible_placements(row, libs),
+                        None => row,
+                    }
+                })
                 .filter(move |artifact| {
                     artifact_is_listed(artifact)
                         && (if listing.memberships {
@@ -89,7 +96,7 @@ pub(crate) fn search_readable(
         session: session.into(),
         ..Listing::default()
     };
-    matching_artifacts(&fleet, &listing, reader, Side::Agent, matches)
+    matching_artifacts(&fleet, &listing, reader, Side::Agent, None, matches)
         .into_iter()
         .take(limit)
         .map(|(_, _, artifact)| crate::share_links::found(&artifact, project(&artifact)))
@@ -100,11 +107,23 @@ pub(super) fn select_artifacts(
     fleet: &Fleet,
     listing: &Listing,
     reader: &crate::bound_privacy::Reader,
-) -> Vec<PreparedArtifact> {
-    let found = matching_artifacts(fleet, listing, reader, side_of(reader), |_| true);
+    directory: &Directory,
+) -> Result<Vec<PreparedArtifact>, ApiError> {
+    let catalog = listing
+        .memberships
+        .then(|| libraries::catalog(directory))
+        .transpose()?;
+    let found = matching_artifacts(
+        fleet,
+        listing,
+        reader,
+        side_of(reader),
+        catalog.as_ref(),
+        |_| true,
+    );
     let limit = usize::try_from(listing.limit.clamp(1, 500)).unwrap_or(1);
     let offset = usize::try_from(listing.offset.max(0)).unwrap_or(0);
-    found
+    Ok(found
         .into_iter()
         .skip(offset)
         .take(limit)
@@ -112,7 +131,7 @@ pub(super) fn select_artifacts(
             memberships: listing.memberships,
             ..PreparedArtifact::of(member, view, artifact)
         })
-        .collect()
+        .collect())
 }
 
 pub(super) fn select_pinned(

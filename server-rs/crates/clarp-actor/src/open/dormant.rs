@@ -230,7 +230,7 @@ pub(crate) fn records<R: serde::de::DeserializeOwned>(
 }
 
 /// What the agent's artifacts are and were, as its log says it.
-pub(crate) fn artifact_book(log: &dyn AgentLog) -> Result<ArtifactBook, ActorError> {
+pub fn artifact_book(log: &dyn AgentLog) -> Result<ArtifactBook, ActorError> {
     // ArtifactBook::apply_owned is pure last-write-wins per artifact_id: scan newest-first
     // and skip superseded revisions by key inside the store before blob decompression or JSON
     // parsing.

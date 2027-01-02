@@ -1,44 +1,59 @@
-//! An old client moves the primary. New clients may also file the same artifact elsewhere.
-//! The library lock protects the catalog and its owner hints through the maker's append.
+//! A placement change takes the same lock as deletion and publication through the
+//! maker's append. Each artifact, including all its placements, is a single log record.
 use super::*;
 
 enum Action {
-    Add,
-    Remove,
-    Move,
+    Add(String),
+    Remove(String),
+    Move(String),
+    Set(BTreeSet<String>),
 }
 
 struct EditPlacement {
     action: Action,
-    target: String,
     expected: Option<u64>,
     legacy: bool,
+}
+
+fn invalid(message: &str) -> ApiError {
+    refused(StatusCode::BAD_REQUEST, message)
 }
 
 impl EditPlacement {
     fn parse(body: &[u8], legacy: bool) -> Result<Self, ApiError> {
         let data = object(body)?;
-        let target = data
-            .get("library_id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| refused(StatusCode::BAD_REQUEST, "library_id must be a string"))?
-            .to_owned();
+        let target = || {
+            data.get("library_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| invalid("library_id must be a string"))
+        };
         let action = if legacy {
-            Action::Move
+            Action::Move(target()?)
         } else {
             match data.get("action").and_then(Value::as_str) {
-                Some("add") => Action::Add,
-                Some("remove") => Action::Remove,
-                Some("move") => Action::Move,
-                _ => {
-                    return Err(refused(
-                        StatusCode::BAD_REQUEST,
-                        "expected add, remove or move",
-                    ));
+                Some("add") => Action::Add(target()?),
+                Some("remove") => Action::Remove(target()?),
+                Some("move") => Action::Move(target()?),
+                Some("set") => {
+                    let ids = data
+                        .get("library_ids")
+                        .and_then(Value::as_array)
+                        .ok_or_else(|| invalid("library_ids must be an array"))?;
+                    let ids = ids
+                        .iter()
+                        .map(|id| {
+                            id.as_str()
+                                .map(str::to_owned)
+                                .ok_or_else(|| invalid("library IDs must be strings"))
+                        })
+                        .collect::<Result<_, _>>()?;
+                    Action::Set(ids)
                 }
+                _ => return Err(invalid("expected add, remove, move or set")),
             }
         };
-        let expected = if legacy || matches!(action, Action::Add) {
+        let expected = if legacy || matches!(action, Action::Add(_)) {
             None
         } else {
             let revision = data
@@ -46,14 +61,11 @@ impl EditPlacement {
                 .and_then(Value::as_str)
                 .and_then(|s| s.strip_prefix('m'))
                 .and_then(|s| s.parse::<u64>().ok().filter(|n| n.to_string() == s))
-                .ok_or_else(|| {
-                    refused(StatusCode::BAD_REQUEST, "a valid if_revision is required")
-                })?;
+                .ok_or_else(|| invalid("a valid if_revision is required"))?;
             Some(revision)
         };
         Ok(Self {
             action,
-            target,
             expected,
             legacy,
         })
@@ -65,12 +77,14 @@ impl EditPlacement {
             .await?
             .ok_or_else(|| refused(StatusCode::NOT_FOUND, "artifact not found"))?;
         let view = member.agent.view();
-        let current = view
+        let stored = view
             .books
             .artifacts
             .get(&id)
             .filter(|a| artifact_is_listed(a))
             .ok_or_else(|| refused(StatusCode::NOT_FOUND, "artifact not found"))?;
+        let mut libraries = catalog(&app.fleet.directory())?;
+        let current = visible_placements(std::borrow::Cow::Borrowed(stored), &libraries);
         if self
             .expected
             .is_some_and(|rev| rev != current.memberships.generation())
@@ -78,50 +92,15 @@ impl EditPlacement {
             return Err(conflict_with(
                 app,
                 &member,
-                current,
+                &current,
                 "library_membership_changed",
                 "The artifact's libraries changed. Read them again.",
             ));
         }
-        let primary = current.effective_library_id();
-        let own = home(&member.record);
-        let mut target = self.target;
-        let moving = matches!(self.action, Action::Move);
-        if moving && (target.is_empty() || target == own) {
-            target = own;
-        } else {
-            if target.is_empty() {
-                return Err(refused(
-                    StatusCode::BAD_REQUEST,
-                    "library_id cannot be empty",
-                ));
-            }
-            reject_received(&target)?;
-            if target == primary && matches!(self.action, Action::Remove) {
-                return Err(conflict_with(
-                    app,
-                    &member,
-                    current,
-                    "primary_library",
-                    "Move the primary library instead.",
-                ));
-            }
-            if target != primary || moving {
-                reject_agent_namespace(&target)?;
-                prepare_assignment(
-                    app,
-                    &target,
-                    &member.record.agent_id,
-                    !matches!(self.action, Action::Remove),
-                )
-                .await?;
-            }
-        }
-        let change = match self.action {
-            Action::Add => Placement::Add(target),
-            Action::Remove => Placement::Remove(target),
-            Action::Move => Placement::Move(target),
-        };
+        let change = self
+            .action
+            .change(app, &member, &current, stored, &mut libraries)
+            .await?;
         let done = ask_agent(
             &member,
             Want::Place {
@@ -145,6 +124,82 @@ impl EditPlacement {
             answer["library_revision"] = done.artifact["library_revision"].clone();
         }
         Ok(answer)
+    }
+}
+
+impl Action {
+    async fn change(
+        self,
+        app: &App,
+        member: &Member,
+        current: &Artifact,
+        stored: &Artifact,
+        libraries: &mut Catalog,
+    ) -> Result<Placement, ApiError> {
+        let mut primary = current.effective_library_id();
+        let own = home(&member.record);
+        let mut extra = current.memberships.extras().clone();
+        // Hints are prepared in memory. Even the last destination must be valid before
+        // writing any hint. If the append fails a spare hint grants no access or membership.
+        let mut changed = false;
+        let mut remember = |id: &str| -> Result<i64, ApiError> {
+            custom_id(id)?;
+            reject_received(id)?;
+            let row = libraries.get_mut(id).ok_or_else(missing)?;
+            changed |= row.owners.insert(member.record.agent_id.clone());
+            Ok(row.row.created_at)
+        };
+        match self {
+            Self::Set(ids) => {
+                extra.clear();
+                for id in ids {
+                    let stamp = remember(&id)?;
+                    extra.insert(id, stamp);
+                }
+                // The wire order is irrelevant. Keep a selected primary or use the
+                // lexicographically first checked ID. No checks means the maker's home.
+                if extra.remove(&primary).is_none() {
+                    primary = extra.pop_first().map_or(own, |(id, _)| id);
+                }
+            }
+            Self::Add(id) => {
+                reject_received(&id)?;
+                if id != primary {
+                    extra.insert(id.clone(), remember(&id)?);
+                }
+            }
+            Self::Remove(id) => {
+                reject_received(&id)?;
+                if id == primary {
+                    return Err(conflict_with(
+                        app,
+                        member,
+                        current,
+                        "primary_library",
+                        "Move the primary library instead.",
+                    ));
+                }
+                custom_id(&id)?;
+                // An older Host may already have removed the destination.
+                if !stored.memberships.extras().contains_key(&id) && !libraries.contains_key(&id) {
+                    return Err(missing());
+                }
+                extra.remove(&id);
+            }
+            Self::Move(id) => {
+                primary = if id.is_empty() || id == own {
+                    own
+                } else {
+                    remember(&id)?;
+                    id
+                };
+                extra.remove(&primary);
+            }
+        }
+        if changed {
+            save(app, libraries).await?;
+        }
+        Ok(Placement::Set { primary, extra })
     }
 }
 

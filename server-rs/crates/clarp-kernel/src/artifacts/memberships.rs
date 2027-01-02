@@ -7,7 +7,9 @@ use serde_json::json;
 /// The primary stays in library_id for readers of older logs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Memberships {
-    extra: BTreeSet<String>,
+    // A prior Host could delete and recreate a library without knowing about this edge.
+    // Its creation time distinguishes the new library even when the ID was reused.
+    extra: BTreeMap<String, i64>,
     generation: u64,
 }
 
@@ -16,8 +18,13 @@ impl Memberships {
         self.generation == 0 && self.extra.is_empty()
     }
 
-    pub fn extras(&self) -> &BTreeSet<String> {
+    pub fn extras(&self) -> &BTreeMap<String, i64> {
         &self.extra
+    }
+
+    /// For the read projection only. The underlying record keeps its revision until a write.
+    pub fn retain(&mut self, mut keep: impl FnMut(&str, i64) -> bool) {
+        self.extra.retain(|id, created| keep(id, *created));
     }
 
     pub fn generation(&self) -> u64 {
@@ -32,16 +39,20 @@ impl Memberships {
 /// The Host checks destinations against its catalog before sending an edit to the maker.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Placement {
-    Add(String),
-    Remove(String),
-    Move(String),
-    DeleteLibrary { id: String, home: String },
+    Set {
+        primary: String,
+        extra: BTreeMap<String, i64>,
+    },
+    DeleteLibrary {
+        id: String,
+        home: String,
+    },
 }
 
 impl Artifact {
     pub fn library_ids(&self) -> Vec<String> {
         std::iter::once(self.effective_library_id())
-            .chain(self.memberships.extra.iter().cloned())
+            .chain(self.memberships.extra.keys().cloned())
             .collect()
     }
 
@@ -63,16 +74,18 @@ impl Artifact {
 
     pub fn place_in(&mut self, change: &Placement) -> bool {
         let changed = match change {
-            Placement::Move(id) => return self.set_primary(id),
-            Placement::Add(id) => {
-                *id != self.effective_library_id() && self.memberships.extra.insert(id.clone())
+            Placement::Set { primary, extra } => {
+                if *primary == self.effective_library_id() && *extra == self.memberships.extra {
+                    return false;
+                }
+                self.library_id.clone_from(primary);
+                self.memberships.extra.clone_from(extra);
+                true
             }
             Placement::DeleteLibrary { id, home } if *id == self.effective_library_id() => {
                 return self.set_primary(home);
             }
-            Placement::Remove(id) | Placement::DeleteLibrary { id, .. } => {
-                self.memberships.extra.remove(id)
-            }
+            Placement::DeleteLibrary { id, .. } => self.memberships.extra.remove(id).is_some(),
         };
         if changed {
             self.memberships.generation += 1;

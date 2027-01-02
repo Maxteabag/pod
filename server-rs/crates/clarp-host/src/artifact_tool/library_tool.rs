@@ -9,7 +9,8 @@ use crate::edge::{own_ask, path_segment};
 const USAGE: &str = "library {list [ARTIFACT_ID] | create NAME [--parent ID] [--id ID] [--description D] [--icon I] [--color C] | \
 rename ID NAME | edit ID [--description D] [--icon I] [--color C] | \
 move ID (--parent ID | --top) | delete ID | add LIBRARY_ID ARTIFACT_ID (move primary) | \
-include LIBRARY_ID ARTIFACT_ID (keep primary) | remove LIBRARY_ID ARTIFACT_ID --if-revision REVISION (remove extra)}";
+include LIBRARY_ID ARTIFACT_ID (keep primary) | remove LIBRARY_ID ARTIFACT_ID --if-revision REVISION (remove extra) | \
+set ARTIFACT_ID [LIBRARY_ID ...] [--if-revision REVISION] (replace all placements)}";
 
 type Ask = (Method, String, Option<Value>);
 
@@ -37,6 +38,29 @@ fn asked(args: &[String]) -> Result<Ask, String> {
             let parsed = parse(rest, &[], &[], &["artifact_id"])?;
             let id = path_segment(&parsed.positional[0]);
             (Method::GET, format!("/artifacts/{id}?memberships=1"), None)
+        }
+        "set" => {
+            let (revisions, args) = extract_repeated(rest, "--if-revision")?;
+            let Some((artifact, ids)) = args.split_first() else {
+                return Err("library set needs an artifact ID".into());
+            };
+            if args
+                .iter()
+                .any(|id| id.trim().is_empty() || id.starts_with("--"))
+            {
+                return Err("expected an artifact ID and zero or more library IDs".into());
+            }
+            let mut body = json!({"action":"set","library_ids":ids});
+            match revisions.as_slice() {
+                [] => {}
+                [revision] if !revision.trim().is_empty() => body["if_revision"] = json!(revision),
+                _ => return Err("give one nonempty --if-revision value".into()),
+            }
+            (
+                Method::POST,
+                format!("/artifacts/{}/libraries", path_segment(artifact)),
+                Some(body),
+            )
         }
         "include" | "remove" => {
             let remove = verb == "remove";
@@ -127,7 +151,22 @@ pub(super) async fn run(
     args: &[String],
     owner: bool,
 ) -> Result<Value, String> {
-    let (method, path, body) = asked(args)?;
+    let (method, path, mut body) = asked(args)?;
+    // An explicit revision protects a choice made against a prior list. With a bare
+    // set command take one fresh snapshot and never retry a conflicting write.
+    if let Some(edit) = &mut body
+        && edit["action"] == "set"
+        && edit.get("if_revision").is_none()
+    {
+        let source = format!("{}?memberships=1", path.trim_end_matches("/libraries"));
+        let (status, answer) = own_ask(app, call, owner, Method::GET, &source, None).await;
+        if status != 200 || !answer["artifact"]["library_revision"].is_string() {
+            return Err(format!(
+                "Cannot read the artifact's libraries (HTTP {status})."
+            ));
+        }
+        edit["if_revision"] = answer["artifact"]["library_revision"].clone();
+    }
     let (status, answer) = own_ask(app, call, owner, method, &path, body).await;
     if (200..300).contains(&status) {
         if path.ends_with("?memberships=1") {

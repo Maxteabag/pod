@@ -36,3 +36,29 @@ fn include_adds_an_extra_membership_but_add_still_moves_home() {
         Some(json!({"action":"remove","library_id":"lib-trip","if_revision":"m1"}))
     );
 }
+
+#[test]
+fn set_requires_an_artifact_and_accepts_a_checked_set_including_empty() {
+    let ask = |args: &[&str]| asked(&args.iter().map(ToString::to_string).collect::<Vec<_>>());
+    let (verb, path, body) = ask(&[
+        "set",
+        "art/1",
+        "lib-book",
+        "lib-trip",
+        "--if-revision",
+        "m2",
+    ])
+    .unwrap();
+    assert_eq!(verb, Method::POST);
+    assert_eq!(path, "/artifacts/art%2F1/libraries");
+    assert_eq!(
+        body,
+        Some(json!({"action":"set","library_ids":["lib-book","lib-trip"],"if_revision":"m2"}))
+    );
+    assert_eq!(
+        ask(&["set", "art-1"]).unwrap().2,
+        Some(json!({"action":"set","library_ids":[]}))
+    );
+    assert!(ask(&["set"]).is_err());
+    assert!(ask(&["set", "art-1", "--bogus"]).is_err());
+}

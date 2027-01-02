@@ -555,7 +555,7 @@ impl Listing {
         let library_id = artifact.effective_library_id();
         let selected = |id: &str| id == self.library_id || self.sublibraries.contains(id);
         selected(&library_id)
-            || (self.memberships && artifact.memberships.extras().iter().any(|id| selected(id)))
+            || (self.memberships && artifact.memberships.extras().keys().any(|id| selected(id)))
     }
 
     /// Whether an artifact is of the kind that is asked for. A library asked for without a kind

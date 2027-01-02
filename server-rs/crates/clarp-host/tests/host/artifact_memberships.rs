@@ -538,3 +538,93 @@ fn limited_device_cannot_add_remove_or_promote_even_with_current_revision() {
     assert_eq!(after["library_ids"], known["library_ids"]);
     assert_eq!(revision(&after), revision(&known));
 }
+
+#[test]
+fn one_checklist_edit_promotes_a_remaining_choice_and_clearing_it_goes_home() {
+    let place = Place::new("memberships-set");
+    let host = place.start();
+    let session = setup(&host);
+    let home = format!("agent:{}", bound_privacy::agent_id(&host, &session));
+    let row = detail(&host);
+    let set = |before: &Value, ids: &[&str]| {
+        let body = json!({"action":"set","library_ids":ids,"if_revision":revision(before)});
+        host.ask("POST", EDIT, Some(&body))
+    };
+    for id in ["lib-absent", "agent:other", "received", "", &home] {
+        assert_ne!(set(&row, &["lib-b", id]).0, 200);
+        assert_eq!(revision(&detail(&host)), revision(&row));
+    }
+    for invalid in [
+        json!({"action":"set","library_ids":[]}),
+        json!({"action":"set","if_revision":revision(&row)}),
+        json!({"action":"set","if_revision":revision(&row),"library_ids":[1]}),
+    ] {
+        assert_eq!(host.ask("POST", EDIT, Some(&invalid)).0, 400);
+    }
+    let (status, two) = set(&row, &["lib-c", "lib-b", "lib-c"]);
+    assert_eq!(status, 200, "{two}");
+    assert_eq!(two["library_ids"], json!(["lib-b", "lib-c"]));
+    assert_eq!(
+        host.get("/artifacts/atlas")["artifact"]["library_id"],
+        "lib-b"
+    );
+    assert_eq!(revision(&set(&two, &["lib-b", "lib-c"]).1), revision(&two));
+    let (status, conflict) = set(&row, &[]);
+    assert_eq!(status, 409);
+    assert_eq!(revision(&conflict["current"]), revision(&two));
+    let three = set(&two, &["lib-a", "lib-c", "lib-b"]).1;
+    assert_eq!(three["library_ids"], json!(["lib-b", "lib-a", "lib-c"]));
+    let back = set(&three, &[]).1;
+    assert_eq!(back["library_ids"], json!([home]));
+    let again = set(&back, &["lib-c", "lib-a"]).1;
+    assert_eq!(again["library_ids"], json!(["lib-a", "lib-c"]));
+    let end = detail(&host);
+    assert_eq!(end["updated_at"], row["updated_at"]);
+    assert_eq!(end["history_revision"], row["history_revision"]);
+}
+
+#[test]
+fn version_three_parked_rows_cannot_hide_placements_kept_in_the_log() {
+    let place = Place::new("memberships-boot");
+    let start = || place.start_in("owner", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let host = start();
+    let session = setup(&host);
+    let path = place
+        .root
+        .join("data/agents")
+        .join(bound_privacy::agent_id(&host, &session))
+        .join("boot-view.json");
+    let added = add(&host, "lib-b");
+    let read = || {
+        std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    };
+    wait_for("parked view contains the extra library", || {
+        read().is_some_and(|view| {
+            view["artifacts"].as_array().is_some_and(|rows| {
+                rows.iter()
+                    .any(|a| a["artifact_id"] == "atlas" && a["memberships"].is_object())
+            })
+        })
+    });
+    drop(host);
+    let mut old = read().unwrap();
+    old["version"] = json!(3);
+    for item in old["artifacts"].as_array_mut().unwrap() {
+        item.as_object_mut().unwrap().remove("memberships");
+    }
+    std::fs::write(&path, old.to_string()).unwrap();
+    let again = start();
+    assert_eq!(
+        ids(&again.get("/artifacts?library_id=lib-b&memberships=1")),
+        ["atlas"]
+    );
+    assert_eq!(catalog_row(&again, CATALOG, "lib-b")["artifact_count"], 1);
+    assert_eq!(revision(&detail(&again)), revision(&added));
+    assert_eq!(
+        again.ask("DELETE", "/artifact-libraries/lib-b", None).0,
+        200
+    );
+    assert_eq!(detail(&again)["library_ids"], json!(["lib-a"]));
+}

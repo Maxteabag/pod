@@ -322,7 +322,36 @@ struct Counts {
     branch: BTreeMap<String, usize>,
 }
 
-fn counts(directory: &Directory, reader: &Reader, tree: &Tree<'_>, all: bool) -> Counts {
+pub(super) fn still_here(libraries: &Catalog, id: &str, created: i64) -> bool {
+    libraries
+        .get(id)
+        .is_some_and(|stored| stored.row.created_at == created)
+}
+
+pub(super) fn visible_placements<'a>(
+    mut art: std::borrow::Cow<'a, Artifact>,
+    libraries: &Catalog,
+) -> std::borrow::Cow<'a, Artifact> {
+    if art
+        .memberships
+        .extras()
+        .iter()
+        .any(|(id, at)| !still_here(libraries, id, *at))
+    {
+        art.to_mut()
+            .memberships
+            .retain(|id, at| still_here(libraries, id, at));
+    }
+    art
+}
+
+fn counts(
+    directory: &Directory,
+    reader: &Reader,
+    tree: &Tree<'_>,
+    libraries: &Catalog,
+    all: bool,
+) -> Counts {
     let mut counts = Counts::default();
     for member in directory.makers().chain(&directory.janitors) {
         if !may_read(reader, &member.record) {
@@ -344,8 +373,8 @@ fn counts(directory: &Directory, reader: &Reader, tree: &Tree<'_>, all: bool) ->
                 .memberships
                 .extras()
                 .iter()
-                .filter(|_| all)
-                .cloned();
+                .filter(|(id, at)| all && still_here(libraries, id, **at))
+                .map(|(id, _)| id.clone());
             let mut branches = BTreeSet::new();
             for id in primary.into_iter().chain(extras) {
                 if all {
@@ -384,7 +413,7 @@ async fn list(
     let directory = app.fleet.directory();
     let libraries = catalog(&directory)?;
     let tree = Tree::of(&libraries);
-    let counts = counts(&directory, &reader, &tree, all);
+    let counts = counts(&directory, &reader, &tree, &libraries, all);
     let mut rows: Vec<_> = libraries
         .values()
         .filter(|lib| include_archived || lib.row.archived_at.is_none())
@@ -566,7 +595,7 @@ async fn patch(
         load_listed(&app, &reader, &listing).await?;
         save(&app, &libraries).await?;
         notify(&app);
-        let counts = counts(&app.fleet.directory(), &reader, &tree, false).direct;
+        let counts = counts(&app.fleet.directory(), &reader, &tree, &libraries, false).direct;
         let row = library_tree::shown(&tree, &libraries[&id].row, &counts);
         Ok(Json(json!({"ok": true, "library": row})))
     })
@@ -603,7 +632,7 @@ async fn delete(
                 .filter(|artifact| {
                     artifact.deleted_at.is_none()
                         && (artifact.library_id == id
-                            || artifact.memberships.extras().contains(&id))
+                            || artifact.memberships.extras().contains_key(&id))
                 })
                 .map(|artifact| (artifact.artifact_id.clone(), artifact.library_id == id))
                 .collect();

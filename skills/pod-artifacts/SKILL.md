@@ -136,6 +136,7 @@ pod-agent-artifacts library add LIBRARY_ID ARTIFACT_ID       # Move the primary.
 pod-agent-artifacts library include LIBRARY_ID ARTIFACT_ID   # Keep the primary and add another placement.
 pod-agent-artifacts library list ARTIFACT_ID                 # Show primary, all IDs and revision.
 pod-agent-artifacts library remove LIBRARY_ID ARTIFACT_ID --if-revision REVISION  # Remove an extra placement.
+pod-agent-artifacts library set ARTIFACT_ID [LIBRARY_ID ...] [--if-revision REVISION]
 ```
 
 With `artifact_library_memberships`, use `include` to file the same artifact in another custom library.
@@ -144,11 +145,18 @@ is the primary. Use the `library_revision` from `library list ARTIFACT_ID` for `
 revision changed, read the list again and check the intended choice before acting. Older Hosts support
 only the primary. Never substitute `add` for an unavailable `include`.
 
+Use `set` to replace the checked custom libraries in one step. Pass the revision from a prior
+`list` when acting on that choice. Without it the tool reads the current revision immediately
+before writing. Omit all library IDs to return the artifact home. The Host keeps the primary if
+still selected. Otherwise the lowest ID in byte order becomes primary, even when the artifact
+started at home. By contrast, `include` always keeps the current primary.
+
 For HTTP, add `memberships=1` to `GET /artifacts`, `GET /artifacts/{id}` and `GET /artifact-libraries`.
 A library filter now includes extra placements. With sublibraries, `branch_artifact_count` counts each
 artifact once across the branch. Send `{"action":"add","library_id":"lib-recipes"}` to
-`POST /artifacts/{id}/libraries`. Actions `remove` and `move` also require `if_revision`. A stale
-revision returns 409 with the current placements. Only `move` can change the primary. Received and
+`POST /artifacts/{id}/libraries`. Use `{"action":"set","library_ids":["lib-a","lib-b"],"if_revision":"m2"}`
+to replace the selection with the revision you read. Actions `remove` and `move` also require
+`if_revision`. A stale revision returns 409 with the current placements. Received and
 agent libraries cannot be extra placements. Downloaded belongs to the phone alone.
 
 `pod-admin playback-history [--artifact ID] [--search TEXT] [--limit N]` shows what the user has

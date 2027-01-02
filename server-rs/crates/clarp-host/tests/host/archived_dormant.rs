@@ -733,7 +733,7 @@ fn strip_volatile_fields(value: &mut Value) {
 }
 
 /// The version of the view an idle agent leaves beside its log.
-const SLIM_VERSION: u64 = 3;
+const SLIM_VERSION: u64 = 4;
 
 #[test]
 fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
