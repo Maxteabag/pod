@@ -5,6 +5,13 @@ Rust desktop app and the Tauri desktop shell.
 The iOS app is a separate private repo (`clarp-ios`). Do not document
 or duplicate iOS build/signing steps here.
 
+## Everything in Pod can be done with agents
+
+Every page, button and setting must have a command the user’s own agents can use from the start.
+A feature is unfinished until its commands work without an extra owner login or permission switch.
+Agents act on what their user asked them to do.
+Keep the existing Decision cards for actions prompted by other people’s words.
+
 ## The Python Host is retired
 
 The Host is the Rust one in `server-rs/`. The Python Host (`server/`, its tests,
