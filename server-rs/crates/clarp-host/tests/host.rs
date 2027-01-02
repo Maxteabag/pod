@@ -375,6 +375,8 @@ mod remote_action;
 mod render_spec_export;
 #[path = "host/report_recovery.rs"]
 mod report_recovery;
+#[path = "host/reset_restart.rs"]
+mod reset_restart;
 #[path = "host/robot_pre_avatars.rs"]
 mod robot_pre_avatars;
 #[path = "host/roster_fields.rs"]

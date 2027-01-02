@@ -202,3 +202,35 @@ async fn an_idle_host_does_not_wait_for_a_pending_login_lock_at_shutdown() {
         .await
         .unwrap();
 }
+
+#[test]
+fn unreadable_desk_disables_spending_even_after_a_regular_desk_write() {
+    for kept in [read_desk(true, None), read_desk(false, Some(b"not a desk"))] {
+        assert!(kept.reset_ledger_unreadable);
+        let mut written = kept;
+        written
+            .last_switch
+            .insert("codex".into(), json!({"to":"second"}));
+        let Ok(data) = serde_json::to_vec(&written) else {
+            panic!("could not serialize desk")
+        };
+        let again = read_desk(false, Some(&data));
+        assert!(again.reset_ledger_unreadable);
+        assert_eq!(again.last_switch["codex"]["to"], "second");
+    }
+    assert!(!read_desk(false, None).reset_ledger_unreadable);
+}
+
+#[test]
+fn a_restart_neither_cuts_short_nor_extends_the_reset_pause() {
+    let mut kept = read_desk(true, None);
+    let week = 7 * 24 * 60 * 60 * 1000;
+    assert!(kept.update_reset_pause(10).is_some());
+    let data = serde_json::to_vec(&kept).unwrap();
+    let mut again = read_desk(false, Some(&data));
+    assert!(again.update_reset_pause(10 + week - 1).is_none());
+    assert!(again.reset_ledger_unreadable);
+    assert!(again.update_reset_pause(10 + week).is_some());
+    assert!(!again.reset_ledger_unreadable);
+    assert!(again.update_reset_pause(11 + week).is_none());
+}

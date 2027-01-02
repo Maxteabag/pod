@@ -41,7 +41,7 @@ fn percent(used: &Value) -> Option<i64> {
     )
 }
 
-fn spec(model: &str) -> Option<(String, String)> {
+pub(crate) fn spec(model: &str) -> Option<(String, String)> {
     let model = model.trim();
     let lower = casefold(model);
     for label in ["Fable", "Opus", "Sonnet", "Haiku"] {
