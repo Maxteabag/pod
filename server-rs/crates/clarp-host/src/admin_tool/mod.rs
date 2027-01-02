@@ -245,6 +245,7 @@ Getting started:
   url                print this Host's address
 
 Talking to agents:
+  queue              list, edit, withdraw, send, steer or take over by queued message ID
   prompt             send or manage delayed messages (--to NAME --text TEXT, --list, --cancel ID)
   stop               stop an agent's running turn
   repair             restart an agent that is stuck
@@ -360,6 +361,15 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         && let Some(feature) = app.features.admin_command(command)
     {
         return feature.run_admin_command(app, call, rest).await;
+    }
+    if call.argv.first().is_some_and(|v| v == "queue")
+        && !owner_token
+        && !matches!(
+            crate::bound_privacy::reader_of_call(app, call, owner_token).await,
+            Ok(crate::bound_privacy::Reader::Agent { org_id: None, .. })
+        )
+    {
+        return ToolAnswer::said(4, "A verified personal turn or owner is required");
     }
     if let Some(answer) = capabilities::run(app, call, owner_token).await {
         return answer;

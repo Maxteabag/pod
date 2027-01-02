@@ -261,3 +261,11 @@ accounts switch		usage: pod-admin accounts switch [-h] PROVIDER ALIAS
 accounts summary		usage: pod-admin accounts summary [-h]
 accounts disable-switching		usage: pod-admin accounts disable-switching [-h]
 actions		usage: pod-admin actions [-h]
+queue		usage: pod-admin queue [-h] {list,edit,withdraw,send,steer,take-over,resume} ...
+queue list		usage: pod-admin queue list [-h] SESSION
+queue edit	--text	usage: pod-admin queue edit [-h] ID --text TEXT
+queue withdraw		usage: pod-admin queue withdraw [-h] ID
+queue send		usage: pod-admin queue send [-h] ID
+queue steer		usage: pod-admin queue steer [-h] ID
+queue take-over		usage: pod-admin queue take-over [-h] ID
+queue resume		usage: pod-admin queue resume [-h] SESSION

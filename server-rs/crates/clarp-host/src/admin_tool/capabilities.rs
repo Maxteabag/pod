@@ -16,6 +16,7 @@ use crate::tools::{ToolAnswer, ToolCall};
 
 mod host;
 mod org;
+mod queue;
 
 /// The commands of this file, as they are typed.
 const COMMANDS: [&str; 30] = [
@@ -52,7 +53,8 @@ const COMMANDS: [&str; 30] = [
 ];
 
 /// The commands that have commands of their own and none beside those of this file.
-const GROUPS: [&str; 12] = [
+const GROUPS: [&str; 13] = [
+    "queue",
     "accounts",
     "audio-central",
     "bridge",
@@ -72,6 +74,7 @@ fn commands() -> impl Iterator<Item = &'static str> {
     COMMANDS
         .into_iter()
         .chain(host::COMMANDS)
+        .chain(queue::COMMANDS)
         .chain(org::COMMANDS)
 }
 
@@ -261,6 +264,9 @@ fn names(list: &str) -> Vec<&str> {
 
 /// What a command line asks. `own` is the caller's session, where it has one.
 fn asked(command: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, String> {
+    if queue::COMMANDS.contains(&command) {
+        return queue::asked(command, rest);
+    }
     if host::COMMANDS.contains(&command) {
         return host::asked(command, rest, own);
     }
