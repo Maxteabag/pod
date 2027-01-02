@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/asks/dva_phone/answer",
+    "body": {
+      "answer": "yes"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ask_id": "dva_phone",
+      "state": "yes"
+    }
+  }
+}

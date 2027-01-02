@@ -154,7 +154,7 @@ async fn asked_for(org: &Org, by: &Person) -> String {
 }
 
 /// The code of a computer that wants to work for somebody.
-async fn computer(org: &Org) -> Value {
+pub async fn computer(org: &Org) -> Value {
     let start = json!({"host_name":"next","mode":"personal"});
     let nobody = Person::nobody();
     let start = org.post("/v1/auth/device/start", &nobody, start).await;

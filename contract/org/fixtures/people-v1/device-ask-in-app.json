@@ -1,0 +1,22 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/asks",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "owner"
+    },
+    "body": {
+      "kind": "app",
+      "device_name": "Alice's iPhone"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "agent_required",
+      "message": "an agent asks this, on a Host that works for its owner"
+    }
+  }
+}

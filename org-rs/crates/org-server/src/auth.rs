@@ -1,3 +1,4 @@
+mod device_asks;
 mod device_codes;
 mod invites;
 mod join_page;
@@ -24,6 +25,7 @@ pub fn router() -> Router<AppState> {
         .route("/v1/auth/bootstrap", post(bootstrap))
         .merge(invites::router())
         .merge(device_codes::router())
+        .merge(device_asks::router())
         .route("/join", get(join_page::show))
         .route("/v1/auth/refresh", post(refresh_token))
         .route("/v1/devices/{device_id}", delete(revoke_device))
@@ -404,13 +406,58 @@ struct DeviceApproveRequest {
     user_code: String,
 }
 
+/// A computer that shows a code and waits to be approved.
+struct Computer {
+    device_code: String,
+    user_code: String,
+    name: String,
+    expires_at: i64,
+}
+
+/// The one that shows this code.
+fn waiting_computer(conn: &Connection, typed: &str) -> Result<Computer, ApiError> {
+    let found = conn
+        .query_row(
+            "SELECT device_code, user_code, host_name, expires_at, status
+             FROM device_auth_sessions WHERE user_code = ?1",
+            [typed.trim().to_uppercase()],
+            |row| {
+                let computer = Computer {
+                    device_code: row.get(0)?,
+                    user_code: row.get(1)?,
+                    name: row.get(2)?,
+                    expires_at: row.get(3)?,
+                };
+                Ok((computer, row.get::<_, String>(4)?))
+            },
+        )
+        .optional()?;
+    let Some((computer, status)) = found else {
+        return Err(ApiError::not_found(
+            "user_code_not_found",
+            "device authorization code not found",
+        ));
+    };
+    if computer.expires_at <= now_ms() {
+        return Err(ApiError::gone(
+            "device_code_expired",
+            "device authorization code expired",
+        ));
+    }
+    if status != "pending" {
+        return Err(ApiError::conflict(
+            "already_approved",
+            "device authorization already completed",
+        ));
+    }
+    Ok(computer)
+}
+
 async fn device_approve(
     State(state): State<AppState>,
     session: Session,
     Json(req): Json<DeviceApproveRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let normalized_code = req.user_code.trim().to_uppercase();
-
     let host_id = state.db.write(|conn| {
         let principal = session.human(conn)?;
         if principal.is_external_guest() {
@@ -421,37 +468,9 @@ async fn device_approve(
         }
         // It works for the member from then on.
         acts::only_if_asked(conn, &principal, &DECIDE)?;
-        forget_expired_device_codes(conn, now_ms())?;
-
-        let row: Option<(String, String, i64, String)> = conn
-            .query_row(
-                "SELECT device_code, status, expires_at, host_name FROM device_auth_sessions
-                 WHERE user_code = ?1",
-                params![normalized_code],
-                |r| r.try_into(),
-            )
-            .optional()?;
-
-        let Some((device_code, status, expires_at, host_name)) = row else {
-            return Err(ApiError::not_found(
-                "user_code_not_found",
-                "device authorization code not found",
-            ));
-        };
-
         let now = now_ms();
-        if expires_at <= now {
-            return Err(ApiError::gone(
-                "device_code_expired",
-                "device authorization code expired",
-            ));
-        }
-        if status != "pending" {
-            return Err(ApiError::conflict(
-                "already_approved",
-                "device authorization already completed",
-            ));
-        }
+        forget_expired_device_codes(conn, now)?;
+        let computer = waiting_computer(conn, &req.user_code)?;
 
         let host_id = format!("hst_{}", uuid::Uuid::new_v4().simple());
         let host_token = format!("pod_ht_{}", random_token_hex(24));
@@ -475,17 +494,17 @@ async fn device_approve(
             "UPDATE device_auth_sessions
              SET status = 'approved', approved_by_user_id = ?1, host_id = ?2, host_token = ?3
              WHERE device_code = ?4",
-            params![principal.user_id, host_id, host_token, device_code],
+            params![principal.user_id, host_id, host_token, computer.device_code],
         )?;
 
-        hosts::came(conn, &principal.user_id, &host_id, &host_name)?;
+        hosts::came(conn, &principal.user_id, &host_id, &computer.name)?;
         record_audit(
             conn,
             Some(&principal.user_id),
             "auth.device_approve",
             &host_id,
             "success",
-            &principal.noting(json!({"user_code": normalized_code})),
+            &principal.noting(json!({"user_code": computer.user_code})),
         )?;
 
         Ok(host_id)

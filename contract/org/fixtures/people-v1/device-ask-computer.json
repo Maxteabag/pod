@@ -1,0 +1,23 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/asks",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "other"
+    },
+    "body": {
+      "kind": "host",
+      "user_code": "K7PX-3MQA"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "ask_id": "dva_computer",
+      "state": "open",
+      "expires_in": 300
+    }
+  }
+}

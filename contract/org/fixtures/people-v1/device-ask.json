@@ -1,0 +1,23 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/asks",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "other"
+    },
+    "body": {
+      "kind": "app",
+      "device_name": "Alice's iPhone"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "ask_id": "dva_phone",
+      "state": "open",
+      "expires_in": 600
+    }
+  }
+}

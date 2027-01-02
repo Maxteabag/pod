@@ -1,0 +1,36 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/me/devices/asks"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "asks": [
+        {
+          "ask_id": "dva_phone",
+          "kind": "app",
+          "name": "Alice's iPhone",
+          "user_code": null,
+          "by_agent": "agent-alice",
+          "host_id": "hst_alice",
+          "host_name": "host-example",
+          "asked_at": 1735689600000,
+          "expires_at": 1735690200000
+        },
+        {
+          "ask_id": "dva_computer",
+          "kind": "host",
+          "name": "alice-laptop",
+          "user_code": "K7PX-3MQA",
+          "by_agent": "agent-alice",
+          "host_id": "hst_alice",
+          "host_name": "host-example",
+          "asked_at": 1735689600000,
+          "expires_at": 1735689900000
+        }
+      ]
+    }
+  }
+}

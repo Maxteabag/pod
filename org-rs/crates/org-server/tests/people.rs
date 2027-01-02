@@ -4,6 +4,8 @@ use idp::Idp;
 use org::*;
 use serde_json::{json, Value};
 
+#[path = "people/asks.rs"]
+mod asks;
 #[path = "people/by_agent.rs"]
 mod by_agent;
 #[path = "people/codes.rs"]

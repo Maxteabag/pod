@@ -45,6 +45,23 @@ CREATE TABLE IF NOT EXISTS device_codes (
     let_in INTEGER
 );
 
+-- What an agent on a Host of a member's asks them for: to let in a phone or another app, or a
+-- computer that shows a code. It lets nobody in.
+CREATE TABLE IF NOT EXISTS device_asks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    host_id TEXT NOT NULL,
+    by_agent TEXT NOT NULL,
+    -- `app` or `host`, and what it is called.
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    user_code TEXT,
+    asked_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    -- `yes` or `no`. NULL until the member says it.
+    answer TEXT
+);
+
 -- And so they hear that a Host was signed in as theirs, or out.
 CREATE TRIGGER IF NOT EXISTS host_came AFTER INSERT ON tokens
 WHEN NEW.kind = 'host' AND NEW.user_id IS NOT NULL

@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/asks/dva_phone/answer",
+    "body": {
+      "answer": "no"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "ask_answered",
+      "message": "another answer was given before"
+    }
+  }
+}

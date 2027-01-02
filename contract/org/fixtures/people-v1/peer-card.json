@@ -41,6 +41,7 @@
         "acts_by_agent",
         "admin_by_agent",
         "self_by_agent",
+        "device_asks",
         "call_recordings",
         "device_codes",
         "org_push",

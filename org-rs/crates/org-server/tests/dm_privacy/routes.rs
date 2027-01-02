@@ -88,6 +88,10 @@ PATCH /v1/me
 DELETE /v1/me/avatar
 PUT /v1/me/avatar
 GET /v1/me/devices
+GET /v1/me/devices/asks
+POST /v1/me/devices/asks
+GET /v1/me/devices/asks/{id}
+POST /v1/me/devices/asks/{id}/answer
 POST /v1/me/devices/codes
 GET /v1/me/devices/codes/{id}
 POST /v1/me/devices/codes/{id}/answer

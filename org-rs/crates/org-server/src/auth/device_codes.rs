@@ -125,7 +125,8 @@ fn hashed(code: &str) -> String {
     sha256_hex(typed.collect::<String>().to_ascii_uppercase().as_bytes())
 }
 
-fn require_leave(conn: &Connection) -> Result<(), ApiError> {
+/// Whether the organization leaves it to its members to let in a device.
+pub(super) fn require_leave(conn: &Connection) -> Result<(), ApiError> {
     if devices::are_let_in_by_members(conn)? {
         return Ok(());
     }
@@ -189,6 +190,14 @@ async fn look(
     Ok(Json(code.described()))
 }
 
+pub(super) fn check_name(device: &str) -> Result<(), ApiError> {
+    if device.trim().is_empty() {
+        let message = "device_name has at least one character";
+        return Err(ApiError::bad_request("invalid_device_name", message));
+    }
+    short("device_name", device, 200)
+}
+
 #[derive(Deserialize)]
 struct AskRequest {
     code: String,
@@ -201,11 +210,7 @@ async fn ask(
     Json(req): Json<AskRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let kind = DeviceKind::said(req.device_kind.as_deref())?;
-    if req.device_name.trim().is_empty() {
-        let message = "device_name has at least one character";
-        return Err(ApiError::bad_request("invalid_device_name", message));
-    }
-    short("device_name", &req.device_name, 200)?;
+    check_name(&req.device_name)?;
     let number = random_two_digits();
     // It is the first refresh token of the device, once that is let in.
     let wait_token = format!("pod_rt_{}", random_token_hex(32));

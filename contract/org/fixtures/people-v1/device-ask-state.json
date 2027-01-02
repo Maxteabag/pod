@@ -1,0 +1,14 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/me/devices/asks/dva_phone"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ask_id": "dva_phone",
+      "state": "yes"
+    }
+  }
+}

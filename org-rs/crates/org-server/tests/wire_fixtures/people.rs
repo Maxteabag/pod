@@ -157,6 +157,31 @@ pub async fn the_next_device_is_let_in(wire: &mut Wire) {
     wire.exchange("device-code-not-found").await;
     wire.exchange("me-devices-let-in").await;
 
+    // An agent on her computer asks her for the next ones. She shows a code for the phone, as above.
+    let host = wire.org.host(&alice).await;
+    wire.sign_in("alice-host", &host);
+    wire.name("hst_alice", &host.device);
+    wire.exchange("device-ask").await;
+    wire.heard("event-me-updated-device-asks").await;
+    let laptop = json!({"host_name":"alice-laptop","mode":"personal"});
+    let start = "/v1/auth/device/start";
+    let laptop = wire.org.post(start, &Person::nobody(), laptop).await;
+    wire.name("K7PX-3MQA", &text(&laptop.is(200)["user_code"]));
+    for step in [
+        "ask-computer",
+        "asks",
+        "ask-answer",
+        "ask-answered",
+        "ask-state",
+        "ask-in-app",
+    ] {
+        wire.exchange(&format!("device-{step}")).await;
+    }
+
+    let path = format!("/v1/me/hosts/{}", host.device);
+    let out = wire.org.ask("DELETE", &path, &alice).send("").await;
+    assert_eq!(out.status, 204);
+
     shown(wire, "alice", "dvc_alice_next", "H3WT-9RKD").await;
     asks(wire, "H3WT-9RKD", "bob phone", "pod_rt_bob_waits").await;
     wire.exchange("device-code-answer-no").await;

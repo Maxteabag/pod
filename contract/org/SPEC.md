@@ -410,6 +410,20 @@ A member lets in their next device by themselves, on one that they use. A server
 - It is no joining: what the member said about [being recorded](#consent-to-being-recorded) stays as it is.
 - `403 org_policy_forbids` where the organization does not leave it to its members, for a code and for a yes.
 
+#### An agent asks for one
+
+"Set up my new phone", "connect the new computer": an agent on a [Host that works for its owner](#hosts) asks, and the question comes up in the owner's own apps. It lets nobody in. Whoever says yes there does what it is about as always: the app shows a code for a phone, or approves the code that a computer shows. A server that has this names `device_asks` among the capabilities of its peer card.
+
+1. The agent asks, with the two headers and by [`decide`](#what-an-agent-does-for-its-owner). `POST /v1/me/devices/asks` `{"kind":"app","device_name":"Alice's iPhone"}`, or `{"kind":"host","user_code":"ABCD-EFGH"}` -> `201 {"ask_id","state":"open","expires_in"}`. It is open for ten minutes, and for a computer no longer than its code. The same question of the same agent is the same one as long as it is open (`200`).
+2. The apps hear [`me_updated`](#me_updated) with `device_asks`. `GET /v1/me/devices/asks` -> `{"asks":[{"ask_id","kind","name","user_code","by_agent","host_id","host_name","asked_at","expires_at"}]}` has those that are open, the oldest first. `name` is what the new one is called, and `user_code` is `null` for an `app`.
+3. The app does what the member says yes to, with `POST /v1/me/devices/codes` or `POST /v1/auth/device/approve`. Then it says so: `POST /v1/me/devices/asks/:ask_id/answer` `{"answer":"yes"}` -> `{"ask_id","state":"yes"}`, or `"no"` at once. The same answer once more is `200` as well, and another one `409 ask_answered`. `410 ask_expired` when it is over.
+4. The agent looks what became of it. `GET /v1/me/devices/asks/:ask_id` -> `{"ask_id","state":"open|yes|no|gone"}`, for the Host that asked alone (`404 ask_not_found` for everybody else), and no more than that: the code for a phone is in the app.
+
+- Only an agent on a Host asks (`403 agent_required`). In an app it shows a code itself, with its owner's own word.
+- It is refused like the yes would be: `400 invalid_device_name`, `404 user_code_not_found`, `410 device_code_expired`, `409 already_approved`, and for an `app` `403 org_policy_forbids`.
+- Only an app that may read the member's direct messages hears of it and answers (`403 person_required`, `device_not_approved`).
+- It is over, too, when the Host that asked is signed out or does not work for its owner any more.
+
 ### Settings
 
 What a member decides for themselves. Nobody else does, and no administrator is told of it. It ends with the membership, and with it what they set each [direct message](#messages-reading-and-settings) to: whoever is let in again begins as everybody does, for the address may be somebody else's by then.
@@ -498,7 +512,7 @@ A [Host that works for its owner](#hosts) does for them what they do in their ap
 
 ### `me_updated`
 
-`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts|attention"}`. Whoever hears it reads that again. `devices`: somebody signed in as them or [asks to](#the-next-device), or one of their devices was let in or signed out. `hosts`: a Host was signed in or out, or works for them now, or does not any more. `attention`: there is more or less that [needs an administrator](#what-needs-an-administrator), and only those who run the organization hear it.
+`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|device_asks|hosts|attention"}`. Whoever hears it reads that again. `devices`: somebody signed in as them or [asks to](#the-next-device), or one of their devices was let in or signed out. `device_asks`: [an agent asks](#an-agent-asks-for-one) for a new one, or somebody has answered. `hosts`: a Host was signed in or out, or works for them now, or does not any more. `attention`: there is more or less that [needs an administrator](#what-needs-an-administrator), and only those who run the organization hear it.
 
 ## Direct messages
 
