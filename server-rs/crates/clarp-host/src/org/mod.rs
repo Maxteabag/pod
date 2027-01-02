@@ -16,6 +16,7 @@ pub(crate) mod front_desk;
 mod governed;
 pub(crate) mod join;
 mod lately;
+mod left;
 mod listener;
 pub(crate) mod members;
 mod people;

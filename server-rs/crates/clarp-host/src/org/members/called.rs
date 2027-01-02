@@ -4,12 +4,17 @@
 use clarp_org::{NAME_CHARS, plain_name};
 
 use super::Orgs;
+use crate::org::left;
 use crate::org::says::alike;
 
 impl Orgs {
     /// Of several here that go by one name, each is told with where it is reached.
+    /// One that was left has the name that it had, for as long as an agent here works for it.
     pub(crate) fn called(&self, org_id: &str) -> Option<String> {
-        let here = self.reach(org_id)?.joined();
+        let Some(here) = self.reach(org_id) else {
+            return left::name(&self.folder(org_id)?);
+        };
+        let here = here.joined();
         let name = Some(here.org_name).filter(|name| !name.trim().is_empty())?;
         let others = self.all().into_iter().map(|other| other.joined());
         let mut others = others.filter(|other| other.org_id != org_id);

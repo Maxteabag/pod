@@ -22,7 +22,7 @@ use super::artifacts::Shelf;
 use super::lately::Lately;
 use super::server::{Card, OrgRefusal, Server};
 use super::settings::{self, Settings};
-use super::{OrgState, PolicyBundle, artifacts, policy};
+use super::{OrgState, PolicyBundle, artifacts, left, policy};
 use crate::config::{EffectiveGateway, GatewayConfig, HostMode};
 
 mod called;
@@ -633,6 +633,9 @@ impl Orgs {
         let member = self.membership(joined);
         self.write().insert(org_id.clone(), member.clone());
         drop(one);
+        if let Some(folder) = self.folder(&org_id) {
+            left::forget(&folder);
+        }
         self.watch_policy(member.clone());
         self.0.listeners.reached(&org_id);
         Ok(member)
@@ -645,6 +648,7 @@ impl Orgs {
         let Some(member) = self.member(org_id) else {
             return Ok(None);
         };
+        let name = self.called(org_id);
         self.keep(&one, |file| {
             file.orgs.remove(org_id);
         })?;
@@ -662,6 +666,9 @@ impl Orgs {
             artifacts::forget(&folder);
             super::listener::forget(&folder);
             entrance::forget(&folder);
+            if let Some(name) = name {
+                left::is_called(&folder, name);
+            }
         }
         Ok(Some(member))
     }

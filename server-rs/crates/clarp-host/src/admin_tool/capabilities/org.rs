@@ -360,10 +360,13 @@ fn membership(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, S
             Ok(Ask::post("/orgs", Value::Object(body)))
         }
         "leave" => {
-            let parsed = parse(rest, &["--org"], &[], &[])?;
+            let parsed = parse(rest, &["--org", "--agents"], &[], &[])?;
             // Never the one the caller happens to work for: this is for the whole computer.
             let org_id = path_segment(needed(&parsed, "--org")?.trim());
-            Ok(Ask::delete(format!("/orgs/{org_id}")))
+            let agents = parsed.option("--agents").map(path_segment);
+            let agents = agents.map(|agents| format!("?agents={agents}"));
+            let agents = agents.unwrap_or_default();
+            Ok(Ask::delete(format!("/orgs/{org_id}{agents}")))
         }
         "bind" => {
             let parsed = parse(rest, &["--session", "--org"], &[], &[])?;

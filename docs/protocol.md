@@ -5994,6 +5994,11 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   answered its own organization alone. `host_id` is what the organization calls this computer: an app names it
   where it lets an agent of this computer into a chat. It is `null` until this computer has learned it: one that
   an earlier Host joined, or that was started for its organization, does so once it is connected there.
+  Beside them, `left: [{org_id, name, agents: [session]}]` are those that this computer has left while agents
+  here work for them (feature `orgs_left`). Such an agent runs no turn, and `POST /agent-org` with
+  `org_id: null` makes it the owner's own without that organization's server; the row goes with the last of
+  them. `name` is what it was called here, or `null` where that is not known any more: it is called "an
+  organization you left" then, and never by its id. An organization's agent is told nothing of them.
 - `POST /orgs`: joins one, and answers `201 {ok, org}`. The body has `link`, an invitation
   (`pod://org-join?org_id=…&code=…&url=…`, or the page its server has for it,
   `https://…/join#org_id=…&code=…`; a code that stands before the `#` was read on its way and is not
@@ -6003,9 +6008,14 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   computer (`Pod Host`, unless it is said). The address and the public key are pinned: joining the
   same `org_id` elsewhere is `409 org_id_taken`. Also `400 invalid_invitation`, `409 org_mismatch`,
   `409 host_is_managed`.
-- `DELETE /orgs/{org_id}`: leaves it. `{ok, org_id, signed_out_there, agents_still_bound, note?}`. With
-  `signed_out_there: false` this computer's sign-in may be there still, and the `note` says who ends it. Its
-  agents stay bound and run nothing until it is joined again or they are unbound; their seats in its
+- `DELETE /orgs/{org_id}?agents=release|keep`: leaves it. `{ok, org_id, signed_out_there, agents_released,
+  agents_still_bound, asked?, note?}`. With `signed_out_there: false` this computer's sign-in may be there
+  still, and the `note` says who ends it. `agents` says what becomes of those that work for it (feature
+  `orgs_left`). With `release` they are the owner's own from then on, and the owner's other agents can read what
+  was said with them: an app says so before the tap. With `keep`, and where nothing is said, they stay bound
+  and run nothing until it is joined again or they are unbound. Both are done at once for the owner, and
+  for an agent that does it in the owner's own turn. Of any other agent the owner is asked for the first,
+  on a card for each (`asked`), and they stay bound until the yes. Their seats in its
   rooms are gone. What they wrote into others' artifacts and was not sent yet is its owner's from then on, as an
   artifact here. Where that cannot be kept, it is `503 not_kept`, and nothing is left.
 - An organization's server may refuse this computer's sign-in. Whatever asks it is then `409

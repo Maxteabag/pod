@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -11,10 +11,11 @@ use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 
 use super::join::{Way, invite, join, joined, leave};
+use super::left::Become;
 use super::members::Membership;
 use super::server::OrgRefusal;
 use super::who::{Asker, Wants};
-use super::{artifacts, binding, follow, people, rooms, settings, shield};
+use super::{artifacts, binding, follow, left, people, rooms, settings, shield};
 use crate::bound_privacy::Reader;
 use crate::edge::{ApiError, App};
 
@@ -104,7 +105,8 @@ pub(super) fn by_others(asker: &Asker, mut said: Value) -> Value {
     said
 }
 
-/// `GET /orgs`: the organizations this computer belongs to. An agent of one sees that one.
+/// `GET /orgs`: the organizations this computer belongs to, and beside them those that it has left
+/// while agents here work for them. An agent of one sees that one.
 async fn list(State(app): State<App>, asker: Asker) -> Result<Response, ApiError> {
     let of = match &asker.0 {
         Reader::Owner => None,
@@ -119,19 +121,16 @@ async fn list(State(app): State<App>, asker: Asker) -> Result<Response, ApiError
             rows.push(row(&app, &member));
         }
     }
-    Ok(Json(json!({ "orgs": rows })).into_response())
+    let mut said = json!({ "orgs": rows });
+    if of.is_none() {
+        said["left"] = json!(left::rows(&app).await?);
+    }
+    Ok(Json(said).into_response())
 }
 
 /// An organization as it is shown: never with a sign-in in it.
 fn row(app: &App, member: &Membership) -> Value {
     let joined = member.joined();
-    let directory = app.fleet.directory();
-    let agents: Vec<&str> = directory
-        .members
-        .iter()
-        .filter(|agent| agent.record.org_id.as_deref() == Some(joined.org_id.as_str()))
-        .map(|agent| agent.record.session.as_str())
-        .collect();
     let verified = !member.state.still_verified(None);
     json!({
         "org_id": joined.org_id,
@@ -149,7 +148,7 @@ fn row(app: &App, member: &Membership) -> Value {
             "revision": verified.then(|| member.state.revision()),
             "trouble": member.trouble(),
         },
-        "agents": agents,
+        "agents": left::agents_of(app, &joined.org_id),
     })
 }
 
@@ -175,32 +174,34 @@ async fn join_one(
     Ok((StatusCode::CREATED, Json(answer)).into_response())
 }
 
-/// `DELETE /orgs/{org_id}`: leaves one. Who is bound to it stays bound, and runs no turn until
-/// it is joined again or the agent is unbound.
+/// `DELETE /orgs/{org_id}?agents=release|keep`: leaves one. Who is bound to it is the owner's own
+/// then, or stays bound, and runs no turn until it is joined again or the agent is unbound.
 async fn leave_one(
     State(app): State<App>,
     Path(org_id): Path<String>,
+    RawQuery(query): RawQuery,
     asker: Asker,
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Belong)?;
+    let agents = Become::read(&app, &asker, query.as_deref()).await?;
     joined(&app.org, &org_id)?;
     artifacts::keeps_what_waits(&app, &org_id).await?;
     let (orgs, id) = (app.org.clone(), org_id.clone());
     let signed_out = beside(move || leave(&orgs, &id)).await?;
     rooms::left(&app, &org_id).await?;
-    let directory = app.fleet.directory();
-    let bound: Vec<&str> = directory
-        .members
-        .iter()
-        .filter(|agent| agent.record.org_id.as_deref() == Some(org_id.as_str()))
-        .map(|agent| agent.record.session.as_str())
-        .collect();
+    let by = asker.who_acts(&app);
+    let done = agents.of_all(&app, &by, &org_id).await;
+    left::look(&app, &org_id).await;
     let mut answer = json!({
         "ok": true,
         "org_id": org_id,
         "signed_out_there": signed_out,
-        "agents_still_bound": bound,
+        "agents_released": done.released,
+        "agents_still_bound": left::agents_of(&app, &org_id),
     });
+    if !done.asked.is_empty() {
+        answer["asked"] = json!(done.asked);
+    }
     if !signed_out {
         answer["note"] = json!(format!(
             "This computer forgot its sign-in, and {org_id}'s server may have it still: only a \

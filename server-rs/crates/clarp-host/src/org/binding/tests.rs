@@ -778,7 +778,7 @@ async fn a_move_that_cannot_be_made_after_the_owners_yes_is_told_to_both() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(
         lines[0].0,
-        "You said yes to having agent-alice work for an organization, but it was not done."
+        "You said yes to having agent-alice work for Organization beta, but it was not done."
     );
     assert_eq!(host.record(HERS).org_id.as_deref(), Some("org-alpha"));
 }

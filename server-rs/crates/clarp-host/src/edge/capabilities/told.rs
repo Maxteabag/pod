@@ -4,6 +4,9 @@
 use super::Feature;
 
 pub(super) const TOLD: &[Feature] = &[
+    // `left` in `GET /orgs`: the organizations that this computer has left while agents here work
+    // for them. `DELETE /orgs/{org_id}?agents=release` makes those their owner's own with it.
+    ("orgs_left", 397),
     // `DELETE /orgs/{org_id}/artifacts/{id}`: the owner has something of theirs be at an
     // organization no more that is not on this computer.
     ("org_artifact_removal", 383),

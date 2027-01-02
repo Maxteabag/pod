@@ -128,6 +128,12 @@ fn it_is_left_by_name_alone() {
         asks(&["org", "leave", "--org", "org-alpha"]).unwrap(),
         Ask::delete("/orgs/org-alpha")
     );
+    // Whoever leaves it may say whose its agents are then.
+    let released = ["org", "leave", "--org", "org-alpha", "--agents", "release"];
+    assert_eq!(
+        asks(&released).unwrap(),
+        Ask::delete("/orgs/org-alpha?agents=release")
+    );
     // Also by an agent that works for one: leaving is for the whole computer.
     let left = told(&["org", "leave"], "agent-alice", Some("org-alpha"));
     assert!(left.unwrap_err().contains("--org"));
