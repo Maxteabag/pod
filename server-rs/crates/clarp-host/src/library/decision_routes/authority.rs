@@ -36,7 +36,9 @@ pub(super) async fn decision_holder(
     Ok((member.clone(), view.clone()))
 }
 
-pub(crate) const USE_QUOTE: &str = "Without a later message from the user, the asking agent may not answer its own request or another agent’s card, so the card stays open until you supply the user’s exact words with --reason.";
+pub(crate) const USE_QUOTE: &str = "The card stays open. Use --reason to quote the user’s reply \
+    after the latest revision. Only the owner may list your session in [agents] decision_on_behalf_sessions \
+    to skip the quote only for another agent’s card.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quotation {

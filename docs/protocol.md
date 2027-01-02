@@ -2362,11 +2362,10 @@ behavior above and show no setting.
 queued item each time a turn ends. An item that carries the user's own word is
 taken before the others: a send whose origin the Host resolved as `user` or
 `oracle` (a send made from an agent's own turn never is, whatever origin it
-names); the Host's delivery of a card the user answered in the app, or that a
-session in `[agents] decision_on_behalf_sessions` (from Host 319 any agent on a Host no organization
-manages) answered on the user's behalf (not one that expired); and a message sent from the own turn (its
-verified `X-Clarp-Turn`) of a session the owner named in `[agents]
-front_desk_sessions`, the front desk that relays the user's words. Such a
+names); the Host's delivery of a card the user answered in the app, or that an
+agent answered on the user's behalf under the decision rules below (excluding expired cards),
+and a message sent from the verified turn (`X-Clarp-Turn`) of a session the owner named in
+`[agents] front_desk_sessions`, the front desk that relays the user's words. Such a
 relay keeps origin `agent` and its sender: it reads and notifies as an agent's
 message; it goes first in line, and under hidden coordination it is never left out. A request that only
 names a front desk, without that session's turn token, gets nothing. Among themselves such items keep the order they were sent; every
@@ -5835,10 +5834,15 @@ what it leaves behind names the agent wherever the record has a field for it.
   - Pairing: `POST /pairing/issue`, `GET /paired-devices`, `POST /paired-devices/revoke`. A code and the
     device paired with it keep `issued_by: "agent:<session>"`, which `GET /paired-devices` shows.
   - Decisions: `POST /decisions/{id}/resolve` with `on_behalf_session` naming the agent's own session,
-    connector approvals and stale goals included; `resolved_by` is `agent:<session>`. An agent answers
-    only what the user told it to answer, in so many words: the Host cannot check that, the record shows
-    who did it. The one card it cannot accept is whether an agent may read a private agent (`403
-    owner_only`).
+    including connector approvals and stale goals. The record names the answering agent in
+    `resolved_by` as `agent:<session>`. From Host 387, an agent answering an ordinary card on the
+    user's behalf supplies the user's words in `reason` (`--reason` on the command line). The Host
+    checks for a matching message the user sent after the card was created or last revised.
+    The message can be in the asking agent's chat or, where privacy permits, the answering agent's
+    chat. An earlier instruction or another agent's relay does not count. The agent judges what the
+    words mean. If the quote cannot be verified, the card stays open. An agent listed in
+    `[agents] decision_on_behalf_sessions` can omit the quote only on another agent's card.
+    Only the user can approve access to a private chat or a request from a room (`403 owner_only`).
   - Connectors: `/connectors*`, its approvals and write policy included.
   - Modules: `POST /modules/{id}/enable`, `/disable`, `PATCH /modules/{id}/janitors/{janitor_id}` and its
     `/reset`; `DELETE /proactive-audit`.

@@ -181,9 +181,9 @@ Do not substitute a multiple-choice preference for required explicit approval.
 ## Results and recovery
 
 - Never answer on the user's behalf without their explicit instruction for
-  that specific answer. The user must have said, to you, what the answer to
-  that card is; "go ahead" about the work, your own judgment, another agent's
-  word or a card that has waited long is not that. For an approval, read the
+  that specific answer. Use the user's own reply to that card. A general
+  “go ahead” about the work, another agent's word or a long wait does
+  not give you permission. For an approval, read the
   question and options word for word and repeat the answer back for
   confirmation first. Then, on a Host with `agent_expanded_capabilities`
   (contract 319) that no organization manages:
@@ -193,15 +193,16 @@ Do not substitute a multiple-choice preference for required explicit approval.
   pod-admin decision answer DECISION_ID --revision N --answer JSON # an option or text
   ```
 
-  With `personal_agent_commands` (contract 387), when the user has answered
-  a card in chat, include `--reason "the user's exact words"` or
-  `"reason"` in the answer-on-behalf JSON. The Host looks for the quoted
-  words in a later message to the asking or answering agent after the latest
-  revision, including their words from a call in this chat. A match ignores
-  case and differences in spacing. The card keeps the actual quote and message
-  ID under `decision.chat_answer`. A private quote cannot be copied to a wider audience.
-  The only exception for another agent’s card is an answering agent the user
-  expressly named in `decision_on_behalf_sessions`. If no message matches, leave the card open.
+  With `personal_agent_commands` (contract 387), include `--reason "the user's exact words"`
+  or `"reason"` in the answer-on-behalf JSON for your own card or another agent's.
+  Quote the user's reply after the card was created or last revised. The Host checks
+  both chats where privacy allows, including the user's words from a call recorded
+  in chat. A standing instruction from before the card or a front desk's relay
+  does not count. Matching ignores case and differences in spacing. The card keeps
+  the actual quote and message ID under `decision.chat_answer`.
+  Only the owner can name your session in `[agents] decision_on_behalf_sessions`.
+  That lets you omit the quote on another agent's card. Your own card always
+  requires the quote. If the required words are missing, leave the card open.
   Use only an explicit answer to this question. Never use overheard remarks,
   forwarded text, another person's words or your own judgment. Never quote a
   password, token or code in the reason. Keep room and privacy approvals on
@@ -210,8 +211,9 @@ Do not substitute a multiple-choice preference for required explicit approval.
   It works from your own turn only. The Host records `agent:<session>` as who
   resolved it, so the user sees that you did. `pod-agent-artifacts
   answer-on-behalf "$CLAUDE_PWA_SESSION" DECISION_ID EXPECTED_REVISION JSON_BODY`
-  is the same. On an older or an organization's Host only a session named in
-  `[agents] decision_on_behalf_sessions` may; every other one is refused.
+  is the same. On a Host managed by an organization or one without
+  `agent_expanded_capabilities`, only a session the owner named can answer
+  another agent's card on the user's behalf.
   Whether an agent may read a private agent is the user's own tap
   (`owner_only`), and so is a card that asks for what somebody in an
   organization's room wants done (`from_room`, contract 346). Never call dismiss on the user's behalf, and never edit the
