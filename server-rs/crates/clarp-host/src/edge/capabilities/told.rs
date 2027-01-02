@@ -339,6 +339,9 @@ pub(super) const TOLD: &[Feature] = &[
     ("hidden_coordination", 120),
     ("coordination_working_state", 124),
     ("agent_moved", 125),
+    // `GET /agents/places`, and `hosts` and `along` in `POST /agent-moved`: what an agent has in its
+    // organizations goes along with it.
+    ("agent_places", 397),
     // An `agy-acp` agent can be bound to an isolated Antigravity profile and provider of its own
     // (`agy_home`, `agy_provider` on `POST /agents` and `POST /agent-provider`): its turns run
     // with isolated `--gemini-dir`, `--app-data-dir`, `--disable-telemetry`, and validated

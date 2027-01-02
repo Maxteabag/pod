@@ -78,18 +78,21 @@ fn done(status: u16, body: Value) -> Answer {
 async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Response {
     let (parts, body) = request.into_parts();
     let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
-    let by = signed_in(&world, &parts.headers).map(|(who, _)| who.person);
+    let by = signed_in(&world, &parts.headers).map(|(who, _)| (who.person, who.host_id));
+    let (by, host_id) = by.unwrap_or_default();
     let away = {
         let mut state = world.state();
         state.received.push(Received {
             method: parts.method.to_string(),
             path: parts.uri.to_string(),
-            by: by.unwrap_or_default(),
+            by,
             body: String::from_utf8_lossy(&bytes).into_owned(),
             agent: recordings::agent_of(&parts.headers),
             turn: recordings::header_of(&parts.headers, "pod-turn"),
         });
-        gone(&state)
+        let is_shut = host_id.is_some_and(|host_id| state.shut_to.contains(&host_id));
+        let shut = is_shut.then(|| refused(503, "unavailable").into_response());
+        gone(&state).or(shut)
     };
     if let Some(gone) = away {
         return gone;
@@ -163,6 +166,7 @@ fn signed_in(world: &World, headers: &HeaderMap) -> Result<(SignIn, bool), Refus
 struct Who {
     person: String,
     host: bool,
+    host_id: Option<String>,
 }
 
 impl Who {
@@ -170,6 +174,7 @@ impl Who {
         By {
             person: &self.person,
             host: self.host,
+            host_id: self.host_id.as_deref(),
         }
     }
 }
@@ -179,6 +184,7 @@ fn asks(world: &World, headers: &HeaderMap) -> Result<Who, Refused> {
     Ok(Who {
         person: who.person,
         host: !themselves,
+        host_id: who.host_id,
     })
 }
 
@@ -279,7 +285,11 @@ async fn device_poll(In(world): In<Arc<World>>, Json(asked): Json<Value>) -> Ans
     };
     state.asking.remove(code);
     let (token, host_id) = (random("pod_ht_"), host_id(code));
-    state.hosts.insert(token.clone(), who.clone());
+    let host = SignIn {
+        host_id: Some(host_id.clone()),
+        ..who.clone()
+    };
+    state.hosts.insert(token.clone(), host);
     state.host_ids.insert(who.person.clone(), host_id.clone());
     done(
         200,
@@ -313,7 +323,7 @@ async fn me(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
     let who = asks(&world, &headers)?;
     let state = world.state();
     let mut me = state.shown(&state.people[&who.person]);
-    me["host_id"] = json!(state.host_ids.get(&who.person).filter(|_| who.host));
+    me["host_id"] = json!(who.host_id);
     me["for_owner"] = json!(who.host.then_some(true));
     done(200, me)
 }

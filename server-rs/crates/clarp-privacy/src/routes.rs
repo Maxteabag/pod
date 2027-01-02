@@ -110,6 +110,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/agent-schedules/one-offs", Words(Query)),
     ("/agent-transit", Words(Query)),
     ("/agents/archived", Words(Query)),
+    // The hosts of an agent ask each other, as the owner whose both are.
+    ("/agents/places", OwnerOnly(Nobody)),
     ("/agents/snapshot", Words(Query)),
     ("/agents/{session}", Words(Query)),
     ("/agents/{session}/cost", OwnerOnly(Segment(1))),

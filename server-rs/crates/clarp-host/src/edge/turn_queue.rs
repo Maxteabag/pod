@@ -104,6 +104,16 @@ async fn resume(
     let (_, state) = member.agent.resume(by.actor.clone()).await?;
     by.record(&app, "queue resume", &member.record.agent_id, None)
         .await;
+    // One that was moved here is held until it lives here.
+    let agent_id = &member.record.agent_id;
+    if member.agent.require_here().is_ok()
+        && let Err(why) = crate::org::rooms::moves::lives_here(&app, agent_id).await
+    {
+        eprintln!(
+            "clarp-host: what came along with {}: {}",
+            member.record.session, why.0
+        );
+    }
     Ok(Json(json!({
         "session": member.record.session,
         "count": state.listed,

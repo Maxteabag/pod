@@ -63,7 +63,12 @@ published or shows from the Host at --from and gives them to this Host. With --f
 the files are given, for an agent that is here already: a move whose files did not all
 arrive is finished that way. A file that answers 404 at --from is asked for at
 --files-from: a conversation that came from another Host names files that stayed there.
-With --back, hold the imported agent here and take back the source Host's move mark.
+What the agent has in its organizations goes along: where it sits, what it asked to come into,
+what it follows and what it shares. It stays, and the agent is quiet there, in an organization
+that one of the two Hosts is not in as the same person.
+With --back, mark the imported agent here as moved back, which holds it, and take back the
+source Host's move mark; what it has in its organizations goes back with it. What it did here
+stays here. To go on here once more, run --back on the other Host, with --from naming this one.
 The other Host's token is read from CLARP_SOURCE_TOKEN, this Host's from CLARP_HOST_TOKEN,
 and the token of the Host at --files-from from CLARP_FILES_TOKEN.";
 
@@ -215,7 +220,19 @@ pub fn post(address: &str, path: &str, token: &str, body: &Value) -> Result<(u16
 
 /// Asks a Host for something and returns it. Anything but a 200 is an error that says what.
 fn get(address: &str, path: &str, token: &str) -> Result<Value, String> {
+    answered(address, path, request("GET", address, path, token, None)?)
+}
+
+/// The same of a Host that may be from before it had this address. `None`: it is.
+fn get_if_known(address: &str, path: &str, token: &str) -> Result<Option<Value>, String> {
     match request("GET", address, path, token, None)? {
+        (404, _) => Ok(None),
+        answer => answered(address, path, answer).map(Some),
+    }
+}
+
+fn answered(address: &str, path: &str, answer: (u16, Value)) -> Result<Value, String> {
+    match answer {
         (200, answer) => Ok(answer),
         (status, answer) => Err(format!(
             "the Host at {address} answered {status} to {path}: {}",

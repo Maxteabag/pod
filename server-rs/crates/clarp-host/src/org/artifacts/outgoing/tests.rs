@@ -13,6 +13,7 @@ const NOW: Card = Card {
     refs: true,
     dms: true,
     seat_requests: true,
+    seat_moves: true,
     people: true,
     calls: true,
     call_recordings: false,

@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::chats::Whom;
 use super::sit::{self, Wish};
 use super::two::{self, LetIn};
-use super::{Seat, seats, seats_in};
+use super::{Row, Seat, moves, row, seats, seats_in};
 use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::fleet::AgentRecord;
@@ -60,11 +60,7 @@ pub(super) fn let_in(
         return Ok(None);
     }
     let server = org.server();
-    // One that was joined earlier did not keep what this computer is known by there, and the one
-    // that the Host was started for is known anew with each start.
-    if org.joined().host_id.is_none() {
-        orgs.is_called(org, &server.get("/v1/me")?)?;
-    }
+    known_as(orgs, org)?;
     let said = match server.get(&format!("/v1/rooms/{room_id}/agents")) {
         // A computer without an agent in there may not even ask.
         Err(why) if why.code == "room_forbidden" => json!({ "agents": [] }),
@@ -80,6 +76,16 @@ pub(super) fn let_in(
     }))
 }
 
+/// What this computer is known by at an organization's server. Blocks.
+pub(super) fn known_as(orgs: &Orgs, org: &Membership) -> Result<Option<String>, OrgRefusal> {
+    // One that was joined earlier did not keep that, and the one that the Host was started for is
+    // known anew with each start.
+    if org.joined().host_id.is_none() {
+        orgs.is_called(org, &org.server().get("/v1/me")?)?;
+    }
+    Ok(org.joined().host_id)
+}
+
 /// Whether an agent of this computer may have this place. Another computer of the same member's
 /// may have an agent of the same name.
 fn is_ours(place: &Value, joined: &Joined) -> bool {
@@ -92,7 +98,7 @@ fn is_ours(place: &Value, joined: &Joined) -> bool {
 // ---- who has which -------------------------------------------------------------------------------
 
 /// The places in a chat that are known here, each with the agent that has it or asked for it.
-/// Nobody has one that was left.
+/// Nobody has one that was left, or that is on its way to another computer.
 pub(super) struct Held(BTreeMap<String, Option<String>>);
 
 impl Held {
@@ -103,6 +109,7 @@ impl Held {
         let left = left_in(app, org_id).await?.into_iter();
         let left = left.filter(|left| left.room_id == room_id);
         let mut held: BTreeMap<_, _> = left.map(|left| (left.seat_id, None)).collect();
+        held.extend(moves::places_in(app, (org_id, room_id)).await?);
         let asked = sit::wishes_in(app, org_id).await?.into_iter();
         let asked = asked.filter(|wish| wish.room_id == room_id);
         held.extend(asked.map(|wish| (wish.seat_id, Some(wish.agent_id))));
@@ -187,9 +194,9 @@ pub(super) fn is_anothers(name: &str) -> OrgRefusal {
 /// A place that its agent has left here, for as long as its server may have it still.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Left {
-    org_id: String,
-    room_id: String,
-    seat_id: String,
+    pub org_id: String,
+    pub room_id: String,
+    pub seat_id: String,
 }
 
 impl Left {
@@ -215,10 +222,18 @@ impl Left {
         format!("{}/{}/{}", self.org_id, self.room_id, self.seat_id)
     }
 
+    /// Where its server has it.
+    pub(super) fn path(&self) -> String {
+        format!("/v1/rooms/{}/agents/{}", self.room_id, self.seat_id)
+    }
+
+    pub(super) fn is_in(&self, org_id: &str, room_id: &str) -> bool {
+        self.org_id == org_id && self.room_id == room_id
+    }
+
     /// The record of it. It is written in the same change that takes the place from its agent.
-    pub(super) fn row(&self) -> Result<(&'static str, String, Vec<u8>), Unavailable> {
-        let bytes = serde_json::to_vec(self).map_err(|why| Unavailable::new(why.to_string()))?;
-        Ok((LEFT, self.key(), bytes))
+    pub(super) fn row(&self) -> Result<Row, Unavailable> {
+        row(LEFT, self.key(), self)
     }
 
     /// The same record, once its server has the place no more or somebody asks for it again.
@@ -245,8 +260,7 @@ pub(super) async fn give_back(
         if room_id.is_some_and(|room_id| room_id != left.room_id) {
             continue;
         }
-        let (server, id) = (org.server(), &left.room_id);
-        let path = format!("/v1/rooms/{id}/agents/{}", left.seat_id);
+        let (server, id, path) = (org.server(), &left.room_id, left.path());
         match beside(move || server.delete(&path)).await {
             Ok(_) => {}
             // It has no such place any more.

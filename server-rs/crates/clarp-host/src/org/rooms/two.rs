@@ -138,6 +138,15 @@ pub(super) fn called(room: &Value, joined: &Joined) -> Option<String> {
     })
 }
 
+/// What the other one of the two is called, by what the chat was [`called`].
+pub(super) fn other_in(chat: &str, joined: &Joined) -> Option<String> {
+    let other = match joined.display_name.trim() {
+        "" => chat,
+        owner => chat.strip_prefix(owner)?.strip_prefix(" and ")?,
+    };
+    Some(other.to_owned())
+}
+
 /// What a refusal is known by that says so.
 pub(super) const NOT_LET_IN: &str = "agent_seat_required";
 

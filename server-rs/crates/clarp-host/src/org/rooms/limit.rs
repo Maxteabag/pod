@@ -9,7 +9,9 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{AGAIN_LATEST, AGAIN_SOONEST, Seat, known, no_such_room, seat_in, valid_room_id};
+use super::{
+    AGAIN_LATEST, AGAIN_SOONEST, Row, Seat, known, no_such_room, row, seat_in, valid_room_id,
+};
 use crate::agent::Unavailable;
 use crate::edge::{ApiError, App};
 use crate::kept::{Key, Kind, fits};
@@ -23,7 +25,7 @@ const LIMITS: &str = "org-room-limits";
 pub(super) const KEPT: Kind = Kind::book(LIMITS, Key::Plain, fits::<Limit>).when_read();
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Limit {
+pub(super) struct Limit {
     org_id: String,
     room_id: String,
     /// So many turns in an hour.
@@ -31,8 +33,18 @@ struct Limit {
 }
 
 impl Limit {
-    fn key(&self) -> String {
+    pub(super) fn key(&self) -> String {
         key(&self.org_id, &self.room_id)
+    }
+
+    /// Whether it is for the room of this seat.
+    pub(super) fn is_of(&self, seat: &Seat) -> bool {
+        self.key() == key_of(seat)
+    }
+
+    /// The record of it.
+    pub(super) fn row(&self) -> Result<Row, Unavailable> {
+        row(LIMITS, self.key(), self)
     }
 }
 
@@ -45,7 +57,7 @@ pub(super) fn key_of(seat: &Seat) -> String {
     key(&seat.org_id, &seat.room_id)
 }
 
-async fn all(app: &App) -> Result<Vec<Limit>, Unavailable> {
+pub(super) async fn all(app: &App) -> Result<Vec<Limit>, Unavailable> {
     let kept = app.fleet.kept_listed(LIMITS).await?.into_iter();
     let limits = kept.filter_map(|(_, bytes)| serde_json::from_slice(&bytes).ok());
     Ok(limits.collect())
@@ -59,6 +71,11 @@ pub(super) async fn limits_in(
     let limits = all(app).await?.into_iter();
     let there = limits.filter(|limit| limit.org_id == org_id);
     Ok(there.map(|limit| (limit.room_id, limit.an_hour)).collect())
+}
+
+/// What the owner allows in the room of this seat, where they set that.
+pub(super) async fn limit_for(app: &App, seat: &Seat) -> Result<Option<u32>, Unavailable> {
+    limit_of(app, &key_of(seat)).await
 }
 
 async fn limit_of(app: &App, key: &str) -> Result<Option<u32>, Unavailable> {

@@ -15,6 +15,7 @@ mod artifacts;
 mod chats;
 mod follows;
 mod holders;
+mod moves;
 mod older;
 mod own_chat;
 mod own_device;
@@ -285,8 +286,10 @@ impl Computer {
         let nth = self.turns.get() + 1;
         self.turns.set(nth);
         let name = format!("turn-{nth}");
-        self.host()
-            .send(session, &order(&name, commands), &format!("m-{nth}"));
+        // An agent that moves here brings its messages along, and one is never taken twice.
+        let computer = self.place.root.file_name().unwrap().to_str().unwrap();
+        let id = format!("{computer}-{nth}");
+        self.host().send(session, &order(&name, commands), &id);
         self.came(&name)
     }
 

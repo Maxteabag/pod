@@ -208,6 +208,20 @@ async fn lists_later(app: App, org: Arc<Membership>) {
     }
 }
 
+/// Something came here that may be behind what the organization has. Nobody waits until it has caught
+/// up.
+pub(super) fn lists_soon(app: &App, org: &Arc<Membership>) {
+    let (app, org) = (app.clone(), org.clone());
+    tokio::spawn(async move {
+        if lists(&app, &org)
+            .await
+            .is_err_and(|why| may_be_read_later(&why))
+        {
+            lists_later(app, org).await;
+        }
+    });
+}
+
 /// An organization's stream while it is open.
 struct Stream {
     org: Arc<Membership>,

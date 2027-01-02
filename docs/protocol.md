@@ -2495,6 +2495,45 @@ queued, are not dispatched, and run in their order when the move is taken back. 
 running when the mark is set is not cut. Snapshot rows carry `moved`: `{"to": {"host", "id"}, "at"}`, or `null`; an `agent-roster`
 event with `kind: agent-moved` follows each change.
 
+**What such an agent has in its organizations goes along** (feature `agent_places`, contract 397): where it
+sits with what it remembers of each room, what it asked to come into, what it follows, how much its
+owner lets it answer there and how often what it follows may wake it, and where it shares what it
+made. Nobody is asked again, but where an organization runs the Host it goes to (below). What it was
+asked is answered once, by the Host that it lives on, and a shared artifact stays one and the same.
+Whoever moves the agent asks both Hosts for it, as `clarp-host import` does:
+
+- `GET /agents/places?session=` answers `at`, what the Host is known by at the organizations that the
+  agent works for, `{org_id: {name, user_id, host_id}}`, and `along`, what the agent has there. `along`
+  is for the other Host alone: it is handed on as it is, and may change with any release. Of an agent
+  that moved away it is what went along, and `stays` is what stayed. Without `session` it answers `at`
+  for all organizations of the Host.
+- `POST /agent-moved` at the Host that the agent leaves takes two more fields: `hosts`,
+  `{org_id: host_id}`, what the other Host is known by at each organization that both are in as the
+  same person, and `along`, what that one has of the agent already. The answer then has `places`:
+  `along`, what this Host let go of; `waits`, `[{org_id, room_id, room, asked}]`, the chats whose server
+  could not be told yet, which this Host goes on telling by itself, also after a restart; `asks`, the
+  same rows, for the chats whose owner is asked first; and `stays`, the same rows with `why`, for the
+  chats that cannot go: `host_not_found`, `seat_exists`, or `seat_moves_unknown` where the server
+  hands no places over.
+- `POST /agent-moved` with `moved_to: null` and that `along` at the Host it goes to makes it the
+  agent's there. A chat between two people is the agent's there as soon as its server says so.
+
+The way back is the same two calls the other way round, and either one can be repeated. An
+organization's server hands a place over between Hosts of one and the same member only, which it
+checks itself, and only where it has `seat_moves` among its capabilities. In what stays where it was
+the agent is quiet, as said above. These fields and this route are the owner's own: an agent, in
+whatever turn, and a request with the agents' tools' token are answered `403`.
+
+**Where an organization runs the Host that it goes to**, its administrators can read there what the
+agent reads. So the organization's server asks the agent's owner for each chat between two people
+that it sits in (`asks`), as for any agent that wants to come into one, and the agent is quiet there
+until they answer. With a yes it goes on as it was, with what it remembers and follows, and with
+what it was asked meanwhile; nothing is said to it of the yes. Where they let it read less than
+before, it answers nothing from before that. With a no it sits there no more, and is told so once.
+What it had only asked to come into goes along as it is, because that question names who runs the
+Host. On the way back nobody is asked. Whoever moves it says so before they do: such a Host has
+`managed_pod_v1` among its features.
+
 ### 6. Voice
 
 **In:** `POST /transcribe` with the audio body (`Content-Type` of the

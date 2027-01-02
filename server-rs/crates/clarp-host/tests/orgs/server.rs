@@ -63,6 +63,8 @@ struct Invitation {
 struct SignIn {
     person: String,
     device: String,
+    /// What a Host is known by.
+    host_id: Option<String>,
 }
 
 #[derive(Default)]
@@ -144,6 +146,8 @@ struct State {
     then_held: Option<String>,
     /// It is away from then on.
     then_away: bool,
+    /// The Hosts that do not reach it, by their ids.
+    shut_to: BTreeSet<String>,
     /// It is from before a room could be read from its end.
     older: bool,
     /// So many rows stand on a page of a list, where more than that are asked for.
@@ -170,6 +174,13 @@ struct State {
     yes_at_once: bool,
     /// It is from before a Host was told of a no.
     before_answers: bool,
+    /// It hands no place in a chat over to another Host.
+    before_moves: bool,
+    /// The Hosts that the organization runs itself, by what they are known by.
+    runs: BTreeSet<String>,
+    /// The places that ended where their agent went to one of those, each with the one that is asked
+    /// for in its stead.
+    instead: BTreeMap<String, String>,
     /// Grows when every open stream is to end.
     cut: u64,
 }
@@ -243,10 +254,7 @@ pub struct Says<'a> {
 
 impl<'a> Says<'a> {
     fn by(&self) -> artifacts::By<'a> {
-        artifacts::By {
-            person: self.person,
-            host: self.agent.is_some(),
-        }
+        artifacts::By::of(self.person, self.agent.is_some())
     }
 }
 
@@ -293,6 +301,7 @@ impl OrgServer {
             lost: None,
             then_held: None,
             then_away: false,
+            shut_to: BTreeSet::new(),
             older: false,
             page_most: 200,
             versions_from: 0,
@@ -306,6 +315,9 @@ impl OrgServer {
             signs: Vec::new(),
             yes_at_once: false,
             before_answers: false,
+            before_moves: false,
+            runs: BTreeSet::new(),
+            instead: BTreeMap::new(),
             cut: 0,
         };
         let world = Arc::new(World {
@@ -534,6 +546,17 @@ impl OrgServer {
         }
     }
 
+    /// This Host does not reach it any more, as if it was off or offline, or does again.
+    pub fn is_shut_to(&self, host_id: &str, shut: bool) {
+        let mut state = self.state();
+        match shut {
+            true => state.shut_to.insert(host_id.to_owned()),
+            false => state.shut_to.remove(host_id),
+        };
+        drop(state);
+        self.cut();
+    }
+
     /// Has something stand in front of it, as in front of a real one: while it is away that
     /// answers, without a word.
     pub fn is_fronted(&self) {
@@ -680,6 +703,7 @@ impl State {
         let sign_in = SignIn {
             person: person.to_owned(),
             device: random("dev_"),
+            host_id: None,
         };
         self.session_on(sign_in)
     }

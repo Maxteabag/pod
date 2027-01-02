@@ -339,8 +339,9 @@ arrives with what it made and what it is committed to or not at all. Its mailbox
 files, a source that advertises `agent_moved` is marked with this Host's pairing identity. The source refuses
 new turns, holds its queue, and lets a running turn finish. Once the source mark and idleness are confirmed,
 the mailbox here resumes. A refusal leaves the mailbox here held and the command says why. An older source
-uses its manual archive and resume steps. `clarp-host import --back` holds the imported mailbox before it
-clears the source mark. The source releases its queue and the work done here stays here.
+uses its manual archive and resume steps. `clarp-host import --back` marks the agent here as moved back,
+which holds its mailbox, before it clears the source mark. The source releases its queue and the work done
+here stays here. What the agent has in its organizations goes along both ways (`org/rooms/moves.rs`).
 
 **Stage 3 has begun, on the agent's side first** (15 Nov 2026). An agent on this Host has its background jobs
 (`clarp-agent-bg`, the apps' view of them and the cancel), its own status label, and its goals: `clarp-goal`

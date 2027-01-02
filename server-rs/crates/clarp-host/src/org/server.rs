@@ -48,6 +48,8 @@ pub(crate) struct Card {
     pub dms: bool,
     /// A computer is told there how what its agents asked for was answered, a no as well.
     pub seat_requests: bool,
+    /// It hands an agent's place in a chat over from one computer of its member's to another.
+    pub seat_moves: bool,
     /// Who is there can be looked up, and everybody says of themselves what they like.
     pub people: bool,
     /// It tells the two people of a chat that an agent is at work on an answer.
@@ -74,6 +76,7 @@ impl Card {
             refs: can("artifact_refs"),
             dms: can("direct_messages"),
             seat_requests: can("seat_requests"),
+            seat_moves: can("seat_moves"),
             people: can("member_profiles"),
             agent_working: can("agent_working"),
             calls: can("calls"),

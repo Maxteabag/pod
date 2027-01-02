@@ -43,7 +43,7 @@ use crate::org::server::{Card, OrgRefusal, Server};
 /// So many revisions are written down in one go.
 const AT_ONCE: u64 = 20;
 /// So often what is worked out may turn out to be of before, until it is left for another time.
-const ROUNDS: usize = 200;
+pub(super) const ROUNDS: usize = 200;
 
 /// For whom, and to what end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -675,7 +675,7 @@ impl Work {
     }
 }
 
-fn too_fast() -> OrgRefusal {
+pub(super) fn too_fast() -> OrgRefusal {
     let why = "The artifact changes faster than it can be sent.";
     OrgRefusal::new(503, "artifact_busy", why)
 }

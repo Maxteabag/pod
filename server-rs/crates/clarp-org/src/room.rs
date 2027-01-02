@@ -362,6 +362,17 @@ impl RoomMemory {
         asked
     }
 
+    /// Takes in what was `said` since, where the same agent may have answered some of it on another
+    /// computer meanwhile: what has an answer of its own there is not asked any more. `said` begins
+    /// with the first thing that it was asked before, where there is one.
+    pub fn catches_up(&mut self, said: &[Verified], seat: &Seat<'_>) {
+        let heard = self.after_seq;
+        for message in said.iter().filter(|message| message.seq > heard) {
+            self.hears(message, seat);
+        }
+        self.asked = self.still_asked(said, seat);
+    }
+
     /// Halts the agent in this room, and what it was asked before is not answered any more. A halt
     /// by command stays one.
     pub fn stop(&mut self, by: StoppedBy, ts_ms: i64) {

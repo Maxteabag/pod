@@ -583,8 +583,10 @@ fn a_files_only_retry_finishes_a_held_move() {
             json!({"ok": true, "session": "chat", "moved": marked["agents"][0]["moved"]}),
         ),
         ("GET /agents/snapshot", 200, marked.clone()),
-        // Repeating the command for the now-finished move only reads the two snapshots.
+        // Repeating the command for the now-finished move only reads the two snapshots, and
+        // whether there is more to bring.
         ("GET /agents/snapshot", 200, marked),
+        ("GET /server-info", 200, json!({"server_id": "source"})),
     ]);
     let (from, old) = serve(source);
     let (host, new) = serve(vec![

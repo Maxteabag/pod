@@ -243,7 +243,7 @@ pub(super) fn served(app: &App) -> Router<App> {
         .route("/events", get(events))
         .route("/events/{stream_id}/live", post(change_live))
         .route("/send", post(send))
-        .route("/agent-moved", post(crate::agent_moved::set))
+        .merge(crate::agent_moved::routes())
         .route("/agent-chat-view", post(crate::chat_view::set))
         .route(
             "/agent-coordination",

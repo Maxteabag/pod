@@ -7,6 +7,7 @@
 //! there wrote is given to an agent here, and none is asked what to make of it.
 
 mod access;
+mod along;
 mod begin;
 mod by_hand;
 mod cards;
@@ -48,6 +49,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 pub(super) use access::{Place, Reads, Rooms, Shelf};
+pub(super) use along::{come_along, let_go, links_of, sends};
 pub(super) use by_hand::hands_on;
 pub(crate) use by_hand::{change, restore, share};
 pub(super) use cards::{called, called_there, ended, shares};

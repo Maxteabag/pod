@@ -5,6 +5,7 @@ mod before;
 mod calls;
 mod chats;
 mod contact;
+mod goes_along;
 mod limits;
 mod missed;
 mod moved;

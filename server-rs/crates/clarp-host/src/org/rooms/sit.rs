@@ -12,23 +12,25 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::MutexGuard;
 
+use super::limit::{self, Limit};
 use super::places::{self, Held, Left};
 use super::two::{self, History, LetIn, NOT_LET_IN};
 use super::{
-    AGAIN_LATEST, AGAIN_SOONEST, SEATS, Seat, ended, files, held_seat, history, mind, no_such_room,
-    seat_key, stream, works_there,
+    AGAIN_LATEST, AGAIN_SOONEST, Row, SEATS, Seat, ended, files, held_seat, history, mind, moves,
+    no_such_room, row, seat_key, stream, works_there,
 };
 use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::fleet::AgentRecord;
 use crate::kept::{Key, Kind, fits};
-use crate::org::ask;
+use crate::org::follow::{self, Subscription};
 use crate::org::members::{Joined, Membership};
 use crate::org::routes::{beside, text};
 use crate::org::server::OrgRefusal;
+use crate::org::{ask, listener};
 
 /// The kind that requests are kept under, one record for each seat that is asked for.
-const ASKED: &str = "org-room-asked";
+pub(super) const ASKED: &str = "org-room-asked";
 pub(super) const KEPT: Kind = Kind::book(ASKED, Key::Plain, fits::<Wish>).when_read();
 
 /// What an agent sits in a room on. What is not named stays as it was.
@@ -208,6 +210,8 @@ pub(super) async fn sit(
     agent: &AgentRecord,
     terms: Terms,
 ) -> Result<Seat, OrgRefusal> {
+    // It may have a place there that is on its way from another computer, with what it remembers.
+    moves::take_in(app, org, Some(room_id)).await?;
     let found = entered(app, org, room_id, agent).await?;
     let one = app.org.rooms().changing.lock().await;
     let asked = wish_for(app, &seat_key(&org.org_id(), room_id, &agent.agent_id)).await?;
@@ -218,7 +222,7 @@ pub(super) async fn sit(
 /// written nobody else sits down, or stops asking to.
 async fn sits_down(
     app: &App,
-    org: &Membership,
+    org: &Arc<Membership>,
     found: &Entered,
     agent: &AgentRecord,
     (terms, asked): (Terms, Option<Wish>),
@@ -233,7 +237,9 @@ async fn sits_down(
             return Err(two::not_let_in());
         }
     }
-    let known = held_seat(app, &key).await?;
+    let sat = asked.as_ref().and_then(|wish| wish.sat.as_deref());
+    let before = || sat.map(|sat| sat.seat.clone());
+    let known = held_seat(app, &key).await?.or_else(before);
     let as_asked = (terms, asked.as_ref());
     let seat = found.seat(&joined, agent, known, as_asked, app.clock.now_ms());
     if let Some(folder) = files::folder(&app.org, &seat.org_id, &seat.room_id) {
@@ -242,8 +248,10 @@ async fn sits_down(
         });
         made.await?;
     }
-    let bytes = serde_json::to_vec(&seat).map_err(|why| Unavailable::new(why.to_string()))?;
-    let mut rows = vec![(SEATS, key.clone(), bytes)];
+    let mut rows = vec![row(SEATS, key.clone(), &seat)?];
+    if let Some(sat) = sat {
+        rows.extend(sat.rows(app).await?);
+    }
     // Where it came in otherwise than it had asked to, nobody has to answer that any more.
     let its_own = seat.let_in.as_ref().map(|place| &place.seat_id);
     let other = asked.iter().filter(|wish| Some(&wish.seat_id) != its_own);
@@ -255,8 +263,14 @@ async fn sits_down(
     app.fleet.change_together(rows, no_longer).await?;
     drop(one);
     stream::follow(app, &seat.org_id, &seat.room_id);
-    if let Some(wish) = asked {
-        ask::was_let_in(app, &wish, &seat, found.room["name"].as_str()).await;
+    let Some(wish) = asked else {
+        return Ok(seat);
+    };
+    match &wish.sat {
+        None => ask::was_let_in(app, &wish, &seat, found.room["name"].as_str()).await,
+        // It goes on there as it did before it was moved. What changed meanwhile is looked at.
+        Some(sat) if sat.follows.is_some() => listener::lists_soon(app, org),
+        Some(_) => {}
     }
     Ok(seat)
 }
@@ -282,11 +296,59 @@ pub(crate) struct Wish {
     #[serde(default = "History::unsaid")]
     pub history: History,
     pub asked_at_ms: i64,
+    /// It sat there on another computer, and its owner is asked whether it may on this one. With a
+    /// yes it goes on with what it sat there with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sat: Option<Box<Sat>>,
+}
+
+/// What an agent sat in a chat with before it was moved to another computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Sat {
+    pub(super) seat: Seat,
+    /// The room itself, where it follows that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) follows: Option<Subscription>,
+    /// What its owner set for the room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) limit: Option<Limit>,
+}
+
+impl Sat {
+    /// The records of what goes with its seat, for when it sits there again. What their owner set for
+    /// the room on this computer meanwhile stands.
+    async fn rows(&self, app: &App) -> Result<Vec<Row>, Unavailable> {
+        let mut rows = Vec::new();
+        if let Some(of) = &self.follows {
+            rows.push(row(follow::KIND, of.id.clone(), of)?);
+        }
+        if let Some(limit) = &self.limit
+            && limit::limit_for(app, &self.seat).await?.is_none()
+        {
+            rows.push(limit.row()?);
+        }
+        Ok(rows)
+    }
 }
 
 impl Wish {
+    /// What another computer says that it sat there with has to be of this very place.
+    pub(super) fn only_sat_there(&mut self) {
+        let key = self.key();
+        let is_of_it = |sat: &Sat| {
+            let follows = sat.follows.as_ref().is_none_or(|of| of.is_of(&sat.seat));
+            let limit = sat.limit.as_ref().is_none_or(|one| one.is_of(&sat.seat));
+            sat.seat.key() == key && follows && limit
+        };
+        self.sat = self.sat.take().filter(|sat| is_of_it(sat));
+    }
+
     pub(super) fn key(&self) -> String {
         seat_key(&self.org_id, &self.room_id, &self.agent_id)
+    }
+
+    pub(super) fn row(&self) -> Result<Row, Unavailable> {
+        row(ASKED, self.key(), self)
     }
 
     /// The record of it, once nobody waits for an answer any more.
@@ -319,8 +381,11 @@ pub(super) async fn wish_for(app: &App, key: &str) -> Result<Option<Wish>, Unava
 /// Writes down what an agent asked for. Its owner may have said yes before that was done. One that
 /// was left is asked for again by this: whoever asks last is the one that the yes is for. One that
 /// another agent here waits for, or has by now, is not.
-pub(super) async fn wait(app: &App, org: &Arc<Membership>, wish: &Wish) -> Result<(), OrgRefusal> {
-    let bytes = serde_json::to_vec(wish).map_err(|why| Unavailable::new(why.to_string()))?;
+pub(super) async fn wait(
+    app: &App,
+    org: &Arc<Membership>,
+    mut wish: Wish,
+) -> Result<(), OrgRefusal> {
     {
         let _one = app.org.rooms().changing.lock().await;
         let held = Held::read(app, (&wish.org_id, &wish.room_id)).await?;
@@ -328,16 +393,18 @@ pub(super) async fn wait(app: &App, org: &Arc<Membership>, wish: &Wish) -> Resul
         if !is_open && !held.was_left(&wish.seat_id) {
             return Err(places::is_anothers(&wish.name));
         }
-        let mut rows = vec![(ASKED, wish.key(), bytes)];
+        let mut before = wish_for(app, &wish.key()).await?;
+        // What it sat there with before it was moved is still to go on.
+        wish.sat = before.as_mut().and_then(|before| before.sat.take());
+        let mut rows = vec![wish.row()?];
         // It may have asked for another one before, by another name.
-        let before = wish_for(app, &wish.key()).await?;
         for before in before.iter().filter(|it| it.seat_id != wish.seat_id) {
             rows.push(Left::asked(before).row()?);
         }
-        let again = vec![Left::asked(wish).gone(), ended::gone(&wish.key())];
+        let again = vec![Left::asked(&wish).gone(), ended::gone(&wish.key())];
         app.fleet.change_together(rows, again).await?;
     }
-    let_in_meanwhile(app, org, Some(wish.room_id.clone()));
+    let_in_meanwhile(app, org, Some(wish.room_id));
     Ok(())
 }
 
@@ -359,7 +426,7 @@ pub(super) async fn stop_asking(
 
 /// Has those sit down that asked to come into a chat and were let in since: into this one, or into
 /// whichever they asked for. Those whose request ended otherwise are told so. What agents have left
-/// there is given back.
+/// there is given back, and what goes along with one that was moved is handed over.
 pub(super) fn let_in_meanwhile(app: &App, org: &Arc<Membership>, room_id: Option<String>) {
     let (app, org) = (app.clone(), org.clone());
     tokio::spawn(async move {
@@ -385,6 +452,7 @@ fn says_why(org_id: &str, why: &OrgRefusal) {
 
 async fn look(app: &App, org: &Arc<Membership>, room_id: Option<&str>) -> Result<(), OrgRefusal> {
     let org_id = org.org_id();
+    moves::take_in(app, org, room_id).await?;
     for wish in wishes_in(app, &org_id).await? {
         if room_id.is_some_and(|room_id| room_id != wish.room_id) {
             continue;
@@ -422,5 +490,6 @@ async fn look(app: &App, org: &Arc<Membership>, room_id: Option<&str>) -> Result
             _ => {}
         }
     }
-    places::give_back(app, org, room_id).await
+    places::give_back(app, org, room_id).await?;
+    moves::hands_over(app, org, room_id).await
 }

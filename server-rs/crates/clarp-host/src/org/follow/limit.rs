@@ -28,7 +28,7 @@ pub(super) const KEPT: Kind = Kind::book(LIMITS, Key::Plain, fits::<Limit>).when
 
 /// What holds for everything that an agent follows in an organization.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Limit {
+pub(crate) struct Limit {
     pub org_id: String,
     pub agent_id: String,
     /// So many turns in an hour at most. `None`: as many as there is something new for.
@@ -52,6 +52,21 @@ impl Limit {
 
     fn key(&self) -> String {
         key(&self.org_id, &self.agent_id)
+    }
+
+    /// Whether the other one is the same agent's, in the same organization.
+    pub(crate) fn is_for_the_same_as(&self, other: &Self) -> bool {
+        self.key() == other.key()
+    }
+
+    /// The record of it, for when its agent goes along to another computer.
+    pub(crate) fn row(&self) -> Result<(&'static str, String, Vec<u8>), Unavailable> {
+        let bytes = serde_json::to_vec(self).map_err(|why| Unavailable::new(why.to_string()))?;
+        Ok((LIMITS, self.key(), bytes))
+    }
+
+    pub(crate) fn gone(&self) -> (&'static str, String) {
+        (LIMITS, self.key())
     }
 
     pub(super) fn turns(&self) -> Option<usize> {

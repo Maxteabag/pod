@@ -221,6 +221,24 @@ impl OrgLink {
         })
     }
 
+    /// The same, where its artifact comes to another computer that has nothing else to go by. What it
+    /// says there is compared with what the organization has before anything is sent: it may have
+    /// been changed on the way.
+    pub fn comes_along(&self) -> Self {
+        let state = match &self.state {
+            State::Live | State::Sending(_) => State::Uncompared { conflict: None },
+            State::Conflict(_, theirs) => State::Uncompared {
+                conflict: Some(theirs.org_revision),
+            },
+            other => other.clone(),
+        };
+        Self {
+            state,
+            failed: None,
+            ..self.clone()
+        }
+    }
+
     /// The organization has what was sent, as this revision. `since`: who has changed it here
     /// after that, where somebody has. Their change waits on that revision.
     pub fn accepted(&mut self, revision: u64, since: Option<&str>, now: i64) {

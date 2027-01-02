@@ -311,9 +311,22 @@ pub(super) async fn was_not_let_in(app: &App, wish: &Wish, how: End, person: Opt
             format!("invite --org {org_id} --room {room_id}"),
         ),
     };
-    let what = match how {
-        End::Refused => "Your owner said no: you do not come",
-        End::Gone => "Your request was taken away without an answer: you do not come",
+    let what = match (&wish.sat, how) {
+        (None, End::Refused) => {
+            format!("Your owner said no: you do not come into the chat{with} that you asked for")
+        }
+        (None, End::Gone) => format!(
+            "Your request was taken away without an answer: you do not come into the chat{with} \
+             that you asked for"
+        ),
+        (Some(_), End::Refused) => "You were moved to this computer, and your owner was asked \
+                                    whether you may go on from here in a chat that you sat in. They \
+                                    said no: you do not sit any more in this chat"
+            .to_owned(),
+        (Some(_), End::Gone) => "You were moved to this computer, and your owner was asked whether \
+                                 you may go on from here in a chat that you sat in. That was taken \
+                                 away without an answer: you do not sit any more in this chat"
+            .to_owned(),
     };
     let why = match how {
         End::Refused => "",
@@ -323,9 +336,9 @@ pub(super) async fn was_not_let_in(app: &App, wish: &Wish, how: End, person: Opt
         }
     };
     let text = format!(
-        "{what} into the chat{with} that you asked for: the room {room_id} of {org_id}.{why} Nothing \
-         of it waits for your owner any more, so do not ask them to accept it. Ask again only once \
-         they tell you to: pod-admin org dm {again}\n\nIf you wanted something there, say to your \
+        "{what}: the room {room_id} of {org_id}.{why} Nothing of it waits for your owner any more, \
+         so do not ask them to accept it. Ask again only once they tell you to: pod-admin org dm \
+         {again}\n\nIf you wanted something there, say to your \
          owner in a few words what you can do without it, or what cannot be done. Otherwise there is \
          nothing to do, and a few words are enough."
     );

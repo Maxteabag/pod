@@ -27,7 +27,8 @@ memory go with it, and nothing is briefed.
 `clarp-host import` carries what the Host keeps: the agent's row, every
 conversation row, plans and goals with their ledger, its library, files,
 portraits and how it is heard. Afterwards the source is marked `moved` (its
-turn-start doors refuse it) and the copy here is resumed. It does **not** carry the
+turn-start doors refuse it) and the copy here is resumed. An agent that works for an
+organization keeps what it has there (see below). It does **not** carry the
 tool's own session, which is the model's memory. Put that on the target before the
 import, under the same id, so the first turn resumes it.
 
@@ -79,9 +80,9 @@ import, under the same id, so the first turn resumes it.
    ~/.local/share/clarp-host/bin/clarp-host import --from 127.0.0.1:27690 --session SESSION --host 127.0.0.1:7690
    unset CLARP_SOURCE_TOKEN CLARP_HOST_TOKEN; kill "$tunnel"
    ```
-   It answers in sentences: what it brought, that the source is marked moved, and
-   that the agent is resumed. If files did not all arrive, run it again with
-   `--files`.
+   It answers in sentences: what it brought, that the source is marked moved, what
+   went along of its organizations, and that the agent is resumed. If files did not
+   all arrive, run it again with `--files`.
 4. **What the agent's work needs on this machine.** Verify any API keys, credentials,
    or skill config files the agent relies on are present on the target host. Tools
    the agent installed itself on the source live in the Host's Node toolchain
@@ -93,6 +94,37 @@ import, under the same id, so the first turn resumes it.
 6. **Clean up** every copy: `rm -rf /var/tmp/move` on the source, whose database
    copy holds every OpenCode session of that machine, not only this one, and the
    `session.json` on the target. It is the user's private conversation.
+
+### What it has in its organizations
+
+Where the agent sits (rooms, and chats it was let into), what it asked to come into, what
+it follows and where it shares what it made go along, when both Hosts have the feature
+`agent_places` (contract 397). Nobody is asked again and nobody in the organization sees a
+change; what it was asked meanwhile is answered once, on the Host it lives on. For that the
+target has to be in the same organization **as the same person** before the move:
+`pod-admin org join` there first, with the user's own sign-in.
+
+**Before the move, look who runs the target.** Where `GET /server-info` there has
+`managed_pod_v1` among its `features`, an organization runs it, and its administrators can read
+what the agent reads there. Say that to the user before you move it, and that they will be asked
+in the app about each of its chats with a teammate: the agent is quiet there until they say yes,
+and then goes on as it was.
+
+Read the command's answer and tell the user what it says of each place:
+
+- "Its owner is asked …": that question waits for the user in the app. Nothing else is needed.
+- "could not be told … yet": the Host it came from goes on trying by itself. Leave that Host
+  running; until then the agent is quiet in that chat.
+- "does not go along" or "stays where it was": the agent is quiet there, with the reason.
+  The user can let it in again from the target.
+
+### Taking it back
+
+`clarp-host import --back --from SOURCE --session SESSION --host TARGET`, with the same tokens,
+run where the import ran: the copy is held and marked as moved back, the source answers again,
+and what it has in its organizations goes back with it. What the agent said and made on the
+target since the move stays there. To go there once more, run `--back` on the source's side,
+with `--from` naming the target.
 
 ## Decide first: briefing or true resume?
 
