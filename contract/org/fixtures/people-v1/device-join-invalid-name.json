@@ -13,7 +13,7 @@
     "status": 400,
     "body": {
       "error": "invalid_device_name",
-      "message": "device_name has at least one character"
+      "message": "device_name has 1 to 200 visible characters"
     }
   }
 }

@@ -76,14 +76,18 @@ async fn an_agent_asks_for_a_device_and_hears_yes_or_no() {
     let devices = org.get(DEVICES, &alice).await;
     assert_eq!(devices["devices"].as_array().unwrap().len(), 1);
     for _ in 0..2 {
-        let yes = says(&org, &alice, &ask, "yes").await.is(200);
-        assert_eq!(yes, json!({"ask_id":ask["ask_id"],"state":"yes"}));
+        let no = says(&org, &alice, &ask, "no").await.is(200);
+        assert_eq!(no, json!({"ask_id":ask["ask_id"],"state":"no"}));
     }
-    says(&org, &alice, &laptop, "no").await.is(200);
-    let other = says(&org, &alice, &laptop, "yes").await;
+    let other = says(&org, &alice, &ask, "yes").await;
     other.refused(409, "ask_answered");
-    assert_eq!(state(&org, &host, &ask).await, "yes");
-    assert_eq!(state(&org, &host, &laptop).await, "no");
+    assert_eq!(state(&org, &host, &ask).await, "no");
+    // She lets in the computer as always, and that was her yes, whatever the app says of it.
+    let approve = json!({ "user_code": code });
+    let approved = org.post("/v1/auth/device/approve", &alice, approve).await;
+    approved.is(200);
+    assert_eq!(state(&org, &host, &laptop).await, "yes");
+    says(&org, &alice, &laptop, "yes").await.is(200);
     assert_eq!(org.get(ASKS, &alice).await, json!({"asks":[]}));
 }
 
@@ -109,7 +113,7 @@ async fn only_an_agent_asks_and_only_the_member_answers() {
     unsaid.refused(403, "agent_required");
     for (what, status, code) in [
         (
-            json!({"kind":"app","device_name":" "}),
+            json!({"kind":"app","device_name":"Alice\u{202e}"}),
             400,
             "invalid_device_name",
         ),

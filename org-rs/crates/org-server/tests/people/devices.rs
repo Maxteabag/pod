@@ -365,4 +365,9 @@ async fn a_stranger_has_nothing_long_written_down() {
         assert_eq!(org.look(&kept), json!(0));
         org.post(path, &nobody, most).await.is(200);
     }
+    // Somebody is asked about the computer by this name.
+    let turned = json!({"host_name":"alice-laptop\nApproved"});
+    let nobody = Person::nobody();
+    let refused = org.post("/v1/auth/device/start", &nobody, turned).await;
+    refused.refused(400, "invalid_host_name");
 }

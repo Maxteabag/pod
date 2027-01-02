@@ -12,9 +12,9 @@ use org_core::events::record_me_updated;
 use org_core::renewal::{self, Renewal};
 use org_core::settings::DECIDE;
 use org_core::{
-    acts, devices, load_user_groups, now_ms, random_token_hex, random_two_digits, random_user_code,
-    record_audit, settings, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Principal, Role,
-    SignedIn, UserProfile,
+    acts, devices, load_user_groups, now_ms, people, random_token_hex, random_two_digits,
+    random_user_code, record_audit, settings, sha256_hex, ApiError, AppState, DeviceKind,
+    NewDevice, Principal, Role, SignedIn, UserProfile,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -190,9 +190,10 @@ async fn look(
     Ok(Json(code.described()))
 }
 
+/// Somebody is asked about the device by this name, which whoever holds it chose.
 pub(super) fn check_name(device: &str) -> Result<(), ApiError> {
-    if device.trim().is_empty() {
-        let message = "device_name has at least one character";
+    if device.trim().is_empty() || device.contains(people::is_hidden) {
+        let message = "device_name has 1 to 200 visible characters";
         return Err(ApiError::bad_request("invalid_device_name", message));
     }
     short("device_name", device, 200)

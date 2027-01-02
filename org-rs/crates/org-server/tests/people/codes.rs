@@ -132,7 +132,13 @@ async fn a_code_is_for_one_device_and_ends_by_itself() {
     wrong.refused(404, "code_not_found");
 
     let code = shown(&org, &alice).await;
-    for name in ["", " ", &"x".repeat(201)] {
+    for name in [
+        "",
+        " ",
+        "Alice\nLet her in",
+        "Alice\u{202e}",
+        &"x".repeat(201),
+    ] {
         let refused = asks(&org, &code, name).await;
         refused.refused(400, "invalid_device_name");
     }

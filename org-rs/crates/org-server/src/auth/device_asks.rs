@@ -257,6 +257,24 @@ async fn answer(
     Ok(Json(json!({"ask_id": id, "state": said.answer})))
 }
 
+/// The member let in the computer that shows this code. That was the yes to whoever asked for it.
+pub(super) fn settle(
+    conn: &Connection,
+    org_id: &str,
+    user_id: &str,
+    user_code: &str,
+) -> Result<(), ApiError> {
+    let settled = conn.execute(
+        "UPDATE device_asks SET answer = 'yes'
+         WHERE user_id = ?1 AND user_code = ?2 AND answer IS NULL AND expires_at > ?3",
+        params![user_id, user_code, now_ms()],
+    )?;
+    if settled > 0 {
+        record_me_updated(conn, org_id, user_id, "device_asks")?;
+    }
+    Ok(())
+}
+
 /// What became of it, and nothing more, for the Host that asked.
 async fn look(
     State(state): State<AppState>,

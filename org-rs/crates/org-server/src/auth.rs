@@ -368,6 +368,10 @@ async fn device_start(
         ));
     }
     short("host_name", &req.host_name, 200)?;
+    if req.host_name.trim().contains(people::is_hidden) {
+        let message = "host_name has visible characters";
+        return Err(ApiError::bad_request("invalid_host_name", message));
+    }
     let key = req.host_public_key.as_deref().unwrap_or_default();
     short("host_public_key", key, 1000)?;
 
@@ -499,6 +503,7 @@ async fn device_approve(
         )?;
 
         hosts::came(conn, &principal.user_id, &host_id, &computer.name)?;
+        device_asks::settle(conn, &state.org_id, &principal.user_id, &computer.user_code)?;
         record_audit(
             conn,
             Some(&principal.user_id),
