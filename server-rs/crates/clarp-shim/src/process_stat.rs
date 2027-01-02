@@ -19,7 +19,9 @@ const ENDING: u64 = 0x4;
 
 impl Process {
     pub fn read(proc: &Path, pid: i32) -> Option<Self> {
-        let stat = std::fs::read_to_string(proc.join(pid.to_string()).join("stat")).ok()?;
+        let stat = std::fs::read(proc.join(pid.to_string()).join("stat")).ok()?;
+        // The name can be cut in the middle of a letter.
+        let stat = String::from_utf8_lossy(&stat);
         // The name can contain spaces and brackets. The flags are field 9, the start time is
         // field 22.
         let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
