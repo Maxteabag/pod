@@ -40,7 +40,7 @@ fn act(method: &Method, route: &str) -> Option<&'static Setting> {
 
 /// What may open a lasting way in, or reach the agents of everybody, which the route says. Then an
 /// agent on a Host has to have its owner's yes to the very request, so these are told from each other.
-const LASTING: [(&str, &str); 15] = [
+const LASTING: [(&str, &str); 16] = [
     ("POST", "/v1/invites"),
     ("PATCH", "/v1/users/{id}"),
     ("POST", "/v1/groups/{slug}/members"),
@@ -56,6 +56,7 @@ const LASTING: [(&str, &str); 15] = [
     ("PUT", "/v1/groups/{slug}/routing"),
     ("PUT", "/v1/connectors/{id}"),
     ("POST", "/v1/connectors/{id}"),
+    ("POST", "/v1/connectors/{id}/{action}"),
 ];
 /// As much as axum takes in for a request of these.
 const MOST: usize = 2 * 1024 * 1024;

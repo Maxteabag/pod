@@ -88,7 +88,11 @@ pub fn quoted(name: &str) -> String {
 
 /// Several of a kind, such as `the groups “one” and “two”`. `None`: there are none.
 pub fn named(kind: &str, names: &[String]) -> Option<String> {
-    let names = names.iter().map(|name| quoted(name)).collect::<Vec<_>>();
+    listed(kind, names.iter().map(|name| quoted(name)).collect())
+}
+
+/// The same for names that have their marks already.
+pub fn listed(kind: &str, names: Vec<String>) -> Option<String> {
     let (last, others) = names.split_last()?;
     Some(match others.is_empty() {
         true => format!("the {kind} {last}"),

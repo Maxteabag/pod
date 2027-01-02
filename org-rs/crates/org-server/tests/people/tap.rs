@@ -283,8 +283,13 @@ async fn a_question_says_where_it_leads_and_what_it_was_until_now() {
     };
     let mail = json!({"id":"mail","url":"https://mail.example.test/mcp",
         "require_approval_for_writes":false});
-    let plans = json!({"id":"plans","url":"https://plans.example.test/mcp",
-        "read_only_tools":["search","delete_page"]});
+    // Of a tool the whole name counts, and it may be a long one.
+    let long = format!("delete_{}", "page_".repeat(20));
+    let plans = |tools: &[&str]| json!({"id":"plans","url":"https://plans.example.test/mcp","read_only_tools":tools});
+    let at_plans = |more: &str| {
+        let at = "“plans” at “https://plans.example.test/mcp”";
+        format!("Let everybody's agents use this connector: {at}, and from now on let them {more} there without asking?")
+    };
     let invite = json!({"email":"ivan@example.test","display_name":"ivan","role":"org_admin",
         "groups":["team"],"room_ids":[room]});
     let (sign_in, connector) = ("/v1/auth/oidc/config", "/v1/connectors/notes");
@@ -325,12 +330,25 @@ async fn a_question_says_where_it_leads_and_what_it_was_until_now() {
         (
             "POST",
             "/v1/connectors/apply",
-            json!({"connectors":[mail,plans]}),
-            "Let everybody's agents use this connector: “mail” at \
-             “https://mail.example.test/mcp”, and let them write there without asking; “plans” at \
-             “https://plans.example.test/mcp”, and let them use the tools “search” and \
-             “delete_page” there without asking?"
-                .to_string(),
+            json!({"connectors":[mail,plans(&["search", &long])]}),
+            format!(
+                "Let everybody's agents use this connector: “mail” at \
+                 “https://mail.example.test/mcp”, and let them write there without asking; “plans” \
+                 at “https://plans.example.test/mcp”, and let them use the tools “search” and \
+                 “{long}” there without asking?"
+            ),
+        ),
+        (
+            "PUT",
+            "/v1/connectors/plans",
+            plans(&["move", "search", &long]),
+            at_plans("use the tool “move”"),
+        ),
+        (
+            "POST",
+            "/v1/connectors/plans/policy",
+            json!({"require_approval_for_writes":false}),
+            at_plans("write"),
         ),
         (
             "POST",

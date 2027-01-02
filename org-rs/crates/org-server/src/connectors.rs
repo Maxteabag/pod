@@ -9,14 +9,16 @@ use axum::{
     routing::get,
     Router,
 };
-use org_core::act_cards::{self, address, named, quoted, since};
-use org_core::acts::{self, Turn};
+use org_core::act_cards;
+use org_core::acts::{self, ByAgent, Turn};
 use org_core::settings::DECIDE;
 use org_core::{record_audit, ApiError, AppState, GroupPolicy, OrgPolicy, PolicyRule, Principal};
 use pod_oauth::{Access, Error, Identity, Policy, Result};
 use rusqlite::{Connection, OptionalExtension};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+mod opened;
 
 /// What an administrator does about a connector for everybody. All else is for the caller alone.
 #[derive(Clone, Copy)]
@@ -78,71 +80,27 @@ impl Caller {
     /// What an agent is refused because its owner has not asked for it, or has not said yes.
     fn asked_for(&self, db: &Connection) -> std::result::Result<(), ApiError> {
         match (self.task, self.manager(db)?) {
-            (Some(Task::Change(_)), Some(who)) => {
-                self.require_a_yes(db, &who)?;
+            (Some(Task::Change(_)), Some(who)) if !self.has_a_yes(db, &who)? => {
                 acts::only_if_asked(db, &who, &DECIDE)
             }
             _ => Ok(()),
         }
     }
 
-    /// The agents of whoever signs in to a connector send there what they work on, and do what comes
-    /// back, and its issuer says where people sign in. So from a Host another address for one, or
-    /// another issuer, waits for a yes in the app.
-    fn require_a_yes(&self, db: &Connection, who: &Principal) -> std::result::Result<(), ApiError> {
-        if who.by.as_ref().is_none_or(|by| by.host_id.is_none()) {
-            return Ok(());
-        }
-        let said: Value = serde_json::from_slice(&self.body).unwrap_or_default();
-        let (mut asks, mut about) = (Vec::new(), Vec::new());
-        let all = said["connectors"]
-            .as_array()
-            .map_or_else(|| vec![&said], |all| all.iter().collect());
-        for one in all {
-            let (Some(id), Some(url)) = (one["id"].as_str(), one["url"].as_str()) else {
-                continue;
-            };
-            let before: Option<(String, Option<String>)> = db
-                .query_row(
-                    "SELECT json_extract(config, '$.url'), json_extract(config, '$.issuer')
-                     FROM connector_catalog WHERE id = ?1",
-                    [id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()?;
-            let now = (url.to_string(), one["issuer"].as_str().map(String::from));
-            if before.as_ref() != Some(&now) {
-                let in_words = |(url, issuer): &(String, Option<String>)| {
-                    let sign_in = issuer.as_ref().map(|issuer| address(issuer));
-                    let sign_in = sign_in.map(|at| format!(" with the sign-in of {at}"));
-                    format!("at {}{}", address(url), sign_in.unwrap_or_default())
-                };
-                let leads = since(in_words(&now), before.as_ref().map(in_words));
-                let asks_first = one["require_approval_for_writes"] != false;
-                let tools = one["read_only_tools"].as_array().into_iter().flatten();
-                let tools = tools.filter_map(Value::as_str).map(String::from);
-                let tools = tools.collect::<Vec<_>>();
-                // Whoever signs in there later is not asked before that.
-                let may = match named("tool", &tools).filter(|_| asks_first) {
-                    Some(tools) => format!(", and let them use {tools} there without asking"),
-                    None if !asks_first => ", and let them write there without asking".into(),
-                    None => String::new(),
-                };
-                asks.push(format!("{} {leads}{may}", quoted(id)));
-                let (was_at, was_of) = before.unzip();
-                about.push(json!({"id":id,"url":now.0,"issuer":now.1,
-                    "require_approval_for_writes":asks_first,"read_only_tools":tools,
-                    "previous_url":was_at,"previous_issuer":was_of.flatten()}));
-            }
-        }
-        if asks.is_empty() {
-            return Ok(());
-        }
-        let question = format!(
-            "Let everybody's agents use this connector: {}?",
-            asks.join("; ")
-        );
-        act_cards::only_with_a_yes(db, who, question, json!({ "connectors": about }))
+    /// Whether the owner of an agent has said yes to this. What it opens for everybody's agents takes
+    /// that, from a Host in an app of theirs.
+    fn has_a_yes(&self, db: &Connection, who: &Principal) -> std::result::Result<bool, ApiError> {
+        let Some(by) = &who.by else {
+            return Ok(true);
+        };
+        let is_policy = matches!(self.task, Some(Task::Change("connector.policy")));
+        let policy_of = is_policy.then_some(self.id.as_str());
+        let opened = opened::opened(db, policy_of, &self.body, by.host_id.is_some())?;
+        let Some((question, about)) = opened else {
+            return Ok(by.turn == Turn::Owner);
+        };
+        act_cards::only_with_a_yes(db, who, question, about)?;
+        Ok(true)
     }
 
     /// The line in the log, which goes away again with a change that fails.
@@ -215,16 +173,16 @@ impl Access for Caller {
             _ => return Err(Error::Forbidden),
         };
         if let (Some(who), Some(Task::Change(action))) = (&manager, self.task) {
+            let by_itself = |by: &&ByAgent| by.turn != Turn::Owner;
+            let mut by = who.by.as_ref().filter(by_itself);
             // A request asks more than once who it is from. The first time is where the change is made.
             if !self.has_begun.swap(true, Relaxed) {
-                let may = self.require_a_yes(db, who);
-                may.map_err(|_| Error::Forbidden)?;
+                let has_a_yes = self.has_a_yes(db, who).map_err(|_| Error::Forbidden)?;
+                by = by.filter(|_| !has_a_yes);
                 self.log(db, who, action)?;
             }
-            // No agent takes away by itself that people are asked before something is written in
-            // their name. The broker refuses that to whoever has a name here.
-            let by_itself = who.by.as_ref().filter(|by| by.turn != Turn::Owner);
-            agent = by_itself.map(|by| by.name.clone());
+            // The broker looks at that once more. Whoever has a name here did it by itself.
+            agent = by.map(|by| by.name.clone());
         }
         Ok(Identity {
             origin,

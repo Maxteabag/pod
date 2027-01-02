@@ -7,7 +7,7 @@ const PROPOSALS: &str = "/v1/skills/proposals";
 
 /// What opens a lasting way in or reaches the agents of everybody, where it has this in it. An agent
 /// on a Host needs its owner's yes in an app to it.
-const LASTING: [(&str, &str, &str); 14] = [
+const LASTING: [(&str, &str, &str); 16] = [
     ("POST", "/v1/invites", "email"),
     ("PATCH", "/v1/users/", "role"),
     ("POST", "/v1/groups/", "is_group_admin"),
@@ -22,6 +22,8 @@ const LASTING: [(&str, &str, &str); 14] = [
     ("PUT", "/v1/groups/", "gateway_url"),
     ("PUT", "/v1/routing/org", "gateway_url"),
     ("PATCH", "/v1/users/", "active"),
+    ("PUT", "/v1/connectors/", "url"),
+    ("POST", "/v1/connectors/", ""),
 ];
 
 /// What goes by another word than `decide`.
@@ -419,12 +421,16 @@ pub async fn of_the_organization(
     let budget = json!({"group_slug":"team","monthly_usd":5,"enforcement":"hard"});
     let rule = json!({"rules":[{"id":"log","text":"Check the log.","enforcement":"advisory"}]});
     let gateway = json!({"gateway_url":"https://gateway.example.test"});
-    let connector = json!({"id":"notes","url":"https://notes.example.test/mcp",
-        "require_approval_for_writes":false});
-    // bob is signed in to this one, and is asked before something is written in his name.
-    let mail = json!({"id":"mail","url":"https://mail.example.test/mcp"});
-    let put = org.ask("PUT", "/v1/connectors/mail", carol).json(mail);
-    put.await.is(200);
+    let connector = |id: &str| json!({"id":id,"url":format!("https://{id}.example.test/mcp")});
+    // bob is signed in to the first one, and is asked before something is written in his name. Whoever
+    // signs in to the other one later is as well.
+    for id in ["mail", "plans"] {
+        let put = org.ask("PUT", &format!("/v1/connectors/{id}"), carol);
+        put.json(connector(id)).await.is(200);
+    }
+    let (mut reads, mut writes) = (connector("plans"), connector("drafts"));
+    reads["read_only_tools"] = json!(["search"]);
+    writes["require_approval_for_writes"] = json!(false);
     org.sql(&format!(
         "INSERT INTO connector_grants(who,id,secret,login) VALUES ('{}','mail',X'00','login')",
         bob.id
@@ -515,14 +521,17 @@ pub async fn of_the_organization(
         ),
         (false, "PUT", "/v1/usage/budgets", budget),
         (false, "PUT", FRAMEWORKS, json!({"frameworks":["gdpr"]})),
-        (false, "PUT", "/v1/connectors/notes", connector.clone()),
-        (false, "POST", "/v1/connectors/notes/policy", asks(true)),
+        (false, "PUT", "/v1/connectors/notes", connector("notes")),
+        (true, "PUT", "/v1/connectors/plans", reads),
+        (true, "POST", "/v1/connectors/plans/policy", asks(false)),
+        (false, "POST", "/v1/connectors/plans/policy", asks(true)),
+        (false, "PUT", "/v1/connectors/plans", connector("plans")),
         (true, "POST", "/v1/connectors/mail/policy", asks(false)),
         (
-            false,
+            true,
             "POST",
             "/v1/connectors/apply",
-            json!({"connectors":[connector]}),
+            json!({"connectors":[writes]}),
         ),
         (false, "DELETE", "/v1/connectors/notes", json!(null)),
         (true, "POST", "/v1/auth/scim/token", json!({})),
