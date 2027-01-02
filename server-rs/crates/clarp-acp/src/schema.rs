@@ -136,6 +136,7 @@ impl StopReason {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Usage {
+    pub total_tokens: Option<u64>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub thought_tokens: Option<u64>,
@@ -143,20 +144,26 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// What went in, cache reads with it, and what came out, thinking with it: as the Host
-    /// counts every tool's turn. `None` where neither in nor out is said.
+    /// Reasoning is part of output. Some agents break cached reads out
+    /// of input. Count them once when the reported total confirms that split.
     pub fn tokens(&self) -> Option<(u64, u64)> {
-        if self.input_tokens.is_none() && self.output_tokens.is_none() {
-            return None;
+        let cache = self.cached_read_tokens.unwrap_or_default();
+        match (self.input_tokens, self.output_tokens, self.total_tokens) {
+            (Some(i), Some(o), Some(t)) if i.checked_add(o) != Some(t) => {
+                if let Some(input) = i.checked_add(cache)
+                    && input.checked_add(o) == Some(t)
+                {
+                    return Some((input, o));
+                }
+                static UNKNOWN: std::sync::Once = std::sync::Once::new();
+                UNKNOWN.call_once(||eprintln!("ACP usage total disagrees with both input formats. Keeping the reported input and output."));
+                Some((i, o))
+            }
+            (Some(i), Some(o), _) => Some((i, o)),
+            (Some(i), None, Some(t)) if cache == 0 => Some((i, t.checked_sub(i)?)),
+            (None, Some(o), Some(t)) => Some((t.checked_sub(o)?, o)),
+            _ => None,
         }
-        Some((
-            self.input_tokens
-                .unwrap_or(0)
-                .saturating_add(self.cached_read_tokens.unwrap_or(0)),
-            self.output_tokens
-                .unwrap_or(0)
-                .saturating_add(self.thought_tokens.unwrap_or(0)),
-        ))
     }
 }
 
@@ -390,10 +397,76 @@ mod tests {
         let answer = PromptResponse::read(&json!({"stopReason": "end_turn",
             "usage": {"inputTokens": 10, "outputTokens": 5, "thoughtTokens": 2, "cachedReadTokens": 3}}));
         assert_eq!(answer.stop_reason, StopReason::EndTurn);
-        assert_eq!(answer.usage.unwrap().tokens(), Some((13, 7)));
+        assert_eq!(answer.usage.unwrap().tokens(), Some((10, 5)));
         let bare = PromptResponse::read(&json!({"stopReason": "cancelled"}));
         assert_eq!(bare.stop_reason, StopReason::Cancelled);
         assert_eq!(bare.usage.and_then(|usage| usage.tokens()), None);
+    }
+
+    #[test]
+    fn token_breakdowns_are_included_and_a_missing_split_is_not_guessed() {
+        let counted = |usage: Value| {
+            PromptResponse::read(&json!({"stopReason":"end_turn","usage":usage}))
+                .usage
+                .and_then(|v| v.tokens())
+        };
+        assert_eq!(
+            counted(
+                json!({"inputTokens":301,"outputTokens":50,"thoughtTokens":41,"cachedReadTokens":7,"cachedWriteTokens":9,"totalTokens":351})
+            ),
+            Some((301, 50))
+        );
+        assert_eq!(
+            counted(json!({"inputTokens":20,"totalTokens":23})),
+            Some((20, 3))
+        );
+        assert_eq!(
+            counted(json!({"outputTokens":3,"totalTokens":23})),
+            Some((20, 3))
+        );
+        assert_eq!(counted(json!({"thoughtTokens":4,"totalTokens":10})), None);
+        assert_eq!(counted(json!({"outputTokens":5,"totalTokens":4})), None);
+        assert_eq!(
+            counted(json!({"inputTokens":9,"outputTokens":2,"totalTokens":1})),
+            Some((9, 2))
+        );
+        assert_eq!(
+            counted(json!({"inputTokens":9,"outputTokens":2,"thoughtTokens":1})),
+            Some((9, 2))
+        );
+    }
+
+    #[test]
+    fn a_resumed_turn_counts_the_cache_only_if_the_total_confirms_it() {
+        let read = |v: Value| serde_json::from_value::<Usage>(v).unwrap().tokens();
+        assert_eq!(
+            read(
+                json!({"inputTokens":20,"cachedReadTokens":90,"cachedWriteTokens":0,"outputTokens":5,"thoughtTokens":4,"totalTokens":115})
+            ),
+            Some((110, 5))
+        );
+        assert_eq!(
+            read(
+                json!({"inputTokens":110,"cachedReadTokens":90,"outputTokens":5,"totalTokens":115})
+            ),
+            Some((110, 5))
+        );
+        assert_eq!(
+            read(
+                json!({"inputTokens":20,"cachedReadTokens":90,"outputTokens":5,"totalTokens":130})
+            ),
+            Some((20, 5))
+        );
+        assert_eq!(
+            read(json!({"inputTokens":20,"cachedReadTokens":90,"totalTokens":115})),
+            None
+        );
+        assert_eq!(
+            read(
+                json!({"inputTokens":u64::MAX,"cachedReadTokens":1,"outputTokens":2,"totalTokens":2})
+            ),
+            Some((u64::MAX, 2))
+        );
     }
 
     #[test]

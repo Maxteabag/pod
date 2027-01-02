@@ -418,11 +418,11 @@ fn what_the_stream_may_also_say() {
     // thought counts as what it wrote.
     let thought = step(json!({
         "step_index": 1, "state": "DONE", "step_type": "agent_response", "text_delta": "Hm.",
-        "usage": { "input_tokens": 10, "output_tokens": 2, "thinking_tokens": 5 },
+        "usage": { "input_tokens": 10, "output_tokens": 2, "thinking_tokens": 5, "total_tokens":17 },
     }));
     let more = step(json!({
         "step_index": 2, "state": "DONE", "step_type": "agent_response", "text_delta": "Done.",
-        "usage": { "input_tokens": 7, "output_tokens": 1 },
+        "usage": { "input_tokens": 7, "output_tokens": 1, "thinking_tokens": 1, "total_tokens":8 },
     }));
     let bare = r#"{"event":"result","result":{"conversation_id":"c-9","status":"SUCCESS","response":"Done."}}"#;
     let signals = read_lines(

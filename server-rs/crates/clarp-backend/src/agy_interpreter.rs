@@ -60,19 +60,30 @@ struct Took {
 impl Took {
     fn add(&mut self, figures: &[(&'static str, i128)]) {
         self.any = true;
-        for (name, figure) in figures {
-            match *name {
-                "input_tokens" => self.input += figure,
-                "output_tokens" => self.output += figure,
-                "thinking_tokens" => self.thinking += figure,
-                "cache_read_input_tokens" => self.cache_read += figure,
-                _ => {}
-            }
+        // Older non-ACP responses can report a separate reasoning amount.
+        // Reconcile each step independently, before accumulating the turn.
+        let field = |key| {
+            figures
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, n)| *n)
+        };
+        let input = field("input_tokens").unwrap_or_default();
+        let output = field("output_tokens").unwrap_or_default();
+        let thought = field("thinking_tokens").unwrap_or_default();
+        self.input += input;
+        self.output += output;
+        self.cache_read += field("cache_read_input_tokens").unwrap_or_default();
+        if let (Some(i), Some(o), Some(total)) =
+            (field("input_tokens"), field("output_tokens"), field(TOTAL))
+            && thought > 0
+            && i.checked_add(o).and_then(|n| n.checked_add(thought)) == Some(total)
+        {
+            self.thinking += thought;
         }
     }
 
-    /// What went in (cache reads with it) and what came out (what the model thought is billed
-    /// as what it wrote), as the Python Host counts a turn of any tool.
+    /// Keep the legacy stream's separate input-cache accounting.
     fn tokens(self) -> (u64, u64) {
         let whole = |figure: i128| u64::try_from(figure.max(0)).unwrap_or(u64::MAX);
         (

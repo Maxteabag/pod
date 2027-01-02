@@ -118,7 +118,7 @@ def prompt(mid, sid, words):
         peer.text(sid, "agent_message_chunk", "Seen: ")
         peer.text(sid, "agent_message_chunk", "one file.")
         return peer.result(mid, {"stopReason": "end_turn", "usage": {"inputTokens": 140, "outputTokens": 9,
-                                                                  "thoughtTokens": 3}})
+                                                                  "thoughtTokens": 3, "totalTokens": 149}})
     return peer.prompt(mid, sid, words)
 
 

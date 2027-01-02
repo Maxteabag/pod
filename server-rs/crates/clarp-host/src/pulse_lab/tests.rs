@@ -216,7 +216,7 @@ fn reads_live_telemetry_from_cache_and_refresh_state_files() {
     assert_eq!(dyn_tier.last_input_tokens, Some(722_927));
     assert_eq!(dyn_tier.last_output_tokens, Some(126_797));
     assert_eq!(dyn_tier.last_thinking_tokens, Some(65_316));
-    assert_eq!(dyn_tier.tokens_24h, 722_927 + 126_797 + 65_316);
+    assert_eq!(dyn_tier.tokens_24h, 722_927 + 126_797);
     assert_eq!(dyn_tier.model, "gemini-4-neon");
 
     let fan_tier = snap.tiers.iter().find(|t| t.id == "fantasy").unwrap();
@@ -225,7 +225,19 @@ fn reads_live_telemetry_from_cache_and_refresh_state_files() {
     assert_eq!(fan_tier.last_input_tokens, Some(95_218));
     assert_eq!(fan_tier.last_output_tokens, Some(29_067));
     assert_eq!(fan_tier.last_thinking_tokens, Some(7_165));
-    assert_eq!(fan_tier.tokens_24h, 95_218 + 29_067 + 7_165);
+    assert_eq!(fan_tier.tokens_24h, 124_285);
+
+    // A cache from a previous run cannot supply the total of a newer result.
+    std::fs::write(dyn_dir.join("refresh-state.json"),json!({"last_success_ms":now-1,"usage":{"input_tokens":10,"output_tokens":5,"thought_tokens":3}}).to_string()).unwrap();
+    std::fs::write(
+        dyn_dir.join("dynamic-pulse-cache.json"),
+        json!({"updated_at_ms":now-2000,"usage":{"total_tokens":510}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        read_live_telemetry(&dir, "dynamic-pulse", now).tokens_24h,
+        15
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

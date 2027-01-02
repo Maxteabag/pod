@@ -239,8 +239,15 @@ four answers scored 2/2. Input below includes cache reads, respectively
 29,528 and 29,530 for the original sessions and zero for the shorter ones.
 A smaller prompt can still incur more uncached input. In these responses
 `totalTokens` equaled input plus cached reads plus output. Adding
-`thoughtTokens` again as in `clarp-acp/src/schema.rs` would overstate totals
-for this version. Use the reported context update for pressure.
+`thoughtTokens` again would overstate totals for this version. The ACP
+reader accepts either inclusive input or separate cached reads when the
+reported total confirms the split. If neither sum matches, it keeps the
+reported input and output and logs the discrepancy once per process.
+
+A second synthetic session on agy 1.6.7 confirmed the separate cache shape.
+On resume the input was 2,323 plus 72,035 cached reads and the output was
+50 including 48 thought tokens. The provider reported 74,408 total. Use
+the reported context update for pressure.
 
 - Seed 41 — 31703/183/6631/305188 vs 16679/152/6461/301248. Startup through resume took 964 vs 884 ms.
 - Seed 42 — 31751/202/17556/303696 vs 17034/137/16182/309428. Startup through resume took 1076 vs 913 ms.

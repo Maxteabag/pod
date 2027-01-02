@@ -85,7 +85,7 @@ fn a_turn_binds_its_conversation_names_its_model_and_answers_once() {
         chunk("agent_message_chunk", "lo"),
         update(json!({"sessionUpdate": "usage_update", "used": 1234, "size": 1_000_000})),
         json!({"clarp": "prompted", "result": {"stopReason": "end_turn",
-               "usage": {"inputTokens": 10, "outputTokens": 5, "thoughtTokens": 2, "cachedReadTokens": 3}}}),
+               "usage": {"inputTokens": 10, "outputTokens": 5, "thoughtTokens": 2, "cachedReadTokens": 3,"cachedWriteTokens":0,"totalTokens":15}}}),
     ];
     let signals = read(&lines, "", Some(0), None);
     assert!(signals.contains(&Signal::Bound {
@@ -94,8 +94,8 @@ fn a_turn_binds_its_conversation_names_its_model_and_answers_once() {
     assert!(signals.contains(&Signal::Model("claude-b".into())));
     assert!(signals.contains(&Signal::Context { tokens: 1234 }));
     assert!(signals.contains(&Signal::Usage {
-        tokens_in: 13,
-        tokens_out: 7
+        tokens_in: 10,
+        tokens_out: 5
     }));
     assert!(signals.contains(&Signal::Concluded));
     assert_eq!(replies(&signals), ["Hello"]);

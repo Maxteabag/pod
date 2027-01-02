@@ -29444,8 +29444,7 @@ fn an_agent_on_antigravity_runs_its_turns_and_continues_its_conversation() {
         (&json!("agy-acp"), &json!("conv-new"), &json!("done")),
         "{row}"
     );
-    // What the turn took is the result's own count; what the model thought counts as what
-    // it wrote.
+    // The three thought tokens are included in the nine output tokens.
     let counted = || -> Value {
         let told = host.get("/backend-usage");
         let rows = told["backends"].as_array().unwrap();
@@ -29455,7 +29454,7 @@ fn an_agent_on_antigravity_runs_its_turns_and_continues_its_conversation() {
     wait_for("the first turn to be counted", || counted()["turns"] == 1);
     assert_eq!(
         (&counted()["tokens_in"], &counted()["tokens_out"]),
-        (&json!(140), &json!(12))
+        (&json!(140), &json!(9))
     );
 
     // The next turn continues that conversation, by its name.

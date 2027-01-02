@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS janitor_overrides (module TEXT, id TEXT, config TEXT 
 CREATE TABLE IF NOT EXISTS janitor_defaults (id INTEGER PRIMARY KEY CHECK (id = 1), backend TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS janitor_runs (module TEXT, id TEXT, at_ms INTEGER, outcome TEXT,
   tokens INTEGER, latency_ms INTEGER, reason TEXT);
+CREATE TABLE IF NOT EXISTS usage_changes(name TEXT PRIMARY KEY, since_ms INTEGER NOT NULL);
+INSERT OR IGNORE INTO usage_changes VALUES ('acp_totals',unixepoch()*1000);
 CREATE INDEX IF NOT EXISTS janitor_runs_recent ON janitor_runs(module,id,at_ms);";
 
 /// The writers of this process, one for each data folder it has opened.
@@ -309,6 +311,28 @@ mod tests {
         settle(&store);
         let read = db(&scratch.0).unwrap();
         assert_eq!(times(&read), [7, 8]);
+        let marker = |db: &Connection| {
+            db.query_row(
+                "SELECT since_ms FROM usage_changes WHERE name='acp_totals'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        assert!(marker(&read) > 0);
+        read.execute(
+            "UPDATE usage_changes SET since_ms=1234 WHERE name='acp_totals'",
+            [],
+        )
+        .unwrap();
+        read.execute_batch(SCHEMA).unwrap();
+        assert_eq!(marker(&read), 1234);
+        let tokens: u64 = read
+            .query_row("SELECT tokens FROM janitor_runs WHERE at_ms=7", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(tokens, 3);
         let enabled: bool = read
             .query_row(
                 "SELECT enabled FROM module_choices WHERE id='stories'",
