@@ -63,6 +63,9 @@ jobs:
           disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
           sudo fallocate -l 8G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
           sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
+          # Packed in memory first: a slow disk can stall the machine until GitHub gives it up. Where it can't be, it swaps as before.
+          { echo zstd | sudo tee /sys/module/zswap/parameters/compressor && echo 1 | sudo tee /sys/module/zswap/parameters/enabled &&
+            sudo sysctl vm.swappiness=100; } || echo "::warning::The swap goes straight to the disk"
       - name: Retained reply ordering negative control
         working-directory: desktop-rs
         run: |
@@ -275,6 +278,9 @@ jobs:
           disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
           sudo fallocate -l 24G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
           sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
+          # Packed in memory first: a slow disk can stall the machine until GitHub gives it up. Where it can't be, it swaps as before.
+          { echo zstd | sudo tee /sys/module/zswap/parameters/compressor && echo 1 | sudo tee /sys/module/zswap/parameters/enabled &&
+            sudo sysctl vm.swappiness=100; } || echo "::warning::The swap goes straight to the disk"
       # The optimised build, as people run it: some checks watch animations
       # frame by frame, and an unoptimised frame takes 85 ms on this runner.
       - name: Build the app
@@ -388,6 +394,9 @@ jobs:
           disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
           sudo fallocate -l 24G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
           sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
+          # Packed in memory first: a slow disk can stall the machine until GitHub gives it up. Where it can't be, it swaps as before.
+          { echo zstd | sudo tee /sys/module/zswap/parameters/compressor && echo 1 | sudo tee /sys/module/zswap/parameters/enabled &&
+            sudo sysctl vm.swappiness=100; } || echo "::warning::The swap goes straight to the disk"
       - name: Release build
         working-directory: desktop-rs
         # As desktop.yml publishes it: lean binary without E2E harness, symbols kept for the stall log.
@@ -423,6 +432,9 @@ jobs:
           disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
           sudo fallocate -l 24G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
           sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
+          # Packed in memory first: a slow disk can stall the machine until GitHub gives it up. Where it can't be, it swaps as before.
+          { echo zstd | sudo tee /sys/module/zswap/parameters/compressor && echo 1 | sudo tee /sys/module/zswap/parameters/enabled &&
+            sudo sysctl vm.swappiness=100; } || echo "::warning::The swap goes straight to the disk"
       # What animating costs the UI thread, on the release build with the E2E driver enabled (budget_checks.rs):
       # the table lands in the run's summary.
       - name: Build release binary with e2e harness for budget and diagnostics checks
