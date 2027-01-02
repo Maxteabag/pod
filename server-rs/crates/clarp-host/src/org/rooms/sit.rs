@@ -410,8 +410,10 @@ async fn look(app: &App, org: &Arc<Membership>, room_id: Option<&str>) -> Result
             }
         };
         let one = app.org.rooms().changing.lock().await;
-        // It may sit there by now, or ask for it no more.
-        let Some(wish) = wish_for(app, &wish.key()).await? else {
+        // It may sit there by now, or ask for it no more, or have been moved away before that yes.
+        let wish = wish_for(app, &wish.key()).await?;
+        let Some(wish) = wish.filter(|wish| works_there(app, &wish.agent_id, &org_id).is_some())
+        else {
             continue;
         };
         let as_asked = (Terms::default(), Some(wish));

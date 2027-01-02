@@ -244,8 +244,8 @@ async fn where_a_no_is_not_told_the_request_says_that_it_may_have_been_refused()
     assert_eq!(org.received().iter().filter(seat).count(), 0);
 }
 
-/// An agent that was moved to another computer takes no message here any more, so it cannot be told
-/// of a no. That holds up nobody who is looked at after it, and is not tried for ever.
+/// An agent whose record cannot be opened takes no message, so it cannot be told of a no. That holds
+/// up nobody who is looked at after it, and is not tried for ever.
 #[tokio::test]
 async fn one_that_cannot_be_told_holds_up_nobody() {
     let scene = between_two("refused-moved").await;
@@ -253,19 +253,16 @@ async fn one_that_cannot_be_told_holds_up_nobody() {
     // Requests are looked at in the order of their agents' ids.
     let mut both = [HERS, LATE].map(|name| scene.host.record(name));
     both.sort_by(|one, other| one.agent_id.cmp(&other.agent_id));
-    let [moved, other] = both.each_ref().map(|agent| agent.session.as_str());
-    for agent in [moved, other] {
+    let [shut, other] = both.each_ref().map(|agent| agent.session.as_str());
+    for agent in [shut, other] {
         let (status, said) = scene.opens(agent, json!({ "room_id": CHAT })).await;
         assert_eq!((status, &said["asked"]), (202, &json!(true)), "{said}");
     }
-    let to = clarp_kernel::agent_moves::Target {
-        host: "another-host".into(),
-        id: "another-server".into(),
-    };
-    let member = scene.host.app.member(moved).unwrap();
-    member.agent.set_move(Some(to)).await.unwrap();
+    let member = scene.host.app.member(shut).unwrap();
+    let closes = move || member.agent.close(PATIENCE);
+    assert!(tokio::task::spawn_blocking(closes).await.unwrap());
 
-    org.answers(CHAT, moved, false);
+    org.answers(CHAT, shut, false);
     org.answers(CHAT, other, true);
     until("the other one's seat", async || {
         scene.seated_in(CHAT).await == [other]

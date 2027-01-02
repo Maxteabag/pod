@@ -231,15 +231,25 @@ fn present(app: &App, seat: &Seat) -> Option<Arc<Member>> {
     works_there(app, &seat.agent_id, &seat.org_id)
 }
 
-/// An agent, where something in this organization can wake it: it was not put away, and works for
-/// the organization still.
+/// An agent, where something in this organization can wake it: it was neither put away nor moved to
+/// another computer, and works for the organization still.
 pub(super) fn works_there(app: &App, agent_id: &str, org_id: &str) -> Option<Arc<Member>> {
+    belongs_there(app, agent_id, org_id).filter(|agent| !is_away(agent))
+}
+
+/// The same, also where it was moved to another computer.
+fn belongs_there(app: &App, agent_id: &str, org_id: &str) -> Option<Arc<Member>> {
     let directory = app.fleet.directory();
     let agent = directory.member_by_id(agent_id)?;
     let record = &agent.record;
-    let here = record.archived_at_ms.is_none() && record.deleted_at_ms.is_none();
+    let stays = record.archived_at_ms.is_none() && record.deleted_at_ms.is_none();
     let works = app.org.works_for(record.org_id.as_deref(), org_id);
-    (here && works).then(|| agent.clone())
+    (stays && works).then(|| agent.clone())
+}
+
+/// Whether an agent was moved to another computer, and is not back.
+fn is_away(agent: &Member) -> bool {
+    agent.agent.require_here().is_err()
 }
 
 /// Changes a seat as it stands now. `None`: nobody sits there any more.

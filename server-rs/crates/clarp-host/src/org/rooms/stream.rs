@@ -13,7 +13,9 @@ use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 
 use super::places::{self, Held, Places};
-use super::{Seat, ToAnswer, change, held, history, present, seats_in, sent_away, two};
+use super::{
+    Seat, ToAnswer, belongs_there, change, held, history, is_away, seats_in, sent_away, two,
+};
 use crate::edge::App;
 use crate::org::audit::{self, Entry};
 use crate::org::follow;
@@ -397,10 +399,13 @@ impl Hearing {
     }
 
     async fn one_hears(&self, app: &App, user_id: &str, seat: &Seat, message: &Verified) -> bool {
-        // Who was put away, or works for somebody else by now, hears nothing.
-        let Some(agent) = present(app, seat) else {
+        // Who was put away, or works for somebody else by now, hears nothing. Who was moved to
+        // another computer goes on with the room, and is asked nothing here: not now, and not about
+        // this once it is back.
+        let Some(agent) = belongs_there(app, &seat.agent_id, &seat.org_id) else {
             return true;
         };
+        let is_away = is_away(&agent);
         let key = seat.key();
         let handles = seat.mentioned_by(&agent.record);
         let name = seat.name_of(&agent.record);
@@ -418,7 +423,10 @@ impl Hearing {
                     wake: if follows { Wake::Every } else { seat.wake },
                     max_hops: seat.max_hops,
                 };
-                seat.memory.hears(message, &place)
+                match is_away {
+                    true => seat.memory.overhears(message, &place),
+                    false => seat.memory.hears(message, &place),
+                }
             })
             .await
         };
