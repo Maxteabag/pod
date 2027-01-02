@@ -9,7 +9,7 @@ pub(crate) fn rules() -> &'static [DlpRule] {
     static RULES: Rules = OnceLock::new();
     RULES.get_or_init(|| {
         let address = r"[\w.+%\p{Cf}-]+(?:@|%40)[\w\p{Cf}-]+(?:\.[\w\p{Cf}-]+)+";
-        let number = r"\+\p{Cf}*[1-9](?:[ .()/\p{Cf}-]{0,3}[0-9]){7,14}\b";
+        let number = r"\+\p{Cf}*[1-9](?:[\p{Zs}\p{Pd}.()/\p{Cf}]{0,3}[0-9]){7,14}\b";
         let rules = [
             DlpRule::new(address, "[REDACTED:EMAIL]", is_address),
             DlpRule::new(number, "[REDACTED:PHONE]", is_number),
@@ -90,7 +90,8 @@ fn is_number(text: &str, found: Range<usize>) -> Result<(), usize> {
     };
     let is_offset = hours.parse::<u8>().is_ok_and(|hours| hours <= 14);
     let is_behind_zone = before.ends_with("UTC") || before.ends_with("GMT");
-    let rest = from[1 + digits.len()..].trim_start_matches([' ', '(', ')']);
+    let is_between = |ch: char| ch.is_whitespace() || matches!(ch, '(' | ')');
+    let rest = from[1 + digits.len()..].trim_start_matches(is_between);
     match is_build || is_offset && (is_behind_zone || is_date(rest)) {
         true => Err(found.end),
         false => Ok(()),

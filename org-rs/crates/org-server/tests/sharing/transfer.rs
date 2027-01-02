@@ -41,6 +41,7 @@ async fn an_agent_is_handed_over_without_what_its_owner_or_the_organization_hold
             ("+1 555 123 9876", contact),
             ("+1 (555) 010-1234", contact),
             ("+1.555.123.9876", contact),
+            ("+1\u{a0}555\u{202f}123\u{2011}9876", contact),
             // What stands right beside it, or is like a version, does not make it none.
             ("help@example.test.2", contact),
             ("tool@1.2.0_help@example.test", contact),
@@ -77,7 +78,7 @@ async fn an_agent_is_handed_over_without_what_its_owner_or_the_organization_hold
             "Run npm i tool@18.2.0 @org/kit@1.0.0-rc.1 with org/checkout@v4.1.1 or lint@5.6.15.Final",
             "Run git clone git@example.test:org/repo.git, or git%40example.test",
             "Show _icon@2x.png_ of 1.2.3+20270102 and tool-1.0.0-beta+20270102",
-            "Begin at UTC+2 2027-01-02, (UTC+2) 2027-01-02, GMT+1 02.01.2027 or +1100 2027-01-02",
+            "Begin at UTC+2\u{a0}2027-01-02, (UTC+2) 2027-01-02, GMT+1 02.01.2027 or +1100 2027-01-02",
         ] {
             let agent = handed(&s, &author, plain).await;
             assert_eq!(agent["summary"], plain);
