@@ -202,10 +202,12 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         app.calls.words_came(&member.record.agent_id);
     }
 
-    // Durably save raw audio BEFORE any routing plan or STT engine runs so a recording
-    // can never be lost on upstream billing/auth/network errors, conflicts, or crashes.
+    // Try to save the audio before the first request. A computer short of
+    // space can still return words to a client with no copy of its own.
     // A janitor has the recording it writes down; its pieces would push out the user's clips.
-    if !written_down {
+    let retained = if written_down {
+        false
+    } else {
         let root = app.config.data_dir.clone();
         let pre_audio = audio.clone();
         let pre_trace = trace.clone();
@@ -228,23 +230,36 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
                     job_id: (!pre_job.is_empty()).then_some(pre_job.as_str()),
                 },
                 received_at,
-            )
+            )?;
+            Ok::<_, std::io::Error>(crate::vocabulary::audio::exists(&root, &pre_trace))
         })
         .await;
         match saved {
-            Ok(Ok(())) => {}
-            Ok(Err(why)) => {
-                eprintln!("clarp-host: failed to pre-retain raw audio clip {trace}: {why}");
-            }
-            Err(why) => {
-                eprintln!("clarp-host: failed to pre-retain raw audio clip {trace}: {why}");
+            Ok(Ok(true)) => true,
+            other => {
+                eprintln!("clarp-host: failed to save incoming transcription audio: {other:?}");
+                false
             }
         }
-    }
+    };
 
     let retain_failed = |err: Told| -> (Told, Option<String>) {
         if written_down {
             return (err, None);
+        }
+        if !retained || !crate::vocabulary::audio::exists(&app.config.data_dir, &trace) {
+            let (status, mut body) = err;
+            let reason = body["error"].as_str().unwrap_or("Transcription failed.");
+            let message = format!(
+                "{reason} The computer couldn’t save the audio. Keep the original and retry."
+            );
+            body["clip_retained"] = json!(false);
+            body["error"] = json!(message);
+            body["detail"] = json!(message);
+            if body.get("error_code").is_none() {
+                body["error_code"] = json!("clip_storage_failed");
+            }
+            return ((status, body), None);
         }
         eprintln!(
             "clarp-host: transcription failed (status={}); raw clip retained at data/heard/{trace}.clip (session={session}, utterance_id={uid})",
@@ -460,13 +475,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         let (keeps, kept, keep_job) = (ears.clone(), answer.clone(), job.clone());
         let done =
             tokio::task::spawn_blocking(move || keeps.keep(&keep_job, &fingerprint, &kept)).await;
-        if !matches!(done, Ok(Ok(()))) {
-            eprintln!("clarp-host: the answer to a clip could not be kept");
-            let not_kept = "transcription result persistence failed";
-            return Err(retain_failed(refuse(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                not_kept,
-            )));
+        // A failed cache write loses replay, not the transcript. Withholding
+        // the answer here would make a client pay again for the same words.
+        if !matches!(done, Ok(Ok(()))) && (retained || written_down) {
+            eprintln!("clarp-host: could not cache transcription result: {done:?}");
         }
     }
     let retain_enabled = crate::vocabulary::audio::enabled(&app.fleet.directory());
@@ -475,7 +487,11 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     if written_down {
         // Nothing was kept of it.
     } else if retain_enabled || empty_text {
-        if !retain_enabled && empty_text {
+        if !retain_enabled
+            && empty_text
+            && retained
+            && crate::vocabulary::audio::exists(&root, &trace)
+        {
             eprintln!(
                 "clarp-host: empty/unheard transcript; raw clip retained at data/heard/{trace}.clip (session={session}, utterance_id={uid})"
             );

@@ -586,8 +586,12 @@ impl Ears {
         let file = self.file_of(job);
         let being_written = file.with_extension(format!("{}.part", ids::hex(4)));
         let kept = clarp_heard::build_kept_job_record(fingerprint, answer);
-        std::fs::write(&being_written, kept.to_string())?;
-        std::fs::rename(&being_written, &file)
+        let saved = std::fs::write(&being_written, kept.to_string())
+            .and_then(|()| std::fs::rename(&being_written, &file));
+        if saved.is_err() {
+            let _ = std::fs::remove_file(being_written);
+        }
+        saved
     }
 
     /// Forgets the answer to a job: the app has what it asked for and will not ask again.
