@@ -158,6 +158,33 @@ async fn only_its_computer_or_its_owner_says_where_an_agent_goes_on() {
     }
 }
 
+/// The answer may have been lost. So its old computer says it once more, also for the agent that
+/// moved it, and by then the agent may have gone on from there too.
+#[tokio::test]
+async fn a_computer_that_has_the_place_no_longer_can_only_take_it_back() {
+    let two = Two::new().await;
+    let Two { org, alice, .. } = &two;
+    let (old, new) = (org.host(alice).await, org.host(alice).await);
+    let third = org.host(alice).await;
+    for turn in ["person", "other", "owner"] {
+        let sits = two.seat(alice, &old, &format!("agent-{turn}"), "all").await;
+        let path = two.path(&format!("/agents/{}/move", text(&sits["seat_id"])));
+        let goes = |to: &Person| {
+            let to = json!({"host_id":to.device});
+            two.for_alice("POST", &path, &old, turn).json(to)
+        };
+        goes(&new).await.is(200);
+        goes(&new).await.refused(404, "seat_not_found");
+        go(&two, &new, &sits, &third).await.is(200);
+        goes(&new).await.refused(404, "seat_not_found");
+        let back = goes(&old).await;
+        match turn {
+            "person" => back.refused(403, "agents_may_not"),
+            _ => assert_eq!(back.is(200)["host_id"], old.device),
+        }
+    }
+}
+
 /// It opens nothing, so nobody else learns of it.
 #[tokio::test]
 async fn what_an_agent_asked_for_goes_along_and_is_answered_there() {

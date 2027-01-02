@@ -30,6 +30,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_open_request ON room_agents(room_id, host_
     WHERE state = 'requested';
 CREATE INDEX IF NOT EXISTS seats_by_host ON room_agents(host_id, state);
 
+-- The Hosts that had the seat of an agent before the one that has it now.
+CREATE TABLE IF NOT EXISTS room_agents_before (
+    seat_id TEXT NOT NULL REFERENCES room_agents(id) ON DELETE CASCADE,
+    host_id TEXT NOT NULL,
+    PRIMARY KEY (seat_id, host_id)
+) WITHOUT ROWID;
+
 -- What a room is to one of its people, and to nobody else.
 CREATE TABLE IF NOT EXISTS room_prefs (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,

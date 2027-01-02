@@ -128,6 +128,14 @@ impl Seat {
         Ok(last == Some(true))
     }
 
+    /// Whether the Host that asks had this seat before the one that has it now.
+    fn was_of(conn: &Connection, id: &str, who: &Principal) -> Result<bool, ApiError> {
+        let had = conn
+            .prepare_cached("SELECT 1 FROM room_agents_before WHERE seat_id = ?1 AND host_id = ?2")?
+            .exists(params![id, who.host_id])?;
+        Ok(had)
+    }
+
     pub(crate) fn is_requested(&self) -> bool {
         self.state == "requested"
     }
@@ -730,6 +738,14 @@ async fn move_to(
             true => who,
             // Another Host does not learn whether there is such an agent.
             false if who.host_id.is_some() && who.by.is_none() => return Err(not_found()),
+            // The one that had it may never have heard that it is gone, and hands it over once
+            // more. An agent there can only take it back.
+            false
+                if who.host_id.as_ref() != Some(&host_id)
+                    && Seat::was_of(conn, &seat_id, &who)? =>
+            {
+                return Err(not_found())
+            }
             false => decides(conn, who, &room_id)?.0,
         };
         let goes_on = |seat: &Seat| seat.owner_user_id == who.user_id && !seat.is_over();
@@ -815,6 +831,10 @@ fn hand_over(
     conn.execute(
         "UPDATE room_agents SET host_id = ?2, moving_since = ?3 WHERE id = ?1",
         params![id, host_id, now],
+    )?;
+    conn.execute(
+        "INSERT OR IGNORE INTO room_agents_before (seat_id, host_id) VALUES (?1, ?2)",
+        [&id, &seat.host_id],
     )?;
     let said = json!({
         "seat_id": id,
