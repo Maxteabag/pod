@@ -1,0 +1,35 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/rooms"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "rooms": [
+        {
+          "room_id": "room_team",
+          "name": "Launch team",
+          "kind": "group",
+          "group_slug": null,
+          "max_hops": 20,
+          "stopped": false,
+          "created_at": 1767225600000,
+          "notices": [],
+          "last_message": {
+            "seq": 1,
+            "from_user_id": "usr_alice",
+            "from_display_name": "alice",
+            "from_agent": null,
+            "written_by_agent": null,
+            "preview": "Here are the notes",
+            "ts_ms": 1767225600000
+          },
+          "last_read_seq": null,
+          "unread": null
+        }
+      ]
+    }
+  }
+}

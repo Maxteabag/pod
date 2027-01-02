@@ -22,6 +22,7 @@
           "last_message": {
             "seq": 3,
             "from_user_id": "usr_alice",
+            "from_display_name": "alice",
             "from_agent": "agent-alice",
             "written_by_agent": null,
             "preview": "The migration test is green",

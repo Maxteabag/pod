@@ -266,6 +266,32 @@ pub async fn something_is_shared_from_it(wire: &mut Wire) {
     wire.heard("event-dm-updated-max-hops").await;
 }
 
+/// alice sends the notes to a room for more than two. bob is in it, and carol only sees it.
+pub async fn they_talk_in_a_group(wire: &mut Wire) {
+    let (alice, _) = two_with_a_host(wire).await;
+    wire.exchange("rooms-create-group").await;
+    let room = wire.real("room_team").to_string();
+    let notes = json!({"title":"Notes","content":"# Notes","content_type":"text/markdown",
+        "scope":format!("room:{room}")});
+    let notes = wire.org.post("/v1/artifacts", &alice, notes).await.is(201);
+    wire.name("art_notes", &text(&notes["id"]));
+    let path = format!("/v1/rooms/{room}/messages");
+    let said = json!({"body":"Here are the notes","artifacts":[notes["id"]]});
+    wire.org.post(&path, &alice, said).await.is(201);
+    all(
+        wire,
+        &[
+            "rooms-list",
+            "rooms-list-host",
+            "rooms-list-not-in-it",
+            "read-in-group",
+            "read-not-in-group",
+        ],
+    )
+    .await;
+    wire.heard("event-room-notice-read").await;
+}
+
 /// An agent of alice lets agents in and writes in her name, as far as she leaves that to them.
 pub async fn an_agent_does_it_for_her(wire: &mut Wire) {
     let (alice, host) = two_with_a_host(wire).await;

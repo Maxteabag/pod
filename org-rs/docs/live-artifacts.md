@@ -250,9 +250,10 @@ data: {"artifact_id":"art_example","org_id":"org_example","revision":2,...}
   artifact from now on, or that it is closed to them (`none`).
 - `artifact_deleted` tells everybody who could read it.
 - `room_notice` carries `org_id`, `room_id`, `notice`, `seq` and `ts_ms`. The
-  notice is `created`, `message`, `stopped`, `resumed` or `max_hops`. With
-  `message`, `seq` is the number of the message, and otherwise `null`. Read the
-  text in the room.
+  notice is `created`, `message`, `stopped`, `resumed` or `max_hops`, or `read`
+  for somebody who read the room on another device of theirs. With `message`,
+  `seq` is the number of the message, and otherwise `null`. Read the text in the
+  room.
 - `dm_updated`, `member_updated` and `call_updated` are described in the
   [specification](../../contract/org/SPEC.md#direct-messages).
 

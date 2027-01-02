@@ -1,0 +1,30 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms",
+    "body": {
+      "name": "Launch team",
+      "kind": "group",
+      "member_user_ids": [
+        "usr_bob"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "room_id": "room_team",
+      "name": "Launch team",
+      "kind": "group",
+      "group_slug": null,
+      "max_hops": 20,
+      "stopped": false,
+      "created_at": 1767225600000,
+      "notices": [],
+      "last_message": null,
+      "last_read_seq": 0,
+      "unread": 0
+    }
+  }
+}

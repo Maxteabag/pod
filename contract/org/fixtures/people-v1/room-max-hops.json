@@ -16,7 +16,18 @@
       "group_slug": null,
       "max_hops": 5,
       "stopped": false,
-      "created_at": 1767225600000
+      "created_at": 1767225600000,
+      "last_message": {
+        "seq": 1,
+        "from_user_id": "usr_alice",
+        "from_display_name": "alice",
+        "from_agent": null,
+        "written_by_agent": null,
+        "preview": "Shall we ship on Friday?",
+        "ts_ms": 1767225600000
+      },
+      "last_read_seq": 0,
+      "unread": 1
     }
   }
 }

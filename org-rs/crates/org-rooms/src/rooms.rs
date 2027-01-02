@@ -1,5 +1,7 @@
 //! The rooms themselves: to make one, to list them, to stop and resume one.
 use crate::dms;
+use crate::files::Files;
+use crate::reading::Reading;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{patch, post};
@@ -7,7 +9,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
-use org_core::rooms::{self, last_seq, room_access, Kind, Since};
+use org_core::rooms::{self, last_seq, room_access, Kind, RoomAccess, Since};
 use org_core::settings::DECIDE;
 use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent};
 use rusqlite::{params, Connection};
@@ -57,6 +59,9 @@ struct RoomSummary {
     /// The lines in it that are no messages. A direct message has its own in the list of these.
     #[serde(skip_serializing_if = "Option::is_none")]
     notices: Option<Vec<Value>>,
+    /// What is new in it. Not where the messages themselves stand beside it.
+    #[serde(flatten)]
+    reading: Option<Reading>,
 }
 
 fn check_max_hops(max_hops: i64) -> Result<(), ApiError> {
@@ -138,6 +143,7 @@ fn load_summary(
                 stopped: row.get(5)?,
                 created_at: row.get(6)?,
                 notices: None,
+                reading: None,
             })
         })?;
     if room.kind == Kind::Group.as_str() {
@@ -150,6 +156,19 @@ fn load_summary(
             room.name = profile.display_name;
         }
     }
+    Ok(room)
+}
+
+/// The room as an app shows it in a list.
+fn shown(
+    conn: &Connection,
+    files: &mut Files<'_>,
+    who: &Principal,
+    room_id: &str,
+    access: &RoomAccess,
+) -> Result<RoomSummary, ApiError> {
+    let mut room = load_summary(conn, who, room_id)?;
+    room.reading = Some(Reading::of(conn, files, who, room_id, access)?);
     Ok(room)
 }
 
@@ -169,7 +188,9 @@ async fn create_room(
             } else {
                 StatusCode::OK
             };
-            return Ok((status, load_summary(conn, &person, &room_id)?));
+            let access = room_access(conn, &person, &room_id)?;
+            let files = &mut Files::of(conn, &person);
+            return Ok((status, shown(conn, files, &person, &room_id, &access)?));
         }
         if let Some(slug) = &req.group_slug {
             if !principal.is_org_admin() && !principal.is_member_of(slug) {
@@ -188,6 +209,7 @@ async fn create_room(
             stopped: false,
             created_at: now_ms(),
             notices: Some(Vec::new()),
+            reading: Some(Reading::begun(&principal)),
         };
         conn.execute(
             "INSERT INTO rooms (id, name, kind, group_slug, max_hops, stopped, created_by, created_at)
@@ -258,20 +280,33 @@ pub fn all(conn: &Connection) -> Result<Vec<String>, ApiError> {
     Ok(ids.collect::<Result<_, _>>()?)
 }
 
-/// A room as it is in the list of somebody who has it there, and from when on they see it.
-pub fn listed(
+/// What somebody may do in a room that is in their list.
+fn in_list(
     conn: &Connection,
     who: &Principal,
     room_id: &str,
-) -> Result<Option<(Value, Since)>, ApiError> {
+) -> Result<Option<RoomAccess>, ApiError> {
     let Some(access) = rooms::entered(conn, who, room_id)? else {
         return Ok(None);
     };
     if access.kind == Kind::Dm && !dms::is_shown(conn, who, room_id, &access)? {
         return Ok(None);
     }
-    let summary = serde_json::to_value(load_summary(conn, who, room_id)?)?;
-    Ok(Some((summary, access.since)))
+    Ok(Some(access))
+}
+
+/// A room that is in the list of the reader, and from when on they see it. For an answer that has
+/// its messages beside it.
+pub fn listed(
+    conn: &Connection,
+    who: &Principal,
+    room_id: &str,
+) -> Result<Option<(Value, Since)>, ApiError> {
+    let Some(access) = in_list(conn, who, room_id)? else {
+        return Ok(None);
+    };
+    let room = serde_json::to_value(load_summary(conn, who, room_id)?)?;
+    Ok(Some((room, access.since)))
 }
 
 async fn list_rooms(
@@ -279,9 +314,12 @@ async fn list_rooms(
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     let rooms = session.read(&state.db, |conn, who| {
+        let files = &mut Files::of(conn, &who);
         let mut rooms = Vec::new();
         for id in all(conn)? {
-            rooms.extend(listed(conn, &who, &id)?.map(|(room, _)| room));
+            if let Some(access) = in_list(conn, &who, &id)? {
+                rooms.push(shown(conn, files, &who, &id, &access)?);
+            }
         }
         Ok(rooms)
     })?;
@@ -323,7 +361,7 @@ async fn change_room(
                 }
             }
         }
-        load_summary(conn, &who, &room_id)
+        shown(conn, &mut Files::of(conn, &who), &who, &room_id, &access)
     })?;
     state.org_events.send_replace(());
     Ok(Json(room))

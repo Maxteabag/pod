@@ -22,6 +22,7 @@
           "last_message": {
             "seq": 1,
             "from_user_id": "usr_alice",
+            "from_display_name": "alice",
             "from_agent": null,
             "written_by_agent": null,
             "preview": "Shall we ship on Friday?",

@@ -48,6 +48,8 @@ pub struct RoomAccess {
     pub max_hops: i64,
     pub stopped: bool,
     pub is_guest: bool,
+    /// Whether they are in it. An administrator sees the rooms of others as well.
+    pub is_in: bool,
     pub since: Since,
     /// Whether they may add anything. A Host without a seat in the room only reads, if that.
     pub may_write: bool,
@@ -109,9 +111,12 @@ pub fn room_access(
     room_id: &str,
 ) -> Result<RoomAccess, ApiError> {
     let room = load(conn, who, room_id)?;
-    let (kind, (since, may_write)) = match room.kind.as_str() {
-        "dm" => (Kind::Dm, direct(conn, who, room_id, room.member.is_some())?),
-        "group" => (Kind::Group, (group(who, &room)?, true)),
+    let (kind, is_in, (since, may_write)) = match room.kind.as_str() {
+        "dm" => {
+            let member = room.member.is_some();
+            (Kind::Dm, true, direct(conn, who, room_id, member)?)
+        }
+        "group" => (Kind::Group, group(who, &room)?, (Since::START, true)),
         _ => return Err(forbidden()),
     };
     Ok(RoomAccess {
@@ -119,15 +124,17 @@ pub fn room_access(
         max_hops: room.max_hops,
         stopped: room.stopped,
         is_guest: who.is_external_guest() || room.member == Some(true),
+        is_in,
         since,
         may_write,
     })
 }
 
-/// The members of a room, those of its group, and the administrators.
-fn group(who: &Principal, room: &Room) -> Result<Since, ApiError> {
+/// The members of a room, those of its group, and the administrators. The answer is whether they
+/// are in it, and do not only see it as an administrator.
+fn group(who: &Principal, room: &Room) -> Result<bool, ApiError> {
     if room.member.is_some() {
-        return Ok(Since::START);
+        return Ok(true);
     }
     if who.is_external_guest() {
         return Err(ApiError::forbidden(
@@ -139,8 +146,8 @@ fn group(who: &Principal, room: &Room) -> Result<Since, ApiError> {
         .group
         .as_deref()
         .is_some_and(|slug| who.is_member_of(slug));
-    if who.is_org_admin() || of_group {
-        return Ok(Since::START);
+    if of_group || who.is_org_admin() {
+        return Ok(of_group);
     }
     Err(forbidden())
 }
@@ -338,6 +345,7 @@ pub(crate) fn end_requests(conn: &Connection) -> Result<(), ApiError> {
 
 const PAIRED: &str = "dm_pairs_made";
 const HOPS_RAISED: &str = "room_hops_raised";
+const GROUPS_READ: &str = "groups_read_so_far";
 
 /// Takes over the direct rooms from before there were pairs. The newest between two members is
 /// theirs. Any other keeps the people it has and takes no new ones, for to turn it into another
@@ -398,6 +406,18 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
         let sql = "UPDATE rooms SET max_hops = ?1 WHERE max_hops = 2";
         conn.execute(sql, [MAX_HOPS])?;
         set_meta_conn(conn, HOPS_RAISED, "1")?;
+    }
+    conn.execute_batch(include_str!("room_people.sql"))?;
+    if get_meta_conn(conn, GROUPS_READ)?.is_none() {
+        // Nobody could say until now how far they have read in a group. What is there counts as
+        // read, and what comes from now on does not.
+        conn.execute_batch(
+            "INSERT INTO room_prefs (room_id, user_id, last_read_seq)
+             SELECT room_id, user_id,
+                    (SELECT coalesce(max(seq), 0) FROM room_messages m WHERE m.room_id = p.room_id)
+             FROM room_people p WHERE true ON CONFLICT (room_id, user_id) DO NOTHING",
+        )?;
+        set_meta_conn(conn, GROUPS_READ, "1")?;
     }
     // Last, for they would refuse what is put right above.
     conn.execute_batch(include_str!("dm_guards.sql"))?;

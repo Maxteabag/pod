@@ -379,6 +379,39 @@ async fn an_invitation_from_before_lets_nobody_into_a_direct_message() {
     org.read(&path, &grace).await.refused(403, "room_forbidden");
 }
 
+/// Nobody could say before how far they had read in a group.
+#[tokio::test]
+async fn what_was_said_in_a_group_before_counts_as_read_and_what_comes_after_does_not() {
+    let reading = async |org: &Org, who: &Person, room: &str| {
+        let rooms = org.get("/v1/rooms", who).await;
+        let mut rooms = rooms["rooms"].as_array().unwrap().iter();
+        let room = rooms.find(|listed| listed["room_id"] == room).unwrap();
+        json!([room["last_read_seq"], room["unread"]])
+    };
+    let disk = before();
+    let org = with_apps(&disk);
+    let [alice, bob, carol] = ["alice", "bob", "carol"].map(|name| signed_in(&org, name));
+    // alice and bob are in the room itself, and carol is there by its group.
+    let launch = room(&org, "Launch");
+    for who in [&alice, &bob, &carol] {
+        assert_eq!(reading(&org, who, &launch).await, json!([2, 0]));
+    }
+    let quiet = json!({"name":"Quiet","member_user_ids":[bob.id]});
+    let quiet = org.post("/v1/rooms", &alice, quiet).await.is(201);
+    let quiet = people::text(&quiet["room_id"]);
+    for room in [&launch, &quiet] {
+        let path = format!("/v1/rooms/{room}/messages");
+        let new = org.post(&path, &alice, json!({"body":"new"})).await;
+        new.is(201);
+    }
+    // It is done once, and not at each start.
+    drop(org);
+    let org = disk.open();
+    for (room, read) in [(&launch, 2), (&quiet, 0)] {
+        assert_eq!(reading(&org, &bob, room).await, json!([read, 1]));
+    }
+}
+
 #[tokio::test]
 async fn an_app_from_before_keeps_everything_but_direct_messages() {
     let disk = before();

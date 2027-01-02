@@ -1,15 +1,17 @@
 //! Direct messages: to open the one with somebody, to list one's own, and what each of the two
 //! keeps about it for themselves.
-use crate::messages::{latest, RoomMessage, OF_OTHERS};
+use crate::files::Files;
+use crate::messages::{latest, RoomMessage};
+use crate::reading::{last_read, Reading};
 use crate::seats;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, patch, put};
+use axum::routing::{get, patch};
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
-use org_core::rooms::{self, last_seq, person_in, room_access, Kind, RoomAccess, Since};
+use org_core::rooms::{self, person_in, room_access, Kind, RoomAccess, Since};
 use org_core::settings::{self, OpenToAgents, SEAT};
 use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -19,7 +21,6 @@ use serde_json::{json, Map, Value};
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/dms", get(list).post(open_route))
-        .route("/v1/rooms/{id}/read", put(read))
         .route("/v1/rooms/{id}/settings", patch(change_settings))
 }
 
@@ -99,7 +100,8 @@ async fn open_route(
         } else {
             StatusCode::OK
         };
-        Ok((status, described(conn, &state, &who, &room_id)?))
+        let files = &mut Files::of(conn, &who);
+        Ok((status, described(conn, &state, files, &who, &room_id)?))
     })?;
     state.org_events.send_replace(());
     Ok((answer.0, Json(answer.1)))
@@ -163,9 +165,8 @@ fn peer_of(peer: &Profile) -> Value {
     })
 }
 
-/// What one of the two has decided about the room, and how far they have read.
+/// What one of the two has decided about the room.
 struct Prefs {
-    last_read_seq: i64,
     muted_until: Option<i64>,
     notify: String,
     calls: String,
@@ -177,22 +178,20 @@ impl Prefs {
     fn load(conn: &Connection, room_id: &str, user_id: &str) -> Result<Self, ApiError> {
         let found = conn
             .prepare_cached(
-                "SELECT last_read_seq, muted_until, notify, calls, transcribe, opened_at
+                "SELECT muted_until, notify, calls, transcribe, opened_at
                  FROM room_prefs WHERE room_id = ?1 AND user_id = ?2",
             )?
             .query_row([room_id, user_id], |row| {
                 Ok(Self {
-                    last_read_seq: row.get(0)?,
-                    muted_until: row.get(1)?,
-                    notify: row.get(2)?,
-                    calls: row.get(3)?,
-                    transcribe: row.get(4)?,
-                    opened_at: row.get(5)?,
+                    muted_until: row.get(0)?,
+                    notify: row.get(1)?,
+                    calls: row.get(2)?,
+                    transcribe: row.get(3)?,
+                    opened_at: row.get(4)?,
                 })
             })
             .optional()?;
         Ok(found.unwrap_or(Self {
-            last_read_seq: 0,
             muted_until: None,
             notify: "all".to_string(),
             calls: "ring".to_string(),
@@ -209,26 +208,6 @@ impl Prefs {
             "transcribe": self.transcribe,
         })
     }
-}
-
-/// How many messages of others the reader has not seen yet.
-fn unread(
-    conn: &Connection,
-    room_id: &str,
-    user_id: &str,
-    since: Since,
-    last_read_seq: i64,
-) -> Result<i64, ApiError> {
-    let count = conn
-        .prepare_cached(&format!(
-            "SELECT count(*) FROM room_messages
-             WHERE room_id = ?1 AND seq > ?2 AND ts_ms >= ?3 AND {OF_OTHERS}"
-        ))?
-        .query_row(
-            params![room_id, last_read_seq.max(since.seq), since.ms, user_id],
-            |row| row.get(0),
-        )?;
-    Ok(count)
 }
 
 /// Whether somebody is in this direct message, and wants to hear at the time `now` of what is new
@@ -262,19 +241,8 @@ pub fn news(
     if !wants_news(conn, room_id, user_id, now)? {
         return Ok(None);
     }
-    let read = Prefs::load(conn, room_id, user_id)?.last_read_seq;
+    let read = last_read(conn, room_id, user_id)?;
     RoomMessage::unread(conn, room_id, user_id, read, since_ms)
-}
-
-fn shown_in_list(message: &RoomMessage) -> Value {
-    json!({
-        "seq": message.seq,
-        "from_user_id": message.from_user_id,
-        "from_agent": message.from_agent,
-        "written_by_agent": message.written_by_agent,
-        "preview": message.preview(),
-        "ts_ms": message.ts_ms,
-    })
 }
 
 /// The most lines of a conversation that the server tells at once.
@@ -401,35 +369,36 @@ pub fn telling_of_agents<T>(
 fn described(
     conn: &Connection,
     state: &AppState,
+    files: &mut Files<'_>,
     who: &Principal,
     room_id: &str,
 ) -> Result<Value, ApiError> {
     let access = room_access(conn, who, room_id)?;
     let peer = rooms::peer(conn, room_id, &who.user_id)?.ok_or_else(rooms::not_found)?;
     let profile = Profile::load(conn, &peer.user_id)?.ok_or_else(rooms::not_found)?;
-    let last = latest(conn, room_id, access.since)?;
-    // How far somebody has read and what they want to hear is their own. A Host is not told.
+    let reading = Reading::of(conn, files, who, room_id, &access)?;
+    // What somebody wants to hear is their own. A Host is not told.
     let person = who.host_id.is_none();
     let prefs = Prefs::load(conn, room_id, &who.user_id)?;
     let created_at: i64 = conn
         .prepare_cached("SELECT created_at FROM rooms WHERE id = ?1")?
         .query_row([room_id], |row| row.get(0))?;
     let called_at = org_calls::last_at(conn, &who.user_id, !person, room_id, access.since)?;
-    let happened = last.as_ref().map(|message| message.ts_ms).max(called_at);
+    let said_at = reading.last_message.as_ref().map(|last| last.ts_ms);
+    let happened = said_at.max(called_at);
     let last_activity = happened.or(prefs.opened_at).unwrap_or(created_at);
     let mut open = Vec::new();
     for user_id in [&who.user_id, &peer.user_id] {
         open.extend(settings::open_to_agents(conn, user_id)?);
     }
-    let read = prefs.last_read_seq;
     Ok(json!({
         "room_id": room_id,
         "kind": Kind::Dm.as_str(),
         "org_id": state.org_id,
         "peer": peer_of(&profile),
-        "last_message": last.as_ref().map(shown_in_list),
-        "last_read_seq": person.then_some(read),
-        "unread": person.then_some(unread(conn, room_id, &who.user_id, access.since, read)?),
+        "last_message": reading.last_message,
+        "last_read_seq": reading.last_read_seq,
+        "unread": reading.unread,
         "writable": peer.present,
         "stopped": access.stopped,
         "max_hops": access.max_hops,
@@ -495,50 +464,17 @@ async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Va
         } else {
             Session::require_person(who)?
         };
+        let files = &mut Files::of(conn, &who);
         let mut dms = Vec::new();
         for (room_id, access) in own(conn, &who)? {
             if is_shown(conn, &who, &room_id, &access)? {
-                dms.push(described(conn, &state, &who, &room_id)?);
+                dms.push(described(conn, &state, files, &who, &room_id)?);
             }
         }
         dms.sort_by_key(|dm| std::cmp::Reverse(dm["last_activity_ms"].as_i64()));
         Ok(dms)
     })?;
     Ok(Json(json!({ "dms": dms })))
-}
-
-#[derive(Debug, Deserialize)]
-struct ReadRequest {
-    seq: i64,
-}
-
-async fn read(
-    State(state): State<AppState>,
-    session: Session,
-    Path(room_id): Path<String>,
-    Json(req): Json<ReadRequest>,
-) -> Result<Json<Value>, ApiError> {
-    let (answer, moved) = session.write(&state.db, |conn, who| {
-        let (who, room) = person_in(conn, who, &room_id)?;
-        let before = Prefs::load(conn, &room_id, &who.user_id)?.last_read_seq;
-        // It only goes on, and not past what there is.
-        let read = req.seq.min(last_seq(conn, &room_id)?).max(before);
-        if read > before {
-            conn.execute(
-                "INSERT INTO room_prefs (room_id, user_id, last_read_seq) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (room_id, user_id) DO UPDATE SET last_read_seq = excluded.last_read_seq",
-                params![room_id, who.user_id, read],
-            )?;
-            record_dm_updated(conn, &state.org_id, &room_id, "read", Some(&who.user_id))?;
-        }
-        let unread = unread(conn, &room_id, &who.user_id, room.since, read)?;
-        let answer = json!({"room_id": room_id, "last_read_seq": read, "unread": unread});
-        Ok((answer, read > before))
-    })?;
-    if moved {
-        state.org_events.send_replace(());
-    }
-    Ok(Json(answer))
 }
 
 /// Tells `null` from a field that is not there.

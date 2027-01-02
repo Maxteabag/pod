@@ -1,6 +1,6 @@
 //! Two members talk to each other: how their room comes to be, what is said in it, what each keeps
 //! about it for themselves, and the agents and files they bring. Who else gets in is in
-//! `dm_privacy.rs`.
+//! `dm_privacy.rs`. What a list says of a room for more than two is here as well.
 use org::*;
 use serde_json::{json, Value};
 
@@ -12,6 +12,8 @@ mod copies;
 mod files;
 #[path = "dms/for_owner.rs"]
 mod for_owner;
+#[path = "dms/groups.rs"]
+mod groups;
 #[path = "dms/messages.rs"]
 mod messages;
 #[path = "dms/moves.rs"]
