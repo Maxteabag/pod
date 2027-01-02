@@ -232,6 +232,8 @@ fn model_or_default<'a>(model: &'a str, default_model: &'a str) -> &'a str {
 /// claim is open no other check begins, and one is given hours where there are many accounts.
 async fn given_up(app: &App, run: &str) {
     let ended = app.janitors.with(app, |book, world, at| {
+        // One that ran out of its time is said to have, as the next check says it.
+        book.recover_expired(at);
         book.complete_run(run, "cancelled", None, "", None, world, at)
     });
     if !matches!(ended.await, Ok(Ok(_))) {
