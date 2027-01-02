@@ -1,0 +1,45 @@
+{
+  "to": [
+    "carol"
+  ],
+  "opens_with": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+  "push": {
+    "pushType": "alert",
+    "priority": "10",
+    "collapseId": "org-attention:disk:recordings",
+    "payload": {
+      "aps": {
+        "alert": {
+          "body": "Your organization needs attention"
+        },
+        "sound": "default",
+        "mutable-content": 1
+      },
+      "body_loc_key": "notify.body.attention_sealed",
+      "kind": "org-attention",
+      "org_id": "org_alpha",
+      "origin": "https://org-alpha.example.test",
+      "device_id": "dev_carol_phone",
+      "id": "disk:recordings",
+      "sealed": "uLYcuo4BPUPM_69vaMvmH3ng3vWUQCeUiKX3AScYsyKpDc-oO72mP6etNCezK1_BarOvlIdiw0lt793vRwIVF7Q6AmhqhuXfDcJk02zs6J6U7KVHhOAU4ib_KLfJVkrbBWE0-iCk6eKl11gPz-k7-I_Rna0kmN5p-pBthkTQHiQeBNBx_jSKzjMbvzwokQWo-7XsSwOPyTRz8DYI4ogSJI-Xint5LvGyUnWuk_tpygzNdZFT2mFieUjAUnIoB98Q2RMtYtPv7uhRYU1IikXKUsvHptQqvM5i9Kvfte147AIP67uZKuz-J3X3OVv08zpekplqxfB2YHGwLxsdxaSD-ayQ401VFwxsu6LPIy_at3hMzSXGgKribccj0LJLDJEP30lfadQdE_vdFusuyXbcJ-EmPA0tVdlezaX_0SnLNg_TgsYRf4IVVGzIcYOG4zPsJndWkLQ9VM9eh-dt53eqZQ7PLgCBiCHLd35L_ZqcONnIMChjGXwH-Gv5drC7GzB4RDwPi0Oci5xz7bbx048wOi2CPgP8UHFqpQc0vAPVQnNQFhkQ0d3j_d1LNhCbmY540iUckjVeT8TT8T9HyZ-9SXBnkpN5uHPNou8FrmeNk-SkACY3SghzGszgdiJk_BJjZ_ARJsxYpvrffD_-zccWdEpFTOO4ErWtwtLLA1MQxDaN-42Cydfx9Dt5pjJCBWcLJmDxtQ45sWFoct-bR_a9LuES1MBccU1DJd6pTGBWMNU"
+    }
+  },
+  "opened": {
+    "aps": {
+      "alert": {
+        "body": "The disk of org-alpha is full. It takes no more recordings."
+      },
+      "sound": "default",
+      "mutable-content": 1
+    },
+    "body_loc_key": "notify.body.disk_full",
+    "body_loc_args": [
+      "org-alpha"
+    ],
+    "kind": "org-attention",
+    "org_id": "org_alpha",
+    "origin": "https://org-alpha.example.test",
+    "device_id": "dev_carol_phone",
+    "id": "disk:recordings"
+  }
+}

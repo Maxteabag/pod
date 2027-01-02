@@ -14,6 +14,8 @@ mod attention;
 mod calls;
 #[path = "push/delivery.rs"]
 mod delivery;
+#[path = "push/key.rs"]
+mod key;
 #[path = "push/messages.rs"]
 mod messages;
 #[path = "people/org.rs"]
@@ -22,6 +24,8 @@ mod org;
 mod phones;
 #[path = "push/registration.rs"]
 mod registration;
+#[path = "push/sealed.rs"]
+mod sealed;
 #[path = "calls/sfu.rs"]
 mod sfu;
 

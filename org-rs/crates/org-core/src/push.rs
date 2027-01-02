@@ -12,6 +12,8 @@ use std::time::Duration;
 
 mod apns;
 mod relay;
+mod sealed;
+pub use sealed::seal;
 
 /// How long a message waits for being read. An app that has the conversation open says so within
 /// this time, and then no phone is told of it.

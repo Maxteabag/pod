@@ -41,7 +41,8 @@
         "acts_by_agent",
         "call_recordings",
         "device_codes",
-        "org_push"
+        "org_push",
+        "sealed_push"
       ],
       "limits": {
         "media_bytes": 1073741824,

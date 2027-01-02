@@ -611,6 +611,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         &tx,
         &[
             "ALTER TABLE calls ADD COLUMN started_by_agent TEXT",
+            // What a phone has names and words sealed with on their way to it. NULL: nothing.
+            "ALTER TABLE push_devices ADD COLUMN sealing_key TEXT",
             // Whether whoever sent the file has shown it since. Of what was sent before this was
             // written down, nobody knows, and it goes with the artifact as it always did.
             "ALTER TABLE media_uploads ADD COLUMN shown INTEGER NOT NULL DEFAULT 1",

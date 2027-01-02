@@ -13,6 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
 
+mod sealed;
+
 /// How long a server has for sending what it took. After that another one may take it.
 const LEASE_MS: i64 = 60_000;
 /// What does not get through waits for a second, then for two, then for four, which with this many
@@ -34,6 +36,8 @@ struct Phone {
     voip: Option<String>,
     origin: Option<String>,
     previews: bool,
+    /// What names and words are sealed with on their way, if it gave such a key.
+    sealing_key: Option<String>,
     /// Whether they run the organization.
     is_administrator: bool,
 }
@@ -48,6 +52,7 @@ pub struct Due {
     tries: u32,
     address: String,
     sandbox: bool,
+    sealing_key: Option<String>,
     push: Notification,
 }
 
@@ -65,7 +70,7 @@ impl Phone {
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT d.id, d.user_id, d.private_from_ms, p.environment, p.alert, p.origin, p.previews,
                     {RUNG_BY},
-                    u.role IN ('org_owner', 'org_admin')
+                    u.role IN ('org_owner', 'org_admin'), p.sealing_key
              FROM push_devices p JOIN devices d ON d.id = p.device_id
              JOIN users u ON u.id = d.user_id
              WHERE d.id = ?1 AND d.revoked = 0 AND d.kind = 'app' AND u.active != 0
@@ -82,6 +87,7 @@ impl Phone {
                 previews: row.get(6)?,
                 voip: row.get(7)?,
                 is_administrator: row.get(8)?,
+                sealing_key: row.get(9)?,
             })
         };
         let mut found = stmt.query_map([device_id], read)?;
@@ -262,6 +268,7 @@ pub fn due(state: &AppState, now: i64) -> Result<Vec<Due>, ApiError> {
                     tries,
                     address,
                     sandbox: phone.sandbox,
+                    sealing_key: phone.sealing_key,
                     push,
                 }),
                 _ => done(conn, &device_id, &topic, &id, mark)?,
@@ -287,7 +294,10 @@ fn done(
 }
 
 impl Due {
-    pub async fn send(self, state: &AppState) -> Result<(), ApiError> {
+    pub async fn send(mut self, state: &AppState) -> Result<(), ApiError> {
+        if let Some(key) = &self.sealing_key {
+            sealed::seal_push(&mut self.push.payload, key);
+        }
         let to = Address {
             address: &self.address,
             sandbox: self.sandbox,

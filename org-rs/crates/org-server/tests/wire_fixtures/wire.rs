@@ -1,5 +1,6 @@
 //! Compares what the server says with an example. An ID in an example is a name for one that the
 //! server makes: the first time it is met it is noted, and from then on it has to be the same one.
+use super::key::Key;
 use super::org::{Disk, Events, Org, Person, Reply, EVENTS};
 use super::phones::{with_phones, Phones};
 use super::sfu::{self, Sfu};
@@ -14,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What is made anew each time. Only that there is something is compared.
-const MADE: [&str; 10] = [
+const MADE: [&str; 11] = [
     "access_token",
     "refresh_token",
     "token",
@@ -25,6 +26,7 @@ const MADE: [&str; 10] = [
     "next",
     "cursor",
     "wait_token",
+    "sealed",
 ];
 /// Of these, the ones that a client sends back.
 const PLACES: [&str; 4] = ["next_after", "next", "cursor", "wait_token"];
@@ -395,9 +397,14 @@ impl Wire {
         }
     }
 
-    /// Has the phones told what there is to tell by now, and looks for the push of an example.
+    /// Has the phones told what there is to tell by now, and looks for the push of an example. One
+    /// that is sealed is opened as well, with the key that the example names.
     pub async fn pushed(&mut self, file: &str) {
         let example = self.example(file);
+        let key = example["opens_with"].as_str().map(Key::read);
+        let opens = |push: &Value| json!(key.as_ref().map(|key| key.opens(&push["payload"])));
+        assert_eq!(opens(&example["push"]), example["opened"], "{file}");
+        let expected = json!([example["push"], example["opened"]]);
         // Longer than a message waits for being read.
         let now = now_ms() + 10_000;
         for push in org_server::push::due(&self.org.state, now).unwrap() {
@@ -418,7 +425,8 @@ impl Wire {
             let mut found = false;
             for (_, push) in own {
                 let push = serde_json::to_value(push).unwrap();
-                match self.same("", &example["push"], &push, &mut self.names.clone()) {
+                let got = json!([push, opens(&push)]);
+                match self.same("", &expected, &got, &mut self.names.clone()) {
                     Ok(()) => found = true,
                     Err(why) => missed.push(why),
                 }

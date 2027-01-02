@@ -42,6 +42,7 @@
         "call_recordings",
         "device_codes",
         "org_push",
+        "sealed_push",
         "calls",
         "call_transcripts"
       ],

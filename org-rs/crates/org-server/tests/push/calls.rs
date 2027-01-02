@@ -27,14 +27,14 @@ impl Scene {
     }
 
     /// alice calls bob.
-    async fn call(&self) -> Value {
+    pub async fn call(&self) -> Value {
         let nonce = uuid::Uuid::new_v4().to_string();
         let body = json!({"media":"video","client_nonce":nonce});
         let made = self.org.post(&self.path("/calls"), &self.alice, body).await;
         made.is(201)["call"].take()
     }
 
-    async fn act(&self, who: &Person, call: &Value, what: &str) {
+    pub async fn act(&self, who: &Person, call: &Value, what: &str) {
         let path = format!("/v1/calls/{}/{what}", text(&call["call_id"]));
         self.org.post(&path, who, json!({})).await.is(200);
         // So that she may call again at once.

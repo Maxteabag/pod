@@ -44,6 +44,8 @@ The server does not start with a value it cannot use, and says what is wrong wit
 
 A push goes through Apple, and through the relay where you use one. Both can read what is in it: who wrote or calls, the address of your server, and the IDs of the organization, the phone, the conversation and the call. Both also see when a phone is told something. An iPhone is told nothing in any other way while the app is closed, so to send nothing there, leave `POD_ORG_PUSH` unset.
 
+An app can give your server a key for its phone. Names and words are then [sealed](../../contract/org/SPEC.md#sealed-for-the-phone) with it, and nobody on the way can read those. There is nothing to set up for it.
+
 The words of a message are in a push only for those who ask for previews, and never where the policy of the organization keeps such words from outside services.
 
 ## Data

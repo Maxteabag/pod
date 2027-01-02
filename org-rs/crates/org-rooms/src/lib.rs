@@ -76,7 +76,7 @@ async fn get_peer_card(
     }
     // What the operator has to set up first.
     if state.push.is_some() {
-        capabilities.push("org_push");
+        capabilities.extend(["org_push", "sealed_push"]);
     }
     if let Some(calls) = &state.calls {
         capabilities.push("calls");

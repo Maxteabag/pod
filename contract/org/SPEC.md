@@ -572,14 +572,36 @@ The Host of an agent that is refused, or whose request is gone, or that was sent
 
 A server whose operator has set up a way to phones names `org_push` on its peer card. Otherwise registering answers `503 push_unavailable`.
 
-- `PUT /v1/me/push` `{"platform":"ios","environment":"production|sandbox","alert_grant","voip_grant","features":["org_call/1"],"origin":"https://...","previews":false}` registers the device of the session, and `DELETE /v1/me/push` forgets it. The grants are what the push relay gave the phone for this organization. An organization that sends to Apple itself takes `alert_token` and `voip_token` instead. `origin` is the address at which the app knows the organization and comes back in every push. `400 invalid_push`.
+- `PUT /v1/me/push` `{"platform":"ios","environment":"production|sandbox","alert_grant","voip_grant","features":["org_call/1"],"origin":"https://...","previews":false,"sealing_key"}` registers the device of the session, and `DELETE /v1/me/push` forgets it. The grants are what the push relay gave the phone for this organization. An organization that sends to Apple itself takes `alert_token` and `voip_token` instead. `origin` is the address at which the app knows the organization and comes back in every push. With a `sealing_key` only the phone can read [names and words](#sealed-for-the-phone). `400 invalid_push`.
 - A registration ends with its device, and with the membership.
 - A message that is not read within two seconds is told to the phones of everybody in the direct message but its writer, in a push of the kind `org-message` with `org_id`, `origin`, `device_id`, `room_id` and `seq`. Several of one room become one. Nothing is sent for a room that is muted, that has `notify` at `none`, or that the device may not read.
 - The push says "New message from alice". What the message says is in it only if that person asked for `previews`, and never under a policy that keeps such words from services outside.
-- Every push goes through Apple, and through the push relay where there is one. Both can read all that is in it: the name of who wrote or calls, `origin`, and the IDs and numbers named here. Both also see that a phone was told something by this organization, and when.
+- Every push goes through Apple, and through the push relay where there is one. Both can read all that is in it and is not [sealed](#sealed-for-the-phone): the name of who wrote or calls, `origin`, and the IDs and numbers named here. Both also see that a phone was told something by this organization, and when.
 - Every alert has `"mutable-content":1`, so that the app can look at it before the phone shows it. Where the words are the server's own, they are in English in `aps`. Beside `aps` stand `body_loc_key` and `body_loc_args`, by which an app says them in the language of the phone: `notify.body.message_from`, `notify.body.call_ringing` and `notify.body.call_missed`, each with the name. Those of what [needs an administrator](#what-needs-an-administrator) are told there.
 - `device_id` is the device whose session registered the phone. An app that has signed in anew since then shows none that is for another device.
 - Only direct messages are told to phones, and not what is said in other rooms.
+
+### Sealed for the phone
+
+A server that names `sealed_push` on its peer card hides names and words from Apple and the relay, once the app has given it a key. An app that gives none gets its pushes as described so far. The examples are in [`fixtures/sealed-push-v1`](fixtures/README.md).
+
+- `sealing_key` of the registration is the public half of an X25519 key: its 32 bytes as base64url without padding. The answer then says `"sealed":true`. Each registration says it anew, and one without it ends it. Anything that is no such key is refused with `400 invalid_push`. An app makes a key of its own for each organization, so that two of them cannot tell by it that it is the same phone.
+- A push to this phone has `sealed`. In it is a JSON object with every field that is missing outside. The app opens it and throws away `aps.alert` and `body_loc_key` of the push, which only stand in for what is inside. Then it puts every field in its place, `title` and `body` in `aps.alert` and the others beside `aps`, and has the push that it would have got without a key.
+
+| Kind | Readable words, and their key | Inside |
+|---|---|---|
+| `org-message` | "New message", `notify.body.message_sealed` | `body`, `body_loc_key`, `body_loc_args`. With `previews`: `title`, `body` |
+| `org-call` | none | `caller_name`, `media` |
+| `org-call-alert` | "Incoming call", `notify.body.call_ringing_sealed` | `caller_name`, `media`, `body`, `body_loc_key`, `body_loc_args` |
+| `org-call-missed` | "Missed call", `notify.body.call_missed_sealed` | the same |
+| `org-attention` | "Your organization needs attention", `notify.body.attention_sealed` | `body`, `body_loc_key`, `body_loc_args` |
+
+- `kind`, `org_id`, `origin`, `device_id`, `room_id`, `seq`, `call_id`, `id`, `expires_at` and how a push is shown stay readable. So Apple and the relay still see that this organization told this phone something, when, of which kind and in which conversation.
+- It is sealed by HPKE (RFC 9180) in base mode, with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305. `info` is `pod.push/1`. `sealed` is base64url without padding of the 32 bytes of the encapsulated key and, right behind them, the ciphertext.
+- The authenticated data are four values with a line break between them: `kind`, `org_id`, `device_id` (empty for `org-call`, which has none), and `seq` of a message, `call_id` of a call or `id` of what needs an administrator. So what was sealed for one push opens in no other.
+- Spaces follow the JSON up to the next multiple of 512 bytes. So its length says nothing about a name or a text.
+- A phone that cannot open it, for instance because nobody has unlocked it since it was started, shows the readable words. It reports a ring in any case, for iOS wants every one of them reported.
+- It proves nothing about who sent a push. What a message says and whether a call still rings, an app asks the server.
 
 ### What administrators see
 
@@ -721,6 +743,7 @@ With [`org_push`](#notifications), a phone rings while the app is closed. A devi
 
 `{"kind":"org-call","org_id","origin","call_id","room_id","caller_name","media","expires_at"}`
 
+- For a phone that gave a [key](#sealed-for-the-phone), `sealed` stands in the place of `caller_name` and `media`.
 - It expires with the ring, and at most 44 seconds after it is sent, because a relay takes no call for longer than 45 seconds by its own clock. `expires_at` in it can therefore be up to a second before that of the call. The app then reads the call, and stops ringing if it is over.
 - Any other device gets an ordinary [alert](#notifications) of the kind `org-call-alert` with the same fields and `device_id`, and so does one whose VoIP push cannot be delivered while it still rings.
 - A call that is `missed` or `cancelled` becomes one alert of the kind `org-call-missed`, without `expires_at`.

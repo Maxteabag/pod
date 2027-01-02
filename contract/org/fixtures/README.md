@@ -2,9 +2,10 @@
 
 One file for each request, answer, refusal, push and event of member profiles and direct messages
 (`people-v1/`), of calls (`calls-v1/`), of artifacts that people share, change together and
-restore (`artifact-refs-v1/`), of what an agent is told (`agent-feed-v1/`), and of what the owner of
-an organization leaves to its members (`policy-v1/`). [SPEC.md](../SPEC.md) says what they mean. A
-client builds and tests against these files alone; no server is needed.
+restore (`artifact-refs-v1/`), of what an agent is told (`agent-feed-v1/`), of pushes that only the
+phone can read (`sealed-push-v1/`), and of what the owner of an organization leaves to its members
+(`policy-v1/`). [SPEC.md](../SPEC.md) says what they mean. A client builds and tests against these
+files alone; no server is needed.
 
 `org-rs/crates/org-server/tests/wire_fixtures.rs` sends every request in here to the real server and
 compares the answer, so a file that is wrong fails the build of the server. A change to the wire
@@ -37,6 +38,8 @@ An exchange:
 - `bytes` in a response is how long its body is, where that is a file or a part of one.
 - An event has `to`, who hears it, and `stream`, where. `data` is the data of the SSE frame.
 - A push has `to`, whose phone it is for, and `push`, one entry of `notifications` as the relay takes it.
+  One that is sealed also has `opens_with`, the private half of a made-up key as base64url, and
+  `opened`, the payload that the app goes on with.
 
 IDs are written for people to read: a real one is the same prefix and 32 hexadecimal digits. Every
 time is the first moment of 2026, or as long after it as the field needs. Tokens, signatures, hashes,

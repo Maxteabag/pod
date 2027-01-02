@@ -1,0 +1,51 @@
+{
+  "to": [
+    "bob"
+  ],
+  "opens_with": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+  "push": {
+    "pushType": "alert",
+    "priority": "10",
+    "collapseId": "org-call:call_first",
+    "payload": {
+      "aps": {
+        "alert": {
+          "body": "Missed call"
+        },
+        "sound": "default",
+        "thread-id": "org_alpha/room_alice_bob",
+        "mutable-content": 1
+      },
+      "body_loc_key": "notify.body.call_missed_sealed",
+      "kind": "org-call-missed",
+      "org_id": "org_alpha",
+      "origin": "https://org-alpha.example.test",
+      "device_id": "dev_bob_phone",
+      "call_id": "call_first",
+      "room_id": "room_alice_bob",
+      "sealed": "U2w_BaE8zeFy-DPX9BsEj29GY3sirOxG66TlMXafAWIo84crlvu_SBViUsO6KzqKFCBZrDZo5B9hzMj1tUZrQG_poNqeA2EGBMomuqvj0dCjqMuTNPWR5wZq4EA3siZ_0Qp5cIKsXZrgyowpQueE30AO5OggAq0HchLKYkqWQcVmGNVAaMx8Gc4h3cvRNs6WOgfhhAhQ_e29sxfJE_jmLwKaBfLkOWwt2PqR6K1uM4AjoUQFesS7jsLsEOOSWUAuHkuHHZ9dtULCRTq9ks0-JdI4o-mNmRkjiQXY7T-sro7Ulqv7RCEWTGsrRs6jnXSZ5vl1aSUxnODROVatvMIMSCheGNKrlVn5Pyg-6PpRtkrPX-eA8EYYrgV1qXwDjmjJZxEru6tZaFlfxRaUTMnMOlVu6lk3YJEwdtvDcPbLvsTyQ3ojUARavfQTbLV0LPlMMD9EfMHMte6Nh_c1cPe42-1RFrgU4Flg8buxsCO4x6YUzsvegKrF9UGWuJNOfbAYCjIUy_V26t4bDwmUHGbEi7vNVzXtlLJlKU9OiqEhw9IykA5rPpImqncSkxYq1nM9W4Mr73xWFxaMupVj0dEpctP3pMkWpO1qad08Vd0d8ZcAgF7RYJO8rQZsSXmUz1ir6IG5jp6pAoyTLzq0R6l4AA8Ip5JmufK5g7QiWTRoYnw4C92L-Ah21hJiGCDwVOZYD7Nkc56sz5j3zP2ZpO2T8FnZm4AA_Kn6KAOYUxchZS4"
+    }
+  },
+  "opened": {
+    "aps": {
+      "alert": {
+        "body": "Missed call from alice"
+      },
+      "sound": "default",
+      "thread-id": "org_alpha/room_alice_bob",
+      "mutable-content": 1
+    },
+    "body_loc_key": "notify.body.call_missed",
+    "body_loc_args": [
+      "alice"
+    ],
+    "kind": "org-call-missed",
+    "org_id": "org_alpha",
+    "origin": "https://org-alpha.example.test",
+    "device_id": "dev_bob_phone",
+    "call_id": "call_first",
+    "room_id": "room_alice_bob",
+    "caller_name": "alice",
+    "media": "video"
+  }
+}

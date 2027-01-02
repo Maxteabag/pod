@@ -1,4 +1,6 @@
 use super::*;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
 
 /// What each device is reached by.
 fn reached(org: &Org) -> Value {
@@ -26,7 +28,7 @@ async fn an_app_says_how_its_phone_is_reached_and_takes_it_back() {
     body["features"] = json!(["org_call/1"]);
     let answer = register(&org, &bob, body).await.is(200);
     let expected = json!({"registered":true,"platform":"ios","environment":"production",
-        "previews":false,"features":["org_call/1"]});
+        "previews":false,"features":["org_call/1"],"sealed":false});
     assert_eq!(answer, expected);
     assert_eq!(
         reached(&org),
@@ -70,6 +72,7 @@ async fn the_address_of_the_organization_may_have_its_port() {
 async fn what_is_no_way_to_a_phone_is_refused() {
     let (org, _, bob) = one().await;
     let long = "x".repeat(513);
+    let key = |bytes: usize| URL_SAFE_NO_PAD.encode(vec![9; bytes]);
     for (field, value) in [
         ("platform", json!("pager")),
         ("environment", json!("test")),
@@ -88,6 +91,12 @@ async fn what_is_no_way_to_a_phone_is_refused() {
         ("origin", json!("https://org-alpha.example.test:443/a")),
         ("origin", json!("https://bob@org-alpha.example.test:443")),
         ("origin", json!(format!("https://{long}.example.test"))),
+        ("sealing_key", json!("")),
+        ("sealing_key", json!(key(31))),
+        ("sealing_key", json!(key(33))),
+        ("sealing_key", json!(format!("{}=", key(32)))),
+        // What is sealed with this one can be read by anybody.
+        ("sealing_key", json!("A".repeat(43))),
     ] {
         let mut body = registration("bob");
         body[field] = value.clone();

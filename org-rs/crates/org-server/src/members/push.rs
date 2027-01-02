@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use axum::routing::put;
 use axum::{Json, Router};
 use org_core::auth::Session;
+use org_core::push::seal;
 use org_core::{now_ms, ApiError, AppState};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
@@ -34,6 +35,8 @@ struct Registration {
     origin: Option<String>,
     #[serde(default)]
     previews: bool,
+    /// The public half of a key of the phone. Names and words are sealed with it.
+    sealing_key: Option<String>,
 }
 
 fn invalid(message: &str) -> ApiError {
@@ -76,6 +79,10 @@ impl Registration {
         }
         if !self.origin.as_deref().is_none_or(is_origin) {
             return Err(invalid("origin is the address of this organization"));
+        }
+        let is_key = |key: &str| seal(key, "", &Value::Null).is_some();
+        if !self.sealing_key.as_deref().is_none_or(is_key) {
+            return Err(invalid("sealing_key is a public key for X25519"));
         }
         Ok(())
     }
@@ -128,13 +135,15 @@ impl Registration {
         )?;
         conn.execute(
             "INSERT INTO push_devices (device_id, platform, environment, alert, voip,
-                                       features_json, origin, previews, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                                       features_json, origin, previews, sealing_key,
+                                       updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT (device_id) DO UPDATE SET
                  platform = excluded.platform, environment = excluded.environment,
                  alert = excluded.alert, voip = excluded.voip,
                  features_json = excluded.features_json, origin = excluded.origin,
-                 previews = excluded.previews, updated_at = excluded.updated_at",
+                 previews = excluded.previews, sealing_key = excluded.sealing_key,
+                 updated_at = excluded.updated_at",
             params![
                 device_id,
                 self.platform,
@@ -144,6 +153,7 @@ impl Registration {
                 serde_json::to_string(&self.features)?,
                 self.origin,
                 self.previews,
+                self.sealing_key,
                 now_ms()
             ],
         )?;
@@ -179,6 +189,7 @@ async fn register(
         "environment": given.environment,
         "previews": given.previews,
         "features": given.features,
+        "sealed": given.sealing_key.is_some(),
     })))
 }
 

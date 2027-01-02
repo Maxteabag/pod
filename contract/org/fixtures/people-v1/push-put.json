@@ -24,7 +24,8 @@
       "previews": false,
       "features": [
         "org_call/1"
-      ]
+      ],
+      "sealed": false
     }
   }
 }

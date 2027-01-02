@@ -14,6 +14,8 @@ mod dms;
 mod feed;
 #[path = "people/idp.rs"]
 mod idp;
+#[path = "push/key.rs"]
+mod key;
 #[path = "calls/line.rs"]
 mod line;
 #[path = "people/org.rs"]
@@ -78,6 +80,14 @@ async fn the_examples_of_calls() {
     calls::a_call_that_nothing_rings_for(&mut wire).await;
     calls::some_calls_are_not_made(&mut wire).await;
     calls::nothing_comes_of_a_recording(&mut wire).await;
+    wire.is_complete();
+}
+
+#[tokio::test]
+async fn the_examples_of_pushes_that_only_the_phone_can_read() {
+    let mut wire = Wire::new("sealed-push-v1");
+    wire.has_calls();
+    calls::phones_that_gave_a_key(&mut wire).await;
     wire.is_complete();
 }
 

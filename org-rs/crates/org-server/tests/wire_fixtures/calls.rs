@@ -368,6 +368,39 @@ pub async fn nothing_comes_of_a_recording(wire: &mut Wire) {
     wire.exchange("attention").await;
 }
 
+/// What phones are told whose app gave a key, so that nobody else can read who it is and what they
+/// say.
+pub async fn phones_that_gave_a_key(wire: &mut Wire) {
+    everybody(wire).await;
+    wire.exchange("push-put-invalid").await;
+    wire.exchange("push-put").await;
+    let messages = format!("/v1/rooms/{}/messages", wire.real("room_alice_bob"));
+    let says = json!({"body":"The release is ready"});
+    let said = wire.org.post(&messages, wire.person("alice"), says.clone());
+    said.await.is(201);
+    wire.pushed("push-message").await;
+    wire.org.sql("UPDATE push_devices SET previews = 1");
+    let said = wire.org.post(&messages, wire.person("alice"), says);
+    said.await.is(201);
+    wire.pushed("push-message-preview").await;
+
+    wire.calls("call_first", "video").await;
+    wire.pushed("push-call").await;
+    wire.act("alice", "call_first", "cancel", json!({})).await;
+    wire.pushed("push-call-missed").await;
+    wire.org.sql("UPDATE push_devices SET voip = NULL");
+    wire.calls("call_second", "audio").await;
+    wire.pushed("push-call-alert").await;
+
+    wire.org.sql(&format!(
+        "UPDATE push_devices SET device_id = '{}'",
+        wire.person("carol").device
+    ));
+    wire.records_in("/proc".into());
+    org_server::attention::tell(&wire.org.state, now_ms()).unwrap();
+    wire.pushed("push-attention").await;
+}
+
 pub async fn some_calls_are_not_made(wire: &mut Wire) {
     let group = json!({"name":"group","member_user_ids":[wire.person("alice").id]});
     let group = wire

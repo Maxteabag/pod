@@ -1,0 +1,31 @@
+{
+  "to": [
+    "bob"
+  ],
+  "opens_with": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+  "push": {
+    "pushType": "voip",
+    "priority": "10",
+    "collapseId": "org-call:call_first",
+    "expiration": 1767225645,
+    "payload": {
+      "kind": "org-call",
+      "org_id": "org_alpha",
+      "origin": "https://org-alpha.example.test",
+      "call_id": "call_first",
+      "room_id": "room_alice_bob",
+      "expires_at": 1767225645000,
+      "sealed": "yEVrduqOlzx1vEc7QFFxf1aIh9iv9TE5bKtpuMvqpXoaBw469ZjqQzLm34avlVtZ_UuKKSPxBfb4YHkgq_zpfTWSPPn4Yqzk72NLi1lm__UDbrIT_KdNrnuzNHf-9D9NNIhtZDFSCUYXeapo4d_uxKShATFCX8G7fTOCRXOGS91tETGs-2DDAkrcEqaQLfU_lNmddDuwJkSqHCa1nhvMbjRR96MA7ogl-iyWpv1I6qhx-D8VZoigdHwKMT1awoPDBB2QbuA2Bre5XJxP3oVvu4qhrW9gUfLViEw6xMduccqVrgZCL_VwB3cPZS4pFYQgc10YISbGIuj_1UNDNyJdNx_5m3vavORr4R4wruPHbAOfCX_tMP0LOx3udYs0WHsqD4eveJLflA0Qe1b-yC6C_aefzjRoOycDpu0aos6BPT_b-WlGzOKApmznXSmTXFyp3lTB7XIQA5oBJdXmYdYOM2V6q3ENZuLPuoAJPfn-wiJGf_tJlI3hLoQthfyWW2631AE_dujTxYY3n9gat5NyV7mxAoRiOZQQM43CVWk9RQ5xJ8gicq6NYKYEiSQ6mLjZYrVQleQMhCkWrbbiSGKh-Jx5DCoYo6UqxMsvWrqJUfHjnk5v3x1sLOdcyydmt0yVFe7IX4WGHEL9GyDb1e9UO7NjLnlR79PdPCfxFuKSLZR887iAMvoN9D6Pbfhf5973KY2Nip2L9l07_6FykIm9ZLfTlxyTPatqK2TTbODxSpE"
+    }
+  },
+  "opened": {
+    "kind": "org-call",
+    "org_id": "org_alpha",
+    "origin": "https://org-alpha.example.test",
+    "call_id": "call_first",
+    "room_id": "room_alice_bob",
+    "caller_name": "alice",
+    "media": "video",
+    "expires_at": 1767225645000
+  }
+}
