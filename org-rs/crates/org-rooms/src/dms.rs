@@ -545,7 +545,8 @@ async fn change_settings(
     Json(patch): Json<SettingsPatch>,
 ) -> Result<Json<Value>, ApiError> {
     let (settings, errands) = session.write(&state.db, |conn, who| {
-        let (who, _) = person_in(conn, who, &room_id)?;
+        let owner = acts::owner(conn, &who, &DECIDE)?;
+        let (who, _) = person_in(conn, owner.unwrap_or(who), &room_id)?;
         patch.check()?;
         if patch.agrees() {
             acts::only_if_asked(conn, &who, &DECIDE)?;

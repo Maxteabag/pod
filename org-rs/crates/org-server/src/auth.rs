@@ -263,7 +263,7 @@ async fn revoke_device(
         let who = session.principal(conn)?;
         let owner_user_id = owner_of(conn, &device_id)?;
         let principal = match owner_user_id == who.user_id {
-            true => Session::require_device(who)?,
+            true => session.in_person(conn)?,
             false => session.admin(conn)?,
         };
         let (target_role, _) = crate::members::account(conn, &owner_user_id)?;

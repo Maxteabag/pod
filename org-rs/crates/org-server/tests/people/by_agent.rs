@@ -3,6 +3,7 @@ use super::*;
 
 const CONSENT: &str = "/v1/me/transcription-consent";
 const FRAMEWORKS: &str = "/v1/org/compliance/frameworks";
+const PROPOSALS: &str = "/v1/skills/proposals";
 
 /// What goes by another word than `decide`.
 const BY: [(&str, &str); 16] = [
@@ -187,125 +188,143 @@ fn managed(id: &str, of: Value) -> Value {
 
 /// Everything that only a person changes, each with an example. They go in this order.
 async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec<Change> {
-    let desktop = org.second(carol, alice, "alice").await;
-    let waiting = org.again(carol, "alice", "alice tablet", "app").await;
-    let old = org.again(carol, "alice", "alice old phone", "app").await;
-    let (host, spare) = (org.host(alice).await, org.host(alice).await);
-    let (host, spare) = [host, spare]
-        .map(|one| format!("/v1/me/hosts/{}", one.device))
-        .into();
-    let (yes, no) = (asked_for(org, alice).await, asked_for(org, &desktop).await);
-    let chat = json!({"user_id":bob.id});
-    let chat = org.post("/v1/dms", alice, chat).await.is(201);
-    let chat = format!("/v1/rooms/{}", text(&chat["room_id"]));
-    let hers = managed("managed-hers", json!(alice.id));
-    org.post("/v1/managed-hosts", carol, hers).await.is(201);
-    let settings = settings::SETTINGS.to_string();
-    let text_version = org.get(CONSENT, alice).await["current_text_version"].clone();
-    let change = |opens, method, path: String, body| Change {
-        opens,
-        by: alice.clone(),
-        method,
-        path,
-        body,
-    };
-    let approve = format!("{DEVICES}/{}/approve", waiting.device);
-    let mut changes = vec![
-        change(true, "POST", approve, json!({})),
-        change(true, "POST", yes, json!({"let_in":true})),
-        change(true, "POST", codes::CODES.to_string(), json!({})),
-        change(
-            true,
-            "POST",
-            "/v1/auth/device/approve".to_string(),
-            json!({"user_code":computer(org).await}),
-        ),
-        change(true, "POST", "/v1/me/host".to_string(), json!({})),
-        change(true, "PATCH", host.clone(), json!({"for_owner":true})),
-        change(
-            true,
-            "PATCH",
-            settings.clone(),
-            json!({"agents_may":{"write":"always"}}),
-        ),
-        change(
-            true,
-            "PATCH",
-            settings.clone(),
-            json!({"agents_read_chats":"all"}),
-        ),
-        change(
-            true,
-            "PATCH",
-            settings.clone(),
-            json!({"new_devices":"open"}),
-        ),
-        change(false, "PATCH", settings, json!({"before_sharing":"keep"})),
-        change(false, "PATCH", host, json!({"for_owner":false})),
-        change(false, "DELETE", spare, json!(null)),
-        change(
-            false,
-            "DELETE",
-            format!("/v1/devices/{}", old.device),
-            json!(null),
-        ),
-        change(false, "PATCH", ME.to_string(), json!({"bio":"Away today"})),
-        change(false, "DELETE", AVATAR.to_string(), json!(null)),
-        change(
-            false,
-            "PATCH",
-            format!("{chat}/settings"),
-            json!({"notify":"none"}),
-        ),
-        change(
-            true,
-            "PATCH",
-            format!("{chat}/settings"),
-            json!({"transcribe":"always"}),
-        ),
-        change(
-            true,
-            "PATCH",
-            format!("{chat}/settings"),
-            json!({"transcribe":"default"}),
-        ),
-        change(
-            false,
-            "PATCH",
-            format!("{chat}/settings"),
-            json!({"transcribe":"never"}),
-        ),
-        change(false, "PATCH", chat, json!({"max_hops":1})),
-        change(
-            true,
-            "PUT",
-            CONSENT.to_string(),
-            json!({"answer":"always","text_version":text_version}),
-        ),
-        change(
-            false,
-            "PUT",
-            CONSENT.to_string(),
-            json!({"answer":"off","text_version":text_version}),
-        ),
-    ];
-    changes.push(Change {
-        by: desktop,
-        ..change(false, "POST", no, json!({"let_in":false}))
-    });
+    let mut changes = only_in_an_app(org, carol, alice, bob).await;
+    changes.extend(of_themselves(org, carol, alice, bob, alice).await);
     changes.extend(of_the_organization(org, carol, bob, carol).await);
     // Whoever wrote to her front desk is answered in an app of hers.
+    let card = "/v1/approvals/desk_apr_1/resolve".to_string();
     changes.push(Change {
+        opens: true,
         by: carol.clone(),
-        ..change(
-            true,
-            "POST",
-            "/v1/approvals/desk_apr_1/resolve".to_string(),
-            json!({"decision":"approved"}),
-        )
+        method: "POST",
+        path: card,
+        body: json!({"decision":"approved"}),
     });
     changes.extend(for_everybody(org, carol).await);
     changes
+}
+
+/// What lets in a device or a computer of alice's, and for how long agents go on by themselves.
+pub async fn only_in_an_app(
+    org: &Org,
+    carol: &Person,
+    alice: &Person,
+    bob: &Person,
+) -> Vec<Change> {
+    let desktop = org.second(carol, alice, "alice").await;
+    let waiting = org.again(carol, "alice", "alice tablet", "app").await;
+    let (yes, no) = (asked_for(org, alice).await, asked_for(org, &desktop).await);
+    let hers = managed("managed-hers", json!(alice.id));
+    org.post("/v1/managed-hosts", carol, hers).await.is(201);
+    let chat = chat(org, alice, bob).await;
+    let computer = json!({"user_code":computer(org).await});
+    let change = |opens, method, path: &str, body| Change {
+        opens,
+        by: alice.clone(),
+        method,
+        path: path.to_string(),
+        body,
+    };
+    vec![
+        change(
+            true,
+            "POST",
+            &format!("{DEVICES}/{}/approve", waiting.device),
+            json!({}),
+        ),
+        change(true, "POST", &yes, json!({"let_in":true})),
+        change(true, "POST", codes::CODES, json!({})),
+        change(true, "POST", "/v1/auth/device/approve", computer),
+        change(true, "POST", "/v1/me/host", json!({})),
+        Change {
+            by: desktop,
+            ..change(false, "POST", &no, json!({"let_in":false}))
+        },
+        change(false, "PATCH", &chat, json!({"max_hops":1})),
+    ]
+}
+
+/// The direct message of these two.
+async fn chat(org: &Org, alice: &Person, bob: &Person) -> String {
+    let chat = json!({"user_id":bob.id});
+    let chat = org.post("/v1/dms", alice, chat).await.json();
+    format!("/v1/rooms/{}", text(&chat["room_id"]))
+}
+
+/// What alice changes about herself, each with an example, on the device or the Host of hers that
+/// is `by`. They go in this order.
+pub async fn of_themselves(
+    org: &Org,
+    carol: &Person,
+    alice: &Person,
+    bob: &Person,
+    by: &Person,
+) -> Vec<Change> {
+    let old = org.again(carol, "alice", "alice old phone", "app").await;
+    let (host, spare) = (org.host(alice).await, org.host(alice).await);
+    let (host, spare) = (
+        &*format!("/v1/me/hosts/{}", host.device),
+        &*format!("/v1/me/hosts/{}", spare.device),
+    );
+    let chat = &*format!("{}/settings", chat(org, alice, bob).await);
+    let skill = |name: &str| {
+        json!({"consent":true,"scope":"personal","name":name,
+        "version":"1.0.0","content":"Check the release log."})
+    };
+    let mut skills = Vec::new();
+    for answer in ["approve", "reject", "withdraw"] {
+        let skill = org.post(PROPOSALS, alice, skill(answer)).await.is(201);
+        skills.push(format!("{PROPOSALS}/{}/{answer}", text(&skill["id"])));
+    }
+    let settings = settings::SETTINGS;
+    let shown = org.get(CONSENT, alice).await["current_text_version"].clone();
+    let recorded = |answer: &str| json!({"answer":answer,"text_version":shown});
+    [
+        (true, "PATCH", host, json!({"for_owner":true})),
+        (
+            true,
+            "PATCH",
+            settings,
+            json!({"agents_may":{"write":"always"}}),
+        ),
+        (true, "PATCH", settings, json!({"agents_read_chats":"all"})),
+        (true, "PATCH", settings, json!({"new_devices":"open"})),
+        (false, "PATCH", settings, json!({"before_sharing":"keep"})),
+        (false, "PATCH", host, json!({"for_owner":false})),
+        (false, "DELETE", spare, json!(null)),
+        (
+            false,
+            "DELETE",
+            &*format!("/v1/devices/{}", old.device),
+            json!(null),
+        ),
+        (false, "PATCH", ME, json!({"bio":"Away today"})),
+        (false, "DELETE", AVATAR, json!(null)),
+        (false, "PATCH", chat, json!({"notify":"none"})),
+        (true, "PATCH", chat, json!({"transcribe":"always"})),
+        (true, "PATCH", chat, json!({"transcribe":"default"})),
+        (false, "PATCH", chat, json!({"transcribe":"never"})),
+        (true, "PUT", CONSENT, recorded("always")),
+        (false, "PUT", CONSENT, recorded("off")),
+        (false, "POST", PROPOSALS, skill("release-check")),
+        (true, "POST", &skills[0], json!({})),
+        (false, "POST", &skills[1], json!({})),
+        (false, "POST", &skills[2], json!({})),
+        (
+            false,
+            "PUT",
+            "/v1/skills/subscriptions",
+            json!({"scope":"org","enabled":true}),
+        ),
+    ]
+    .map(|(opens, method, path, body)| Change {
+        opens,
+        by: by.clone(),
+        method,
+        path: path.to_string(),
+        body,
+    })
+    .into()
 }
 
 /// What carol decides for the organization, each with an example, on the device or the Host that is
@@ -352,6 +371,8 @@ pub async fn of_the_organization(
     }
     let policy = json!({"rules":[],"data_classification":"internal"});
     let budget = json!({"group_slug":"team","monthly_usd":5,"enforcement":"hard"});
+    let connector = json!({"id":"notes","url":"https://notes.example.test/mcp",
+        "require_approval_for_writes":false});
     let changes = [
         (
             false,
@@ -423,6 +444,20 @@ pub async fn of_the_organization(
         ),
         (false, "PUT", "/v1/usage/budgets", budget),
         (false, "PUT", FRAMEWORKS, json!({"frameworks":["gdpr"]})),
+        (false, "PUT", "/v1/connectors/notes", connector.clone()),
+        (
+            false,
+            "POST",
+            "/v1/connectors/notes/policy",
+            json!({"require_approval_for_writes":true}),
+        ),
+        (
+            false,
+            "POST",
+            "/v1/connectors/apply",
+            json!({"connectors":[connector]}),
+        ),
+        (false, "DELETE", "/v1/connectors/notes", json!(null)),
         (true, "POST", "/v1/auth/scim/token", json!({})),
         (true, "PUT", "/v1/auth/oidc/config", login),
         (

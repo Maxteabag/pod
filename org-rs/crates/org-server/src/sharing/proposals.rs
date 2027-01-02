@@ -68,14 +68,9 @@ impl Proposal {
             .ok_or_else(|| ApiError::not_found("proposal_not_found", "proposal not found"))
     }
 
-    /// Whoever proposed it, in an app of theirs.
-    fn is_own(&self, p: &Principal) -> bool {
-        self.proposer_id == p.user_id && p.is_human()
-    }
-
     fn reviewer(&self, p: &Principal) -> bool {
         if self.scope == "personal" {
-            return self.is_own(p);
+            return self.proposer_id == p.user_id;
         }
         p.can_manage_scope(&self.scope) && (self.proposer_id != p.user_id || p.is_org_owner())
     }
@@ -118,12 +113,14 @@ async fn propose(
     Input(input): Input<Draft>,
 ) -> Result<(StatusCode, Json<Proposal>), ApiError> {
     // Authenticate before scanning and again after taking the write lock.
-    state.db.with_conn(|conn| member(session.human(conn)?))?;
+    state
+        .db
+        .with_conn(|conn| member(session.in_person(conn)?))?;
     let draft = input.prepare()?;
     let checked = draft.is_clean()?;
     let digest = sha256_hex(draft.content.as_bytes());
     state.db.write(|conn| {
-        let p = member(session.human(conn)?)?;
+        let p = member(session.in_person(conn)?)?;
         if draft.scope != "personal" && !belongs_to(&p, &draft.scope) {
             return Err(forbidden());
         }
@@ -243,7 +240,7 @@ fn review(
         member(session.principal(conn)?)?;
         let proposal = Proposal::by_id(conn, &id)?;
         let p = session.runs(conn, |p| match decision {
-            Review::Withdraw => proposal.is_own(p),
+            Review::Withdraw => proposal.proposer_id == p.user_id,
             Review::Approve | Review::Reject => proposal.reviewer(p),
         })?;
         if proposal.status != "pending" {

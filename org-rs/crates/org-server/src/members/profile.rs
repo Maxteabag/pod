@@ -134,7 +134,7 @@ async fn change(
     Json(patch): Json<ProfilePatch>,
 ) -> Result<Response, ApiError> {
     let answer = state.db.write(|conn| {
-        let principal = session.human(conn)?;
+        let principal = session.in_person(conn)?;
         let seen = seen_revision(&headers)?;
         let chosen = |text: Option<String>, check: fn(&str) -> Result<String, ApiError>| {
             text.map(|text| check(&text)).transpose()
@@ -174,7 +174,7 @@ async fn change(
             "success",
             &principal.noting(json!({"fields": fields, "profile_revision": before.revision + 1})),
         )?;
-        own(conn, &principal)
+        own(conn, &session.principal(conn)?)
     })?;
     state.org_events.send_replace(());
     Ok(answer)

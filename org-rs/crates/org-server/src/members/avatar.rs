@@ -87,7 +87,7 @@ async fn set(
 ) -> Result<Response, ApiError> {
     // Nothing is taken in from somebody who has no picture here. They are asked again when it is
     // all there.
-    let who = session.read(&state.db, |_, principal| Session::require_device(principal))?;
+    let who = state.db.with_conn(|conn| session.in_person(conn))?;
     let file = received(&state, &headers, body).await?;
     let work = move || picture::portrait(&file.read()?);
     let jpeg = PICTURES.turn(&who.whose()).await.run(work).await??;
@@ -95,13 +95,13 @@ async fn set(
     upload.write(&jpeg).await?;
     let received = upload.finish().await?;
     let (answer, unused) = state.db.write(|conn| {
-        let principal = session.human(conn)?;
+        let principal = session.in_person(conn)?;
         let (sha256, size) = (&received.sha256, received.size_bytes);
         let id = media::name(conn, sha256, size, picture::CONTENT_TYPE)?;
         let unused = replace(conn, &principal, Some(&id))?;
         // Before the commit, so that there is never a name without its file.
         state.media.keep(received)?;
-        Ok((profile::own(conn, &principal)?, unused))
+        Ok((profile::own(conn, &session.principal(conn)?)?, unused))
     })?;
     media::discard(&state, unused)?;
     state.org_events.send_replace(());
@@ -110,9 +110,9 @@ async fn set(
 
 async fn remove(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
     let (answer, unused) = state.db.write(|conn| {
-        let principal = session.human(conn)?;
+        let principal = session.in_person(conn)?;
         let unused = replace(conn, &principal, None)?;
-        Ok((profile::own(conn, &principal)?, unused))
+        Ok((profile::own(conn, &session.principal(conn)?)?, unused))
     })?;
     media::discard(&state, unused)?;
     state.org_events.send_replace(());

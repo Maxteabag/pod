@@ -2,6 +2,7 @@
 //! theirs. Which agent it is, and what made it do so, stands in the headers of the request. The
 //! server can see neither. It takes the word of the Host or the app, goes by what the owner leaves
 //! to their agents, and writes down who it was.
+use crate::auth::Session;
 use crate::devices::DeviceKind;
 use crate::people::agent_name;
 use crate::settings::{Setting, DECIDE};
@@ -171,6 +172,15 @@ pub fn in_person(conn: &Connection, who: Principal) -> Result<Option<Principal>,
         Some(owner) => Some(owner),
         None => who.is_human().then_some(who),
     })
+}
+
+/// Whoever changes what is the member's own: they themselves, in an app that may read their direct
+/// messages, or an agent of a Host that works for them, as far as they leave it to that.
+pub fn themselves(conn: &Connection, who: Principal) -> Result<Principal, ApiError> {
+    match owner(conn, &who, &DECIDE)? {
+        Some(owner) => Ok(owner),
+        None => Session::require_person(who),
+    }
 }
 
 /// Whoever reads what only a person is shown. Nobody is asked about it, as in an app.

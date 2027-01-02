@@ -69,6 +69,7 @@ async fn get_peer_card(
         "seat_moves",
         "acts_by_agent",
         "admin_by_agent",
+        "self_by_agent",
         "call_recordings",
     ];
     // What the owner of the organization may have closed.

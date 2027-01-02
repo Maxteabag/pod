@@ -494,6 +494,16 @@ impl Session {
         }
     }
 
+    /// The member themselves, or an agent of theirs on a Host that works for them.
+    pub fn themselves(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        acts::themselves(conn, self.principal(conn)?)
+    }
+
+    /// The same where any device will do that is signed in as the member.
+    pub fn in_person(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        acts::in_person(conn, self.principal(conn)?)?.ok_or_else(not_in_person)
+    }
+
     /// Whoever runs the organization, for a change: in an app, or an agent of theirs on a Host that
     /// works for them.
     pub fn admin(&self, conn: &Connection) -> Result<Principal, ApiError> {

@@ -81,10 +81,8 @@ async fn everybody_answers_the_question_themselves_and_once() {
         .json(always.clone())
         .await
         .refused(403, "person_required");
-    s.org
-        .read(STANDING, &host)
-        .await
-        .refused(403, "person_required");
+    // It works for her, and knows what she said.
+    assert_eq!(s.org.get(STANDING, &host).await, taken);
     // Nor does a device that an administrator let in answer for her.
     let new = s.org.again(&s.carol, "alice", "new", "app").await;
     put(&new)

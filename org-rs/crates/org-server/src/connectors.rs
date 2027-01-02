@@ -5,19 +5,78 @@ use axum::{
     body::Bytes,
     extract::{OriginalUri, State},
     http::{HeaderMap, Method},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::get,
     Router,
 };
-use org_core::{AppState, GroupPolicy, OrgPolicy, PolicyRule, Principal};
+use org_core::{record_audit, ApiError, AppState, GroupPolicy, OrgPolicy, PolicyRule, Principal};
 use pod_oauth::{Access, Error, Identity, Policy, Result};
 use rusqlite::{Connection, OptionalExtension};
+use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+/// What an administrator does about a connector for everybody. All else is for the caller alone.
+#[derive(Clone, Copy)]
+enum Task {
+    Read,
+    /// As the log calls it.
+    Change(&'static str),
+}
+
+impl Task {
+    fn of(method: &Method, id: &str, action: &str) -> Option<Self> {
+        Some(match (method.as_str(), id, action) {
+            ("GET", _, "approvals") => Self::Read,
+            ("PUT", _, "") => Self::Change("connector.update"),
+            ("DELETE", _, "") => Self::Change("connector.delete"),
+            ("POST", "apply", "") => Self::Change("connector.apply"),
+            ("POST", _, "policy") => Self::Change("connector.policy"),
+            _ => return None,
+        })
+    }
+}
 
 struct Caller {
     session: Session,
     headers: HeaderMap,
+    task: Option<Task>,
+    /// The connector that it is about.
+    id: String,
+    is_logged: AtomicBool,
 }
 impl Caller {
+    /// The administrator for whom a Host of theirs does this. One that uses a connector says for
+    /// which agent, and this one does not.
+    fn administrator(&self, db: &Connection) -> std::result::Result<Option<Principal>, ApiError> {
+        let (Some(task), Ok(who)) = (self.task, self.session.principal(db)) else {
+            return Ok(None);
+        };
+        if who.host_id.is_none() || self.headers.contains_key("x-pod-connector-user") {
+            return Ok(None);
+        }
+        let who = match task {
+            Task::Read => self.session.admin_reads(db),
+            Task::Change(_) => self.session.admin(db),
+        };
+        who.map(Some)
+    }
+
+    /// A request asks more than once who it is from. The first time is where the change is made, and
+    /// if that fails the line in the log goes with it.
+    fn log(&self, db: &Connection, who: &Principal) -> Result<()> {
+        let Some(Task::Change(action)) = self.task else {
+            return Ok(());
+        };
+        if self.is_logged.swap(true, Relaxed) {
+            return Ok(());
+        }
+        let resource = format!("connector:{}", self.id);
+        let said = who.noting(json!({}));
+        let actor = Some(who.user_id.as_str());
+        record_audit(db, actor, action, &resource, "success", &said).map_err(|_| Error::Store)?;
+        Ok(())
+    }
+
     fn principal(&self, db: &Connection) -> Result<Principal> {
         let user = self
             .session
@@ -45,7 +104,20 @@ impl Caller {
 impl Access for Caller {
     fn identify(&self, db: &Connection) -> Result<Identity> {
         let user = self.principal(db)?;
+        if let Some(who) = self.administrator(db).map_err(|_| Error::Forbidden)? {
+            self.log(db, &who)?;
+            return Ok(Identity {
+                origin: format!("host:{}", user.host_id.unwrap_or_default()),
+                user: who.user_id,
+                manage: true,
+                agent: None,
+                org: true,
+            });
+        }
         let manage = user.is_org_admin() && user.device_id.is_some() && user.host_id.is_none();
+        if manage {
+            self.log(db, &user)?;
+        }
         let (origin, agent) = match (&user.host_id, &user.device_id) {
             (Some(host), _) => {
                 // A group or default Host has a shared bearer. It cannot
@@ -182,9 +254,21 @@ async fn dispatch(
         .strip_prefix("/v1/connectors")
         .unwrap_or("")
         .trim_start_matches('/');
+    let (id, action) = path.split_once('/').unwrap_or((path, ""));
+    let caller = Caller {
+        session,
+        headers,
+        task: Task::of(&method, id, action),
+        id: id.to_string(),
+        is_logged: AtomicBool::new(false),
+    };
+    // What its owner does not leave to it, an agent hears in the words that it knows.
+    if let Err(refusal) = state.db.with_conn(|conn| caller.administrator(conn)) {
+        return refusal.into_response();
+    }
     state
         .connectors
-        .respond(&Caller { session, headers }, method.as_str(), path, &body)
+        .respond(&caller, method.as_str(), path, &body)
         .await
 }
 pub(crate) fn router() -> Router<AppState> {

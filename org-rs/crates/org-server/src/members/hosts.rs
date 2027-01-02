@@ -24,7 +24,7 @@ pub(super) fn router() -> Router<AppState> {
 
 async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
     let hosts = session.read(&state.db, |conn, who| {
-        hosts::list(conn, &Session::require_device(who)?.user_id)
+        hosts::list(conn, &acts::reads_in_person(conn, who)?.user_id)
     })?;
     Ok(Json(json!({ "hosts": hosts })))
 }
@@ -42,7 +42,7 @@ async fn change(
     Json(patch): Json<HostPatch>,
 ) -> Result<Json<Value>, ApiError> {
     let host = state.db.write(|conn| {
-        let person = session.person(conn)?;
+        let person = session.themselves(conn)?;
         if patch.for_owner {
             acts::only_if_asked(conn, &person, &DECIDE)?;
         }
@@ -70,7 +70,7 @@ async fn sign_out(
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     state.db.write(|conn| {
-        let person = session.person(conn)?;
+        let person = session.themselves(conn)?;
         end(conn, &state.org_id, &person, &person.user_id, &id)
     })?;
     state.org_events.send_replace(());

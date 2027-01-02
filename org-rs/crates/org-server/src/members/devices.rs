@@ -17,7 +17,7 @@ pub(super) fn router() -> Router<AppState> {
 
 async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
     let devices = session.read(&state.db, |conn, principal| {
-        devices::list(conn, &Session::require_device(principal)?)
+        devices::list(conn, &acts::reads_in_person(conn, principal)?)
     })?;
     Ok(Json(json!({"devices": devices})))
 }

@@ -3,8 +3,8 @@ use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use org_core::{
-    auth::Session, bump_policy_revision_conn, current_policy_revision_conn, record_audit, ApiError,
-    AppState,
+    acts, auth::Session, bump_policy_revision_conn, current_policy_revision_conn, record_audit,
+    ApiError, AppState,
 };
 use rusqlite::params;
 use serde::Deserialize;
@@ -24,7 +24,7 @@ struct Subscription {
 async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
     state.db.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let p = member(session.human(&tx)?)?;
+        let p = member(acts::reads_in_person(&tx, session.principal(&tx)?)?)?;
         let mut stmt =
             tx.prepare("SELECT scope FROM skill_subscriptions WHERE user_id=?1 ORDER BY scope")?;
         let scopes = stmt
@@ -41,7 +41,7 @@ async fn set(
 ) -> Result<Json<Value>, ApiError> {
     check_scope(&input.scope)?;
     state.db.write(|conn| {
-        let p = member(session.human(conn)?)?;
+        let p = member(session.in_person(conn)?)?;
         if !belongs_to(&p, &input.scope) {
             return Err(ApiError::forbidden(
                 "forbidden_scope",

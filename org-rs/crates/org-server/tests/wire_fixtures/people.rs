@@ -38,11 +38,13 @@ pub async fn member_profiles(wire: &mut Wire) {
     wire.name("usr_bob", &bob.id);
     wire.heard("event-member-updated-joined").await;
 
-    // An agent of carol's does for her on her own Host what an administrator does.
+    // An agent of carol's does for her on her own Host what she does in her app, and an administrator.
     wire.sign_in("carol-host", &wire.org.host(&carol).await);
     wire.exchange("invite-create-by-agent").await;
     wire.exchange("invite-create-by-host").await;
     wire.exchange("user-role-may-not").await;
+    wire.exchange("me-settings-by-agent").await;
+    wire.exchange("me-settings-by-agent-asks").await;
 
     wire.exchange("me-new").await;
     wire.exchange("me-patch").await;

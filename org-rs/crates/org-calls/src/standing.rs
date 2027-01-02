@@ -9,7 +9,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::settings::DECIDE;
-use org_core::{acts, now_ms, ApiError, AppState, DeviceKind, Principal};
+use org_core::{acts, now_ms, record_audit, ApiError, AppState, DeviceKind, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -101,7 +101,10 @@ fn described(conn: &Connection, state: &AppState, who: &Principal) -> Result<Val
 
 async fn read(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
     let said = session.read(&state.db, |conn, who| {
-        let who = Session::require_person(who)?;
+        let who = match who.host_id {
+            Some(_) => acts::reads_in_person(conn, who)?,
+            None => Session::require_person(who)?,
+        };
         described(conn, &state, &who)
     })?;
     Ok(Json(said))
@@ -119,7 +122,7 @@ async fn answer(
     Json(req): Json<AnswerRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let (said, errands) = session.write(&state.db, |conn, who| {
-        let who = Session::require_person(who)?;
+        let who = acts::themselves(conn, who)?;
         let answer = Answer::parse(&req.answer).ok_or_else(|| {
             ApiError::bad_request("invalid_answer", "answer is 'always', 'ask' or 'off'")
         })?;
@@ -131,6 +134,13 @@ async fn answer(
         }
         let terms = current_terms(&state);
         keep(conn, &who.user_id, answer, req.text_version, terms)?;
+        // What people say for themselves is nobody's business, but that an agent said it is written
+        // down. What it said is not, for administrators read the log.
+        if who.by.is_some() {
+            let (id, said) = (&who.user_id, who.noting(json!({})));
+            let action = "member.transcription_consent";
+            record_audit(conn, Some(id), action, id, "success", &said)?;
+        }
         let errands = reconsider(conn, &state, &who.user_id)?;
         Ok((described(conn, &state, &who)?, errands))
     })?;

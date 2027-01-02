@@ -71,7 +71,7 @@ async fn change(
     Json(patch): Json<SettingsPatch>,
 ) -> Result<Json<Value>, ApiError> {
     let settings = state.db.write(|conn| {
-        let person = session.person(conn)?;
+        let person = session.themselves(conn)?;
         if patch.is_about_access() {
             acts::only_if_asked(conn, &person, &DECIDE)?;
         }

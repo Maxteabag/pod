@@ -1,5 +1,8 @@
-//! What the Host of an administrator does for them as their app does, and that no other Host does it.
-use super::by_agent::{goes_by_what_they_leave_to_it, of_the_organization};
+//! What a Host does for its owner as their app does, and for an administrator for the organization,
+//! and that no other Host does it.
+use super::by_agent::{
+    goes_by_what_they_leave_to_it, of_the_organization, of_themselves, only_in_an_app, Change,
+};
 use super::*;
 
 /// What only administrators read, and any personal Host of theirs, whether or not it works for them.
@@ -22,7 +25,7 @@ struct Hosts {
     hers: Person,
     /// Is hers, and does not work for her in person.
     beside: Person,
-    /// The organization runs one for her, bob is a member, and erin was an administrator.
+    /// The organization runs one for her, judy is a member, and erin was an administrator.
     others: [Person; 3],
 }
 
@@ -31,6 +34,7 @@ impl Hosts {
         let org = Org::memory();
         let carol = org.found("carol").await;
         let bob = org.join(&carol, "bob", json!({})).await;
+        let judy = org.join(&carol, "judy", json!({})).await;
         let erin = org.join(&carol, "erin", json!({"role":"org_admin"})).await;
         let (hers, beside) = (org.host(&carol).await, org.host(&carol).await);
         let path = format!("/v1/me/hosts/{}", beside.device);
@@ -38,7 +42,7 @@ impl Hosts {
         ask.json(json!({"for_owner":false})).await.is(200);
         let others = [
             org.managed(&carol, &carol).await,
-            org.host(&bob).await,
+            org.host(&judy).await,
             org.host(&erin).await,
         ];
         let path = format!("/v1/users/{}", erin.id);
@@ -193,5 +197,80 @@ async fn whoever_runs_only_a_group_has_a_host_that_runs_only_that() {
         let done = ask.header("pod-turn", "owner").json(json!({})).await;
         assert_eq!(done.status, status, "{path} {}", done.json());
         assert_eq!(org.read(path, &host).await.status, status, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn an_agent_changes_what_is_its_owners_from_a_host_of_theirs() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let bob = org.join(&carol, "bob", json!({})).await;
+    let host = org.host(&alice).await;
+    let changes = of_themselves(&org, &carol, &alice, &bob, &host).await;
+    goes_by_what_they_leave_to_it(&org, &[&alice], &changes).await;
+
+    // A picture is no JSON.
+    let picture = pictures::png(64, 64);
+    let set = org.ask("PUT", AVATAR, &host).header("pod-turn", "other");
+    let set = set
+        .header("pod-by-agent", "agent-alice")
+        .send(picture)
+        .await;
+    let set = set.is(200);
+    assert!(set["avatar_url"].is_string(), "{set}");
+    assert_eq!(set["host_id"], host.device);
+}
+
+#[tokio::test]
+async fn a_host_lets_nobody_in_and_one_that_does_not_work_for_its_owner_changes_nothing() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let bob = org.join(&carol, "bob", json!({})).await;
+    let (host, beside) = (org.host(&alice).await, org.host(&alice).await);
+    let path = format!("/v1/me/hosts/{}", beside.device);
+    let ask = org.ask("PATCH", &path, &alice);
+    ask.json(json!({"for_owner":false})).await.is(200);
+    let mut stays = only_in_an_app(&org, &carol, &alice, &bob).await;
+    let mut changes = of_themselves(&org, &carol, &alice, &bob, &host).await;
+    let before = org.rows();
+    let refused = |change: &Change, reply: Reply| {
+        let error = text(&reply.is(403)["error"]);
+        let named = ["person_required", "forbidden", "room_forbidden"].contains(&&*error);
+        assert!(named, "{} {error}", change.path);
+    };
+    for change in &mut stays {
+        change.by = host.clone();
+        refused(change, change.because_of(&org, Some("owner")).await);
+    }
+    for change in &mut changes {
+        refused(change, change.unsaid(&org).await);
+        change.by = beside.clone();
+        let refused = change.because_of(&org, Some("owner")).await;
+        refused.refused(403, "host_may_not");
+    }
+    let after = org.rows();
+    let changed: Vec<_> = after.symmetric_difference(&before).collect();
+    assert!(changed.is_empty(), "{changed:#?}");
+
+    for path in [
+        DEVICES,
+        "/v1/me/hosts",
+        "/v1/me/transcription-consent",
+        "/v1/skills/subscriptions",
+    ] {
+        let mut whole = org.get(path, &alice).await;
+        for device in whole
+            .get_mut("devices")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            // It is none of them itself.
+            device["current"] = json!(false);
+        }
+        assert_eq!(org.get(path, &host).await, whole, "{path}");
+        org.read(path, &beside).await.refused(403, "host_may_not");
     }
 }

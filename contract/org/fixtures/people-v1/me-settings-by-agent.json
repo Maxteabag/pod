@@ -1,0 +1,31 @@
+{
+  "as": "carol-host",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me/settings",
+    "headers": {
+      "Pod-By-Agent": "agent-carol",
+      "Pod-Turn": "other"
+    },
+    "body": {
+      "before_sharing": "keep"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "settings": {
+        "new_devices": "ask",
+        "agents_read_chats": "invited",
+        "before_sharing": "keep",
+        "agents_may": {
+          "seat": "always",
+          "call": "always",
+          "share": "always",
+          "write": "asked",
+          "decide": "always"
+        }
+      }
+    }
+  }
+}
