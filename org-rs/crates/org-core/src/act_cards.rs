@@ -27,18 +27,42 @@ fn is_blank(ch: char) -> bool {
         | '\u{2800}' | '\u{3164}' | '\u{FFA0}' | '\u{E0100}'..='\u{E01EF}')
 }
 
+/// A joiner, or a sign that chooses a form, where nothing stands before it that needs one: a letter
+/// of the scripts from Arabic to Sinhala for the joiners, and a picture for one of them and for the
+/// last two forms.
+fn is_out_of_place(before: Option<char>, ch: char) -> bool {
+    let is_joined = matches!(before, Some('\u{600}'..='\u{DFF}'));
+    let is_picture = matches!(
+        before,
+        Some('\u{2190}'..='\u{2BFF}' | '\u{1F000}'..='\u{1FAFF}')
+    );
+    match ch {
+        '\u{200C}' => !is_joined,
+        '\u{200D}' => !is_joined && !is_picture && before != Some('\u{FE0F}'),
+        // These few are pictures only with such a sign.
+        '\u{FE0E}' | '\u{FE0F}' => {
+            !is_picture && !before.is_some_and(|ch| "0123456789#*©®‼⁉™ℹ〰〽㊗㊙".contains(ch))
+        }
+        '\u{FE00}'..='\u{FE0D}' => true,
+        _ => false,
+    }
+}
+
 /// What somebody wrote, as it stands in a question: in quotation marks and on one line, so that
 /// nobody takes it for a part of the question. What nobody would see has a mark in its place.
 pub fn whole(text: &str) -> String {
-    in_marks(text, |ch| is_hidden(ch) || is_blank(ch))
+    in_marks(text, |before, ch| {
+        is_hidden(ch) || is_blank(ch) || is_out_of_place(before, ch)
+    })
 }
 
-fn in_marks(text: &str, is_unseen: impl Fn(char) -> bool) -> String {
-    let plain = |ch: char| match ch {
-        '“' | '”' => '\'',
-        ch if ch.is_whitespace() => ' ',
-        ch if is_unseen(ch) => '\u{FFFD}',
-        ch => ch,
+fn in_marks(text: &str, is_unseen: impl Fn(Option<char>, char) -> bool) -> String {
+    let mut before = None;
+    let plain = |ch: char| match (before.replace(ch), ch) {
+        (_, '“' | '”') => '\'',
+        (_, ch) if ch.is_whitespace() => ' ',
+        (before, ch) if is_unseen(before, ch) => '\u{FFFD}',
+        (_, ch) => ch,
     };
     let seen: String = text.chars().map(plain).collect();
     let words = seen.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -54,7 +78,7 @@ pub fn address(url: &str) -> String {
 /// The same for a name, of which the beginning is enough.
 pub fn quoted(name: &str) -> String {
     const MOST: usize = 80;
-    let name = in_marks(name, is_hidden);
+    let name = in_marks(name, |_, ch| is_hidden(ch));
     // The quotation mark before it counts too.
     match name.char_indices().nth(MOST + 1) {
         Some((end, mark)) if mark != '”' => format!("{}…”", &name[..end]),

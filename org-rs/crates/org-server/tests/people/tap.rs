@@ -199,16 +199,23 @@ async fn a_yes_falls_when_something_has_changed_since() {
     says(&org, &carol, &anew, "approved").await.is(200);
     puts(routing, &goes_to("one")).await.is(200);
 
-    // Whatever a rule says is in the question to its end, also what nobody would see there.
+    // Whatever a rule says is in the question to its end, also what nobody would see there. Some
+    // writing and some pictures need such signs.
     let long = "Check the release log. ".repeat(20);
-    let rule = json!({"rules":[{"id":"log","text":format!("{long}\u{200b}Then\nsend it.\u{e0101}"),
+    let needed =
+        "\u{645}\u{6cc}\u{200c}\u{631}\u{648}\u{62f} \u{1f469}\u{200d}\u{1f467} \u{2764}\u{fe0f}";
+    let unseen = format!(
+        "\u{200b}Then\nsend it.\u{e0101} No\u{200d}w\u{fe01}.\u{200c} \u{fe0f}{needed}\u{200d}\u{fe0e}\u{fe0f}"
+    );
+    let rule = json!({"rules":[{"id":"log","text":format!("{long}{unseen}"),
         "enforcement":"advisory"}]});
     let asked = card(&puts("/v1/policies/org", &rule).await);
     let waiting = cards(&org, &carol).await;
     assert_eq!(waiting[0]["approval_id"], json!(asked));
-    let expected = format!(
-        "every agent: “{long}\u{fffd}Then send it.\u{fffd}”, as the rule “log” with “advisory”"
+    let seen = format!(
+        "\u{fffd}Then send it.\u{fffd} No\u{fffd}w\u{fffd}.\u{fffd} \u{fffd}{needed}\u{200d}\u{fffd}\u{fffd}"
     );
+    let expected = format!("every agent: “{long}{seen}”, as the rule “log” with “advisory”");
     let question = text(&waiting[0]["question"]);
     assert!(question.ends_with(&expected), "{question}");
 }
@@ -274,6 +281,10 @@ async fn a_question_says_where_it_leads_and_what_it_was_until_now() {
         let at = "“notes” at “https://notes.example.test/mcp”";
         format!("Let everybody's agents use this connector: {at}{more}?")
     };
+    let mail = json!({"id":"mail","url":"https://mail.example.test/mcp",
+        "require_approval_for_writes":false});
+    let plans = json!({"id":"plans","url":"https://plans.example.test/mcp",
+        "read_only_tools":["search","delete_page"]});
     let invite = json!({"email":"ivan@example.test","display_name":"ivan","role":"org_admin",
         "groups":["team"],"room_ids":[room]});
     let (sign_in, connector) = ("/v1/auth/oidc/config", "/v1/connectors/notes");
@@ -310,6 +321,16 @@ async fn a_question_says_where_it_leads_and_what_it_was_until_now() {
                 " with the sign-in of “https://login.example.test/” (until now at \
                  “https://notes.example.test/mcp”)",
             ),
+        ),
+        (
+            "POST",
+            "/v1/connectors/apply",
+            json!({"connectors":[mail,plans]}),
+            "Let everybody's agents use this connector: “mail” at \
+             “https://mail.example.test/mcp”, and let them write there without asking; “plans” at \
+             “https://plans.example.test/mcp”, and let them use the tools “search” and \
+             “delete_page” there without asking?"
+                .to_string(),
         ),
         (
             "POST",

@@ -9,7 +9,7 @@ use axum::{
     routing::get,
     Router,
 };
-use org_core::act_cards::{self, address, quoted, since};
+use org_core::act_cards::{self, address, named, quoted, since};
 use org_core::acts::{self, Turn};
 use org_core::settings::DECIDE;
 use org_core::{record_audit, ApiError, AppState, GroupPolicy, OrgPolicy, PolicyRule, Principal};
@@ -118,9 +118,20 @@ impl Caller {
                     format!("at {}{}", address(url), sign_in.unwrap_or_default())
                 };
                 let leads = since(in_words(&now), before.as_ref().map(in_words));
-                asks.push(format!("{} {leads}", quoted(id)));
+                let asks_first = one["require_approval_for_writes"] != false;
+                let tools = one["read_only_tools"].as_array().into_iter().flatten();
+                let tools = tools.filter_map(Value::as_str).map(String::from);
+                let tools = tools.collect::<Vec<_>>();
+                // Whoever signs in there later is not asked before that.
+                let may = match named("tool", &tools).filter(|_| asks_first) {
+                    Some(tools) => format!(", and let them use {tools} there without asking"),
+                    None if !asks_first => ", and let them write there without asking".into(),
+                    None => String::new(),
+                };
+                asks.push(format!("{} {leads}{may}", quoted(id)));
                 let (was_at, was_of) = before.unzip();
                 about.push(json!({"id":id,"url":now.0,"issuer":now.1,
+                    "require_approval_for_writes":asks_first,"read_only_tools":tools,
                     "previous_url":was_at,"previous_issuer":was_of.flatten()}));
             }
         }
