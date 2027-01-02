@@ -36,7 +36,8 @@ pub trait OracleDelegationsPort: Clone + Send + Sync + 'static {
         all: bool,
     ) -> BoxFuture<'_, Result<Vec<Value>, ApiError>>;
 
-    /// `by_a_tool`: an agent asks for it, by its token or the turn it names.
+    /// `by_a_tool`: an agent asks for it, by its token or the turn it names. One that paired the
+    /// device `owner` may be behind it as well, which the port itself sees to.
     fn hand(
         &self,
         owner: String,
@@ -84,6 +85,7 @@ impl OracleDelegationsPort for App {
         request: String,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
+            let by_a_tool = by_a_tool || crate::own_device::unconfirmed(self, &owner).is_some();
             let work = (&*delegation_id, &*session, &*request);
             handed(self, (&owner, by_a_tool), work).await
         })

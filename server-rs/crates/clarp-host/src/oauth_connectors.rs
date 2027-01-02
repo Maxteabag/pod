@@ -1,6 +1,7 @@
 //! A personal Host is one account. Paired devices share it. The request
 //! never supplies a user ID, and signed turns cannot substitute a session.
 use crate::edge::{App, Presented, Principal};
+use crate::own_device;
 use axum::{
     Extension, Router,
     body::Bytes,
@@ -202,6 +203,13 @@ async fn dispatch(
         && !crate::features::package_control::managed(&app);
     if let Some(by) = session.as_deref().filter(|_| method != Method::GET) {
         eprintln!("clarp-host: agent request: {method} /connectors/{path} (agent:{by})");
+    }
+    // One yes of the user's makes a device theirs that an agent paired.
+    if session.is_none()
+        && let Some(device) = own_device::not_theirs_yet(&app, &principal)
+    {
+        let why = own_device::refused_to(&app, &device, &method).await;
+        return why.into_response();
     }
     let device = match principal {
         Principal::Device { device_id, .. } => Some(device_id),

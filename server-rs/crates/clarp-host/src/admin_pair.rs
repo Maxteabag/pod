@@ -14,6 +14,7 @@ use crate::tools::{ToolAnswer, ToolCall};
 const CREATE: &str = "usage: pod-admin pair create [-h] [--url URL] [--relay] [--name NAME] \
     [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]";
 const LIST: &str = "usage: pod-admin pair list [-h] [--all]";
+const CONFIRM: &str = "usage: pod-admin pair confirm [-h] [device_id]";
 const REVOKE: &str = "usage: pod-admin pair revoke [-h] device_id";
 const VALID_URL: &str = "pairing requires a valid http:// or https:// Host URL";
 
@@ -110,6 +111,7 @@ pub(crate) async fn run(
             };
             printed_json(&edge::public_devices(devices))
         }
+        Some((command, rest)) if command == "confirm" => confirm(app, call, rest, by).await,
         Some((command, rest)) if command == "revoke" => {
             let parsed = match parse(rest, &[], &[], &["device_id"]) {
                 Ok(parsed) => parsed,
@@ -121,7 +123,48 @@ pub(crate) async fn run(
                 Err(why) => refused(&why),
             }
         }
-        _ => ToolAnswer::said(2, "usage: pod-admin pair [-h] {create,list,revoke} ..."),
+        _ => ToolAnswer::said(
+            2,
+            "usage: pod-admin pair [-h] {create,list,confirm,revoke} ...",
+        ),
+    }
+}
+
+/// `pair confirm [DEVICE_ID]`: the owner says that a device which an agent paired is theirs. They
+/// need not name the only one. An agent that runs it has them asked on a card.
+async fn confirm(app: &App, call: &ToolCall, args: &[String], by: Option<String>) -> ToolAnswer {
+    let given = match args {
+        [] => String::new(),
+        args => match parse(args, &[], &[], &["device_id"]) {
+            Ok(parsed) => parsed.positional[0].clone(),
+            Err(why) => return usage(CONFIRM, "confirm", &why),
+        },
+    };
+    let waiting = edge::active_devices(app).into_iter();
+    let waiting: Vec<_> = waiting.filter(|one| one.unconfirmed).collect();
+    let id = match (given.as_str(), waiting.as_slice()) {
+        ("", []) => return ToolAnswer::printed(0, "No device is waiting to be confirmed."),
+        ("", [only]) => only.device_id.clone(),
+        ("", more) => {
+            let mut said = "Several devices were paired by an agent. Name yours:".to_owned();
+            for one in more {
+                said.push_str(&format!(
+                    "\n  pod-admin pair confirm {}   # {}",
+                    one.device_id, one.name
+                ));
+            }
+            return ToolAnswer::said(2, said);
+        }
+        (id, _) => id.to_owned(),
+    };
+    if by.is_some() {
+        let turn = call.env.get(crate::turn_identity::TURN_ENV);
+        let asked = edge::ask_about_device(app, turn.map(String::as_str), &id).await;
+        return asked.map_or_else(|why| refused(&why), |said| printed_json(&said));
+    }
+    match edge::confirm_pairing(app, &id).await {
+        Ok(device) => ToolAnswer::printed(0, format!("confirmed as yours: {} ({id})", device.name)),
+        Err(why) => refused(&why),
     }
 }
 

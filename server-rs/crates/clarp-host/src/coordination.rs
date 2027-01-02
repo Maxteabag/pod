@@ -57,6 +57,10 @@ pub struct Made {
     /// Authenticated paired device ID for caller-scoped enforcement (e.g. device-only Lockdown).
     #[serde(skip)]
     pub caller_device_id: Option<String>,
+    /// An agent paired the device it came from, and its user has not said yet that it is theirs
+    /// ([`crate::own_device`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unconfirmed: bool,
     /// Who the user's own app is, as their calls know it, where the send came from one and from
     /// no agent and no other Host.
     #[serde(skip)]
@@ -69,6 +73,15 @@ pub struct Made {
     /// sender ID means the exact writer cannot be established.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_sender: Option<clarp_kernel::conversation::Sender>,
+}
+
+impl Made {
+    /// Whether an agent's tool has a part in what it says to this agent, or may have: it sent it,
+    /// has the app do so, or paired the device. Then it is not the user's word
+    /// ([`clarp_kernel::conversation::Message::by_a_tool`]).
+    pub(crate) fn has_a_tool_in_it(&self, agent_id: &str) -> bool {
+        self.by_a_tool || self.unconfirmed || crate::client_control::driven_chat(agent_id)
+    }
 }
 
 /// A refusal of the kernel's rules, as the client is told it.
@@ -126,6 +139,7 @@ pub(crate) async fn made(
         text_chat: false,
         voice_call: None,
         caller_device_id: None,
+        unconfirmed: false,
         own_app: None,
         in_person: false,
         command_sender: None,

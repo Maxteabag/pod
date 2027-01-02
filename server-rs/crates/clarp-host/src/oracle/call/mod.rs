@@ -465,7 +465,7 @@ async fn socket(
     }
     let call = Call {
         binary_audio: pcm::requested(&headers),
-        by_a_tool: ByATool::of(principal.is_agent_request(&headers)),
+        by_a_tool: ByATool::of(principal.may_be_an_agent(&app, &headers)),
         owner,
         token,
         thread_id,

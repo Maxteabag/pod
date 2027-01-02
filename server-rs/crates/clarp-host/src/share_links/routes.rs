@@ -18,6 +18,7 @@ use super::sending::Sender;
 use super::{Opening, code, link_row, not_kept, of_artifact, open, shown};
 use crate::edge::{ApiError, App, Principal};
 use crate::library::{self, artifact_rest_param};
+use crate::own_device;
 use crate::pairing::Scope;
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
@@ -47,6 +48,17 @@ fn owners(principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
     }
 }
 
+/// The same for what an agent does not do by itself: a device that it paired does neither before
+/// its user has said that it is theirs.
+async fn confirmed(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
+    owners(principal, headers)?;
+    let device = principal.device_id();
+    match device.and_then(|id| own_device::unconfirmed(app, id)) {
+        Some(device) => Err(own_device::refused(app, &device).await.into()),
+        None => Ok(()),
+    }
+}
+
 fn full() -> ApiError {
     code(
         StatusCode::FORBIDDEN,
@@ -73,7 +85,7 @@ pub(crate) async fn share_artifact(
     headers: &HeaderMap,
     body: &[u8],
 ) -> Result<Value, ApiError> {
-    owners(principal, headers)?;
+    confirmed(app, principal, headers).await?;
     let asked: Asked = match body {
         [] => Asked::default(),
         body => serde_json::from_slice(body)
@@ -167,7 +179,7 @@ async fn end(
     Path(rest): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    owners(&principal, &headers)?;
+    confirmed(&app, &principal, &headers).await?;
     let named = artifact_rest_param(&rest).and_then(|rest| rest.split_once("/links/"));
     let (artifact_id, link_id) = named.ok_or_else(|| {
         code(

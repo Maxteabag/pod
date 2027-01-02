@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use clarp_kernel::devices::{self, PushRow};
 
 use crate::agent::Unavailable;
-use crate::pairing::{self, Issued, Paired, PendingCode, Scope};
+use crate::pairing::{self, Device, Issued, Paired, PendingCode, Scope};
 
 use super::computer_jobs::JobOwner;
 use super::directory::{apart, can_receive};
@@ -456,22 +456,45 @@ impl Fleet {
         Ok(paired)
     }
 
+    fn device(&self, device_id: &str) -> Option<Arc<Device>> {
+        let mut devices = self.devices.values();
+        devices.find(|one| one.device_id == device_id).cloned()
+    }
+
+    fn keep_device(&mut self, device: &Device) -> Result<(), Unavailable> {
+        let stored =
+            serde_json::to_vec(device).map_err(|error| Unavailable::new(error.to_string()))?;
+        self.store
+            .put(DEVICES, &device.device_id, &stored)
+            .map_err(|error| Unavailable::new(error.to_string()))
+    }
+
+    /// The user says that this device is theirs: it is as one that they paired themselves.
+    pub(super) fn confirm(&mut self, device_id: &str) -> Result<Option<Device>, Unavailable> {
+        let Some(device) = self.device(device_id) else {
+            return Ok(None);
+        };
+        let confirmed = Device {
+            agent_issued: false,
+            unconfirmed: false,
+            ..(*device).clone()
+        };
+        if confirmed != *device {
+            self.keep_device(&confirmed)?;
+            let of = confirmed.token_hash.clone();
+            self.devices.insert(of, Arc::new(confirmed.clone()));
+            self.publish();
+        }
+        Ok(Some(confirmed.public()))
+    }
+
     pub(super) fn revoke(&mut self, device_id: &str) -> Result<bool, Unavailable> {
-        let Some(device) = self
-            .devices
-            .values()
-            .find(|device| device.device_id == device_id)
-            .cloned()
-        else {
+        let Some(device) = self.device(device_id) else {
             return Ok(false);
         };
         let mut revoked = (*device).clone();
         revoked.revoked_at = Some(self.now_ms());
-        let stored =
-            serde_json::to_vec(&revoked).map_err(|error| Unavailable::new(error.to_string()))?;
-        self.store
-            .put(DEVICES, device_id, &stored)
-            .map_err(|error| Unavailable::new(error.to_string()))?;
+        self.keep_device(&revoked)?;
         self.devices.remove(&device.token_hash);
         self.publish();
         // Its push tokens stop at once: a revoked phone is not shown what agents say. The rows

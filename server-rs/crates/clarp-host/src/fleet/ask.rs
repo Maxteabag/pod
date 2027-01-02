@@ -154,6 +154,11 @@ pub(super) enum Ask {
         device_name: String,
         answer: Answer<Result<Paired, String>>,
     },
+    /// The user says that a paired device is theirs.
+    Confirm {
+        device_id: String,
+        answer: Answer<Option<Device>>,
+    },
     Revoke {
         device_id: String,
         answer: Answer<bool>,
@@ -353,6 +358,7 @@ impl Ask {
             Self::Select { .. } => "Select",
             Self::Issue { .. } => "Issue",
             Self::Exchange { .. } => "Exchange",
+            Self::Confirm { .. } => "Confirm",
             Self::Revoke { .. } => "Revoke",
             Self::PairedDeviceHistory { .. } => "PairedDeviceHistory",
             Self::ComputerJob { .. } => "ComputerJob",

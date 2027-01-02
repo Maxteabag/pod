@@ -118,6 +118,8 @@ pub enum Change {
         /// For whom it is, in the words of the agent that asks.
         whom: String,
     },
+    /// Have a phone or computer that an agent paired be one of the user's own. A no disconnects it.
+    Device { device_id: String },
 }
 
 /// The picture that others are to see of the owner.

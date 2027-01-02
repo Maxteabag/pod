@@ -53,12 +53,14 @@ pub(crate) trait IntentionsPort: Clone + Send + Sync + 'static {
         headers: HeaderMap,
         owner: String,
     ) -> BoxFuture<'_, Result<String, ApiError>>;
-    /// Sends a follow-up: the user's, or that of the agent whose `turn` it is.
+    /// Sends a follow-up: the user's, from this `device` where it is one, or that of the agent whose
+    /// `turn` it is.
     fn dispatch_follow_up(
         &self,
         target: String,
         text: String,
         turn: Option<String>,
+        device: Option<String>,
     ) -> BoxFuture<'_, Result<(String, String), ApiError>>;
     fn save_action(
         &self,
@@ -104,8 +106,9 @@ impl IntentionsPort for App {
         target: String,
         text: String,
         turn: Option<String>,
+        device: Option<String>,
     ) -> BoxFuture<'_, Result<(String, String), ApiError>> {
-        Box::pin(action::dispatch(self, target, text, turn))
+        Box::pin(action::dispatch(self, target, text, turn, device))
     }
 
     fn save_action(

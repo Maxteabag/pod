@@ -57,9 +57,10 @@ call ring	--reason --say --agent --context-file	usage: pod-admin call ring [-h] 
 call ring-status		usage: pod-admin call ring-status [-h] [ring_id]
 call ring-cancel		usage: pod-admin call ring-cancel [-h] ring_id
 call rings		usage: pod-admin call rings [-h] {on,off,status}
-pair		usage: pod-admin pair [-h] {create,list,revoke} ...
+pair		usage: pod-admin pair [-h] {create,list,confirm,revoke} ...
 pair create	--url --name --scope --ttl	usage: pod-admin pair create [-h] [--url URL] [--relay] [--name NAME] [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]
 pair list		usage: pod-admin pair list [-h] [--all]
+pair confirm		usage: pod-admin pair confirm [-h] [device_id]
 pair revoke		usage: pod-admin pair revoke [-h] device_id
 voice		usage: pod-admin voice [-h] {migrate,list,providers,set,preview} ...
 voice migrate	--apply	usage: pod-admin voice migrate [-h] [--apply DIGEST] [--json]

@@ -28,7 +28,8 @@ use crate::org::who::{Asker, Wants};
 /// `POST /artifacts/<id>/share-to-org` `{org_id, auto_push, scope, scope_role, members,
 /// source_room_id}`: shares an artifact with an organization. One that is shared there already is
 /// brought up to date. What came to its owner by a link an agent hands on only where they wrote to
-/// it in this turn, while that runs, and otherwise asks them on a card.
+/// it in this turn, while that runs, and otherwise asks them on a card. A device that nobody knows
+/// yet to be theirs does not do here what an agent does not do by itself either.
 pub(crate) async fn share(
     app: &App,
     asker: &Asker,
@@ -50,10 +51,16 @@ pub(crate) async fn share(
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
     shared.may(asker, &wish.org_id)?;
-    refuses(app, &shared, &wish)?;
+    refuses(app, &shared, &wish.org_id, wish.by_owner)?;
+    let is_handed_on = handed_on::is_so(&shared, &wish);
+    if asker.is_unconfirmed()
+        && (is_handed_on || refuses(app, &shared, &wish.org_id, false).is_err())
+    {
+        asker.is_confirmed(app).await?;
+    }
     let org = org_of(app, &wish.org_id)?;
     may_put_there(app, &org, asker.agent(app).as_deref(), &wish.readers.fields).await?;
-    if !wish.by_owner && handed_on::is_so(&shared, &wish) {
+    if !wish.by_owner && is_handed_on {
         let (agent, is_written_to) = asker.is_written_to(app).await?;
         if !is_written_to {
             drop(one);
@@ -70,17 +77,17 @@ pub(crate) async fn share(
 /// What stands against it as things are, and is said before anybody is asked for it: it is none
 /// that goes there, its owner is ending that it is shared, another organization has it, or others
 /// had a part in it that only its owner hands on.
-fn refuses(app: &App, shared: &Shared, wish: &Wish) -> Result<(), OrgRefusal> {
+fn refuses(app: &App, shared: &Shared, wanted: &str, by_owner: bool) -> Result<(), OrgRefusal> {
     let artifact = &shared.artifact;
     outgoing::shareable(&artifact.as_shown().kind, artifact.from_outside.as_deref())?;
     let link = shared.link();
-    if link.as_ref().is_some_and(OrgLink::is_ending) && !wish.by_owner {
+    if link.as_ref().is_some_and(OrgLink::is_ending) && !by_owner {
         let why = "Its owner is ending that this artifact is shared: only they share it again, in \
                    person.";
         return Err(OrgRefusal::new(403, "owner_only", why));
     }
     match link.filter(OrgLink::is_shared) {
-        Some(link) if link.org_id == wish.org_id => Ok(()),
+        Some(link) if link.org_id == wanted => Ok(()),
         // Where it was shared with one this computer has left, nothing can be sent any more.
         Some(link) if app.org.knows(&link.org_id) => {
             let (org_id, id) = (&link.org_id, &artifact.artifact_id);
@@ -91,7 +98,7 @@ fn refuses(app: &App, shared: &Shared, wish: &Wish) -> Result<(), OrgRefusal> {
             let refused = OrgRefusal::new(409, "already_shared", why);
             Err(refused.with("org_id", org_id.as_str()))
         }
-        _ if artifact.there.is_some() && !wish.by_owner => {
+        _ if artifact.there.is_some() && !by_owner => {
             let why = "Others in an organization had a part in this artifact: only the owner in \
                        person shares it again.";
             Err(OrgRefusal::new(403, "owner_only", why))

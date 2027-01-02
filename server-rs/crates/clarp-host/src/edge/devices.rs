@@ -1,7 +1,8 @@
 //! Devices: pairing (`/pairing/*`), the paired devices and revoking one.
 
 use super::*;
-use crate::controls::MutationCaller;
+use crate::controls::{self, MutationCaller};
+use crate::own_device;
 
 /// The routes of this group, merged into the Host's router by `edge::router`.
 pub(super) fn routes() -> Router<App> {
@@ -10,6 +11,7 @@ pub(super) fn routes() -> Router<App> {
         .route("/pairing/exchange", post(pairing_exchange))
         .route("/pairing/issue", post(pairing_issue))
         .route("/paired-devices", get(paired_devices))
+        .route("/paired-devices/confirm", post(confirm_device))
         .route("/paired-devices/revoke", post(revoke_device))
 }
 
@@ -168,16 +170,70 @@ pub(crate) fn public_devices(mut devices: Vec<Device>) -> Value {
 }
 
 #[derive(Debug, Deserialize)]
-struct RevokeRequest {
+struct Named {
     #[serde(default)]
     device_id: String,
+}
+
+/// `POST /paired-devices/confirm` `{device_id}`: the user says that a device which an agent paired
+/// is theirs (feature `paired_device_confirm`). An agent that asks for it has them asked on a card,
+/// and so has a device that is not known to be theirs itself.
+async fn confirm_device(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    Json(request): Json<Named>,
+) -> Result<Json<Value>, ApiError> {
+    let id = python::strip(&request.device_id);
+    if principal.is_agent_request(&headers) {
+        let turn = turn_of(&headers);
+        controls::acting(&app, turn, "POST /paired-devices/confirm").await?;
+        return ask_about_device(&app, turn, id).await.map(Json);
+    }
+    if let Some(itself) = own_device::not_theirs_yet(&app, &principal) {
+        return Err(own_device::refused(&app, &itself).await.into());
+    }
+    if !principal.connector_owner(&app) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "owner_only"));
+    }
+    let device = confirm_pairing(&app, id).await?;
+    Ok(Json(json!({ "ok": true, "device": device })))
+}
+
+/// The user's own word, from wherever they give it.
+pub(crate) async fn confirm_pairing(app: &App, device_id: &str) -> Result<Device, ApiError> {
+    let device = own_device::is_theirs(app, device_id).await?;
+    device.ok_or_else(no_such_device)
+}
+
+/// An agent would have it confirmed: the user is asked, and is so once however often it asks.
+pub(crate) async fn ask_about_device(
+    app: &App,
+    turn: Option<&str>,
+    device_id: &str,
+) -> Result<Value, ApiError> {
+    let by = crate::turn_identity::presented(app, turn).await?;
+    let device = own_device::paired(app, device_id).ok_or_else(no_such_device)?;
+    if !device.agent_issued {
+        return Ok(json!({ "ok": true, "device": device.public() }));
+    }
+    let asked = own_device::asks(app, &device, by.as_deref()).await;
+    let asked = asked.map_err(|(status, why)| {
+        let why = why["message"].as_str().unwrap_or("not asked").to_owned();
+        ApiError::new(status, why)
+    })?;
+    Ok(json!({ "ok": true, "device": device.public(), "asked": asked, "note": own_device::WAITS }))
+}
+
+fn no_such_device() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "device not found")
 }
 
 async fn revoke_device(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
-    Json(request): Json<RevokeRequest>,
+    Json(request): Json<Named>,
 ) -> Result<Json<Value>, ApiError> {
     let limited_id = match &principal {
         Principal::Device {
@@ -217,8 +273,9 @@ pub(crate) async fn revoke_pairing(
         let _ = app.door.revoked.send(device_id.clone());
         app.android_chip.forget(app, &device_id).await?;
         app.calls.retire_openings(app, Some(&device_id)).await?;
+        own_device::is_settled(app, &device_id).await;
         Ok(())
     } else {
-        Err(ApiError::new(StatusCode::NOT_FOUND, "device not found"))
+        Err(no_such_device())
     }
 }

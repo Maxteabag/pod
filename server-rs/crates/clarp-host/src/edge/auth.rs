@@ -72,6 +72,19 @@ impl Principal {
     pub(crate) fn is_agent_request(&self, headers: &HeaderMap) -> bool {
         *self == Self::Tools || crate::coordination::from_an_agent(headers)
     }
+
+    /// Whether an agent paired the device, and its user has still to say that it is theirs
+    /// ([`crate::own_device`]).
+    pub(crate) fn is_unconfirmed(&self, app: &App) -> bool {
+        let found = |id| crate::own_device::unconfirmed(app, id);
+        self.device_id().and_then(found).is_some()
+    }
+
+    /// Whether what this says may be an agent's: one asks, or paired a device that nobody has said
+    /// yet is the user's.
+    pub(crate) fn may_be_an_agent(&self, app: &App, headers: &HeaderMap) -> bool {
+        self.is_agent_request(headers) || self.is_unconfirmed(app)
+    }
 }
 
 /// Whether the user paired this device themselves, and no agent did.

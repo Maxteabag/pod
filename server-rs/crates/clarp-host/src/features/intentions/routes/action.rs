@@ -2,6 +2,7 @@
 //! refused send.
 use super::*;
 use crate::controls;
+use crate::own_device;
 use axum::Extension;
 use clarp_intentions::quick_chat::UNROUTED;
 use clarp_kernel::control::USER;
@@ -44,6 +45,7 @@ pub(super) async fn act<P: IntentionsPort>(
 ) -> Result<Json<Value>, ApiError> {
     let item = load_item(&port, id.trim()).await?;
     let owner = item.owner_session.trim().to_owned();
+    let device = principal.device_id().map(str::to_owned);
     let actor = port.actor(principal, headers.clone(), owner).await?;
     let by_user = actor == USER;
     let request: Request = serde_json::from_slice(&body)
@@ -85,7 +87,8 @@ pub(super) async fn act<P: IntentionsPort>(
                 .filter(|_| !by_user)
                 .map(str::to_owned);
             let text = follow_up(&item, reask, by_user, note);
-            let (session, name) = port.dispatch_follow_up(target.into(), text, turn).await?;
+            let sent = port.dispatch_follow_up(target.into(), text, turn, device);
+            let (session, name) = sent.await?;
             result["dispatched_session"] = json!(session);
             patch.owner_session = Some(session);
             patch.owner_name = Some(name);
@@ -174,6 +177,7 @@ pub(super) async fn dispatch(
     target: String,
     text: String,
     turn: Option<String>,
+    device: Option<String>,
 ) -> Result<(String, String), ApiError> {
     let member = app
         .member(&target)
@@ -181,7 +185,8 @@ pub(super) async fn dispatch(
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
     let r = &member.record;
     // An agent's follow-up is its own message, and never the user's word.
-    let made = crate::coordination::made(app, turn.as_deref(), false, false, false).await?;
+    let mut made = crate::coordination::made(app, turn.as_deref(), false, false, false).await?;
+    made.unconfirmed = device.is_some_and(|id| own_device::unconfirmed(app, &id).is_some());
     let sent = crate::edge::send_from(
         app,
         clarp_protocol::requests::SendRequest {

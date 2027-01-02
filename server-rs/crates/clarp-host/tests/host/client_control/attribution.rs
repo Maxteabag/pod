@@ -251,6 +251,22 @@ fn an_owner_can_pair_an_installation_again_and_take_its_delivered_work_with_it()
         assert_eq!(receipt(&host, &previous, &command), 403);
         assert_eq!(receipt(&host, &new, &command), 200);
         assert_eq!(answer(&host, &new, &route), 200);
+        // Once the command is over the app is the user's again, and so is what it pairs: it can say
+        // of what was paired during the command that it is theirs too.
+        let code = json!({"device_name":"Afterwards","scope":"full"});
+        let (status, issued) = host.ask_as(&new, "POST", "/pairing/issue", Some(&code));
+        assert_eq!((status, issued.get("issued_by")), (200, None), "{issued}");
+        let code = json!({"code":issued["code"],"device_name":""});
+        let (status, after) = host.ask_as("", "POST", "/pairing/exchange", Some(&code));
+        assert_eq!(status, 201, "{after}");
+        let after = after["device"]["token"].as_str().unwrap();
+        let during = &paired["device"];
+        assert_eq!(during["unconfirmed"], true, "{during}");
+        let during = json!({"device_id":during["device_id"]});
+        let confirm = "/paired-devices/confirm";
+        let (status, confirmed) = host.ask_as(after, "POST", confirm, Some(&during));
+        assert_eq!(status, 200, "{confirmed}");
+        assert!(confirmed["device"].get("unconfirmed").is_none());
     }
 }
 

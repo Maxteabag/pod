@@ -179,7 +179,10 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 },
             )
         }
-        Change::Reader { .. } | Change::Binding { .. } | Change::Link { .. } => return,
+        Change::Reader { .. }
+        | Change::Binding { .. }
+        | Change::Link { .. }
+        | Change::Device { .. } => return,
     };
     let Err(why) = done else {
         return;

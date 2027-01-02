@@ -657,7 +657,9 @@ pub(super) async fn agent_diff_comments(
         trace_id: Some(ids::hex(8)),
         sender: None,
         client: None,
-        by_a_tool: by.is_agent(),
+        by_a_tool: by.is_agent()
+            || principal.may_be_an_agent(&app, &headers)
+            || crate::client_control::driven_chat(&member.record.agent_id),
         lockdown_gate,
         ..Message::default()
     };

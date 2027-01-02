@@ -81,6 +81,7 @@ pub(super) async fn change(
     if same(&now, &next) {
         return Ok(json!({ "ok": true, "changed": false, "sharing": shown }));
     }
+    asker.is_confirmed(app).await?;
     let in_person = asker.0 == Reader::Owner && !crate::client_control::controlled();
     let is_told =
         !in_person && !crate::client_control::controlled() && asker.is_told_to(app).await?;

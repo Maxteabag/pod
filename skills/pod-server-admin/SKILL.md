@@ -332,7 +332,7 @@ pod-admin client-log --event scroll_flash --since 1d
 Hosts with `oauth_connectors` (contract 248) keep the issuer of a new
 device pairing. A pairing made with an agent token, including a full pairing
 or a subsequent pairing through that device, carries no connector authority.
-For connector access use a device paired by the owner.
+For connector access use a device paired by the owner, or one that they said is theirs (below).
 
 The owner's `pod-admin pair list` also works on the Rust Host. Use
 `--all` to include revoked devices. The full MetricKit payloads are the files
@@ -344,6 +344,7 @@ When the user asks you to pair or remove a device, do it from your own turn (Hos
 ```bash
 pod-admin pair create --name NAME --scope full   # prints the clarp:// link once
 pod-admin pair list [--all]                      # `issued_by` names the agent whose code paired it
+pod-admin pair confirm DEVICE_ID                 # has the user asked whether it is theirs
 pod-admin pair revoke DEVICE_ID
 ```
 
@@ -351,6 +352,16 @@ A device paired with a full code has the user's own say on the Host, so pair onl
 named. The link is single-use and carries the code: hand it only to that device, and revoke a test
 pairing afterwards. Your session is kept on the code and the device. On an older Host these commands
 answer "owner token required" to an agent.
+
+From Host contract 395 (feature `paired_device_confirm`) the user says once that a device you paired is
+theirs. It works right away for chats, for files sent with a message and for your questions. Until their yes it
+makes no links, changes nothing about what others read at an organization, changes no connectors, answers no
+card of the Host's own and does not list the files that were sent (`device_unconfirmed`), and what they write
+there is not their word for any of that. When you have paired their new phone, run
+`pod-admin pair confirm DEVICE_ID` and tell them that the question waits on a phone or computer they use
+already. Where the new phone is their only device, they run `pod-admin pair confirm` in a terminal on the
+computer that runs Pod, or answer in Desktop there. You cannot answer it for them. Do not ask about a device of
+your own: nobody needs to say anything about that one, and a no disconnects it.
 
 Setting `CLARP_HOST_TOKEN` by hand is the owner's mode: on a Rust Host with
 `tools_owner_free` (contract 193) the tool says so (`X-Pod-Owner-Mode`) and the Host

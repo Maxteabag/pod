@@ -433,6 +433,12 @@ impl FleetHandle {
         .await
     }
 
+    /// The user says that a device is theirs, whoever paired it. Returns it as it is shown, or
+    /// nothing where no such device is paired.
+    pub(crate) async fn confirm(&self, device_id: String) -> Result<Option<Device>, Unavailable> {
+        self.ask(|answer| Ask::Confirm { device_id, answer }).await
+    }
+
     /// Takes a device's right to speak away. Returns whether it had one.
     pub async fn revoke(&self, device_id: String) -> Result<bool, Unavailable> {
         self.ask(|answer| Ask::Revoke { device_id, answer }).await

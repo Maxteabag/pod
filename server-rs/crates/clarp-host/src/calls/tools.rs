@@ -214,9 +214,11 @@ impl Worker {
             return question.already_asked();
         }
         // Only a paired phone opens such a call.
+        let phone = &self.call.principal;
+        let by_a_tool = crate::own_device::unconfirmed(&self.app, phone).is_some();
         let row = match crate::oracle::live_ask(
             &self.app,
-            (&self.call.principal, false),
+            (phone, by_a_tool),
             (id, session, &question.request),
         )
         .await

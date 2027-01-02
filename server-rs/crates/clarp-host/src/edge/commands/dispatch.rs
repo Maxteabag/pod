@@ -424,7 +424,7 @@ pub(in crate::edge) async fn send_as_with(
         speak,
         text_chat,
         in_person: made.in_person && by_user && coordination.is_none(),
-        by_a_tool: made.by_a_tool && by_a_person,
+        by_a_tool: by_a_person && made.has_a_tool_in_it(&member.record.agent_id),
         queue_edit: None,
         unheard,
         fluid,

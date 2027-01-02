@@ -218,7 +218,7 @@ pub(in crate::library) async fn post_artifact(
     if let Some((id, op @ ("share-to-org" | "org-sync"))) = path.split_once('/') {
         events::full(&principal)?;
         let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
-        let asker = crate::org::who::Asker::of(reader, &headers);
+        let asker = crate::org::who::Asker::of(&app, Some(&principal), reader, &headers);
         let asked = if body.is_empty() {
             Map::new()
         } else {
@@ -269,7 +269,8 @@ pub(in crate::library) async fn post_artifact(
     }
     let capable = render_spec::capable(&app, &headers);
     if let Some(artifact_id) = rest.trim_matches('/').strip_suffix("/submit") {
-        let by_a_tool = principal.is_agent_request(&headers) || crate::client_control::controlled();
+        let by_a_tool =
+            principal.may_be_an_agent(&app, &headers) || crate::client_control::controlled();
         let id = artifact_id.trim_matches('/');
         return Ok(Json(submit(&app, id, &body, capable, by_a_tool).await?));
     }

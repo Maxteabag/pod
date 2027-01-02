@@ -433,7 +433,8 @@ async fn an_organizations_agent_shares_nothing_that_an_agent_of_the_owners_own_m
     // The guard at the door refused that. Past the door it is refused too.
     let app = &scene.host.app;
     let may = |by: &str, id: &str| {
-        let asker = Asker::of(Reader::agent(&scene.host.record(by)), &HeaderMap::new());
+        let reader = Reader::agent(&scene.host.record(by));
+        let asker = Asker::of(app, None, reader, &HeaderMap::new());
         let may = Shared::find(app, id).unwrap().may(&asker, "org-alpha");
         may.map_err(|why| (why.status, why.code))
     };
@@ -444,7 +445,7 @@ async fn an_organizations_agent_shares_nothing_that_an_agent_of_the_owners_own_m
     );
     assert_eq!((may(HERS, &hers), may(OWN, &own)), (Ok(()), Ok(())));
     let owner = Shared::find(app, &own).unwrap();
-    let in_person = Asker::of(Reader::Owner, &HeaderMap::new());
+    let in_person = Asker::of(app, None, Reader::Owner, &HeaderMap::new());
     assert!(owner.may(&in_person, "org-alpha").is_ok());
     assert!(!scene.org.knows("canary-own"));
 }

@@ -358,6 +358,7 @@ impl IntentionsPort for MockIntentionsPort {
         target: String,
         text: String,
         _turn: Option<String>,
+        _device: Option<String>,
     ) -> BoxFuture<'_, Result<(String, String), ApiError>> {
         Box::pin(async move {
             assert!(text.contains("Ship Wave 5"));

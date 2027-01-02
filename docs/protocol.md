@@ -70,6 +70,40 @@ A limited device may `POST /paired-devices/revoke` with its own `device_id`
 `device_id` answers `403 full device access required`. Its token stops working
 at once.
 
+### A device that an agent paired
+
+An agent can pair a device in its own turn (`POST /pairing/issue`, `pod-admin pair create`): the user's new
+phone where they ask for it, or one of its own to try an app on. So the user says once that such a device is
+theirs (feature `paired_device_confirm`, contract 395). Until then it has `unconfirmed: true` in the answer of
+`POST /pairing/exchange` and in `GET /paired-devices`; otherwise the field is not there. So has one that is
+paired with a code from such a device, or from an app while an agent uses it.
+
+It reads, writes to agents, sends them files, answers what they ask and shares with an organization, as any
+device does. What an agent would ask its user for it does not do before their yes:
+
+- It makes and ends no [link](#sharing-with-a-link-share_links), and shares nothing with an organization that
+  came by one.
+- It does not change who reads something at an organization, and ends nothing there.
+- What is written or said on it is not the user's word where an agent needs that to do one of these.
+- It changes no connectors, answers no card that the Host itself puts, and neither lists nor removes the files
+  that were sent (`/uploads`). This holds for a device that an agent paired before contract 395 too. That one
+  does all the rest as it always did, and sends files as well.
+
+Each of these is answered with `403 {"error": "device_unconfirmed", "message", "device_id"}`. An app shows the
+`message`: it says where to say yes. Nothing that was refused is done by itself later, so the user tries again.
+The Host puts one card for the device meanwhile, however often it asks, with `said.key` `device.confirm`. What
+apps look up by themselves (`GET /connectors`, `GET /uploads`) puts none.
+
+The yes is the user's own, on a device that is theirs already (Desktop on the computer that runs the Host is
+one) or in a terminal there, and no agent's for them:
+
+- **On the card.** With a yes the device is theirs from then on, and with a no it is disconnected. An answer in
+  their own words is neither.
+- **`POST /paired-devices/confirm`** `{device_id}` answers `{ok, device}`, or `404` where no such device is
+  paired. An agent that asks for it in its own turn gets `asked` `{artifact_id, decision_id}` beside them: its
+  user has the card.
+- **`pod-admin pair confirm [DEVICE_ID]`** does the same. The only one that waits need not be named.
+
 `GET /pairing/identity` needs no token: it answers exactly `{"server_id",
 "name", "contract": {"host"}}`, so an app opening a pairing link can compare the
 link's `server_id` before it spends the one-time code. Each source may read it
@@ -3204,7 +3238,7 @@ retired Python Host each surface came from, kept as a record.
 
 | Surface | Routes | Server module |
 |---|---|---|
-| Device pairing | `GET /pairing/identity`, `POST /pairing/issue`, `POST /pairing/exchange`, `GET /paired-devices`, `POST /paired-devices/revoke`, `GET /devices`, `GET /server-info` | `device_pairing.py`, `server_identity.py` |
+| Device pairing | `GET /pairing/identity`, `POST /pairing/issue`, `POST /pairing/exchange`, `GET /paired-devices`, `POST /paired-devices/confirm`, `POST /paired-devices/revoke`, `GET /devices`, `GET /server-info` | `device_pairing.py`, `server_identity.py` |
 | Push notifications | `POST /devices` (APNs token, or an Android FCM token with `"platform": "android", "provider": "fcm"`: [push-android.md](push-android.md); an FCM registration may declare `"supported_conversation_modes": ["agent_live_v1"]`, which makes the phone Live-capable for `POST /calls/live` and Live rings, feature `agent_live_fcm`: [Live calls](push-android.md#live-calls-feature-agent_live_fcm-host-contract-94)), `DELETE /devices`, `GET /devices/push-tokens` ([unregistering](push-android.md#unregistering-and-revocation)), `POST`/`DELETE /devices/live-activity` (an ActivityKit token; or `"platform": "fcm"`, the agents-working summary for an Android phone, feature `live_activity_fcm`: [agents working](push-android.md#agents-working-feature-live_activity_fcm-host-contract-95)), `GET /notification-avatars/…`, `/attention` | `apns.py`, `fcm.py`, `user_notifications.py` |
 | Harness sign-in and usage | `/backend-auth` (`?harnesses=all` lists every harness), `/backend-auth/login`, `/backend-auth/login-code`, `/backend-auth/logout`, `/backend-usage` | `backend_auth.py`, `backend_usage.py` |
 | Hotseat account status (read-only snapshot, `accounts_hotseat`) | `/hotseat/status` | `hotseat_status.py` |
@@ -4654,7 +4688,9 @@ change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agen
 `room`), `org.ask.after_messages` (`agent`, `org`, `people`, `room`: one of these people asked for it, and it
 is not known which), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
 `org`). One about [a link](#sharing-with-a-link-share_links) is `link.ask` (`asker`, `artifact`, `to`:
-whom it is for in the agent's words, or empty).
+whom it is for in the agent's words, or empty), and one about [a device that an agent
+paired](#a-device-that-an-agent-paired) is `device.confirm` (`device`, and `agent`, which is null where it is not
+known).
 
 An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
 list or a search, in `GET /attention`, and in the answer to what it does with it. There `title`,
@@ -4821,8 +4857,9 @@ with an organization, sends it, ends that or throws it away, stands beside the f
 artifact. It makes and ends links only in a turn in which its
 user wrote to it, for as long as that turn runs, also while it waits for a tool, a job or a card. What an
 agent's tool sent or asked for is not the user's word here, whether or not it says in whose turn. Neither is
-what such a tool had the Oracle hand on, what was said in a call that one opened or wrote something into, or
-what was picked up during a recording. What the front desk hands on to an agent at work is the word of whoever
+what such a tool had the Oracle hand on, what was said in a call that one opened or wrote something into, what
+was picked up during a recording, or what came from [a device that an agent
+paired](#a-device-that-an-agent-paired) before the user said that it is theirs. What the front desk hands on to an agent at work is the word of whoever
 wrote it. In every other turn, and once that one is over, it can ask for a link:
 `pod-agent-artifacts link ID --ask [--to WHOM]` puts an ordinary decision card that says what, for whom and for
 how long. The user's own yes, and nobody's on their
@@ -5833,6 +5870,8 @@ what it leaves behind names the agent wherever the record has a field for it.
     `/lockdown/presets*`, `/lockdown/schedules*` and `DELETE /lockdown/notes/{id}`.
   - Pairing: `POST /pairing/issue`, `GET /paired-devices`, `POST /paired-devices/revoke`. A code and the
     device paired with it keep `issued_by: "agent:<session>"`, which `GET /paired-devices` shows.
+    `POST /paired-devices/confirm` asks the user whether [the device is
+    theirs](#a-device-that-an-agent-paired).
   - Decisions: `POST /decisions/{id}/resolve` with `on_behalf_session` naming the agent's own session,
     including connector approvals and stale goals. The record names the answering agent in
     `resolved_by` as `agent:<session>`. From Host 387, an agent answering an ordinary card on the

@@ -146,7 +146,7 @@ pub(in crate::org) async fn hands_on(
         },
     };
     // What has come up since, and what an agent is refused for, stood on no card.
-    refuses(app, &shared, &asked)?;
+    refuses(app, &shared, org_id, false)?;
     let agreed = Wish {
         by_owner: true,
         ..asked

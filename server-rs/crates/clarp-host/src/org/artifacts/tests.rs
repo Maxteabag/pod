@@ -19,6 +19,7 @@ mod heard;
 mod listed;
 mod meanwhile;
 mod named;
+mod new_device;
 mod news;
 mod older;
 mod readers;

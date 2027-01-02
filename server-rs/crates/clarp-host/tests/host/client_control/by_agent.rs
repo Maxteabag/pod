@@ -61,25 +61,51 @@ fn an_app_is_told_by_name_who_has_it_do_something_and_nobody_where_its_user_does
     }
 }
 
-/// A stand-in for Claude Code: each of its turns leaves its token in the folder this gives, and
-/// goes on until that note is gone.
-fn held_turns(place: &Place) -> PathBuf {
-    let turns = place.root.join("turns");
-    std::fs::create_dir(&turns).unwrap();
-    let note = format!("\"{}/$$\"", turns.display());
-    let answers = STAND_IN_ANSWERS.replace("msg_1", "msg_'\"$$\"'");
-    let script = format!(
-        "#!/bin/sh\nread -r message\nprintf '%s' \"$CLARP_PROVIDER_TURN\" > {note}\n\
-         while [ -e {note} ]; do sleep 0.1; done\n{answers}"
-    );
-    program(&place.root.join("claude"), &script);
-    turns
+/// A stand-in for Claude Code: each of its turns leaves its token in a folder, and goes on until
+/// that note is gone.
+pub(crate) struct HeldTurns(PathBuf);
+
+impl HeldTurns {
+    pub(crate) fn new(place: &Place) -> Self {
+        let turns = place.root.join("turns");
+        std::fs::create_dir(&turns).unwrap();
+        let note = format!("\"{}/$$\"", turns.display());
+        let answers = STAND_IN_ANSWERS.replace("msg_1", "msg_'\"$$\"'");
+        let script = format!(
+            "#!/bin/sh\nread -r message\nprintf '%s' \"$CLARP_PROVIDER_TURN\" > {note}\n\
+             while [ -e {note} ]; do sleep 0.1; done\n{answers}"
+        );
+        program(&place.root.join("claude"), &script);
+        Self(turns)
+    }
+
+    fn note(&self) -> Option<PathBuf> {
+        let mut notes = std::fs::read_dir(&self.0).unwrap();
+        notes.next().map(|note| note.unwrap().path())
+    }
+
+    /// The token of the turn that runs, once one does.
+    pub(crate) fn begins(&self) -> String {
+        let mut turn = String::new();
+        wait_for("a turn to begin", || {
+            let token = self
+                .note()
+                .and_then(|note| std::fs::read_to_string(note).ok());
+            turn = token.unwrap_or_default();
+            !turn.is_empty()
+        });
+        turn
+    }
+
+    pub(crate) fn ends(&self) {
+        std::fs::remove_file(self.note().unwrap()).unwrap();
+    }
 }
 
 #[test]
 fn a_command_keeps_whether_the_user_had_asked_its_agent_for_it_when_it_was_sent() {
     let place = Place::new("app-whose-turn");
-    let turns = held_turns(&place);
+    let turns = HeldTurns::new(&place);
     let claude = place.root.join("claude");
     let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
     let host = place.start_in(OWNER, &[], &world);
@@ -96,20 +122,7 @@ fn a_command_keeps_whether_the_user_had_asked_its_agent_for_it_when_it_was_sent(
     let made = host.post("/agents", json!({"name": "Aster", "backend": "claude"}));
     let agent = made["session"].as_str().unwrap();
 
-    let note = || {
-        let mut notes = std::fs::read_dir(&turns).unwrap();
-        notes.next().map(|note| note.unwrap().path())
-    };
-    let ends = || std::fs::remove_file(note().unwrap()).unwrap();
-    let begins = || {
-        let mut turn = String::new();
-        wait_for("a turn to begin", || {
-            let token = note().and_then(|note| std::fs::read_to_string(note).ok());
-            turn = token.unwrap_or_default();
-            !turn.is_empty()
-        });
-        turn
-    };
+    let (begins, ends) = (|| turns.begins(), || turns.ends());
     let says = |token: &str, id: &str| {
         let body = json!({"session": agent, "text": "Open my drafts", "client_msg_id": id});
         let (status, said) = host.ask_as(token, "POST", "/send", Some(&body));

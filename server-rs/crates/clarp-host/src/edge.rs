@@ -39,7 +39,8 @@ pub(crate) use own_ask::{own_ask, path_segment};
 pub(crate) use server_info::*;
 
 pub(crate) use devices::{
-    IssueRequest, active_devices, issue_pairing, public_devices, revoke_pairing,
+    IssueRequest, active_devices, ask_about_device, confirm_pairing, issue_pairing, public_devices,
+    revoke_pairing,
 };
 use guards::{declared_framing, has_owner_token, json_body, looked_at_only, run_tool};
 pub(crate) use guards::{no_route, too_large};

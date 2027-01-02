@@ -3,8 +3,9 @@
 use super::*;
 use crate::bound_privacy::{Reader, reader_of};
 use crate::files::{beneath, open};
+use crate::own_device;
 use axum::extract::{FromRequestParts, Path as Param};
-use axum::http::{HeaderMap, request::Parts};
+use axum::http::{HeaderMap, Method, request::Parts};
 use axum::response::Response;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -31,18 +32,8 @@ impl FromRequestParts<App> for Access {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, ApiError> {
         let principal = parts.extensions.get::<Principal>().ok_or_else(missing)?;
-        let library = parts.uri.path().starts_with("/uploads")
-            || parts.uri.path().starts_with("/upload-file/");
-        if let Principal::Device { device_id, .. } = principal
-            && app
-                .fleet
-                .directory()
-                .devices
-                .values()
-                .any(|d| d.device_id == *device_id && d.agent_issued)
-        {
-            return Err(missing());
-        }
+        let path = parts.uri.path();
+        let library = path.starts_with("/uploads") || path.starts_with("/upload-file/");
         if library
             && (app.config.auth_token.is_empty()
                 || matches!(
@@ -54,6 +45,18 @@ impl FromRequestParts<App> for Access {
                 ))
         {
             return Err(missing());
+        }
+        // Whoever writes to an agent sends it files too, and the original of a picture after it. What
+        // was sent before is there for a device that is the user's own.
+        let sends = !library || parts.method == Method::PUT;
+        if !sends && principal.device_id().is_some() && !principal.owner_connection(app) {
+            return Err(match own_device::not_theirs_yet(app, principal) {
+                Some(device) => {
+                    let why = own_device::refused_to(app, &device, &parts.method).await;
+                    why.into()
+                }
+                None => missing(),
+            });
         }
         let reader = match parts.extensions.get::<Reader>() {
             Some(reader) => reader.clone(),

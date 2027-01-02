@@ -18,6 +18,8 @@ use super::server::{NOT_KEPT, OrgRefusal};
 use crate::bound_privacy::{OTHER_ORG, Reader, reader_of};
 use crate::edge::{ApiError, App, Principal, turn_of};
 use crate::fleet::Member;
+use crate::own_device;
+use crate::pairing::Device;
 use crate::share_links::agents::whose_turn;
 use crate::turn_identity::owners_turn;
 
@@ -75,8 +77,9 @@ pub(crate) fn allowed(orgs: &Orgs, reader: &Reader, wants: Wants<'_>) -> Result<
     }
 }
 
-/// Who asks one of the organizations' routes, and what shows from which turn.
-pub(crate) struct Asker(pub(crate) Reader, Option<String>);
+/// Who asks one of the organizations' routes, and what shows from which turn. A device stands here
+/// that an agent paired, where it asks for the owner and they have still to say that it is theirs.
+pub(crate) struct Asker(pub(crate) Reader, Option<String>, Option<Arc<Device>>);
 
 impl FromRequestParts<App> for Asker {
     type Rejection = ApiError;
@@ -84,13 +87,34 @@ impl FromRequestParts<App> for Asker {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, ApiError> {
         let principal = parts.extensions.get::<Principal>().cloned();
         let reader = reader_of(app, principal.as_ref(), &parts.headers).await?;
-        Ok(Self::of(reader, &parts.headers))
+        Ok(Self::of(app, principal.as_ref(), reader, &parts.headers))
     }
 }
 
 impl Asker {
-    pub(crate) fn of(reader: Reader, headers: &HeaderMap) -> Self {
-        Self(reader, turn_of(headers).map(str::to_owned))
+    pub(crate) fn of(
+        app: &App,
+        principal: Option<&Principal>,
+        reader: Reader,
+        headers: &HeaderMap,
+    ) -> Self {
+        let device = principal.and_then(Principal::device_id);
+        let device = device.filter(|_| reader == Reader::Owner);
+        let device = device.and_then(|id| own_device::unconfirmed(app, id));
+        Self(reader, turn_of(headers).map(str::to_owned), device)
+    }
+
+    /// Whether it is a device that does not do yet what an agent asks its owner for.
+    pub(super) fn is_unconfirmed(&self) -> bool {
+        self.2.is_some()
+    }
+
+    /// Refuses such a device, and has its owner asked whether it is theirs.
+    pub(super) async fn is_confirmed(&self, app: &App) -> Result<(), OrgRefusal> {
+        match &self.2 {
+            Some(device) => Err(own_device::refused(app, device).await),
+            None => Ok(()),
+        }
     }
 
     /// Whether an agent asks in a turn that its owner began with a message of their own, and that
@@ -117,10 +141,10 @@ impl Asker {
     /// chat only as the place to hold the Host's card, never to authorize it.
     pub(super) fn for_artifact_change(&self, app: &App) -> Self {
         if !crate::client_control::controlled() {
-            return Self(self.0.clone(), self.1.clone());
+            return Self(self.0.clone(), self.1.clone(), None);
         }
         if self.0 != Reader::Owner {
-            return Self(self.0.clone(), None);
+            return Self(self.0.clone(), None, None);
         }
         let directory = app.fleet.directory();
         let issuer = crate::client_control::driving_agent();
@@ -134,6 +158,7 @@ impl Asker {
             });
         Self(
             seat.map_or(Reader::Unknown, |m| Reader::agent(&m.record)),
+            None,
             None,
         )
     }

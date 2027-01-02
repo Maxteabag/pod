@@ -96,6 +96,9 @@ pub(super) async fn asked(
         };
     }
     if asker.0 == Reader::Owner {
+        if without || !link.is_closed() {
+            asker.is_confirmed(app).await?;
+        }
         return ended(app, shared, link, asking, one).await;
     }
     shared.may(asker, &link.org_id)?;

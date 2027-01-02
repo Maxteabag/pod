@@ -115,6 +115,7 @@ mod oauth_connectors;
 pub mod once;
 pub mod oracle;
 pub mod org;
+mod own_device;
 pub mod owner;
 mod owner_token_log;
 pub mod packed;

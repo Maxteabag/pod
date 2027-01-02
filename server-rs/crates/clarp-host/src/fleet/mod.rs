@@ -427,6 +427,9 @@ impl Fleet {
                 } => {
                     let _ = answer.send(Ok(self.exchange(&code, &device_name)));
                 }
+                Ask::Confirm { device_id, answer } => {
+                    let _ = answer.send(self.confirm(&device_id));
+                }
                 Ask::Revoke { device_id, answer } => {
                     let _ = answer.send(self.revoke(&device_id));
                 }

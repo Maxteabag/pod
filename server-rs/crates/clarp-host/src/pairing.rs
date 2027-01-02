@@ -82,9 +82,14 @@ pub struct Issued {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     // Retain the issuer on exchange so a turn cannot gain authority to
-    // change or approve its own connector access through a new device.
-    #[serde(default, skip_serializing_if = "owner_issued")]
+    // change or approve its own connector access through a new device. It goes
+    // once the user says that the device is theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) agent_issued: bool,
+    /// An agent paired it, and its user has still to say that it is theirs
+    /// ([`crate::own_device`]). One that was paired before they are asked stands without this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) unconfirmed: bool,
     /// The agent whose code paired the device (`agent:<session>`), where one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) issued_by: Option<String>,
@@ -99,16 +104,14 @@ pub struct Device {
     pub revoked_at: Option<i64>,
 }
 
-fn owner_issued(agent_issued: &bool) -> bool {
-    !agent_issued
-}
-
 impl Device {
-    /// The device as anyone but the Host's own store may see it.
+    /// The device as anyone but the Host's own store may see it. `unconfirmed` is so of every one
+    /// that an agent paired, whenever that was, until its user says that it is theirs.
     pub fn public(&self) -> Self {
         Self {
             token_hash: String::new(),
             agent_issued: false,
+            unconfirmed: self.agent_issued,
             ..self.clone()
         }
     }
@@ -122,6 +125,9 @@ pub struct Paired {
     pub scope: Scope,
     pub token: String,
     pub created_at: i64,
+    /// An agent made the code: its user says once that the device is theirs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unconfirmed: bool,
 }
 
 /// The digest a code or a token is kept and looked up under.
@@ -202,6 +208,7 @@ pub fn redeem(
     let token = format!("{TOKEN_PREFIX}{}", ids::secret(36));
     let device = Device {
         agent_issued: pending.agent_issued,
+        unconfirmed: pending.agent_issued,
         issued_by: pending.issued_by.clone(),
         device_id: format!("device_{}", ids::hex(16)),
         name: tidy(named),
@@ -217,6 +224,7 @@ pub fn redeem(
         scope: device.scope,
         token,
         created_at: now_ms,
+        unconfirmed: device.unconfirmed,
     };
     Ok((paired, device))
 }

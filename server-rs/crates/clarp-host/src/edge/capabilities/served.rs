@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // The user says once that a device which an agent paired is theirs.
+    ("paired_device_confirm", 395),
     // `by_agent` and `turn` on every command to an app: who has it done, by name, and whether the
     // user had asked for it. Both are null for the user's own.
     ("client_control_by_agent", 394),

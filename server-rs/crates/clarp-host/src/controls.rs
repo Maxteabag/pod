@@ -196,7 +196,8 @@ pub(crate) async fn owner_or_agent_call(
 }
 
 /// For a route that has its own rule for the owner and the devices: an agent's token passes
-/// where [`acting`] lets the agent. It says whether an agent asks, by its token or its turn.
+/// where [`acting`] lets the agent. It says whether an agent asks, by its token or its turn, or may
+/// be behind it ([`Principal::may_be_an_agent`]).
 pub(crate) struct ActingAgent(pub bool);
 
 impl FromRequestParts<App> for ActingAgent {
@@ -208,7 +209,7 @@ impl FromRequestParts<App> for ActingAgent {
             let what = format!("{} {}", parts.method, parts.uri.path());
             acting(app, turn_of(&parts.headers), &what).await?;
         }
-        let by_an_agent = principal.is_some_and(|who| who.is_agent_request(&parts.headers));
+        let by_an_agent = principal.is_some_and(|who| who.may_be_an_agent(app, &parts.headers));
         Ok(Self(by_an_agent))
     }
 }

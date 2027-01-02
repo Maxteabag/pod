@@ -180,6 +180,7 @@ pub(super) async fn made_by(
     made.tools = agent;
     made.by_a_tool = agent && !matches!(made.turn, Some((_, Some(_))));
     made.caller_device_id = principal.device_id().map(str::to_owned);
+    made.unconfirmed = principal.is_unconfirmed(app);
     made.own_app = crate::voice::thinker::own_app(app, principal, headers);
     if !agent && !peer {
         let (driven, writer) =

@@ -149,32 +149,15 @@ async fn ask_owner(
     change: Change,
     card: Ask,
 ) -> Result<Value, (StatusCode, Value)> {
-    let kept = app
-        .fleet
-        .kept_listed(ASKED)
-        .await
-        .map_err(|why| unkept(&why))?;
-    let same: Vec<String> = kept
-        .into_iter()
-        .filter_map(|(id, bytes)| {
-            let asked: Asked = serde_json::from_slice(&bytes).ok()?;
-            let same = asked.asker_id == asker.record.agent_id
-                && asked.bound_id == bound.agent_id
-                && asked.change == change
-                && asked.agreed_at.is_none();
-            same.then_some(id)
-        })
-        .collect();
-    let waiting = crate::library::decisions_of(app, &asker.record.session)
-        .into_iter()
-        .find(|made| {
-            let decision = &made["decision"];
-            decision["status"] == "pending"
-                && decision["decision_id"]
-                    .as_str()
-                    .is_some_and(|id| same.iter().any(|kept| kept == id))
-        });
-    if let Some(made) = waiting {
+    let same = asked_about(app, |asked| {
+        let by_the_same =
+            asked.asker_id == asker.record.agent_id && asked.bound_id == bound.agent_id;
+        // Whether a device is the user's is one question, whoever asks it.
+        let is_so = by_the_same || matches!(change, Change::Device { .. });
+        is_so && asked.change == change && asked.agreed_at.is_none()
+    });
+    let same = same.await.map_err(|why| unkept(&why))?;
+    if let Some(made) = same.iter().find_map(|asked| waiting(app, asked)) {
         return Ok(made);
     }
     let request = crate::library::Want::Request(Box::new(card), None);
@@ -203,12 +186,35 @@ async fn ask_owner(
         decision_id,
         serde_json::to_vec(&asked).unwrap_or_default(),
     );
-    let gone = same.into_iter().map(|id| (ASKED, id)).collect();
+    let gone = same.into_iter().map(|asked| (ASKED, asked.decision_id));
     app.fleet
-        .change_together(vec![row], gone)
+        .change_together(vec![row], gone.collect())
         .await
         .map_err(|why| unkept(&why))?;
     Ok(made)
+}
+
+/// The questions put to the owner that are about this.
+async fn asked_about(
+    app: &App,
+    is_it: impl Fn(&Asked) -> bool,
+) -> Result<Vec<Asked>, crate::agent::Unavailable> {
+    let kept = app.fleet.kept_listed(ASKED).await?;
+    let asked = kept
+        .iter()
+        .filter_map(|(_, bytes)| serde_json::from_slice::<Asked>(bytes).ok());
+    Ok(asked.filter(|asked| is_it(asked)).collect())
+}
+
+/// The card of this question, while it waits for an answer.
+fn waiting(app: &App, asked: &Asked) -> Option<Value> {
+    let directory = app.fleet.directory();
+    let asker = directory.by_id(&asked.asker_id)?;
+    let mut made = crate::library::decisions_of(app, &asker.record.session).into_iter();
+    made.find(|made| {
+        let decision = &made["decision"];
+        decision["status"] == "pending" && decision["decision_id"] == asked.decision_id.as_str()
+    })
 }
 
 /// Asks the owner, on a card in the asking agent's chat, to change `bound`'s binding to `to`.
@@ -321,20 +327,14 @@ pub(crate) fn asked_no_more<'a>(
     is_it: impl Fn(&Change) -> bool + Send + 'a,
 ) -> BoxFuture<'a, ()> {
     Box::pin(async move {
-        let kept = match app.fleet.kept_listed(ASKED).await {
-            Ok(kept) => kept,
-            Err(why) => {
-                app.fleet.unread(ASKED, &why.0);
-                return;
+        let about = move |asked: &Asked| is_it(&asked.change);
+        match asked_about(app, about).await {
+            Ok(done) => {
+                for asked in done {
+                    take_back(app, &asked).await;
+                }
             }
-        };
-        let done: Vec<Asked> = kept
-            .iter()
-            .filter_map(|(_, bytes)| serde_json::from_slice::<Asked>(bytes).ok())
-            .filter(|asked| is_it(&asked.change))
-            .collect();
-        for asked in done {
-            take_back(app, &asked).await;
+            Err(why) => app.fleet.unread(ASKED, &why.0),
         }
     })
 }
@@ -409,7 +409,17 @@ pub async fn answered(
             None => apply(app, &asked).await,
         }
     }
+    let is_disconnected = artifact["decision"]["resolved_choice"] == "rejected";
     no_longer(app, asked.decision_id).await;
+    if let Change::Device { device_id } = asked.change
+        && is_disconnected
+        && let Err(why) = crate::edge::revoke_pairing(app, &device_id, None).await
+    {
+        eprintln!(
+            "clarp-host: a device its user said no to was not disconnected: {}",
+            why.message()
+        );
+    }
 }
 
 async fn no_longer(app: &App, decision_id: String) {
@@ -486,6 +496,14 @@ async fn apply(app: &App, asked: &Asked) {
             tokio::spawn(async move { crate::org::ask::approved(&app, &asked).await });
         }
         Change::Link { .. } => {}
+        Change::Device { device_id } => {
+            if let Err(why) = app.fleet.confirm(device_id.clone()).await {
+                eprintln!(
+                    "clarp-host: that a device is its user's was not kept: {}",
+                    why.0
+                );
+            }
+        }
         Change::Org { .. } => crate::org::ask::approved(app, asked).await,
         Change::Reader { reader_id } => {
             let is_there = directory.member_by_id(reader_id).is_some();

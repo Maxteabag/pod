@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::fleet::decision_index::{self, Step, TABLE as DECISION_OWNER};
+use crate::own_device;
+use crate::pairing::Device;
 use clarp_artifacts::model::SAFE_INTEGER;
 use clarp_kernel::artifacts::decisions::ByName;
 
@@ -290,6 +292,15 @@ pub(crate) async fn decide(
     decide_as(app, rest, caller, principal, data, false).await
 }
 
+/// Why this is for the user alone. A device that an agent paired is told what makes it theirs, and
+/// they are asked for that.
+async fn only_the_user(app: &App, device: Option<&Device>, why: &str) -> ApiError {
+    match device {
+        Some(device) => own_device::refused(app, device).await.into(),
+        None => refused(StatusCode::FORBIDDEN, why),
+    }
+}
+
 async fn decide_as(
     app: &App,
     rest: &str,
@@ -328,11 +339,12 @@ async fn decide_as(
         && tool_caller.as_ref().is_some_and(|m| {
             crate::controls::personal(app, &crate::bound_privacy::Reader::agent(&m.record))
         });
+    let device = principal.filter(|_| turn.is_none());
+    let device = device.and_then(|by| own_device::not_theirs_yet(app, by));
+    let device = device.as_deref();
     if action == "snooze" && !by_user && tool_caller.is_none() {
-        return Err(refused(
-            StatusCode::FORBIDDEN,
-            "decision snooze requires the user or a verified agent turn",
-        ));
+        let why = "decision snooze requires the user or a verified agent turn";
+        return Err(only_the_user(app, device, why).await);
     }
     let reader = is_agent_token.then(|| match &tool_caller {
         Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
@@ -476,7 +488,7 @@ async fn decide_as(
         && matches!(want, Want::Resolve { .. })
         && (!by_user || on_behalf.is_some())
     {
-        return Err(refused(StatusCode::FORBIDDEN, "owner_only"));
+        return Err(only_the_user(app, device, "owner_only").await);
     }
     // Connector decisions take effect immediately, like other Host actions.
     // Resolve by exact ID even after newer cards push this one off the first page.
@@ -504,10 +516,8 @@ async fn decide_as(
             .is_some_and(crate::keeper::question::is_card)
         && !in_the_users_place
     {
-        return Err(refused(
-            StatusCode::FORBIDDEN,
-            "goal actions require the user",
-        ));
+        let why = "goal actions require the user";
+        return Err(only_the_user(app, device, why).await);
     }
     if connector {
         if matches!(want, Want::Undo { .. }) {
@@ -515,10 +525,8 @@ async fn decide_as(
         }
         if let Want::Resolve { hold_ms, .. } = &mut want {
             if !in_the_users_place {
-                return Err(refused(
-                    StatusCode::FORBIDDEN,
-                    "connector approval requires the user",
-                ));
+                let why = "connector approval requires the user";
+                return Err(only_the_user(app, device, why).await);
             }
             *hold_ms = 0;
         }
@@ -537,7 +545,7 @@ async fn decide_as(
         && *choice != Some(json!("rejected"))
         && (on_behalf.is_some() || !by_user)
     {
-        return Err(refused(StatusCode::FORBIDDEN, "owner_only"));
+        return Err(only_the_user(app, device, "owner_only").await);
     }
     if let Some(caller) = &tool_caller
         && personal
