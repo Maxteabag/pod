@@ -19,7 +19,7 @@ fn command(route: &str) -> Option<&'static str> {
         "/agent-profile" => "agent profile",
         "/agent-voice" => "agent voice",
         "/tts/providers" => "voice set",
-        "/transcription-settings" => "transcription settings",
+        "/transcription-settings" | "/transcription-providers" => "transcription settings",
         "/send-settings" => "settings send",
         "/heartbeat/settings" => "settings heartbeat",
         "/agent-heartbeat" => "agent heartbeat",

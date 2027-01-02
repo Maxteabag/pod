@@ -121,6 +121,7 @@ fn a_personal_agent_on_a_managed_host_gets_no_personal_command_privileges() {
         "/send-settings",
         "/hotseat/switch",
         "/transcription-settings",
+        "/transcription-providers",
     ] {
         for turn in ["", at.turn.as_str()] {
             assert_eq!(at.from(turn, "POST", path, &json!({})).0, 403, "{path}");
