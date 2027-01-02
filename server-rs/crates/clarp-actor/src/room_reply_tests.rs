@@ -609,6 +609,14 @@ fn parked_org_room_turn_with_steered_owner_message_requeues_only_owner_on_withdr
         "Private doctor follow-up",
         1_020,
     );
+    // Owner writes a correction while the room turn is parked: earlier M1 must still precede M2.
+    actor
+        .send(
+            &owner_msg("u-owner-waiting-2", "Never mind, do X instead"),
+            Admission::Queue,
+            1_045,
+        )
+        .unwrap();
 
     let (was, cancel_out) = actor
         .withdraw_message("u-org-room-steer-park", None, "org-room", 1_050)
@@ -623,9 +631,17 @@ fn parked_org_room_turn_with_steered_owner_message_requeues_only_owner_on_withdr
         "owner's steered message must get its own turn"
     );
     assert_ne!(started[0].0, bob_turn);
+    let m1 = started[0]
+        .1
+        .find("Private doctor follow-up")
+        .expect("re-queued prompt must carry earlier steered M1");
+    let m2 = started[0]
+        .1
+        .find("Never mind, do X instead")
+        .expect("re-queued prompt must carry waiting correction M2");
     assert!(
-        started[0].1.contains("Private doctor follow-up"),
-        "re-queued prompt must carry owner's words: {}",
+        m1 < m2,
+        "earlier steered M1 must come before waiting M2: {}",
         started[0].1
     );
     assert!(

@@ -225,16 +225,18 @@ impl Actor {
             batch.item(written(&end, now_ms)?);
         }
         for (seq, origin) in requeue {
-            let _ = batch.command(
-                Command::Accept {
-                    message_seq: *seq,
-                    origin: origin.clone(),
-                    admission: Admission::Queue,
-                    coordination: None,
-                    user_word: true,
-                },
-                now_ms,
-            );
+            batch
+                .command(
+                    Command::Accept {
+                        message_seq: *seq,
+                        origin: origin.clone(),
+                        admission: Admission::Direct,
+                        coordination: None,
+                        user_word: true,
+                    },
+                    now_ms,
+                )
+                .map_err(JournalError::Refused)?;
         }
         Ok(Some(batch.commit()?.effects))
     }
