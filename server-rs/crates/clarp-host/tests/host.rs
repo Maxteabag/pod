@@ -4434,6 +4434,11 @@ for line in [
         let stderr = attempt["stderr"].as_str().unwrap();
         assert!(stderr.contains("HTTP Error 403"), "{stderr}");
         assert!(stderr.contains("card stays open"), "{stderr}");
+        assert!(stderr.contains("--reason"), "{stderr}");
+        assert!(
+            stderr.contains("[agents] decision_on_behalf_sessions"),
+            "{stderr}"
+        );
     };
     needs_quote(&omar);
     assert_eq!(resolved_by(&first_artifact), "");
@@ -4550,7 +4555,7 @@ for line in [
     );
     assert_eq!(status, 403, "{why}");
     assert!(
-        why.contains("the asking agent may not answer its own request"),
+        why.contains("--reason") && why.contains("only for another agent’s card"),
         "{why}"
     );
 
