@@ -388,8 +388,11 @@ pub struct OrgPeerCard {
 #[allow(clippy::large_enum_variant)]
 pub enum OrgRoomStreamEvent {
     Message(OrgRoomMessage),
+    /// The agents in the room were stopped, or somebody lets them go on.
     RoomStopped {
         room_id: String,
+        stopped: bool,
+        /// Who did it.
         stopped_by: String,
         ts_ms: i64,
     },

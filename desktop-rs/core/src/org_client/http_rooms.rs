@@ -176,7 +176,10 @@ impl OrgApiBuilder {
         headers.push(("Last-Event-ID".to_owned(), last_seq.max(0).to_string()));
         OrgApiRequest {
             method: "GET",
-            url: self.endpoint(&format!("/v1/rooms/{}/events", encode_segment(room_id))),
+            url: self.endpoint_with_query(
+                &format!("/v1/rooms/{}/events", encode_segment(room_id)),
+                &[("knows", super::parse::KNOWN_IN_A_ROOM.to_owned())],
+            ),
             headers,
             body: None,
         }

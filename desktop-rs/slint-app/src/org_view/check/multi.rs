@@ -18,7 +18,7 @@ use crate::{AppWindow, ArtifactPanelBridge, MessageBlock, OrgBridge, OrgListItem
 
 const STAGES: [&str; 26] = [
     "the organization of an older version opens signed in, and only it is known",
-    "its room opens, without a mark while there is nothing to tell apart",
+    "its room opens, without a mark while there is nothing to tell apart, and is stopped and goes on",
     "its artifact opens",
     "an invitation of another organization than its address is refused before it is used",
     "a command fills in an invitation and leaves the joining to the member",
@@ -196,6 +196,27 @@ impl Walk {
                 }
                 assert_eq!(b.get_room_messages().row_data(0).unwrap().body, "Only for alpha");
                 assert!(item(w, "room-organization").is_none(), "one organization needs no mark");
+                // Somebody else stops the agents in it and lets them go on. The room's own stream says both.
+                let stopped = b.get_selected_room_stopped();
+                if !self.asked("room-stopped") {
+                    assert!(!stopped);
+                    b.set_status_message("".into());
+                    self.ask("room-stopped");
+                    return false;
+                }
+                if !self.asked("room-resumed") {
+                    if stopped {
+                        assert!(!b.get_status_message().is_empty(), "the page says so");
+                        b.set_status_message("".into());
+                        self.ask("room-resumed");
+                    }
+                    return false;
+                }
+                if stopped {
+                    return false;
+                }
+                assert!(!b.get_status_message().is_empty(), "and that they go on");
+                b.set_status_message("".into());
                 open_page(w, "artifacts");
             }
             2 => {

@@ -511,10 +511,15 @@ pub fn parse_peer_card(obj: &Object) -> OrgPeerCard {
     }
 }
 
+/// The events below that an organization sends in a room's own stream only to an app that names them, with commas
+/// between them. It passes over a name that it does not have.
+pub(super) const KNOWN_IN_A_ROOM: &str = "room-resumed";
+
 pub fn parse_room_stream_event(msg: &SseMessage) -> Option<OrgRoomStreamEvent> {
     match msg.event.as_str() {
-        "room-stopped" => Some(OrgRoomStreamEvent::RoomStopped {
+        "room-stopped" | "room-resumed" => Some(OrgRoomStreamEvent::RoomStopped {
             room_id: string(&msg.data, "room_id"),
+            stopped: msg.data.get("stopped").and_then(Value::as_bool).unwrap_or(msg.event == "room-stopped"),
             stopped_by: string(&msg.data, "stopped_by"),
             ts_ms: integer(&msg.data, "ts_ms"),
         }),

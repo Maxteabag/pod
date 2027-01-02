@@ -49,6 +49,9 @@ class Org:
         self.turn = 1
         self.streams = 0
         self.stream_places = []
+        self.in_room = []
+        self.room_streams = []
+        self.stopped = False
         self.used = set()
         self.calls = []
         self.errors = []
@@ -96,6 +99,14 @@ class Org:
     def revise(self, key, title, content):
         with self.changed:
             self.put(key, title, content, self.artifacts[key]["content_type"], self.artifacts[key]["media_id"])
+            self.changed.notify_all()
+
+    def stop(self, stopped):
+        """Somebody stops the agents in the room, or lets them go on."""
+        with self.changed:
+            self.stopped = stopped
+            self.in_room.append(("1", "room-stopped" if stopped else "room-resumed", dict(
+                room_id="room-shared", stopped=stopped, stopped_by="carol", ts_ms=1_797_800_000_000)))
             self.changed.notify_all()
 
     def expire(self):
@@ -170,7 +181,7 @@ class Org:
             return 200, dict(ok=True)
         if (method, path) == ("GET", "/v1/rooms"):
             return 200, dict(rooms=[dict(room_id="room-shared", name=f"{self.name} room", kind="group",
-                                         group_slug=None, max_hops=2, stopped=False, created_at=1)])
+                                         group_slug=None, max_hops=2, stopped=self.stopped, created_at=1)])
         if (method, path) == ("GET", "/v1/rooms/room-shared/history"):
             after = int(query["after_seq"])
             return 200, dict(messages=[dict(id="message-1", seq=1, room_id="room-shared", from_user_id=self.member,
@@ -224,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
         with org.changed:
             org.calls.append((self.command, path, token))
         if path == "/v1/events" or path == "/v1/rooms/room-shared/events":
-            return self.stream(org, path == "/v1/events", token)
+            return self.stream(org, path == "/v1/events", token, dict(parse_qsl(url.query)).get("knows", ""))
         if path.startswith("/v1/media/"):
             with org.changed:
                 kind, data = org.media.get(path.removeprefix("/v1/media/"), (None, None))
@@ -260,16 +271,22 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def stream(self, org, events, token):
-        """The organization's events, or a room without any. It ends with the session."""
+    def stream(self, org, events, token, knows):
+        """The organization's events, or those of the room. It ends with the session."""
+        told = org.events if events else org.in_room
+        # A newer event of a room goes only to an app that names it.
+        known = {"room-stopped", *knows.split(",")}
         with org.changed:
             if not org.allowed(token):
                 return self.answer(401, dict(error="unauthorized"))
             place = self.headers.get("Last-Event-ID", "")
-            at = int(place) if place.isdigit() else len(org.events)
+            # A room tells these once, to those who listen.
+            at = int(place) if events and place.isdigit() else len(told)
             if events:
                 org.stream_places.append(place)
                 org.streams += 1
+            else:
+                org.room_streams.append(knows)
             org.changed.notify_all()
         try:
             self.send_response(200)
@@ -279,13 +296,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             while True:
                 with org.changed:
-                    org.changed.wait_for(lambda: org.lapsed or self.server.closing
-                                         or (events and at < len(org.events)), 1)
+                    org.changed.wait_for(lambda: org.lapsed or self.server.closing or at < len(told), 1)
                     if org.lapsed or self.server.closing or token != f"Bearer {org.access}":
                         return
-                    fresh, at = (org.events[at:], len(org.events)) if events else ([], at)
+                    fresh, at = told[at:], len(told)
                 for ident, kind, data in fresh:
-                    self.wfile.write(f"id: {ident}\nevent: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+                    if events or kind in known:
+                        self.wfile.write(f"id: {ident}\nevent: {kind}\ndata: {json.dumps(data)}\n\n".encode())
                 self.wfile.write(b": keep-alive\n\n")
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
@@ -336,7 +353,12 @@ def direct(scratch, alpha, beta, failures):
         beta.revise("plan", "Org Beta plan, final", "The beta plan, fourth draft")
         alpha.revise("photo", "Org Alpha photo, renamed", "")
 
-    steps = dict(update=update, panel=panel, picture=picture, expire=expire)
+    def in_room(stopped):
+        alpha.wait(lambda: alpha.room_streams, "an open stream of the room")
+        alpha.stop(stopped)
+
+    steps = {"update": update, "panel": panel, "picture": picture, "expire": expire,
+             "room-stopped": lambda: in_room(True), "room-resumed": lambda: in_room(False)}
     while not (scratch / "over").exists():
         for name in [name for name in steps if (scratch / name).exists()]:
             try:
@@ -379,6 +401,7 @@ def check_requests(alpha, beta):
         assert count("GET", "/v1/media/file-2") == 1, f"{org.org_id}: a picture is read once for all it is drawn in"
         assert org.stream_places[0] == "", "the first stream starts from now"
         assert all(place.isdigit() for place in org.stream_places[1:]), "and later ones where it stopped"
+        assert set(org.room_streams) <= {"room-resumed"}, "in a room the app names what it knows"
     assert sum(1 for _, path, _ in alpha.calls if path == "/v1/auth/join") == 0
     assert sum(1 for _, path, _ in beta.calls if path == "/v1/auth/join") == 1
     assert not alpha.published, "nothing was shared in the wrong organization"

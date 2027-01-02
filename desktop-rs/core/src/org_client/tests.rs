@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::json;
 use crate::settings::Settings;
-use crate::sse::SseParser;
+use crate::sse::{SseMessage, SseParser};
 
 #[test]
 fn a_connection_strips_plaintext_tokens_and_clears_scim_on_sign_out_and_url_switch() {
@@ -220,7 +220,8 @@ fn request_builder_constructs_urls_headers_and_bodies() {
     assert_eq!(all_artifacts.url, "https://org.acme.test/v1/artifacts?payload=none&limit=200");
 
     let events = api.room_events("room_1", 42);
-    assert_eq!(events.url, "https://org.acme.test/v1/rooms/room_1/events");
+    // It names the newer events that it knows, or the organization keeps them to itself.
+    assert_eq!(events.url, "https://org.acme.test/v1/rooms/room_1/events?knows=room-resumed");
     assert!(events
         .headers
         .contains(&("Last-Event-ID".into(), "42".into())));
@@ -338,10 +339,33 @@ fn response_parsers_handle_bundle_rooms_agents_approvals_and_audit() {
         _ => panic!("expected message event"),
     }
     match &events[1] {
-        OrgRoomStreamEvent::RoomStopped { room_id, stopped_by, .. } => {
+        OrgRoomStreamEvent::RoomStopped { room_id, stopped, stopped_by, .. } => {
             assert_eq!(room_id, "room_1");
+            assert!(*stopped);
             assert_eq!(stopped_by, "usr_1");
         }
         _ => panic!("expected room-stopped event"),
+    }
+}
+
+#[test]
+fn the_agents_in_a_room_are_stopped_and_go_on() {
+    let heard = |event: &str, data: serde_json::Value| {
+        parse_room_stream_event(&SseMessage { id: "7".into(), event: event.into(), data: data.as_object().unwrap().clone() })
+    };
+    let told = |stopped| {
+        Some(OrgRoomStreamEvent::RoomStopped { room_id: "room-shared".into(), stopped, stopped_by: "bob".into(), ts_ms: 4 })
+    };
+    let said = |stopped: bool| json!({"room_id": "room-shared", "stopped": stopped, "stopped_by": "bob", "ts_ms": 4});
+    assert_eq!(heard("room-stopped", said(true)), told(true));
+    assert_eq!(heard("room-resumed", said(false)), told(false));
+    assert_eq!(heard("room-stopped", said(false)), told(false), "what it says counts, not its name");
+    // Where it does not say it, the event itself does.
+    let silent = json!({"room_id": "room-shared", "stopped_by": "bob", "ts_ms": 4});
+    assert_eq!(heard("room-stopped", silent.clone()), told(true));
+    assert_eq!(heard("room-resumed", silent), told(false));
+    // What the app does not know is no message.
+    for event in ["artifact_updated", "room-renamed"] {
+        assert_eq!(heard(event, json!({"id": "plan", "body": "Plan", "room_id": "room-shared"})), None, "{event}");
     }
 }

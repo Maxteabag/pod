@@ -176,13 +176,33 @@ pub(super) fn follow(window: &AppWindow, notice: &OrgRoomNotice) {
         }
         _ => return,
     };
+    mark_stopped(window, &notice.room_id, stopped);
+}
+
+/// The agents in a room were stopped, or go on.
+fn mark_stopped(window: &AppWindow, room_id: &str, stopped: bool) {
     let changed = STATE.with_borrow_mut(|st| {
-        let room = st.rooms.iter_mut().find(|room| room.room_id == notice.room_id && room.stopped != stopped);
+        let room = st.rooms.iter_mut().find(|room| room.room_id == room_id && room.stopped != stopped);
         room.map(|room| room.stopped = stopped).is_some()
     });
     if changed {
         sync_rooms_model(window);
     }
+}
+
+/// The same in the room that is open, where the page says it too.
+fn say_stopped(window: &AppWindow, room_id: &str, stopped: bool) {
+    mark_stopped(window, room_id, stopped);
+    set_status(
+        window,
+        if stopped {
+            // i18n: Organization rooms, confirmation after pausing a room
+            tr!("Emergency stop activated. Posting is paused.")
+        } else {
+            // i18n: Organization rooms, confirmation after resuming a room
+            tr!("Room resumed. You can post again.")
+        },
+    );
 }
 
 /// Every message after `after`, read before any is drawn: the stream would
@@ -282,15 +302,8 @@ fn room_signal(visit: u64, signal: OrgRoomStreamSignal) {
                 sync_room_messages_model(&window);
             }
         }
-        OrgRoomStreamSignal::Event(OrgRoomStreamEvent::RoomStopped { room_id, .. }) => {
-            STATE.with_borrow_mut(|st| {
-                for room in st.rooms.iter_mut().filter(|room| room.room_id == room_id) {
-                    room.stopped = true;
-                }
-            });
-            sync_rooms_model(&window);
-            // i18n: Organization rooms, emergency stop reported by a room event
-            set_status(&window, tr!("Emergency stop activated. Posting is paused."));
+        OrgRoomStreamSignal::Event(OrgRoomStreamEvent::RoomStopped { room_id, stopped, .. }) => {
+            say_stopped(&window, &room_id, stopped);
         }
         OrgRoomStreamSignal::Error(err) => {
             window.global::<OrgBridge>().set_room_stream_live(false);
@@ -455,27 +468,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 if workspace != workspace::mark() { return; }
                 match res {
-                    Ok(()) => {
-                        let next_stopped = !stopped;
-                        STATE.with(|s| {
-                            for r in &mut s.borrow_mut().rooms {
-                                if r.room_id == room_id {
-                                    r.stopped = next_stopped;
-                                }
-                            }
-                        });
-                        sync_rooms_model(&window);
-                        set_status(
-                            &window,
-                            if next_stopped {
-                                // i18n: Organization rooms, confirmation after pausing a room
-                                tr!("Emergency stop activated. Posting is paused.")
-                            } else {
-                                // i18n: Organization rooms, confirmation after resuming a room
-                                tr!("Room resumed. You can post again.")
-                            },
-                        );
-                    }
+                    Ok(()) => say_stopped(&window, &room_id, !stopped),
                     Err(err) => set_error(&window, err),
                 }
             });
