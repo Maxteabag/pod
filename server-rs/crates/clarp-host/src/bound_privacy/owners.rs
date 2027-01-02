@@ -133,6 +133,7 @@ pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader, mixed: bool) -> Opti
         ["call", "rings", switch, ..] => !help(switch) && *switch != "status",
         ["call", verb, ..] => !verb.starts_with("ring") && !help(verb) && *verb != "status",
         ["persona", "create", ..] | ["voice", "migrate", ..] => true,
+        ["transcription", "settings", ..] => true,
         ["janitor", verb, ..] => !help(verb) && !["list", "templates"].contains(verb),
         [
             "backup" | "controller-action" | "intention" | "oracle" | "pair",

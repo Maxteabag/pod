@@ -133,6 +133,8 @@ fn the_owners_own_requires_an_identified_caller_on_a_mixed_host() {
         "pod-admin oracle connect Alice",
         "pod-admin pair phone",
         "pod-admin persona create Reader",
+        "pod-admin transcription settings",
+        "pod-admin transcription settings --engines local",
         "pod-admin voice migrate",
     ];
     let its_own = [
@@ -142,6 +144,8 @@ fn the_owners_own_requires_an_identified_caller_on_a_mixed_host() {
         "pod-admin call rings status",
         "pod-admin call status",
         "pod-admin janitor list",
+        "pod-admin transcription agent",
+        "pod-admin transcription discover",
         "pod-admin org list",
         "pod-admin schedule list",
         "pod-agent-artifacts list",
