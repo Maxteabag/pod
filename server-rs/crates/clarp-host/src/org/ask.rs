@@ -13,7 +13,7 @@ use clarp_kernel::artifacts::decisions::Ask;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, ORG_ASKED_PREFIX, ORG_LET_IN_PREFIX, Origin};
 use clarp_org::Wake;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::people::picture::Picture;
 use super::people::{self, Words};
@@ -22,9 +22,9 @@ use super::says::{self, Approved, Line, Place};
 use super::server::OrgRefusal;
 use super::who::Asker;
 use super::{artifacts, binding};
-use crate::bound_privacy::{Asked, Change, ask_for_org};
+use crate::bound_privacy::{Asked, Change, ask_for_itself, ask_for_org};
 use crate::edge::App;
-use crate::fleet::AgentRecord;
+use crate::fleet::{AgentRecord, Member};
 
 /// What the asking agent is told beside the card.
 pub(super) const WAITS: &str = "Your owner was asked on a card. Nothing changes until they say \
@@ -45,6 +45,21 @@ pub(super) async fn asked(
 ) -> Result<Value, OrgRefusal> {
     let asked = ask_for_org(app, &asker.0, of, change, card).await;
     asked.map_err(of_ours)
+}
+
+/// The same for a change about what belongs to no agent, which a janitor may ask for as well.
+pub(super) async fn asked_by(
+    app: &App,
+    asker: &Member,
+    change: Change,
+    card: Ask,
+) -> Result<Value, OrgRefusal> {
+    let made = ask_for_itself(app, asker, change, card).await;
+    let made = made.map_err(of_ours)?;
+    Ok(json!({
+        "artifact_id": made["artifact_id"],
+        "decision_id": made["decision"]["decision_id"],
+    }))
 }
 
 /// What this Host itself refused, as what an organization's server does is told.
@@ -82,6 +97,20 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 artifact: title
                     .clone()
                     .or_else(|| artifacts::called_there(app, org_id, artifact_id)),
+            },
+        ),
+        Change::Share {
+            org_id,
+            artifact_id,
+            auto_push,
+            readers,
+            title,
+        } => (
+            format!("share the artifact {artifact_id} with {org_id}"),
+            artifacts::hands_on(app, (org_id, artifact_id), *auto_push, readers).await,
+            Approved::Sharing {
+                artifact: Some(title.clone()),
+                org: app.org.called(org_id),
             },
         ),
         Change::Unshare {

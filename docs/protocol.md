@@ -775,6 +775,7 @@ Rules:
   quotation marks. The keys are `org.let_in` (`agent`, `person`), from contract 378 `org.not_let_in`
   and `org.request_gone` (`agent`, `person`: empty where it is not known), `org.readers_not_done`,
   `org.readers_partly_done`, `org.ending_not_done` and `org.ending_partly_done` (`artifact`),
+  `org.sharing_not_done` and `org.sharing_partly_done` (`artifact`, `org`, from contract 383),
   `org.profile_not_done` and `org.profile_partly_done` (`org`), `org.move_not_done` and
   `org.move_partly_done` (`agent`, `to`: the organization, empty for the owner alone). One is about
   no organization: `agent.asked_no_more` (`questions`, from contract 383), for what an agent still
@@ -4574,7 +4575,8 @@ quotation marks. Somebody who gave no name goes by their address: `question` and
 empty where a name is not known): `org.ask.take_in` and `org.ask.take_out` (`asker`,
 `agent`, `from`, `to`, where an empty one is the owner alone), `agent.ask.reader` (`asker`, `reader`,
 `agent`, `org`), `org.ask.end_sharing`, `org.ask.do_without`, `org.ask.remove` and
-`org.ask.change_readers` (`asker`, `artifact`, `org`),
+`org.ask.change_readers` (`asker`, `artifact`, `org`), `org.ask.share` (the same and `from`: whom it
+says that it came from by a link, or empty),
 `org.ask.change_profile` (`asker`, `org`), and for what came up in [a room, a chat or a
 change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agent`, `org`, `person`,
 `room`), `org.ask.after_messages` (`agent`, `org`, `people`, `room`: one of these people asked for it, and it
@@ -4726,7 +4728,11 @@ What came can be [shared with an
 organization](#an-artifact-that-an-organization-has-too-org_artifact_share-org_artifact_refs) like an
 artifact of an agent's here. From then on it is kept together with what others there make of it, and is found
 by either of its ids (contract 383). An HTML page cannot yet: it is `409 not_shareable`, for the user and for
-every agent, and goes on by a link.
+every agent, and goes on by a link. An agent hands on what came only where it may make a link of it: in a turn
+in which its user wrote to it. In any other the same request puts a card (`asked`, with `said.key`
+`org.ask.share`) that says what it is, from whom it says that it is, with whom it is to be shared and what
+they may do with it. The user's own yes, and nobody's on their behalf, has the Host share it with those once.
+There it asks for people, for a group or for everybody, and not for a chat (`400 invalid_request`).
 
 An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
 of the sender's in `framed`. So is what its commands find, and a file that came and can be read as text. The
@@ -6088,8 +6094,9 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
   shares it. `scope` is `org`, `group:<slug>`, `private` (its owner and `members`) or `room:<id>`, a
   chat between two people. Left out, it is `private` where `members` (`[{user_id, role}]`) are named, the
   chat where `source_room_id` is one between two people, and `org` otherwise. `scope_role` is what the
-  others may do, `view` or `edit`. All of it goes
-  along: its kind, its payload, `version_label`, and every file the payload names, at any depth. It
+  others may do, `view` or `edit`. What came here [by a link](#sharing-with-a-link-share_links) an agent
+  shares for the first time only in a turn in which its user wrote to it, and else asks them on a card. All of
+  it goes along: its kind, its payload, `version_label`, and every file the payload names, at any depth. It
   answers `{ok, artifact_id, org_sync, sent, taken_out, note?}`. What its owner shared in person, or is
   ending, no agent changes by this: other readers are `409 already_shared`, also while it is on its way
   there, and anything at all is `403 owner_only` while it is being ended. What is refused was not written

@@ -22,6 +22,9 @@ use crate::org::says::{People, Person, alike};
 use crate::org::server::{OrgRefusal, Server};
 use crate::org::who::{Asker, Wants};
 
+/// What a scope is that somebody names.
+pub(super) const SCOPES: &str = "scope is private, org or group:<slug>.";
+
 fn at(org_artifact_id: &str) -> String {
     format!("/v1/artifacts/{org_artifact_id}/sharing")
 }
@@ -181,6 +184,12 @@ fn listed<'a>(
     }
 }
 
+/// Whether this is for those who are named, for a group or for everybody there, and for no chat.
+pub(super) fn is_for_some(scope: &str) -> bool {
+    let group = scope.strip_prefix("group:");
+    matches!(scope, "private" | "org") || group.is_some_and(|group| !group.is_empty())
+}
+
 /// All of what is to be written, of how it is `now` and what is asked for.
 fn next(now: &Value, asked: &Map<String, Value>) -> Result<Value, OrgRefusal> {
     let scope = now["scope"].as_str().unwrap_or_default();
@@ -209,14 +218,8 @@ fn next(now: &Value, asked: &Map<String, Value>) -> Result<Value, OrgRefusal> {
         Some(_) => Err(invalid(format!("{name} has to be a word."))),
     };
     let (scope, scope_role) = (word("scope")?, word("scope_role")?);
-    let known = |scope: &str| {
-        matches!(scope, "private" | "org")
-            || scope
-                .strip_prefix("group:")
-                .is_some_and(|group| !group.is_empty())
-    };
-    if !scope.as_str().is_some_and(known) {
-        return Err(invalid("scope is private, org or group:<slug>."));
+    if !scope.as_str().is_some_and(is_for_some) {
+        return Err(invalid(SCOPES));
     }
     if !matches!(scope_role.as_str(), Some("view" | "edit")) {
         return Err(invalid("scope_role is view or edit."));
@@ -334,7 +337,7 @@ fn said(of: &Value, name: &str) -> Option<String> {
 }
 
 /// Everybody named in either, with what they are called where that is known already.
-fn people(now: &Value, next: &Value) -> People {
+pub(super) fn people(now: &Value, next: &Value) -> People {
     let all = named(now).into_keys().chain(named(next).into_keys());
     let mut people: People = all.map(|user_id| (user_id, Person::default())).collect();
     for one in now["members"].as_array().into_iter().flatten() {
@@ -347,7 +350,7 @@ fn people(now: &Value, next: &Value) -> People {
 
 /// Asks who those are, so that the owner knows whom a yes lets in: the address of each, and what
 /// those are called that are not known yet. Somebody who is not there cannot be let in.
-fn known(server: &Server, mut people: People) -> Result<People, OrgRefusal> {
+pub(super) fn known(server: &Server, mut people: People) -> Result<People, OrgRefusal> {
     if people.is_empty() {
         return Ok(people);
     }

@@ -60,6 +60,18 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
+    /// Have an artifact of this computer be shared with an organization that it is not shared with.
+    /// `readers` is whom it is for, with all that the card said of that.
+    Share {
+        org_id: String,
+        artifact_id: String,
+        /// Whether what changes later goes there by itself. `None`: nobody said so.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auto_push: Option<bool>,
+        readers: Value,
+        /// What the card called it.
+        title: String,
+    },
     /// Have an artifact of this computer be shared no more. `without`: nobody else can read it any
     /// more, and its owner does without what others made of it that cannot be had.
     Unshare {

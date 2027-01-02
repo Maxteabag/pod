@@ -37,6 +37,15 @@ fn told(error: ApiError) -> String {
 /// The agent or the janitor that calls, and whether its user wrote to it in this turn.
 async fn caller(app: &App, call: &ToolCall) -> Result<(Arc<Member>, bool), String> {
     let token = call.env.get(TURN_ENV).map(|token| token.trim());
+    whose_turn(app, token).await
+}
+
+/// The agent or the janitor whose turn shows itself by this, and whether its user wrote to it in
+/// that turn. By the same rule it hands on to an organization what came by a link.
+pub(crate) async fn whose_turn(
+    app: &App,
+    token: Option<&str>,
+) -> Result<(Arc<Member>, bool), String> {
     let claimed = crate::coordination::token_of(app, token).await;
     let Some((agent_id, turn)) = claimed.map_err(told)? else {
         return Err("this needs a turn of an agent's own".to_owned());

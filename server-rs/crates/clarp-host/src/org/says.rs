@@ -8,6 +8,7 @@
 
 mod asked;
 mod from_there;
+mod handed_on;
 
 use clarp_kernel::turn_error::Said;
 use clarp_org::plain_name;
@@ -20,6 +21,7 @@ pub(crate) use asked::{
     changes_readers_by_name, does_without, ends_sharing, moves, named, reads, removes,
 };
 pub(crate) use from_there::{Came, CameUp, LOOK_TWICE, Somebody, came_up, everybody};
+pub(crate) use handed_on::HandedOn;
 
 /// A name as it is filled in. Empty: it is not known here.
 fn name(called: Option<&str>) -> String {
@@ -182,6 +184,11 @@ fn about_a_chat(
 pub(crate) enum Approved {
     /// That others can read an artifact than now. `None`: what it is called is not known here.
     Readers { artifact: Option<String> },
+    /// That an artifact is shared with this organization.
+    Sharing {
+        artifact: Option<String>,
+        org: Option<String>,
+    },
     /// That an artifact is shared no more.
     Ending { artifact: Option<String> },
     /// Another profile of the owner's in this organization.
@@ -202,6 +209,17 @@ impl Approved {
                     Said::new(
                         format!("changing who can read {}", called.en),
                         format!("å endre hvem som kan lese {}", called.nb),
+                    ),
+                )
+            }
+            Self::Sharing { artifact, org } => {
+                let (called, there) = (an_artifact(artifact.as_deref()), an_org(org.as_deref()));
+                (
+                    ["org.sharing_not_done", "org.sharing_partly_done"],
+                    json!({ "artifact": name(artifact.as_deref()), "org": name(org.as_deref()) }),
+                    Said::new(
+                        format!("sharing {} with {}", called.en, there.en),
+                        format!("å dele {} med {}", called.nb, there.nb),
                     ),
                 )
             }
@@ -351,6 +369,20 @@ mod tests {
         assert_eq!(
             nb,
             "Du sa ja til å slutte å dele «Plan», men ikke alt ble gjort."
+        );
+        let sharing = Approved::Sharing {
+            artifact: plan(),
+            org: Some("Acme".to_owned()),
+        };
+        let (key, en, nb) = said(&sharing, false);
+        assert_eq!(key, "org.sharing_not_done");
+        assert_eq!(
+            en,
+            "You said yes to sharing “Plan” with Acme, but it was not done."
+        );
+        assert_eq!(
+            nb,
+            "Du sa ja til å dele «Plan» med Acme, men det ble ikke gjort."
         );
         let (_, en, nb) = said(&Approved::Ending { artifact: None }, false);
         assert_eq!(

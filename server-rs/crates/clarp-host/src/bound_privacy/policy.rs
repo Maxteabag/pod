@@ -478,6 +478,7 @@ async fn apply(app: &App, asked: &Asked) {
     match &asked.change {
         // It asks the organization's server: whoever answers the card does not wait for that.
         Change::Sharing { .. }
+        | Change::Share { .. }
         | Change::Unshare { .. }
         | Change::Removal { .. }
         | Change::Profile { .. } => {

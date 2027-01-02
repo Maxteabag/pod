@@ -7,14 +7,18 @@
 //! work for the organization: what is said there, and who is there. Another organization's agent,
 //! and a tool that cannot say whose turn it is, may do nothing.
 
+use std::sync::Arc;
+
 use axum::extract::FromRequestParts;
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 
 use super::Orgs;
-use super::server::OrgRefusal;
+use super::server::{NOT_KEPT, OrgRefusal};
 use crate::bound_privacy::{OTHER_ORG, Reader, reader_of};
 use crate::edge::{ApiError, App, Principal, turn_of};
+use crate::fleet::Member;
+use crate::share_links::agents::whose_turn;
 use crate::turn_identity::owners_turn;
 
 /// What somebody wants with the organizations.
@@ -96,12 +100,19 @@ impl Asker {
         Ok(owners_turn(app, self.1.as_deref()).await?)
     }
 
+    /// The agent or the janitor that asks, and whether its owner wrote to it in this turn: the rule
+    /// by which it makes a link. What somebody else wrote may have been put into such a turn too.
+    pub(super) async fn is_written_to(&self, app: &App) -> Result<(Arc<Member>, bool), OrgRefusal> {
+        let whose = whose_turn(app, self.1.as_deref()).await;
+        whose.map_err(|why| OrgRefusal::new(503, NOT_KEPT, why))
+    }
+
     pub(crate) fn may(&self, app: &App, wants: Wants<'_>) -> Result<(), OrgRefusal> {
         allowed(&app.org, &self.0, wants)
     }
 
     /// The agent that asks, when it is one.
-    pub(crate) fn agent(&self, app: &App) -> Option<std::sync::Arc<crate::fleet::Member>> {
+    pub(crate) fn agent(&self, app: &App) -> Option<Arc<Member>> {
         let directory = app.fleet.directory();
         directory.member_by_id(self.0.agent_id()?).cloned()
     }

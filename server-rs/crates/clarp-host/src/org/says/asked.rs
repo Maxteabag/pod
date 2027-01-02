@@ -435,7 +435,8 @@ impl Readers<'_> {
         (same == 1 && !person.namesake).then_some(name)
     }
 
-    fn said(&self, org: &Said, told: Told) -> Said {
+    /// Everybody who can read it, and what each of them may do.
+    pub(super) fn said(&self, org: &Said, told: Told) -> Said {
         let may = |who: &Said, role: &str| match role {
             "edit" => Said::new(
                 format!("{} (can read and change it)", who.en),
