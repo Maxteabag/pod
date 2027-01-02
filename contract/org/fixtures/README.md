@@ -10,6 +10,9 @@ client builds and tests against these files alone; no server is needed.
 compares the answer, so a file that is wrong fails the build of the server. A change to the wire
 changes a file, and a new route or error adds one.
 
+The Host's tests read these files as well (`server-rs/crates/clarp-host/src/org`, `clarp-org`). So a
+change in here needs the workflow `Server (Rust)` besides `Pod Org Host (Rust)`.
+
 An exchange:
 
 ```json
