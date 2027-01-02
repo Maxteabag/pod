@@ -183,7 +183,7 @@ fn dictation_and_call_continue_past_a_payment_refusal_only_with_a_next_engine() 
             // The settings endpoint accepts only cloud models in a list. Older lists
             // may already contain a local model. Exercise the reader for those too.
             std::fs::create_dir(place.root.join("data")).unwrap();
-            let db = clarp_store_sqlite::SqliteKeyValue
+            let mut db = clarp_store_sqlite::SqliteKeyValue
                 .open(&place.root.join("data/fleet.db"))
                 .unwrap();
             db.put(
