@@ -171,11 +171,19 @@ async fn a_computer_knows_what_it_is_known_by() {
     };
     let forgets = |host: &Host| host.app.org.reach("org-alpha").unwrap().forgets_its_id();
     assert_eq!(listed(&host).await, known);
-    forgets(&host);
-    assert_eq!(listed(&host).await, Value::Null);
+    // Let the initial stream open finish its startup lookup before forgetting, so only the
+    // reconnect below restores `host_id`.
+    until("the first lookup", async || org.asked("GET", "/v1/me") > 0).await;
     org.away(true);
+    until("forgets its id", async || {
+        forgets(&host);
+        listed(&host).await == Value::Null
+    })
+    .await;
+    let lookups = org.asked("GET", "/v1/me");
     org.away(false);
     until("its id", async || listed(&host).await == known).await;
+    assert!(org.asked("GET", "/v1/me") > lookups);
 
     let token = host.app.org.reach("org-alpha").unwrap().joined().host_token;
     let alone = Host::new("before-host-alone").await;
