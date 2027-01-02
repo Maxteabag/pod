@@ -416,6 +416,7 @@ impl App {
             return;
         };
         if crate::launch_view::is_instant_open() && self.active_id() == id {
+            crate::launch_view::instant_written(text);
             return;
         }
         self.engine.borrow_mut().set_draft(&session, text);
@@ -477,6 +478,7 @@ impl App {
             pane.session.clone()
         };
         if crate::launch_view::is_instant_open() && self.active_id() == id {
+            crate::launch_view::instant_written(text);
             return;
         }
         self.engine.borrow_mut().set_draft(&session, text);

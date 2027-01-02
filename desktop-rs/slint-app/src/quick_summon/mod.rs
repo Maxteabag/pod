@@ -18,7 +18,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clarp_core::tr;
-use clarp_engine::Change;
+use clarp_engine::{Change, keeps_some};
+use clarp_net::by_agent;
 use clarp_presenter::quick_summon::{self as presenter, TargetEntry};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -59,6 +60,27 @@ struct Unsent {
     /// As sent, with the window it was asked about.
     text: String,
     screenshot: Option<(PathBuf, String)>,
+    /// An agent wrote it, or had the app send it.
+    agents: bool,
+}
+
+impl Unsent {
+    /// Whether it is on its way, with the picture that was attached for it.
+    fn send_with(&self, app: &App, session: &str, attachment: &str) -> bool {
+        by_agent::acting(self.agents, || {
+            app.engine.borrow_mut().send_with_attachment(session, attachment, &self.text)
+        })
+    }
+
+    /// Both in one prompt, `first` above.
+    fn below(self, first: Self) -> Self {
+        Self {
+            prompt: clarp_presenter::mentions::add_below(&first.prompt, &self.prompt),
+            screenshot: self.screenshot.or(first.screenshot),
+            agents: self.agents || first.agents,
+            ..self
+        }
+    }
 }
 
 /// Where the reader goes once it is sent.
@@ -119,6 +141,10 @@ struct State {
     pending: Vec<Pending>,
     /// One that could not be sent, back in the prompt when it next opens.
     unsent: Option<Unsent>,
+    /// What an agent left in the prompt when it last wrote there.
+    agents: String,
+    /// What the prompt said before the agent's command that is carried out.
+    before: Option<String>,
     focus_seq: i32,
 }
 
@@ -130,6 +156,24 @@ thread_local! {
 /// True while the Quick-Summon overlay is visible.
 pub fn is_open(app: &App) -> bool {
     *app.overlay.borrow() == OVERLAY
+}
+
+/// An agent's command begins. Nobody says who types in the prompt, so what it
+/// says after the command and did not say before is taken for the agent's.
+pub(crate) fn agent_begins(window: &AppWindow) {
+    let now = window.global::<QuickSummonBridge>().get_prompt();
+    STATE.with(|cell| cell.borrow_mut().before = Some(now.into()));
+}
+
+/// The agent's command is done.
+pub(crate) fn agent_is_done(window: &AppWindow) {
+    let now = window.global::<QuickSummonBridge>().get_prompt();
+    STATE.with(|cell| {
+        let mut state = cell.borrow_mut();
+        if state.before.take().is_some_and(|before| now != before) {
+            state.agents = now.into();
+        }
+    });
 }
 
 fn sync_bridge(app: &App, window: &AppWindow) {
@@ -226,7 +270,13 @@ pub fn open(
         state.user_picked_target = false;
         state.active_window = active_window;
         state.invoked_externally = invoked_externally;
-        let (prompt, screenshot) = state.unsent.take().map(|u| (u.prompt, u.screenshot)).unwrap_or_default();
+        let (prompt, screenshot, agents) =
+            state.unsent.take().map(|u| (u.prompt, u.screenshot, u.agents)).unwrap_or_default();
+        state.agents = if agents { prompt.clone() } else { String::new() };
+        // Whoever opens it has not written what comes back with it.
+        if let Some(before) = &mut state.before {
+            prompt.clone_into(before);
+        }
         let (path, label) = screenshot.unzip();
         state.screenshot_path = path;
         state.screenshot_label = label.unwrap_or_default();
@@ -408,13 +458,14 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     let include_ctx = bridge.get_include_window_context();
     let open_in_main = force_open_in_main || bridge.get_open_in_main();
 
-    let (target, active_window, screenshot, invoked_externally) = STATE.with(|cell| {
+    let (target, active_window, screenshot, invoked_externally, agents) = STATE.with(|cell| {
         let state = cell.borrow();
         (
             state.targets.get(state.target_index).cloned(),
             state.active_window.clone(),
             state.screenshot_path.clone().map(|path| (path, state.screenshot_label.clone())),
             state.invoked_externally,
+            by_agent::acts() || keeps_some(&state.agents, &raw_prompt),
         )
     });
 
@@ -431,7 +482,7 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     } else {
         None
     };
-    let unsent = Unsent { prompt: raw_prompt.clone(), text: final_text, screenshot };
+    let unsent = Unsent { prompt: raw_prompt.clone(), text: final_text, screenshot, agents };
     let after = After { open_in_main, restore_window };
 
     // Determine target session: explicit @agent mention in prompt overrides default pill.
@@ -482,6 +533,7 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
         state.screenshot_label.clear();
         state.capturing_screenshot = false;
         state.invoked_externally = false;
+        state.agents.clear();
     });
     bridge.set_prompt("".into());
     bridge.set_picker_open(false);
@@ -506,19 +558,19 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
 
 fn dispatch_to_existing_session(app: &Rc<App>, window: &AppWindow, session: &str, unsent: Unsent, after: After) {
     let Some((path, _)) = &unsent.screenshot else {
-        app.engine.borrow_mut().send_to(session, &unsent.text, false);
+        by_agent::acting(unsent.agents, || app.engine.borrow_mut().send_to(session, &unsent.text, false));
         pump_now(app);
         complete_dispatch_ui(app, window, session, after);
         return;
     };
     // The screenshot goes through the chat's composer, which may hold a draft
     // and files of its own: those stay.
-    let attached = app.engine.borrow_mut().attach_file(session, path);
+    let attached = by_agent::acting(unsent.agents, || app.engine.borrow_mut().attach_file(session, path));
     let Some(attachment) = attached else {
         give_back(app, window, unsent);
         return;
     };
-    if app.engine.borrow_mut().send_with_attachment(session, &attachment, &unsent.text) {
+    if unsent.send_with(app, session, &attachment) {
         pump_now(app);
         complete_dispatch_ui(app, window, session, after);
         return;
@@ -535,11 +587,7 @@ fn give_back(app: &Rc<App>, window: &AppWindow, unsent: Unsent) {
     STATE.with(|cell| {
         let mut state = cell.borrow_mut();
         state.unsent = Some(match state.unsent.take() {
-            Some(first) => Unsent {
-                prompt: clarp_presenter::mentions::add_below(&first.prompt, &unsent.prompt),
-                screenshot: unsent.screenshot.or(first.screenshot),
-                ..unsent
-            },
+            Some(first) => unsent.below(first),
             None => unsent,
         });
     });
@@ -605,7 +653,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
             (Next::Wait, wait) => STATE.with(|cell| cell.borrow_mut().pending.push(Pending { wait, unsent, after })),
             (Next::Created(session), _) => dispatch_to_existing_session(app, window, &session, unsent, after),
             (Next::SendUpload, Wait::Upload { session, attachment }) => {
-                if app.engine.borrow_mut().send_with_attachment(&session, &attachment, &unsent.text) {
+                if unsent.send_with(app, &session, &attachment) {
                     pump_now(app);
                     complete_dispatch_ui(app, window, &session, after);
                 } else {

@@ -24,6 +24,16 @@ fn a_prompt_goes_to_the_chat_made_for_it_or_comes_back() {
 }
 
 #[test]
+fn two_prompts_that_come_back_together_are_an_agents_when_one_of_them_is() {
+    let prompt = |text: &str, agents| Unsent { prompt: text.into(), text: text.into(), screenshot: None, agents };
+    for (first, second) in [(true, false), (false, true), (true, true), (false, false)] {
+        let both = prompt("second", second).below(prompt("first", first));
+        assert!(both.prompt.starts_with("first") && both.prompt.ends_with("second"), "{}", both.prompt);
+        assert_eq!(both.agents, first || second);
+    }
+}
+
+#[test]
 fn parses_hyprland_activewindow_json_geometry_and_context_header() {
     let raw = r#"{
         "address": "0x55a1b2c3d4e0",

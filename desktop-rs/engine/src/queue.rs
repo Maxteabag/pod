@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use clarp_core::json::{self, Object};
+use clarp_net::by_agent;
 use serde_json::{Value, json};
 
 use crate::{Change, Engine};
@@ -22,11 +23,11 @@ pub(crate) struct TurnQueue {
     /// A queue editor can stay open across an unrelated reload. Keep
     /// each outstanding PUT associated with the message it will change.
     edits: HashMap<String, (String, String)>,
-    /// A delete in flight: its tag and the words it removes.
-    deletes: HashMap<String, String>,
+    /// A delete in flight: its tag and what it removes.
+    deletes: HashMap<String, Removed>,
     /// The message deleted last, with its chat, until it is put back or the
     /// queue is opened again.
-    removed: Option<(String, String)>,
+    removed: Option<(String, Removed)>,
     /// The Send now tags in flight.
     sends: std::collections::HashSet<String>,
     /// Send now on a `queue_steer` Host, by the tag of its step in flight:
@@ -34,8 +35,9 @@ pub(crate) struct TurnQueue {
     /// now (`Step`), so a turn that cannot be steered is stopped instead,
     /// and one that ended meanwhile is sent to plainly.
     chains: HashMap<String, Chain>,
-    /// A chip action keeps its session even when a different chat is opened.
-    chip_actions: HashMap<String, (String, ChipStep)>,
+    /// A chip action keeps its session even when a different chat is opened,
+    /// and whether an agent had the app do it.
+    chip_actions: HashMap<String, (String, ChipStep, bool)>,
     /// The Host's answer to the last refused Send now (a turn still runs),
     /// and its chat. A reload keeps it: the Host reloads the queue with
     /// `queue-updated` on the same refusal.
@@ -67,6 +69,15 @@ enum Step {
 struct Chain {
     queue_id: String,
     tried: Vec<Step>,
+    /// An agent had the app do it.
+    agents: bool,
+}
+
+/// A waiting message that was deleted, as it goes back.
+struct Removed {
+    words: String,
+    /// An agent had this app send it.
+    agents: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -128,7 +139,7 @@ impl Engine {
     pub(crate) fn settle_queue(&mut self) {
         let queue = &mut self.queue;
         let mut chats: Vec<String> = queue.action_sessions.drain().map(|(_, session)| session).collect();
-        chats.extend(queue.chip_actions.drain().map(|(_, (session, _))| session));
+        chats.extend(queue.chip_actions.drain().map(|(_, (session, ..))| session));
         queue.edits.clear();
         queue.deletes.clear();
         queue.sends.clear();
@@ -227,19 +238,30 @@ impl Engine {
     pub fn delete_queued_turn(&mut self, queue_id: &str) {
         on_peer!(self.queue_peer_mut(), |engine, _local| engine.delete_queued_turn(queue_id));
         if !queue_id.is_empty() && !self.queued_turn_saving(&self.queue.session, queue_id) {
-            let words = self.queued_text(queue_id);
+            let removed = Removed { words: self.queued_text(queue_id), agents: self.queued_for_agent(queue_id) };
             if let Some(tag) = self.queue_action("DELETE", &Self::queue_item_path(queue_id), Value::Null) {
-                self.queue.deletes.insert(tag, words);
+                self.queue.deletes.insert(tag, removed);
             }
         }
     }
 
-    fn queued_text(&self, queue_id: &str) -> String {
+    fn queued_item(&self, queue_id: &str) -> Option<&Object> {
         self.queue
             .items
             .iter()
             .filter_map(Value::as_object)
             .find(|item| json::string(item, "queue_id") == queue_id || json::string(item, "id") == queue_id)
+    }
+
+    /// The message waits because an agent had this app send it.
+    fn queued_for_agent(&self, queue_id: &str) -> bool {
+        self.queued_item(queue_id).is_some_and(|item| {
+            self.was_sent_for_agent(&self.queue.session, &format!("u-{}", json::string(item, "client_msg_id")))
+        })
+    }
+
+    fn queued_text(&self, queue_id: &str) -> String {
+        self.queued_item(queue_id)
             .map(|item| item.get("edit_text").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| json::string(item, "text")))
             .unwrap_or_default()
     }
@@ -259,8 +281,9 @@ impl Engine {
     /// Puts the message deleted last back, behind the others that wait.
     pub fn restore_removed_turn(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.restore_removed_turn(local));
-        if let Some((_, words)) = self.queue.removed.take_if(|(chat, _)| chat == session) {
-            self.send_to(session, &words, true);
+        if let Some((_, removed)) = self.queue.removed.take_if(|(chat, _)| chat == session) {
+            let agents = by_agent::acts() || removed.agents;
+            by_agent::acting(agents, || self.send_to(session, &removed.words, true));
             self.changes.push(Change::Queue(session.to_owned()));
         }
     }
@@ -338,7 +361,7 @@ impl Engine {
         let tag = self.queue_action("POST", &format!("{}/{verb}", Self::queue_item_path(queue_id)), body);
         if let Some(tag) = tag.filter(|_| self.queue.steer) {
             tried.push(step);
-            self.queue.chains.insert(tag, Chain { queue_id: queue_id.to_owned(), tried });
+            self.queue.chains.insert(tag, Chain { queue_id: queue_id.to_owned(), tried, agents: by_agent::acts() });
         }
     }
 
@@ -365,7 +388,7 @@ impl Engine {
 
     fn chip_step(&mut self, session: &str, step: ChipStep) -> String {
         let tag = format!("queue-chip:{}", uuid::Uuid::new_v4());
-        self.queue.chip_actions.insert(tag.clone(), (session.to_owned(), step));
+        self.queue.chip_actions.insert(tag.clone(), (session.to_owned(), step, by_agent::acts()));
         if self.queue.refused_session == session {
             self.queue.refused.clear();
         }
@@ -404,7 +427,7 @@ impl Engine {
     /// action shows it is under way and takes no second press.
     pub fn turn_queue_acting(&self, session: &str) -> bool {
         on_peer!(self.peer_ref(session), |engine, local| engine.turn_queue_acting(local));
-        self.queue.chip_actions.values().any(|(chat, _)| chat == session)
+        self.queue.chip_actions.values().any(|(chat, ..)| chat == session)
             || self.queue.sends.iter().any(|tag| self.queue.action_sessions.get(tag).is_some_and(|s| s == session))
     }
 
@@ -425,11 +448,11 @@ impl Engine {
     }
 
     pub(crate) fn queue_json(&mut self, tag: &str, object: &Object) -> bool {
-        if let Some((session, step)) = self.queue.chip_actions.remove(tag) {
+        if let Some((session, step, agents)) = self.queue.chip_actions.remove(tag) {
             if matches!(step, ChipStep::ReadForTakeOver)
                 && let Some(oldest) = json::array(object, "items").iter().find_map(clarp_core::queue_line::waiting_owner_id)
             {
-                self.post_chip_step(&session, oldest, ChipStep::TakeOver);
+                by_agent::acting(agents, || self.post_chip_step(&session, oldest, ChipStep::TakeOver));
             } else {
                 self.refresh_after_chip(&session);
             }
@@ -470,12 +493,12 @@ impl Engine {
             self.changes.push(Change::Queue(session.to_owned()));
         } else if tag.starts_with("queue-action:") {
             let edit = self.queue.edits.remove(tag);
-            let deleted = self.queue.deletes.remove(tag).filter(|words| !words.trim().is_empty());
+            let deleted = self.queue.deletes.remove(tag).filter(|removed| !removed.words.trim().is_empty());
             self.queue.sends.remove(tag);
             let session = self.queue.action_sessions.remove(tag).unwrap_or_default();
             self.queue.chains.remove(tag);
-            if let Some(words) = deleted {
-                self.queue.removed = Some((session.clone(), words));
+            if let Some(removed) = deleted {
+                self.queue.removed = Some((session.clone(), removed));
             }
             if !session.is_empty() && session == self.queue.session {
                 // Retain the acknowledged baseline even if the following
@@ -504,11 +527,11 @@ impl Engine {
     /// the Host refused because a turn still runs (409) is its refusal, in
     /// the Host's words: the message waits on.
     pub(crate) fn queue_failure(&mut self, tag: &str, message: &str, status: u16) -> bool {
-        if let Some((session, step)) = self.queue.chip_actions.remove(tag) {
+        if let Some((session, step, agents)) = self.queue.chip_actions.remove(tag) {
             let code = clarp_core::endpoint::refusal_code(message);
             match code {
                 Some("not_steerable") if matches!(step, ChipStep::Steer) => {
-                    self.read_for_chip_takeover(&session);
+                    by_agent::acting(agents, || self.read_for_chip_takeover(&session));
                 }
                 Some("no_turn_running" | "not_waiting") => self.refresh_after_chip(&session),
                 _ => {
@@ -542,7 +565,7 @@ impl Engine {
                 self.queue.sends.remove(tag);
                 let session = self.queue.action_sessions.remove(tag).unwrap_or_default();
                 if let Some(next) = self.next_step(&chain).filter(|_| session == self.queue.session) {
-                    self.queue_step(&chain.queue_id, next, chain.tried);
+                    by_agent::acting(chain.agents, || self.queue_step(&chain.queue_id, next, chain.tried));
                 } else {
                     self.queue.refused = clarp_core::queue_line::STILL_WAITING.to_owned();
                     self.queue.refused_session = session.clone();

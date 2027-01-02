@@ -2,6 +2,7 @@
 use crate::{App, AppWindow, UploadRow, UploadsBridge, control::bindings::*, platform};
 use clarp_core::tr;
 use clarp_engine::MediaPairing;
+use clarp_net::by_agent;
 use clarp_net::uploads::{Library, Record, Uploads};
 use slint::{ComponentHandle, SharedString};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
@@ -317,9 +318,10 @@ fn load(app: &App, w: &AppWindow, delete: Option<String>) {
     b.set_busy(true);
     // i18n: Uploads, waiting for the computer to send the file list
     b.set_status(tr!("Loading uploads…").into());
+    let agent = by_agent::acts();
     platform::runtime::handle().spawn(async move {
         let removed = match delete {
-            Some(id) => api.delete(&id).await,
+            Some(id) => by_agent::acting_through(agent, api.delete(&id)).await,
             None => Ok(()),
         };
         let result = api.list().await;

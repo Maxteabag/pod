@@ -63,6 +63,46 @@ fn a_computer_stays_with_its_organization_whichever_is_on_screen() {
     assert!(beta.log().is_empty(), "{:?}", beta.log());
 }
 
+/// What the organization keeps for a computer that is asleep has no place for
+/// whose doing it is, so an agent's message is not among it.
+#[test]
+fn an_agents_message_waits_for_the_computer_itself() {
+    let edge = Host::start_fixture("edge-agent", "fake_workspace_edge.py", &[]);
+    let host = Host::start("edge-agent-target");
+    let config = OrgConnection {
+        base_url: edge.base.clone(),
+        user_id: "member".into(),
+        device_id: "device".into(),
+        access_token: "org-user".into(),
+        ..Default::default()
+    };
+    let mut settings = Settings::in_memory();
+    OrgConnections::from(config.clone()).save(&mut settings);
+    clarp_core::hosts::remember_with_mode(&mut settings, &host.base, "Mine", "managed", "Team");
+    let mut d = Driver::with_settings(&host.base, settings);
+    d.engine.bind_workspace(&assigned(&host), &config);
+
+    clarp_net::by_agent::acting(true, || d.engine.send_to("rachel", "from the agent", false));
+    d.engine.send_to("rachel", "from the person", false);
+    d.until("the person's is kept for the computer", |_| !edge.requests("POST", SENDS).is_empty());
+    let id = {
+        let rows = d.engine.conversation("rachel").unwrap().rows();
+        let row = rows.iter().find(|r| r.text == "from the agent").unwrap();
+        assert!(row.delivery_failed && !row.pending && !row.delivery_error.is_empty(), "{row:?}");
+        row.id.clone()
+    };
+    // The computer is up. It is sent there then, and says whose it is.
+    std::fs::write(edge.dir.join("ready"), b"").unwrap();
+    d.engine.start();
+    d.until("the person's has arrived", |e| e.connection_state() == "live" && !e.sending());
+    d.engine.retry_failed_message("rachel", &id);
+    d.until("the agent's has arrived", |_| !host.requests("POST", "/send").is_empty());
+    let kept = edge.requests("POST", SENDS);
+    assert_eq!(kept.iter().map(|r| r["body"]["text"].as_str().unwrap()).collect::<Vec<_>>(), ["from the person"]);
+    let sent = host.requests("POST", "/send");
+    assert_eq!((sent[0]["body"]["text"].as_str(), sent[0]["agent_action"].as_str()), (Some("from the agent"), Some("1")));
+}
+
 #[test]
 fn cold_workspace_sends_wait_for_confirmation_across_connection_start() {
     let edge = Host::start_fixture("edge", "fake_workspace_edge.py", &[]);

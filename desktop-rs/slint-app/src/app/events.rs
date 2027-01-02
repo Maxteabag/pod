@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 
 use clarp_core::features::FeatureDataRequirement;
 use clarp_engine::Change;
+use clarp_net::by_agent;
 use slint::ComponentHandle;
 
 use crate::{
@@ -231,16 +232,18 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                     else { continue };
                     if transcript.cut_short {
                         drop(engine);
-                        app.add_to_draft(&target, &transcript.text);
+                        by_agent::acting(transcript.agents, || app.add_to_draft(&target, &transcript.text));
                         continue;
                     }
-                    engine.send_dictation(
-                        &transcript.text,
-                        &transcript.trace,
-                        &transcript.transcription,
-                        transcript.hands_free,
-                        &target,
-                    );
+                    by_agent::acting(transcript.agents, || {
+                        engine.send_dictation(
+                            &transcript.text,
+                            &transcript.trace,
+                            &transcript.transcription,
+                            transcript.hands_free,
+                            &target,
+                        );
+                    });
                     target
                 };
                 app.scroll_after_send_for_session(&session);
@@ -337,9 +340,13 @@ pub fn pump_pending(app: &Rc<App>) {
 fn pump_showing(app: &Rc<App>, sessions: Vec<String>) {
     crate::control::soon();
     let started = std::time::Instant::now();
-    let mut changes = app.engine.borrow_mut().pump();
-    changes.extend(sessions.into_iter().map(Change::Conversation));
-    app.refresh(&changes);
+    // What came in meanwhile is not the doing of whoever asks to see it.
+    let changes = by_agent::acting(false, || {
+        let mut changes = app.engine.borrow_mut().pump();
+        changes.extend(sessions.into_iter().map(Change::Conversation));
+        app.refresh(&changes);
+        changes
+    });
     perf::woke(started, || format!("command: {}", change_names(&changes)));
     platform::desktop::resume_notification_clicks();
 }

@@ -2037,7 +2037,7 @@ class Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=True).items()}
         if self.in_outage():
             return
-        record({"method": "GET", "path": url.path, "query": query,
+        record({"method": "GET", "path": url.path, "query": query, "agent_action": self.headers.get("X-Pod-Agent-Action"),
                 "authorization": self.headers.get("Authorization", ""),
                 "last_event_id": self.headers.get("Last-Event-ID", ""), "client": self.headers.get("X-Clarp-Client", ""),
                 "range": self.headers.get("Range", ""), "at": time.time()})
@@ -2877,7 +2877,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.in_outage():
                 return
             name = unquote(self.headers.get("X-File-Name", "file"))
-            record({"method": "POST", "path": url.path, "body": {
+            record({"method": "POST", "path": url.path, "agent_action": self.headers.get("X-Pod-Agent-Action"), "body": {
                 "name": name, "size": len(raw),
                 "content_type": self.headers.get("Content-Type", ""),
                 "session": self.headers.get("X-Session", ""),
@@ -3822,7 +3822,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if self.in_outage():
             return
-        record({"method": "POST", "path": url.path, "body": body,
+        record({"method": "POST", "path": url.path, "body": body, "agent_action": self.headers.get("X-Pod-Agent-Action"),
                 "authorization": self.headers.get("Authorization", ""), "client": self.headers.get("X-Clarp-Client", "")})
         if url.path == "/pairing/exchange":
             hold_native_reply("connection-pair", url.path)
@@ -4162,7 +4162,7 @@ def do_DELETE(self):
     url = urlparse(self.path)
     length = int(self.headers.get("Content-Length", "0"))
     body = json.loads(self.rfile.read(length) or b"{}") if length else None
-    record({"method": "DELETE", "path": url.path, "body": body})
+    record({"method": "DELETE", "path": url.path, "body": body, "agent_action": self.headers.get("X-Pod-Agent-Action")})
     if not self.authorized():
         return self.reply(401, {"error": "unauthorized"})
     if url.path.startswith("/agents/"):
@@ -4200,7 +4200,7 @@ def do_PUT(self):
     url = urlparse(self.path)
     length = int(self.headers.get("Content-Length", "0"))
     body = json.loads(self.rfile.read(length) or b"{}")
-    record({"method": "PUT", "path": url.path, "body": body})
+    record({"method": "PUT", "path": url.path, "body": body, "agent_action": self.headers.get("X-Pod-Agent-Action")})
     if not self.authorized():
         return self.reply(401, {"error": "unauthorized"})
     if url.path == "/proactive-settings" and proactive["on"]:

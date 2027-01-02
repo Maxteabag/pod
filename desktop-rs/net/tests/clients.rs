@@ -179,6 +179,48 @@ async fn api_requests_carry_auth_and_report_host_errors() {
     assert!(requests[2].starts_with("GET /base/log?session=rachel&limit=50 "), "{}", requests[2]);
 }
 
+/// The command is over before its request leaves, and somebody else's goes
+/// out in between.
+#[tokio::test]
+async fn what_an_agent_has_the_app_change_says_so_and_what_it_reads_does_not() {
+    let (listener, url) = listen().await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let request = read_request(&mut socket).await;
+            let line = request.lines().next().unwrap_or_default().trim_end_matches(" HTTP/1.1").to_owned();
+            log.lock().unwrap().push((line, header(&request, "x-pod-agent-action").map(str::to_owned)));
+            let _ = socket.write_all(json_response("{}").as_bytes()).await;
+        }
+    });
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url, "secret-token");
+    let body = || serde_json::json!({});
+    clarp_net::by_agent::acting(true, || {
+        client.post_json("1", "/agents/post", body(), None);
+        client.put_json("2", "/agents/put", body());
+        client.patch_json("3", "/agents/patch", body());
+        client.delete("4", "/agents/delete");
+        client.post_bytes("5", "/agents/bytes", vec![0; 8], "audio/wav", &[]);
+        client.get("6", "/agents/read", &[]);
+    });
+    client.post_json("7", "/persons/post", body(), None);
+    client.get("8", "/persons/read", &[]);
+    for _ in 0..8 {
+        next(&mut replies).await;
+    }
+    let mut seen = seen.lock().unwrap().clone();
+    seen.sort();
+    let marked = |line: &str| (line.to_owned(), Some("1".to_owned()));
+    let plain = |line: &str| (line.to_owned(), None);
+    assert_eq!(seen, [
+        marked("DELETE /agents/delete"), plain("GET /agents/read"), plain("GET /persons/read"),
+        marked("PATCH /agents/patch"), marked("POST /agents/bytes"), marked("POST /agents/post"),
+        plain("POST /persons/post"), marked("PUT /agents/put"),
+    ]);
+}
+
 fn fast_timing() -> SseTiming {
     SseTiming {
         watchdog: Duration::from_millis(300),
@@ -760,10 +802,11 @@ async fn upload_streams_legacy_requests_and_chunks_only_over_sixteen_mib() {
         let (listener, url) = listen().await;
         let (client, mut replies) = api_client();
         client.set_endpoint(url.join("relay/").unwrap(), "device");
-        client.upload_file("upload", clarp_net::Upload {
+        // An agent had the app attach the file, and each request for it says so.
+        clarp_net::by_agent::acting(true, || client.upload_file("upload", clarp_net::Upload {
             file: std::fs::File::open(&path).unwrap(), size, chunked, id: "share".into(),
             content_type: "application/octet-stream".into(), name: "a b.bin".into(), session: "alpha".into(),
-        });
+        }));
         let mut received = 0;
         let mut hash = Sha256::new();
         let split = chunked && size > 16 * MIB;
@@ -771,6 +814,7 @@ async fn upload_streams_legacy_requests_and_chunks_only_over_sixteen_mib() {
             let (mut socket, _) = timeout(Duration::from_secs(10), listener.accept()).await.unwrap().unwrap();
             let request = read_request(&mut socket).await;
             assert_eq!(header(&request, "authorization"), Some("Bearer device"));
+            assert_eq!(header(&request, "x-pod-agent-action"), Some("1"));
             let length: u64 = header(&request, "content-length").unwrap().parse().unwrap();
             let (_, first) = request.split_once("\r\n\r\n").unwrap();
             let mut body = first.as_bytes().to_vec();

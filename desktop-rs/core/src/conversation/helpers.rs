@@ -97,6 +97,9 @@ pub(crate) fn outcome_to_json(message: &Message) -> Object {
     if !message.delivery_error.is_empty() {
         outcome.insert("delivery_error".into(), Value::from(message.delivery_error.as_str()));
     }
+    if message.delivery_failed && message.sent_for_agent {
+        outcome.insert("sent_for_agent".into(), Value::Bool(true));
+    }
     if !message.proactive.is_empty() {
         outcome.insert("proactive".into(), Value::from(message.proactive.as_str()));
     }

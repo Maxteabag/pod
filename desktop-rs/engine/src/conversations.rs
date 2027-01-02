@@ -7,12 +7,22 @@ use std::time::{Duration, Instant};
 use clarp_core::conversation::{Conversation, LoadKind, Op as ConversationOp, Signal as ConversationSignal};
 use clarp_core::json::{self, Object};
 use clarp_core::transcript_cache::CacheWriter;
+use clarp_net::by_agent;
 use serde_json::{Value, json};
 
 use crate::{
-    Change, DELIVERY_TIMEOUT, Engine, MAX_INACTIVE_CONVERSATIONS, Message, PendingSend,
+    Change, DELIVERY_TIMEOUT, Engine, MAX_INACTIVE_CONVERSATIONS, Message,
     TRANSCRIPT_SAVE_COOLDOWN, viewport,
 };
+
+/// A message that waits for the one before it in its chat.
+pub(crate) struct PendingSend {
+    pub(crate) client_id: String,
+    pub(crate) body: Value,
+    pub(crate) dictation: Option<crate::voice::DictationRecipient>,
+    /// An agent had the app send it.
+    agents: bool,
+}
 
 /// While its agent is busy a chat's write is put off by this much.
 const TRANSCRIPT_SAVE_BUSY_RETRY: Duration = Duration::from_secs(2);
@@ -573,16 +583,22 @@ impl Engine {
         self.ensure_conversation(session);
         self.mutate_roster(|r| r.record_outgoing_activity(session));
         let client_id = uuid::Uuid::new_v4().to_string();
-        self.with_conversation(session, |c| c.add_optimistic(&client_id, trimmed));
+        self.with_conversation(session, |c| c.add_optimistic_for(&client_id, trimmed, by_agent::acts()));
         self.post_send(session, &client_id, trimmed, queue_if_busy, voice);
     }
 
-    /// Sends a failed message again under its own id (CLIENT-SEND-500).
+    /// Sends a failed message again under its own id (CLIENT-SEND-500). One
+    /// that an agent had sent stays an agent's, whoever sends it again.
     pub(crate) fn resend_failed(&mut self, session: &str, message_id: &str) -> bool {
         on_peer!(self.peer_mut(session), |engine, local| engine.resend_failed(local, message_id));
         let Some((client_id, text)) = self.with_conversation(session, |c| c.resend_failed(message_id)).flatten() else { return false };
-        self.post_send(session, &client_id, &text, false, None);
+        let agents = by_agent::acts() || self.was_sent_for_agent(session, message_id);
+        by_agent::acting(agents, || self.post_send(session, &client_id, &text, false, None));
         true
+    }
+
+    pub(crate) fn was_sent_for_agent(&self, session: &str, message_id: &str) -> bool {
+        self.conversations.get(session).is_some_and(|c| c.was_sent_for_agent(message_id))
     }
 
     /// POST /send for a row already shown, and wait for its answer.
@@ -613,7 +629,7 @@ impl Engine {
             self.pending_sends
                 .entry(session.to_owned())
                 .or_default()
-                .push_back(PendingSend { client_id, body, dictation: voice.map(|v| v.recipient) });
+                .push_back(PendingSend { client_id, body, dictation: voice.map(|v| v.recipient), agents: by_agent::acts() });
             return;
         }
         self.dispatch_send(session, client_id, body);
@@ -622,6 +638,17 @@ impl Engine {
     fn dispatch_send(&mut self, session: &str, client_id: String, mut body: Value) {
         self.set_sending(true);
         self.send_in_flight.insert(session.to_owned(), client_id.clone());
+        let over_the_organization = body["hands_free"] != true && self.should_buffer(session, &client_id);
+        if over_the_organization && by_agent::acts() {
+            // What an organization keeps for a computer has no place for whose
+            // doing it is. This can be sent again once the computer is up.
+            // i18n: chat, why an agent's message to an organization computer that is asleep was not sent
+            let why = clarp_core::tr!("Could not send. Check the connection and try again.");
+            self.with_conversation(session, |c| c.mark_delivery_failed_because(&client_id, &why));
+            self.finish_send_in_flight(session, &client_id);
+            self.set_sending(self.has_active_sends());
+            return;
+        }
         self.delivery_counter += 1;
         let token = self.delivery_counter;
         let owner = self.send_owners.entry(client_id.clone()).or_insert_with(|| crate::SendOwner {
@@ -630,7 +657,7 @@ impl Engine {
         owner.unanswered += 1;
         owner.latest = token;
         self.deliveries.insert(client_id.clone(), (session.to_owned(), token));
-        if body["hands_free"] != true && self.should_buffer(session, &client_id) {
+        if over_the_organization {
             // The workspace has its own wake and delivery progress. It
             // does not have a running agent until the Host says so.
             self.send_via_edge(session, client_id, body, token);
@@ -659,7 +686,7 @@ impl Engine {
                 self.with_conversation(session, |c| c.mark_delivery_failed(&next.client_id));
                 continue;
             }
-            self.dispatch_send(session, next.client_id, next.body);
+            by_agent::acting(next.agents, || self.dispatch_send(session, next.client_id, next.body));
             break;
         }
         if self.pending_sends.get(session).is_some_and(|q| q.is_empty()) {

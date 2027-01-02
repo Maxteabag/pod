@@ -11,6 +11,7 @@ mod settings;
 mod voice;
 
 use crate::{App, AppWindow};
+use clarp_net::by_agent;
 use clarp_net::control::Channel;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model};
@@ -348,11 +349,17 @@ impl Batch {
             let error = if let Some(prev) = previous {
                 prev["error"].clone()
             } else {
-                let err = json!(
-                    DesktopCommandRegistry::remote(app, w, &self.net, &command, self.generation)
-                        .await
-                        .err()
-                );
+                // Null where the command is the user's own, and only there. A
+                // Host that does not say whose it is may pass on an agent's.
+                let agents = command.get("by_agent") != Some(&Value::Null);
+                if agents {
+                    crate::quick_summon::agent_begins(w);
+                }
+                let done = DesktopCommandRegistry::remote(app, w, &self.net, &command, self.generation);
+                let err = json!(by_agent::acting_through(agents, done).await.err());
+                if agents {
+                    crate::quick_summon::agent_is_done(w);
+                }
                 remember(app, &key, &err);
                 err
             };

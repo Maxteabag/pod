@@ -30,6 +30,7 @@ impl Conversation {
                 message.pending = local.pending;
                 message.delivery_failed = local.delivery_failed;
                 message.delivery_error = local.delivery_error;
+                message.sent_for_agent = local.sent_for_agent;
             }
         }
         // A failed send the new rows do not carry goes with a replaced chat.
@@ -79,6 +80,7 @@ impl Conversation {
                 incoming.pending = previous.pending;
                 incoming.delivery_failed = previous.delivery_failed || incoming.delivery_failed;
                 incoming.delivery_error = previous.delivery_error.clone();
+                incoming.sent_for_agent = previous.sent_for_agent;
                 // F4: a read that omits the receipt (unknown) keeps the last state.
                 if incoming.send_state.is_empty() {
                     incoming.send_state = previous.send_state.clone();

@@ -13,6 +13,9 @@ from threading import Thread
 import time
 
 
+UNTOLD = object()
+
+
 class Host(ThreadingHTTPServer):
     def __init__(self, name):
         super().__init__(("127.0.0.1", 0), Handler)
@@ -24,10 +27,14 @@ class Host(ThreadingHTTPServer):
         self.pairs = self.reads = self.streams = 0
         self.errors = []
         self.media = []
+        self.sent = []
         Thread(target=self.serve_forever, daemon=True).start()
 
-    def enqueue(self, ident, action, notify=True, **params):
+    def enqueue(self, ident, action, /, notify=True, by=UNTOLD, **params):
+        """`by`: the agent, or None for the user. An older Host says neither."""
         cmd = dict(command_id=ident, action=action, params=params)
+        if by is not UNTOLD:
+            cmd["by_agent"] = by
         self.pending.append(cmd)
         if notify:
             self.events.put(cmd)
@@ -95,6 +102,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(buf.getvalue())
             return
+        if path == "/send":
+            host.sent.append((data["text"], self.headers.get("X-Pod-Agent-Action")))
+            return self.send({"ok": True})
         if path == "/pairing/exchange":
             assert data["code"] == "test-code"
             host.pairs += 1
@@ -190,6 +200,32 @@ def playback(a, catalog):
     a.result("no-player", "failed")
 
 
+def whose_doing(a):
+    """What an agent's command sends says so. What the user's own sends does not."""
+    def message(text, *steps):
+        for action, by, params in steps:
+            ident = f"whose-{len(a.receipts)}"
+            a.enqueue(ident, action, by=by, **params)
+            a.result(ident)
+        a.wait(lambda: any(said == text for said, _ in a.sent))
+        return [mark for said, mark in a.sent if said == text]
+
+    def composed(text, writes, sends):
+        """Written by one and sent by the other, as Enter in the composer does."""
+        return message(text, ("desktop.run", None, dict(action="focus-composer")),
+                       ("composer.set", writes, dict(text=text)), ("window.key", sends, dict(text="\n")))
+
+    # The player's panel is still open, and the keyboard is in it.
+    a.enqueue("whose-chat", "chat.open", session="nova")
+    a.result("whose-chat")
+    for text, by, mark in [("by an agent", "Nova", "1"), ("by the user", None, None), ("by nobody knows whom", UNTOLD, "1")]:
+        assert message(text, ("composer.send", by, dict(text=text))) == [mark], (text, a.sent)
+    assert composed("all the user's", None, None) == [None], a.sent
+    assert composed("an agent presses", None, "Nova") == ["1"], a.sent
+    assert composed("an agent wrote it", "Nova", None) == ["1"], a.sent
+    assert composed("the user's again", None, None) == [None], a.sent
+
+
 def organizations(a, first, catalog):
     # Nobody joined one here, so none is listed and no command reaches any.
     assert first["organizations"] == [] and first["organization_page"] is None
@@ -267,6 +303,7 @@ def exercise(a, b):
     assert a.result("append")["ui"]["composer_text"] == "Wave 2"
     a.enqueue("clear", "composer.clear")
     assert a.result("clear")["ui"]["composer_text"] == ""
+    whose_doing(a)
     a.enqueue("filter", "chat.filter", query="nov")
     assert a.result("filter")["ui"]["search_query"] == "nov"
     a.enqueue("reset-search", "nav.search_close")

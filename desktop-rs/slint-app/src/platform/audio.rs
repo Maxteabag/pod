@@ -680,6 +680,7 @@ impl Audio {
                         transcription: result.transcription_id,
                         hands_free: false,
                         cut_short: false,
+                        agents: false,
                     }), &mut self.notices);
                 } else {
                     self.nothing_heard(tag);
@@ -727,6 +728,7 @@ impl Audio {
                         transcription: if returned.is_empty() { id } else { returned },
                         hands_free: object.get("hands_free").and_then(Value::as_bool).unwrap_or(false),
                         cut_short: false,
+                        agents: false,
                     }), &mut self.notices);
                 }
             }
@@ -747,6 +749,7 @@ impl Audio {
     /// and sends a recording in progress.
     pub fn toggle_recording_for_session(&mut self, session: &str) {
         if self.recording {
+            self.dictations.end();
             self.stop_recording();
             return;
         }

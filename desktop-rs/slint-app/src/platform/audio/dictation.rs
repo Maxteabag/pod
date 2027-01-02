@@ -3,6 +3,7 @@
 
 use clarp_core::{all_hosts, audio::Transcriptions};
 use clarp_engine::{Change, DictationAgent, Engine, MediaPairing};
+use clarp_net::by_agent;
 
 use super::{Audio, Notice};
 
@@ -95,6 +96,8 @@ pub(crate) struct Transcript {
     pub hands_free: bool,
     /// The microphone went away while it was spoken: the end is missing.
     pub cut_short: bool,
+    /// An agent had the app send it.
+    pub agents: bool,
 }
 
 pub(super) enum Stage {
@@ -120,6 +123,9 @@ struct Pending {
     stage: Stage,
     waiting: bool,
     cut_short: bool,
+    /// An agent had the app send it: whoever ends it sends it, and where it
+    /// ends by itself, whoever began it.
+    agents: bool,
 }
 
 #[derive(Default)]
@@ -155,7 +161,16 @@ impl Dictations {
             stage: Stage::Recording,
             waiting: false,
             cut_short: false,
+            agents: by_agent::acts(),
         });
+    }
+
+    /// Somebody ends the recording under way, and so sends it.
+    pub fn end(&mut self) {
+        let Self { pending, recording, .. } = self;
+        if let Some(p) = pending.iter_mut().find(|p| p.tag == *recording) {
+            p.agents = by_agent::acts();
+        }
     }
 
     /// The recording `tag` ended without its speaker ending it.
@@ -267,6 +282,7 @@ impl Dictations {
         let session = self.requests.finish(tag)?;
         let Stage::Ready(mut transcript) = pending.stage else { return None };
         transcript.cut_short = pending.cut_short;
+        transcript.agents = pending.agents;
         (session == pending.target).then_some((session, transcript))
     }
 }

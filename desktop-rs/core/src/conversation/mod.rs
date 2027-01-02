@@ -355,7 +355,9 @@ impl Conversation {
                 && (self.conversation_id.is_empty() || next_id != self.conversation_id));
         if replaces {
             let rows = turns.iter().map(|object| Message::from_json(object)).collect();
-            let same_chat = !next_id.is_empty() && next_id == self.conversation_id && !self.needs_fresh_log();
+            // What was written before the first read was written in this one.
+            let first = self.conversation_id.is_empty();
+            let same_chat = !next_id.is_empty() && (first || next_id == self.conversation_id) && !self.needs_fresh_log();
             self.replace_rows(rows, same_chat);
         } else if kind == LoadKind::Older {
             self.prepend_rows(&turns);
@@ -477,6 +479,11 @@ impl Conversation {
     }
 
     pub fn add_optimistic(&mut self, client_message_id: &str, text: &str) {
+        self.add_optimistic_for(client_message_id, text, false);
+    }
+
+    /// The same, and whether an agent has this app send it.
+    pub fn add_optimistic_for(&mut self, client_message_id: &str, text: &str, agent: bool) {
         let message = Message {
             id: format!("u-{client_message_id}"),
             role: "user".into(),
@@ -485,12 +492,18 @@ impl Conversation {
             timestamp: now_iso(),
             pending: true,
             sent_here: true,
+            sent_for_agent: agent,
             ..Message::default()
         };
         let at = self.messages.len();
         self.insert(at, vec![message]);
         self.emit(Signal::CountChanged);
         self.emit(Signal::RowsAppended { from_current_user: true });
+    }
+
+    /// Whether an agent had this app send the message of that row.
+    pub fn was_sent_for_agent(&self, message_id: &str) -> bool {
+        self.index_of(message_id).is_some_and(|row| self.messages[row].sent_for_agent)
     }
 
     /// Edge progress is transient. It cannot confirm a user row.

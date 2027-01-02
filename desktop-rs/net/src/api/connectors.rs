@@ -109,8 +109,11 @@ impl Client {
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(|_| Failure::Request)?;
-        let mut url = self.base.clone();
+        let (mut url, mut headers) = (self.base.clone(), self.headers.clone());
         let builder = if let Some((id, action, body)) = mutation {
+            if self.host.is_some() {
+                crate::by_agent::mark(&mut headers);
+            }
             if id.trim().is_empty() || matches!(id, "." | "..") {
                 return Err(Failure::Request);
             }
@@ -124,7 +127,7 @@ impl Client {
             http.get(url)
         };
         let response = builder
-            .headers(self.headers.clone())
+            .headers(headers)
             .send()
             .await
             .map_err(|_| Failure::Request)?;

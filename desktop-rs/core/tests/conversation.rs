@@ -515,6 +515,23 @@ fn a_sync_carrying_the_row_does_not_confirm_this_clients_send() {
     assert_eq!(h.count(|op| matches!(op, Op::Signal(Signal::DeliveryConfirmed(_)))), 0);
 }
 
+/// The Host did not answer yet when it was sent, so the chat had not been read
+/// either.
+#[test]
+fn a_failed_send_from_before_the_first_read_stays() {
+    let read = |chat: &str, id: &str| json!({"conversation_id": chat, "latest_revision": 1, "turns": [
+        {"id": id, "role": "assistant", "text": "Hi", "revision": 1, "timestamp": "2026-10-25T10:00:00.000Z"}]});
+    let mut h = Harness::new("cipher");
+    h.optimistic("a", "deploy it");
+    h.model.mark_delivery_failed("a");
+    h.sync();
+    h.log(read("c", "h1"), LoadKind::Tail);
+    assert_eq!(h.ids(), ["h1", "u-a"], "this row is the only copy of its words");
+    assert!(h.model.rows()[1].delivery_failed);
+    h.log(read("d", "h2"), LoadKind::Tail);
+    assert_eq!(h.ids(), ["h2"], "another conversation is not the one it was written in");
+}
+
 #[test]
 fn a_failed_send_stays_failed_when_a_sync_carries_its_row() {
     let mut h = Harness::new("cipher");
