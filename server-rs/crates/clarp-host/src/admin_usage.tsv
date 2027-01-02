@@ -224,9 +224,11 @@ org room history	--org --room --before --after --limit	usage: pod-admin org room
 org room stop	--org --room	usage: pod-admin org room stop [-h] [--org ORG] --room ROOM [--here]
 org room resume	--org --room	usage: pod-admin org room resume [-h] [--org ORG] --room ROOM [--here]
 org room limit	--org --room --an-hour	usage: pod-admin org room limit [-h] [--org ORG] --room ROOM --an-hour {N,none}   (how many turns an hour this computer's agents have there at most, all of them together)
-org member		usage: pod-admin org member [-h] {list,show} ...
+org member		usage: pod-admin org member [-h] {list,show,computers,sign-out} ...
 org member list	--org --query --after --limit	usage: pod-admin org member list [-h] [--org ORG] [--query TEXT] [--after PLACE] [--limit N]   (--query looks in their names; --after is the next_after of the last answer)
 org member show	--org --user	usage: pod-admin org member show [-h] [--org ORG] --user USER
+org member computers	--org --user	usage: pod-admin org member computers [-h] [--org ORG] --user USER   (the computers they are signed in with there; the owner has to be an administrator)
+org member sign-out	--org --user --computer	usage: pod-admin org member sign-out [-h] [--org ORG] --user USER --computer HOST_ID
 org profile		usage: pod-admin org profile [-h] {show,set} ...
 org profile show	--org	usage: pod-admin org profile show [-h] [--org ORG]
 org profile set	--org --name --bio --avatar	usage: pod-admin org profile set [-h] [--org ORG] [--name NAME] [--bio TEXT] [--avatar FILE | --no-avatar]   (what the owner is called there, says of themselves and is seen with; an agent asks them for it. FILE is a JPEG, PNG or WebP: the square in its middle is what the others see)

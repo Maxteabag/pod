@@ -72,6 +72,9 @@ async fn card(In(world): In<Arc<World>>) -> Answer {
     if !state.before_names {
         capabilities.push("client_artifact_id");
     }
+    if !state.before_computers {
+        capabilities.push("member_hosts");
+    }
     if !state.before_recordings {
         capabilities.push("call_recordings");
     }

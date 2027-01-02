@@ -30,6 +30,7 @@ use super::who::{Asker, Wants};
 use crate::bound_privacy::{Avatar, Change};
 use crate::edge::{ApiError, App};
 
+mod computers;
 pub(crate) mod picture;
 
 use picture::Picture;
@@ -50,6 +51,7 @@ pub(super) fn routes() -> Router<App> {
         .route("/orgs/{org_id}/members", get(members))
         .route("/orgs/{org_id}/members/{user_id}", get(member))
         .route("/orgs/{org_id}/profile", get(profile).patch(change))
+        .merge(computers::routes())
 }
 
 fn told(person: &Value) -> Value {

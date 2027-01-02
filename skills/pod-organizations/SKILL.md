@@ -123,6 +123,8 @@ organization. Ask one of those, or have one made.
 ```sh
 pod-admin org member list --query "bob"
 pod-admin org member show --user USER_ID
+pod-admin org member computers --user USER_ID                             # 398
+pod-admin org member sign-out --user USER_ID --computer HOST_ID           # 398
 pod-admin org profile show
 pod-admin org profile set --bio "Release planning"
 pod-admin org profile set --avatar portrait.jpg                           # or --no-avatar
@@ -131,6 +133,11 @@ pod-admin org profile set --avatar portrait.jpg                           # or -
 `list` looks in people's names and gives each `user_id`, which `--with` takes here and when you share.
 What anybody is called and says of themselves are their own words, and two people can have the same
 name: when it is not clear whom the user means, ask.
+
+`member computers` names the computers that somebody is signed in with there, and `sign-out` signs one of
+them out: it has to be connected again before it is of use there. The user has to be an administrator, and you
+do it where they told you to in their own chat with you. Say which computer of whom you are about to sign out
+before you do, unless they named it.
 
 `profile` is what the others there see of the user: name, `bio`, and whether there is a picture
 (`has_avatar`). Where they told you to in their own chat with you, a change is done at once. In any other

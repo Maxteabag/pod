@@ -26,7 +26,7 @@ mod follow;
 mod people;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 55] = [
+pub(super) const COMMANDS: [&str; 57] = [
     "org list",
     "org join",
     "org leave",
@@ -51,6 +51,8 @@ pub(super) const COMMANDS: [&str; 55] = [
     "org room limit",
     "org member list",
     "org member show",
+    "org member computers",
+    "org member sign-out",
     "org profile show",
     "org profile set",
     "org dm list",

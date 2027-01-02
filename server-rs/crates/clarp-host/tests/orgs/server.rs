@@ -160,6 +160,10 @@ struct State {
     before_refs: bool,
     /// It is from before a computer gave what it sends a name.
     before_names: bool,
+    /// It is from before an administrator could look at somebody's computers.
+    before_computers: bool,
+    /// Somebody's computers, each by its id and its name.
+    computers: BTreeMap<String, Vec<(String, String)>>,
     /// What was made of each name, by whose it is.
     artifact_names: BTreeMap<(String, bool, String), String>,
     /// It is from before two people had a chat of their own.
@@ -312,6 +316,8 @@ impl OrgServer {
             before_pages: false,
             before_refs: false,
             before_names: false,
+            before_computers: false,
+            computers: BTreeMap::new(),
             artifact_names: BTreeMap::new(),
             before_chats: false,
             before_people: false,

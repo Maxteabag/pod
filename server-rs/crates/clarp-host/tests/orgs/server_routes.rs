@@ -2,6 +2,8 @@
 
 #[path = "server_artifact_routes.rs"]
 mod artifact_routes;
+#[path = "server_computers.rs"]
+mod computers;
 #[path = "server_people_routes.rs"]
 mod people_routes;
 #[path = "server_recordings.rs"]
@@ -63,6 +65,7 @@ pub(super) fn served(world: Arc<World>) -> Router {
         .merge(people_routes::routes())
         .merge(artifact_routes::routes())
         .merge(recordings::routes())
+        .merge(computers::routes())
         .layer(middleware::from_fn_with_state(world.clone(), kept))
         .layer(DefaultBodyLimit::disable())
         .with_state(world)

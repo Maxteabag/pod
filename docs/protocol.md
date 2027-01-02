@@ -6192,6 +6192,11 @@ agent's answer has a `note` that others wrote it.
   status, groups}], next_after}`, those whose name holds `q` where it is given. `next_after` is the `after` of the
   next page, and `null` on the last. `GET …/members/{user_id}`: `{org_id, member}`. The other routes take the
   `user_id`. E-mail addresses are not told.
+- `GET /orgs/{org_id}/members/{user_id}/hosts` (feature `org_member_hosts`, contract 398): `{org_id, user_id, hosts:
+  [{host_id, name, managed, let_in_by}]}`, the computers that somebody is signed in with there. `DELETE
+  …/hosts/{host_id}` signs one of them out: `{ok, org_id, user_id, host_id}`. Both are for an administrator there,
+  with their own sign-in (`403 forbidden` and `403 owner_required` are the server's words), and for an agent in
+  [its owner's own turn](#the-line-between-them) (`403 owner_only` in any other). Also `404 host_not_found`.
 - `GET /orgs/{org_id}/profile`: `{org_id, profile, can_change}`: what the owner is called there, what they say of
   themselves, and whether the others see a picture of them (`has_avatar`). `PATCH` `{display_name, bio,
   avatar_base64 | remove_avatar}` changes what is named: `{ok, org_id, changed, profile, taken_out}`. `bio` has as

@@ -19,6 +19,7 @@ const NOW: Card = Card {
     call_recordings: false,
     acts_by_agent: false,
     client_artifact_id: false,
+    member_hosts: false,
     media_bytes: 1024,
     bio_chars: 280,
     agent_working: true,

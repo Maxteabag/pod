@@ -1,5 +1,6 @@
 //! Looking up who is in an organization, and what the owner of this computer is called there.
 
+mod computers;
 mod pictures;
 
 use axum::http::Method;

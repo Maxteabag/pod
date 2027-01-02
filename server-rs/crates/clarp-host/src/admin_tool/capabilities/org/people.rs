@@ -40,10 +40,15 @@ fn paged(
 // ---- who is there ------------------------------------------------------------------------------
 
 pub(super) fn member(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
-    if verb == "show" {
-        let parsed = parse(rest, &["--org", "--user"], &[], &[])?;
-        let members = format!("/orgs/{}/members", org_of(&parsed, caller)?);
-        return Ok(Ask::get(format!("{members}/{}", named(&parsed, "--user")?)));
+    if matches!(verb, "show" | "computers" | "sign-out") {
+        let parsed = parse(rest, &["--org", "--user", "--computer"], &[], &[])?;
+        let org_id = org_of(&parsed, caller)?;
+        let member = format!("/orgs/{org_id}/members/{}", named(&parsed, "--user")?);
+        return Ok(match verb {
+            "show" => Ask::get(member),
+            "computers" => Ask::get(format!("{member}/hosts")),
+            _ => Ask::delete(format!("{member}/hosts/{}", named(&parsed, "--computer")?)),
+        });
     }
     let valued = ["--org", "--query", "--after", "--limit"];
     let parsed = parse(rest, &valued, &[], &[])?;

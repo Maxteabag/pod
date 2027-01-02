@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // An administrator of an organization sees somebody's computers there, and signs one out.
+    ("org_member_hosts", 398),
     // The recording of an organization's call, and a text that its people add to it.
     ("org_call_recordings", 396),
     // The user says once that a device which an agent paired is theirs.
