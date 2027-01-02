@@ -218,6 +218,13 @@ async fn an_android_phone_is_reached_by_its_leave_and_by_nothing_else() {
         "previews":false,"features":[],"sealed":false});
     assert_eq!(answer, expected);
     assert_eq!(reached(&org), json!({ &bob.device: ["pg1.bob", null] }));
+    // A version from before would send along what is kept here.
+    let mut body = android("bob");
+    body["previews"] = json!(true);
+    body["origin"] = json!("https://org-alpha.example.test");
+    register(&org, &bob, body).await.is(200);
+    let kept = org.look("SELECT json_array(previews, origin) FROM push_devices");
+    assert_eq!(kept, json!([0, null]));
     for (field, value) in [
         ("alert_grant", Value::Null),
         ("voip_grant", json!("pg1.bob-voip")),

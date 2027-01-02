@@ -148,6 +148,12 @@ impl Registration {
             "DELETE FROM push_devices WHERE device_id != ?1 AND (alert = ?2 OR voip = ?3)",
             params![device_id, alert, voip],
         )?;
+        // An Android phone is sent no words and no address. Were they kept for it, a version from
+        // before would send them along.
+        let (origin, previews) = match self.is_android() {
+            true => (None, false),
+            false => (self.origin.as_deref(), self.previews),
+        };
         conn.execute(
             "INSERT INTO push_devices (device_id, platform, environment, alert, voip,
                                        features_json, origin, previews, sealing_key,
@@ -166,8 +172,8 @@ impl Registration {
                 alert,
                 voip,
                 serde_json::to_string(&self.features)?,
-                self.origin,
-                self.previews,
+                origin,
+                previews,
                 self.sealing_key,
                 now_ms()
             ],
