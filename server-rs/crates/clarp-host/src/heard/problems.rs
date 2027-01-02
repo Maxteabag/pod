@@ -58,17 +58,47 @@ impl Ears {
 /// A short outage never posts a billing or sign-in notice in a chat.
 #[derive(Default)]
 pub(super) struct Recovery {
+    retryable: Option<Told>,
     cause: Option<(String, &'static str)>,
 }
 impl Recovery {
     pub(super) fn failed(&mut self, model: &str, error: &AttemptError) {
-        if self.cause.is_some() || heard::cloud_model(model).is_none() {
+        if heard::cloud_model(model).is_none() {
             return;
         }
         let problem = error.problem();
+        // A later billing refusal must not stop automatic retry of a
+        // temporary service failure. Keep the client-safe error only.
+        if self.retryable.is_none()
+            && let AttemptError::Failed {
+                kind: Failure::Failed,
+                detail,
+            } = error
+            && matches!(
+                problem,
+                "provider_unavailable" | "provider_rate_limited" | "transcription_failed"
+            )
+        {
+            self.retryable = Some(errors::failed_response(detail.as_deref()));
+        }
+        if self.cause.is_some() {
+            return;
+        }
         if matches!(problem, "provider_quota_exceeded" | "provider_auth_failed") {
             self.cause = Some((model.to_owned(), problem));
         }
+    }
+
+    pub(super) fn final_error(self, last: AttemptError) -> Told {
+        if let Some(earlier) = self.retryable
+            && matches!(
+                last.problem(),
+                "provider_auth_failed" | "provider_quota_exceeded" | "missing_api_key"
+            )
+        {
+            return earlier;
+        }
+        last.told()
     }
 
     pub(super) async fn heard(&self, app: &App, session: &str, model: &str, said: &Heard) {

@@ -215,7 +215,11 @@ fn dictation_and_call_try_a_ready_local_worker_only_if_it_knows_the_languages() 
                 assert_eq!(body["stt"]["local_fallback"], true);
                 assert_eq!(body["stt"]["effective_engine"], "faster-whisper:small");
             } else {
-                assert_eq!(result.status, 402, "{body}");
+                // Only chat reached the temporarily unavailable first engine.
+                assert_eq!(result.status, if in_call { 402 } else { 500 }, "{body}");
+                if !in_call {
+                    assert_eq!(body["error_code"], "provider_unavailable");
+                }
                 let trace = result.header("x-retained-clip-trace");
                 assert!(
                     place
@@ -313,4 +317,58 @@ fn only_a_chosen_english_setting_allows_an_english_only_backup() {
         b"xx",
     );
     assert_eq!(failed.status, 402);
+}
+
+#[test]
+fn a_later_payment_refusal_does_not_hide_an_outage_and_a_call_never_starts_a_cold_backup() {
+    use super::{WHISPER_STAND_IN, pair, speech_reply_stand_in};
+    let place = Place::new("transient-before-credit");
+    let worker = place.root.join("worker.sh");
+    let marker = place.root.join("started");
+    std::fs::write(
+        &worker,
+        format!("touch '{}'\n{WHISPER_STAND_IN}", marker.display()),
+    )
+    .unwrap();
+    let (scribe, first) = speech_reply_stand_in("502 Bad Gateway", "{}");
+    let (router, second) = speech_reply_stand_in("402 Payment Required", "{}");
+    let host = place.start_in(
+        "admin",
+        &[
+            "--whisper-python",
+            "sh",
+            "--whisper-worker",
+            worker.to_str().unwrap(),
+            "--whisper-model",
+            "small",
+        ],
+        &[
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_SCRIBE_ENDPOINT", &scribe),
+            ("CLARP_OPENROUTER_STT_ENDPOINT", &router),
+            ("ELEVEN_API_KEY", "test-key"),
+            ("OPENROUTER_API_KEY", "test-key"),
+        ],
+    );
+    let session = host.new_agent("Listener");
+    let order = "elevenlabs:scribe_v3,openrouter:microsoft/mai-transcribe-2.5";
+    host.post(
+        "/transcription-providers",
+        json!({"engines":format!("{order},local"),"language":"en"}),
+    );
+    let (phone, _) = pair(&host, "Phone", "full");
+    let (_, opened) = host.ask_as(&phone, "POST", "/calls", Some(&json!({"agents":[session]})));
+    let id = opened["call"]["call_id"].as_str().unwrap();
+    let headers = [
+        ("X-Transcription-Session", session.as_str()),
+        ("X-Clarp-Call-Id", id),
+    ];
+    let result = fetch(&host, &phone, "POST", "/transcribe", &headers, b"synthetic");
+    let body: Value = serde_json::from_slice(&result.body).unwrap();
+    assert_eq!(result.status, 500, "{body}");
+    assert_eq!(body["error_code"], "provider_unavailable");
+    assert_eq!(body["stt"]["attempts"][2]["reason"], "local_not_ready");
+    assert!(!marker.exists());
+    assert_eq!(first.lock().unwrap().len(), 1);
+    assert_eq!(second.lock().unwrap().len(), 1);
 }

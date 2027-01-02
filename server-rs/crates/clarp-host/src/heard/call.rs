@@ -126,6 +126,15 @@ pub(super) async fn hear(
                 && !super::routes::compatible(&step.engine, language_chosen.then_some(language))
             {
                 step.skip = Some("language_incompatible");
+            } else if step.skip.is_none() && heard::inventory::is_local_model(&step.engine) {
+                let hot = if app.ears.own_id().as_ref() == Some(&step.engine) {
+                    app.ears.ready()
+                } else {
+                    app.ears.variants.ready_model().as_ref() == Some(&step.engine)
+                };
+                if !hot {
+                    step.skip = Some("local_not_ready");
+                }
             }
         }
     }
@@ -226,7 +235,7 @@ pub(super) async fn hear(
                             Err(failure) => report.failed(&local, handed, elapsed, failure.word()),
                         }
                     }
-                    let (status, mut body) = error.told();
+                    let (status, mut body) = recovery.final_error(error);
                     if status == StatusCode::INTERNAL_SERVER_ERROR {
                         body["stt"] = report.finish();
                     }

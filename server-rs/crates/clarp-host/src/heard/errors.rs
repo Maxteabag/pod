@@ -137,7 +137,7 @@ struct ClassifiedFailure {
     hint: &'static str,
 }
 
-fn failed_response(detail: Option<&str>) -> Told {
+pub(super) fn failed_response(detail: Option<&str>) -> Told {
     let word = Failure::Failed.client_words().1;
     let Some(raw) = detail else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, word);
