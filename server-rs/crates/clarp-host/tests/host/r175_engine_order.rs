@@ -93,6 +93,19 @@ fn a_recording_reaches_a_provider_once_across_its_models() {
             .collect::<Vec<_>>()
     };
 
+    // Make the local last resort deterministic even when the Host is busy.
+    wait_for("the last worker to be warm", || {
+        fetch(
+            &host,
+            "admin",
+            "POST",
+            "/transcribe",
+            &[("X-Transcription-Model", "local")],
+            b"warm",
+        )
+        .status
+            == 200
+    });
     // Saving and reading a list drop exact repeats, keeping another model of the same provider.
     let chain = format!("{INK_WHISPER},{INK_TWO},{NOVA}");
     let stored = host.post(
@@ -146,11 +159,15 @@ fn a_recording_reaches_a_provider_once_across_its_models() {
         "/transcription-providers",
         json!({"agent_engines":{(&session):format!("{INK_WHISPER},{INK_TWO}")}}),
     );
-    let (status, terminal) = hear(&host, &phone, Some(call), b"terminal failure");
+    // Two bytes make the local stand-in fail as well. The terminal
+    // error must still carry the skipped provider and the local attempt.
+    let (status, terminal) = hear(&host, &phone, Some(call), b"ab");
     assert_eq!(status, 500, "{terminal}");
     assert_eq!(terminal["error"], "transcription failed");
     let attempts = terminal["stt"]["attempts"].as_array().unwrap();
-    assert_eq!(attempts.len(), 2, "{terminal}");
+    assert_eq!(attempts.len(), 3, "{terminal}");
+    assert_eq!(attempts[2]["engine"], "faster-whisper:small");
+    assert_eq!(attempts[2]["outcome"], "error");
     assert_eq!(attempts[0]["engine"], INK_WHISPER);
     assert_eq!(attempts[0]["reason"], "transcription failed");
     assert_eq!(

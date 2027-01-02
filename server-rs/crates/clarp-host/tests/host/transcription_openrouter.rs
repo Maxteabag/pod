@@ -288,13 +288,13 @@ fn only_a_chosen_english_setting_allows_an_english_only_backup() {
         let res = upload();
         assert_eq!(res.status, 200, "{}", res.text());
     }
-    let log = host
-        .get(&format!("/log?session={session}&limit=100"))
-        .to_string();
+    let log = host.get(&format!("/log?session={session}&limit=100"));
+    let turns = log["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), 1, "{log}");
+    assert_eq!(turns[0]["origin"], "system");
     assert_eq!(
-        log.matches("OpenRouter is out of credits.").count(),
-        1,
-        "{log}"
+        turns[0]["text"],
+        "OpenRouter is out of credits. A model on your computer wrote this down, so it may be less exact."
     );
     let saved = host.post(
         "/transcription-settings",
