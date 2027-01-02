@@ -1442,6 +1442,86 @@ async fn what_others_wrote_shows_no_file_of_this_host_and_asks_nothing() {
     assert!(!came.to_string().contains(&private), "{came}");
 }
 
+/// Whether both lists of what this Host can do have links in them. They are never of two minds.
+async fn offers_links(host: &Host) -> bool {
+    let said = done(host.asks(Method::GET, "/server-info", Value::Null).await);
+    let listed = said["capabilities"]["features"].as_array().unwrap();
+    let listed = listed.contains(&json!("share_links"));
+    let numbered = said["contract"]["features"].get("share_links").is_some();
+    assert_eq!(listed, numbered);
+    listed
+}
+
+/// The next start of this Host, without a server for links.
+async fn starts_without_links(host: &mut Host) {
+    let (mut app, unopened) = host.starts_again(false);
+    let mut config = (*app.config).clone();
+    config.share_links.clear();
+    app.config = Arc::new(config);
+    unopened.begin();
+    let holder = app.fleet.directory().received().cloned();
+    for member in holder.into_iter().chain(app.member(AGENT)) {
+        member.agent.opened().await;
+    }
+    super::start(&app, host.data.path());
+    host.app = app;
+}
+
+#[tokio::test]
+async fn without_a_server_links_are_not_offered_and_what_came_stays_readable() {
+    let mut scene = Scene::new("links-off").await;
+    assert!(offers_links(&scene.alice).await && offers_links(&scene.bob).await);
+    let picture = photo(60, 40, 1);
+    let page = "<p>Hello</p><img src=\"/media/asset_theirs\">";
+    let payload = json!({ "content": page, "version": "1" });
+    let page = sealed(&scene, "html_form", payload, &[("asset_theirs", &picture)]);
+    let page = gets(&scene.bob, &page).await;
+    let url = scene.link(Value::Null).await;
+    let text = gets(&scene.bob, &url).await;
+    let id = page["artifact_id"].as_str().unwrap();
+    let path = format!("/artifacts/{id}/received-page");
+    let opened = done(scene.bob.asks(Method::GET, &path, Value::Null).await);
+
+    starts_without_links(&mut scene.bob).await;
+    assert!(!offers_links(&scene.bob).await);
+    let mut there = received(&scene.bob).await;
+    there.sort();
+    let mut came = [&page, &text].map(|row| row["artifact_id"].as_str().unwrap().to_owned());
+    came.sort();
+    assert_eq!(there, came);
+    let now = artifact(&scene.bob, text["artifact_id"].as_str().unwrap()).await;
+    assert_eq!(now["payload"], text["payload"]);
+    assert_eq!(now["from_outside"], text["from_outside"]);
+    let again = done(scene.bob.asks(Method::GET, &path, Value::Null).await);
+    assert_eq!(again, opened);
+    for content in [&again["content"], &now["payload"]["content"]] {
+        let (_, picture) = content.as_str().unwrap().split_once("/media/").unwrap();
+        let end = picture.find(['"', ')']).unwrap();
+        let path = format!("/media/{}", &picture[..end]);
+        let (status, _) = scene.bob.asks(Method::GET, &path, Value::Null).await;
+        assert_eq!(status, 200, "{path}");
+    }
+    // As somebody sends it, as an app is opened with it, and one of another place.
+    let in_the_app = url.replace(&format!("{}/s/", scene.server.origin), "pod://share/");
+    let elsewhere = url.replace(&scene.server.origin, "https://share.example.test");
+    for link in [&url, &in_the_app, &elsewhere] {
+        let link = json!({ "link": link });
+        let (status, said) = scene.bob.asks(Method::POST, "/received", link).await;
+        assert_eq!((status, &said["error"]), (503, &json!("share_links_off")));
+    }
+
+    // The sender makes no more of them, and can still end the one that is open.
+    starts_without_links(&mut scene.alice).await;
+    assert!(!offers_links(&scene.alice).await);
+    let (status, said) = scene.shares(json!({})).await;
+    assert_eq!((status, &said["error"]), (503, &json!("share_links_off")));
+    let links = scene.links().await;
+    assert_eq!(links["can_link"], false);
+    assert_eq!(links["why_not"]["error"], "share_links_off");
+    assert_eq!(scene.link_state(&id_of(&url)).await, "open");
+    assert_eq!(scene.ends(&id_of(&url)).await["state"], "ended");
+}
+
 /// Nor does an agent's command that searches, a history, an answer to a change or a file.
 #[tokio::test]
 async fn an_agent_finds_what_came_only_as_somebody_elses_words() {

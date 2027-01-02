@@ -62,6 +62,7 @@ pub(super) fn features(app: &App) -> impl Iterator<Item = &'static (&'static str
             && (!matches!(*feature, "message_search" | "search_positions") || search)
             && (*feature != "e2e_tunnel_v1" || app.e2e_identity.is_some())
             && (*feature != "managed_pod_v1" || app.managed.is_managed())
+            && (*feature != "share_links" || crate::share_links::offered(app))
             && app.features.advertises(feature)
     })
 }
