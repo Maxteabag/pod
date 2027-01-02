@@ -55,8 +55,8 @@ pub(super) fn may_send(app: &App, window: &AppWindow) -> bool {
     match things::words_beside(window) {
         // It is kept in the person's name.
         Some((chat, _)) => control::may_in(app, &chat, Act::Decide),
-        // What the person wrote and did not save is nobody else's to send.
-        None => !window.global::<ArtifactPanelBridge>().get_dirty() || control::by_a_person(),
+        // What the person wrote and did not save goes on when they say so.
+        None => !window.global::<ArtifactPanelBridge>().get_dirty() || control::at_their_word(),
     }
 }
 

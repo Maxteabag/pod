@@ -1,8 +1,11 @@
 //! A form that the person's own agent made, and that bob may change. With
 //! bob's words in it, it opens shut in like a page that bob wrote: it takes no
-//! answers and says why. It takes them again once the person has brought back
-//! what it was before.
+//! answers and says why. It takes them again once the person has had its
+//! agent bring back what it was before.
 
+use clarp_core::org_client::Turn;
+
+use super::deciding::{agent, has_to_ask};
 use super::history::{line, publish, versions};
 use super::page::tab_to;
 use super::sharing::{is_down, is_up, offered, on, people, readers, shift_s};
@@ -30,6 +33,12 @@ fn form() -> Vec<Value> {
 
 fn counts(app: &App) -> u64 {
     app.engine.borrow().artifact_row("thing-0").and_then(|row| row["history_revision"].as_u64()).unwrap_or_default()
+}
+
+/// Whether its computer was told of an agent, each time that an earlier
+/// version was to come back.
+fn restored() -> Vec<Value> {
+    requests("POST", "/artifacts/thing-0/restore").iter().map(|entry| entry["agent_action"].clone()).collect()
 }
 
 /// It is open in the browser, and the person can answer it there.
@@ -78,8 +87,17 @@ pub(super) fn walk(_out: &str) -> Vec<Stage> {
             press(Key::DownArrow);
             press(Key::Return);
         }),
-        when("the first is shown", |_, window| line(window)[0].starts_with("Version 1,") && text(window).contains(OURS), |_, _| type_text("r")),
-        when("R brings it back", |app, window| line(window)[0] == "Version 1 restored" && counts(app) == 3 && text(window).contains(OURS), |_, _| type_text("b")),
+        when("the first is shown", |_, window| line(window)[0].starts_with("Version 1,") && text(window).contains(OURS), |_, _| {
+            let restore = |turn| agent(turn, "ui.artifactpanel.answer_version", json!({"arg0": 0}));
+            let done = restore(Turn::Person);
+            check(has_to_ask(&done) && restored().is_empty(), &format!("no agent brings it back because of what somebody else wrote: {done:?}"));
+            let done = restore(Turn::Owner);
+            check(done.is_ok(), &format!("but for the person it does: {done:?}"));
+        }),
+        when("it is back", |app, window| line(window)[0] == "Version 1 restored" && counts(app) == 3 && text(window).contains(OURS), |_, _| {
+            check(restored() == [json!("1")], &format!("its computer heard that an agent did it: {:?}", restored()));
+            type_text("b");
+        }),
         when("B opens it with its answers", |_, _| elsewhere().len() == 3, |_, _| {
             is_answered(2, OURS);
             let mut next = form().remove(0);

@@ -414,8 +414,9 @@ def shared_writing(scene):
 
 def own_page(scene):
     """Somebody else changes a form that the person's agent made."""
-    for what in ("artifact-summary", "artifact-history", "artifact-sharing"):
+    for what in ("artifact-summary", "artifact-history"):
         scene.ask_host(what, dict(on=True))
+    scene.ask_host("artifact-sharing", dict(on=True, hears_agents=True))
     scene.run("own_page")
     scene.told_the_host()
     scene.told_the_organizations()

@@ -3,9 +3,10 @@
 //! member who joined another one before. And then, what somebody can do whose
 //! computer was not let in yet.
 
-use clarp_core::org_client::Standing;
+use clarp_core::org_client::{Standing, Turn};
 use slint::ComponentHandle;
 
+use super::deciding::{agent, has_to_ask};
 use super::page::tab_to;
 use super::*;
 use crate::{AccountBridge, OrgBridge, OrgGovBridge};
@@ -34,6 +35,14 @@ fn standing(app: &App, name: &str) -> Option<Standing> {
 /// What is drawn under this name says so much.
 fn says(id: &str) -> String {
     element(id).filter(|one| one.size().width > 0.0).and_then(|one| one.accessible_label()).unwrap_or_default().to_string()
+}
+
+/// What an agent is told that the page asks the member to agree to, and by
+/// which command.
+fn told(app: &App, window: &AppWindow) -> (String, String) {
+    let (_, page) = crate::org_view::commands::describe(&app.engine.borrow(), &app.people.borrow(), window);
+    let said = |name: &str| page["agreement"][name].as_str().unwrap_or_default().to_owned();
+    (said("command"), said("text"))
 }
 
 /// What is said of the member's computer there, once nothing is asked any more.
@@ -101,13 +110,13 @@ fn comes_in(out: &str) -> Vec<Stage> {
         when("the link fills in the form", |_, window| {
             let page = window.global::<OrgBridge>();
             window.get_surface() == "organization" && page.get_signed_in() && !page.get_busy() && drawn("org-invite-join").is_some()
-        }, |_, window| {
-            check(drawn("call-question:organization").is_none(), "one thing at a time");
+        }, |app, window| {
+            check(drawn("call-question:organization").is_none() && told(app, window).0 != "ui.org.submit_join", "one thing at a time");
             check(asked("alpha").is_empty(), "nobody there was told anything yet");
             check(!window.global::<OrgBridge>().get_join_agreement(), "and nothing is said of calls before it is known");
             check(click("org-invite-join"), "the button takes the click");
         }),
-        when("it says first what becomes of calls there", |_, _| drawn("org-join-agreement").is_some(), move |_, _| {
+        when("it says first what becomes of calls there", |_, _| drawn("org-join-agreement").is_some(), move |app, window| {
             check(paths("alpha") == ["/healthz"], &format!("only who it is was asked: {:?}", paths("alpha")));
             check(!asked("alpha").iter().any(|entry| entry.to_string().contains(CODE)), "without the code");
             let words = says("org-join-agreement");
@@ -115,8 +124,9 @@ fn comes_in(out: &str) -> Vec<Stage> {
             let (text, button) = (drawn("org-join-agreement").unwrap_or_default(), drawn("org-invite-join").unwrap_or_default());
             check(text.1 + text.3 <= button.1, &format!("above the button that joins: {text:?} {button:?}"));
             shot(&out, "join-agreement");
-            let done = commanded("ui.org.submit_join", json!({}));
-            check(is_refused(&done) && paths("alpha").len() == 1, &format!("no agent agrees for the person: {done:?}"));
+            let done = (commanded("ui.org.submit_join", json!({})), agent(Turn::Person, "ui.org.submit_join", json!({})));
+            check(is_refused(&done.0) && has_to_ask(&done.1) && paths("alpha").len() == 1, &format!("no agent agrees without the person: {done:?}"));
+            check(told(app, window) == ("ui.org.submit_join".to_owned(), words), &format!("it has the words to ask them with: {:?}", told(app, window)));
         }),
         when("another link takes the text away", |_, window| {
             // What was read is about the organization the link leads to.
@@ -141,8 +151,10 @@ fn comes_in(out: &str) -> Vec<Stage> {
             let done = commanded("org.switch", json!({"org_id": "org_beta"}));
             check(done.is_ok(), &format!("{:?}", done.err()));
         }),
-        when("who joined before is asked", |_, window| window.global::<OrgBridge>().get_asks_about_calls() && drawn("call-question:organization").is_some(), move |_, _| {
+        when("who joined before is asked", |_, window| window.global::<OrgBridge>().get_asks_about_calls() && drawn("call-question:organization").is_some(), move |app, window| {
             shot(&later, "join-asks-member");
+            let (command, text) = told(app, window);
+            check(command == "ui.org.answer_about_calls" && text.starts_with("Calls in this organization are turned into text."), &format!("an agent is told so: {command} {text:?}"));
             press(Key::Return);
             check(answers("beta").is_empty(), "Return chooses nothing");
             let done = commanded("ui.org.answer_about_calls", json!({"arg0": true}));

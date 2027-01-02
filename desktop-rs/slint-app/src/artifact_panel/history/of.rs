@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::people_view::{names, things};
 use crate::share_view::Signs;
-use crate::{App, artifacts_view};
+use crate::{App, artifacts_view, control};
 
 /// The artifact, and who keeps it.
 #[derive(Clone, PartialEq)]
@@ -52,7 +52,7 @@ impl Of {
 
     pub fn source(&self, app: &App) -> Option<Arc<dyn HistorySource>> {
         match self {
-            Self::Own { id, .. } => app.engine.borrow().history_of(id),
+            Self::Own { id, .. } => app.engine.borrow().history_of(id, control::acting().is_some_and(|by| by.is_agent())),
             Self::Shared { org, id } => app.people.borrow().history_of(org, id),
         }
     }

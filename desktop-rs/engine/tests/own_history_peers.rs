@@ -25,9 +25,9 @@ fn a_second_computer_is_asked_about_its_own() {
     let mut d = Driver::with_settings(&host.base, settings);
     d.connect();
     d.engine.load_updates();
-    d.until("both", |engine| ["lakes", "shores"].iter().all(|id| engine.history_of(id).is_some()));
+    d.until("both", |engine| ["lakes", "shores"].iter().all(|id| engine.history_of(id, false).is_some()));
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
-    let source = d.engine.history_of("shores").unwrap();
+    let source = d.engine.history_of("shores", false).unwrap();
     let page = runtime.block_on(source.versions(None)).unwrap();
     assert_eq!((page.current, page.versions[0].title.as_str()), (1, "shores"));
     let row = runtime.block_on(source.version(1, "shared:3")).unwrap();

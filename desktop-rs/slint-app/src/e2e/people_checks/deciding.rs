@@ -15,7 +15,7 @@ const READERS: &str = "All your agents can read this chat, also what was said be
 
 /// The member's computer asks for a command, and says for whom.
 fn asks(by: Remote, command: &str, params: Value) -> Result<(), String> {
-    crate::control::commanded_by(by, || crate::control::registry::DesktopCommandRegistry::named(command, params))
+    crate::control::commanded_by(by, || run_command(command, params))
 }
 
 /// An agent on that computer, because of what was said by `turn`.
@@ -35,7 +35,7 @@ pub(super) fn is_let(app: &App, act: Act, turn: Turn) -> bool {
 }
 
 /// It was not done, and the agent hears that it may once the member says yes.
-fn has_to_ask(done: &Result<(), String>) -> bool {
+pub(super) fn has_to_ask(done: &Result<(), String>) -> bool {
     is_refused(done) && done.as_ref().is_err_and(|why| why.ends_with("ask them on a card first"))
 }
 

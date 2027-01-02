@@ -687,12 +687,12 @@ fn answered(app: &App, window: &AppWindow, wanted: fn(&Choice) -> bool) -> bool 
     at.is_some()
 }
 
-/// The history says that the person did it. So they do it themselves, or an
-/// agent that uses this app for them where an organization keeps the artifact.
+/// The history of one's own computer says that the person did it. So they do
+/// it, or whoever they asked to. An organization hears which agent it was.
 fn may_act(app: &App, window: &AppWindow) -> bool {
     match things::keeper_of_panel(window) {
         Some(org) => control::may(app, &org, Act::Decide),
-        None => control::by_a_person(),
+        None => control::at_their_word(),
     }
 }
 

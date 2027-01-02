@@ -101,8 +101,8 @@ impl DeleteTarget {
         session: &str,
     ) {
         let target = Self::read(engine, list, id, session);
-        // What others read too is not for an agent to throw away.
-        if target.as_ref().is_some_and(|target| target.there != LeftThere::Nothing) && !crate::control::by_a_person() {
+        // What others read too is thrown away when the person says so.
+        if target.as_ref().is_some_and(|target| target.there != LeftThere::Nothing) && !crate::control::at_their_word() {
             return;
         }
         if let Some(previous) = armed.take()

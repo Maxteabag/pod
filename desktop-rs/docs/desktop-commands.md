@@ -32,7 +32,9 @@ Device state lists the organizations the member joined under `organizations`:
 (how many rooms and artifacts there have something new), `color` and `profile`:
 the member's own `name` and `bio` there, whether they are being saved
 (`saving`), and the `error` of the last try. While the Organization page is open, `organization_page` has its `tab`, the open
-`artifact` with its `revision`, and the `status` or `error` line it shows.
+`artifact` with its `revision`, the `status` or `error` line it shows, and
+`agreement`: what the member is asked to agree to about calls, as the `text` they
+have to read and the `command` that says yes, or null.
 Neither holds a token or an invitation code. A computer that an organization
 manages is told of that organization only.
 
@@ -44,8 +46,13 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
 
 - `org.switch` with `org_id` shows another organization. Two servers can use the
   same ID; `origin`, as the state gives it, tells them apart.
-- `org.join` with an invitation `link` opens the page with the form filled in.
-  It does not join: the member sees where the link leads and presses the button.
+- `org.join` with an invitation `link` opens the page with the form filled in,
+  which says where the link leads. `ui.org.submit_join` is the button that joins.
+  Where calls become text in that organization, the first press only shows what a
+  yes means, and the second one agrees. An agent shows the member the `agreement`
+  of `organization_page`, and presses again in the turn that their yes begins. Who
+  joined before is asked once, which `ui.org.answer_about_calls` answers with
+  `true` or `false`.
 - `org.share_artifact` with `org_id`, `title` and `content` shares a document.
   `scope` is `org` (the default), `private` or `group:<slug>`, `content_type`
   is `text/markdown` unless given, and `summary` is optional. The organization
@@ -118,8 +125,7 @@ command says itself who it is from, on a Host with `client_control_by_agent`:
 
 `by_agent` is `null` where the member has the app do something from another device
 of theirs. Where the computer that sent the command acts for them in an
-organization, it does there what they can do here. Only the text about calls,
-when somebody joins, takes a yes at this window.
+organization, it does there what they can do here.
 
 "When you ask" lets `owner` through, and "Always" lets `owner` and `other`
 through. Nothing lets `person` through: what is to be sent waits in the composer,
@@ -187,16 +193,19 @@ They do nothing for an artifact that keeps no versions, and no version is shown
 while the panel holds a text that is not saved. A receipt means that it was
 asked for: a version is there once it was read.
 
-The history says who made each version. So only the person at this computer
-brings a version back or saves what was written in a text
-(`ui.artifactpanel.answer_version`, `ui.artifactpanel.save_edit` and the keys
-for them). Where an organization keeps the artifact, an agent that the member
-lets use this app does it too, and the history names it.
+The history says who made each version, and a computer of the person's names them
+for what this app does. So an agent brings a version back there, or saves what
+was written in a text, in the turn in which the person asked it to, and not
+because of what somebody else wrote (`ui.artifactpanel.answer_version`,
+`ui.artifactpanel.save_edit` and the keys for them). Otherwise it has
+`pod-agent-artifacts restore`, and the history names it. Where an organization
+keeps the artifact, an agent that the member lets use this app does it, and the
+history names it too.
 
 An agent's answer on the panel becomes an artifact with
 `ui.artifactpanel.save_as_artifact`. While the person has words of their own in
-it that are not saved, that fails too, and so does
-`ui.artifactpanel.export_action` with `save-artifact`: nobody else sends those on.
+it that are not saved, that takes the same, and so does
+`ui.artifactpanel.export_action` with `save-artifact`.
 
 ## Who can read an artifact
 
@@ -233,10 +242,14 @@ from. The chat tells both that it was made. Nothing is shared when there is a
 newer version than the one that the member looked at.
 
 What a computer of the member shares stays with the others when it is deleted
-there, as it was last. The second press of Delete says so. Only the person at
-this computer deletes such an artifact (`ui.artifact.discard`,
+there, as it was last. The second press of Delete says so. An agent deletes such
+an artifact in the turn in which the person asked it to (`ui.artifact.discard`,
 `ui.updates.delete_artifact`, `ui.artifactslibrary.delete_artifact` and the key
 for it). To take it from the others, stop sharing it first.
+
+None of these three needs a setting, only a Host that says who asks
+(`client_control_by_agent`). In another turn they fail with "ask them on a card
+first".
 
 ## Uploads
 

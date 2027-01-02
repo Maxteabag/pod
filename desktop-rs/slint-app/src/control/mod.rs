@@ -70,24 +70,19 @@ pub(crate) fn composer_chat(app: &App) -> Option<ChatKey> {
     composer::chat(app)
 }
 
-/// Whether the person is the one who acts, at this window or from another
-/// device of theirs. Every button and key is a command too, so without this an
-/// agent could speak as its owner. Asked only for what the person alone may
-/// do: whoever else asks for that is told.
-pub(crate) fn by_a_person() -> bool {
-    theirs(REMOTE.with_borrow(|remote| matches!(remote, None | Some(Remote::Person))))
-}
-
-/// The same for what somebody has to have read at this window first.
-pub(crate) fn by_a_reader() -> bool {
-    theirs(!is_remote())
-}
-
-fn theirs(may: bool) -> bool {
-    if !may {
-        refuse(Refused::Theirs);
-    }
-    may
+/// Whether the person does it, here or from another device of theirs, or an
+/// agent that they asked to in this very turn. Every button and key is a
+/// command too, so without this somebody else's words could act as them.
+/// Asked where no organization says what they leave to their agents
+/// ([`may`]). Whoever may not is told.
+pub(crate) fn at_their_word() -> bool {
+    let why = match acting() {
+        None | Some(Remote::Person | Remote::Agent(_, Turn::Owner)) => return true,
+        Some(Remote::Agent(..)) => Refused::AskThem,
+        Some(Remote::Unsaid) => Refused::Nameless,
+    };
+    refuse(why);
+    false
 }
 
 /// Whether what runs now may do this for the person in `org`. They may, and
@@ -707,7 +702,7 @@ async fn legacy(
 
 #[cfg(test)]
 mod tests {
-    use super::{ATTENDED, Cell, Refused, Remote, Turn, UNATTENDED, acting, acting_for, by_a_person, by_a_reader, commanded, commanded_by, from, pace, refuse};
+    use super::{ATTENDED, Cell, Refused, Remote, Turn, UNATTENDED, acting, acting_for, at_their_word, commanded, commanded_by, from, pace, refuse};
     use serde_json::json;
 
     #[test]
@@ -729,22 +724,26 @@ mod tests {
         assert_eq!((from(&own, true), from(&own, false)), (Remote::Person, Remote::Unsaid));
     }
 
-    /// They have not read what is on this screen, though.
+    /// They may be at another device, or have an agent do it for them.
     #[test]
-    fn what_the_person_asks_for_elsewhere_is_theirs() {
-        assert_eq!(commanded_by(Remote::Person, || Ok(by_a_person())), Ok(true));
-        assert!(commanded_by(Remote::Person, || Ok(by_a_reader())).unwrap_err().contains("only the person"));
-        assert!(by_a_reader());
+    fn what_the_person_asks_for_is_done() {
+        let agent = |turn| Remote::Agent("agent-alice".into(), turn);
+        let asks = |by| commanded_by(by, || Ok(at_their_word()));
+        assert!(at_their_word());
+        assert_eq!((asks(Remote::Person), asks(agent(Turn::Owner))), (Ok(true), Ok(true)));
+        for (by, why) in [(agent(Turn::Other), Refused::AskThem), (agent(Turn::Person), Refused::AskThem), (Remote::Unsaid, Refused::Nameless)] {
+            assert_eq!(asks(by.clone()), Err(why.said().to_owned()), "{by:?}");
+        }
     }
 
     /// An answer comes later, and the person does other things meanwhile.
     #[test]
     fn what_follows_is_done_for_whoever_asked() {
-        let agent = Remote::Agent("agent-alice".into(), Turn::Owner);
+        let agent = Remote::Agent("agent-alice".into(), Turn::Other);
         let by = commanded_by(agent.clone(), || Ok(acting())).unwrap();
         assert_eq!((acting(), by.clone()), (None, Some(agent)));
         assert_eq!(acting_for(by.clone(), acting), by);
-        assert!(acting_for(None, by_a_person) && !acting_for(by, by_a_person));
+        assert!(acting_for(None, at_their_word) && !acting_for(by, at_their_word));
         assert_eq!(acting(), None);
     }
 
@@ -752,7 +751,7 @@ mod tests {
     fn whoever_asks_for_what_only_the_person_may_do_is_told() {
         let sent = Cell::new(0);
         let send = || {
-            if by_a_person() {
+            if at_their_word() {
                 sent.set(sent.get() + 1);
             }
             Ok(())
@@ -766,7 +765,7 @@ mod tests {
         assert_eq!((send(), sent.get()), (Ok(()), 2));
         assert_eq!(commanded(|| Err::<(), _>("empty draft".to_owned())), Err("empty draft".into()));
         // Not that something was missing, when that is why.
-        let failed = commanded(|| if by_a_person() { Ok(()) } else { Err("talk unavailable".to_owned()) }).unwrap_err();
+        let failed = commanded(|| if at_their_word() { Ok(()) } else { Err("talk unavailable".to_owned()) }).unwrap_err();
         assert!(failed.contains("only the person"), "{failed}");
     }
 

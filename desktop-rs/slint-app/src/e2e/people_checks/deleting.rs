@@ -1,9 +1,11 @@
 //! What others can read too is thrown away on the person's own computer. The
-//! question before that says that they keep it, on every page that asks, and
-//! no agent answers it.
+//! question before that says that they keep it, on every page that asks. An
+//! agent answers it only where the person asked it to.
 
+use clarp_core::org_client::Turn;
 use slint::ComponentHandle;
 
+use super::deciding::{agent, has_to_ask};
 use super::sharing::{TIDES, TIDES_ID, readers};
 use super::things::{card, reach};
 use super::*;
@@ -37,9 +39,11 @@ fn stands(window: &AppWindow, words: &str) -> bool {
     ElementHandle::find_by_accessible_label(window, words).any(|it| it.size().width > 0.0)
 }
 
+/// Nobody does it who does not say who they are, nor an agent because of what
+/// somebody else wrote.
 fn no_agent(command: &str, params: Value) {
-    let done = commanded(command, params);
-    check(is_refused(&done), &format!("no agent throws away what others read: {command}: {done:?}"));
+    let done = (commanded(command, params.clone()), agent(Turn::Person, command, params));
+    check(is_refused(&done.0) && has_to_ask(&done.1), &format!("no agent throws away what others read: {command}: {done:?}"));
 }
 
 /// Down to the row at `at`, and Delete.
@@ -64,9 +68,20 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             ctrl("3");
         }),
         when("Ctrl+3 opens the library", |_, window| window.get_surface() == "artifacts" && in_the_library(window).is_some(), |_, window| {
-            let Some((at, session, _)) = in_the_library(window) else { return };
-            no_agent("ui.artifactslibrary.delete_artifact", json!({"arg0": TIDES_ID, "arg1": session}));
-            delete(at);
+            let Some((_, session, _)) = in_the_library(window) else { return };
+            let row = json!({"arg0": TIDES_ID, "arg1": session});
+            no_agent("ui.artifactslibrary.delete_artifact", row.clone());
+            let done = agent(Turn::Owner, "ui.artifactslibrary.delete_artifact", row);
+            check(done.is_ok(), &format!("but for the person it does: {done:?}"));
+        }),
+        when("it is asked like them", |_, window| in_the_library(window).is_some_and(|(.., asks)| asks), |_, window| {
+            check(asked() == 0, "nothing was deleted so far");
+            window.global::<ArtifactsLibraryBridge>().invoke_cancel_delete_artifact();
+        }),
+        when("and leaves it", |_, window| in_the_library(window).is_some_and(|(.., asks)| !asks), |_, window| {
+            if let Some((at, ..)) = in_the_library(window) {
+                delete(at);
+            }
         }),
         when("Delete asks there too", |_, window| in_the_library(window).is_some_and(|(.., asks)| asks), move |_, window| {
             check(stands(window, HERE), "and says the same");

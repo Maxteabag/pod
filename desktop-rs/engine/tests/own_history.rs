@@ -34,6 +34,7 @@ fn has(host: &Host, id: &str) {
 fn changed_once(name: &str) -> (Host, Driver) {
     let host = Host::start(name);
     host.control(HISTORY, json!({"on": true}));
+    host.control("/__control/artifact-sharing", json!({"hears_agents": true}));
     has(&host, "lakes");
     host.control(HISTORY, json!({"id": "lakes", "set": {"payload": {"content": "Two boats."}, "version_label": "v2"}, "author": "agent:Rachel"}));
     let mut d = Driver::new(&host.base);
@@ -44,7 +45,7 @@ fn changed_once(name: &str) -> (Host, Driver) {
 }
 
 fn opened(d: &Driver, id: &str) -> Panel {
-    Panel::of(d.engine.history_of(id).expect("it has a history"))
+    Panel::of(d.engine.history_of(id, false).expect("it has a history"))
 }
 
 #[test]
@@ -66,6 +67,20 @@ fn an_earlier_version_is_looked_at_and_brought_back() {
     assert_eq!(panel.told(), Outcome::Restored { number: 2, before: 3 });
     let asked: Vec<Value> = host.requests("POST", "/artifacts/lakes/restore").iter().map(|request| request["body"].clone()).collect();
     assert_eq!(asked, [json!({"revision": 1, "expected_revision": 2}), json!({"revision": 2, "expected_revision": 3})]);
+}
+
+/// It does what the person would, and its computer hears that an agent asks.
+#[test]
+fn an_agent_brings_a_version_back_as_itself() {
+    let (host, d) = changed_once("own-agent");
+    let mut panel = opened(&d, "lakes");
+    for (number, agent) in [(1, true), (2, false)] {
+        panel.history.through(d.engine.history_of("lakes", agent).unwrap());
+        panel.history.restore(number);
+        assert_eq!(panel.told(), Outcome::Restored { number, before: number + 1 });
+    }
+    let marks: Vec<Value> = host.requests("POST", "/artifacts/lakes/restore").iter().map(|request| request["agent_action"].clone()).collect();
+    assert_eq!(marks, [json!("1"), json!(null)]);
 }
 
 /// The list of artifacts hears of a new version by itself, so that whoever
@@ -232,9 +247,9 @@ fn nothing_is_answered_or_run_in_what_was_before() {
 #[test]
 fn only_what_a_host_says_has_a_history() {
     let (_host, d) = changed_once("own-none");
-    assert!(d.engine.history_of("lakes").is_some());
+    assert!(d.engine.history_of("lakes", false).is_some());
     for without in ["", "nothing-like-it", "shared:1", "teammate:0"] {
-        assert!(d.engine.history_of(without).is_none(), "{without}");
+        assert!(d.engine.history_of(without, false).is_none(), "{without}");
     }
     let old = Host::start("own-old");
     has(&old, "lakes");
@@ -242,5 +257,5 @@ fn only_what_a_host_says_has_a_history() {
     d.connect();
     d.engine.load_updates();
     d.until("its artifacts", |engine| engine.artifact_row("lakes").is_some());
-    assert!(counts(&d.engine, "lakes").is_none() && d.engine.history_of("lakes").is_none());
+    assert!(counts(&d.engine, "lakes").is_none() && d.engine.history_of("lakes", false).is_none());
 }

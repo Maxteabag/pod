@@ -219,9 +219,9 @@ pub fn discard(app: &App, id: &str) {
     if names_shared(id) {
         return;
     }
-    // What others read too is not for an agent to throw away.
+    // What others read too is thrown away when the person says so.
     let there = app.engine.borrow().artifact_row(id).map_or(LeftThere::Nothing, |row| LeftThere::of(&row));
-    if there != LeftThere::Nothing && !crate::control::by_a_person() {
+    if there != LeftThere::Nothing && !crate::control::at_their_word() {
         return;
     }
     // A replacement question must never turn the second Delete into a dismissal.

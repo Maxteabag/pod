@@ -267,8 +267,13 @@ pub(crate) fn describe(engine: &Engine, people: &People, window: &AppWindow) -> 
             // Some of its pages say in a place of their own what went wrong.
             let problem = Some(b.get_error_message()).filter(|said| !said.is_empty());
             let problem = problem.unwrap_or_else(|| console::problem(window));
+            // What the member is asked to agree to, in the words that they
+            // have to read, and what says yes to it.
+            let yes = if b.get_join_agreement() { Some("ui.org.submit_join") } else { b.get_asks_about_calls().then_some("ui.org.answer_about_calls") };
+            let agreement = yes.map(|command| json!({"command": command, "text": window.global::<crate::CallText>().get_agreement().as_str()}));
             json!({
                 "tab": b.get_active_tab().as_str(),
+                "agreement": agreement,
                 "artifact": artifact.map(|open| json!({"id": open.artifact_id, "revision": open.revision})),
                 "status": b.get_status_message().as_str(),
                 "error": problem.as_str(),

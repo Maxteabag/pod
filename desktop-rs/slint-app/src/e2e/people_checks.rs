@@ -477,13 +477,18 @@ fn go(name: &'static str, about: &'static str, chat: impl Fn() -> ChatKey + 'sta
     ]
 }
 
-/// Somebody whom the computer doesn't name asks for a command. It can be an
-/// agent.
-fn commanded(command: &str, mut params: Value) -> Result<(), String> {
+/// What a command does, whoever it is from.
+fn run_command(command: &str, mut params: Value) -> Result<(), String> {
     if let Some(key) = command.strip_prefix("shortcut.") {
         params["action"] = json!(key);
     }
-    crate::control::commanded(|| crate::control::registry::DesktopCommandRegistry::named(command, params))
+    crate::control::registry::DesktopCommandRegistry::named(command, params)
+}
+
+/// Somebody whom the computer doesn't name asks for a command. It can be an
+/// agent.
+fn commanded(command: &str, params: Value) -> Result<(), String> {
+    crate::control::commanded(|| run_command(command, params))
 }
 
 /// It was not done, because it is for the person, or waits for their yes.

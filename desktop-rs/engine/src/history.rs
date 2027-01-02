@@ -21,11 +21,12 @@ use crate::answers::Answers;
 
 impl Engine {
     /// Where one's own computer keeps what artifact `id` was. None for one
-    /// that has no history there, and for one that no computer has.
-    pub fn history_of(&self, id: &str) -> Option<Arc<dyn HistorySource>> {
+    /// that has no history there, and for one that no computer has. `agent`:
+    /// one asks for the person, and that computer hears it.
+    pub fn history_of(&self, id: &str, agent: bool) -> Option<Arc<dyn HistorySource>> {
         let (row, owner) = self.artifact_with_owner(id)?;
         row["history_revision"].as_u64()?;
-        let history = OwnHistory::new(owner.api.own_host()?, id);
+        let history = OwnHistory::new(owner.own_host()?.for_agent(agent), id);
         Some(Arc::new(match OwnShare::of(&row) {
             Some(share) => history.shared_with(&share.org_id),
             None => history,

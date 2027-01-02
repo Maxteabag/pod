@@ -55,7 +55,7 @@ fn shared(name: &str) -> (Host, Host, Driver) {
     let org = org(&format!("{name}-org"), &[]);
     let host = Host::start(name);
     host.control("/__control/orgs", json!({"rows": [{"org_id": "org_alpha", "name": "org-alpha", "url": org.base, "user_id": "usr_alice", "host_id": "hst_alice", "agents": []}]}));
-    host.control("/__control/artifact-sharing", json!({"on": true}));
+    host.control("/__control/artifact-sharing", json!({"on": true, "hears_agents": true}));
     host.control("/__control/artifact-history", json!({"on": true}));
     host.control("/__control/artifacts", json!({"artifacts": [{"artifact_id": "plan", "type": "document", "title": "Plan", "session": "rachel", "agent_id": "a1",
         "created_at": 1000, "updated_at": 1000, "status": "ready", "summary": "For Friday", "content": "One boat.\n\nThe end."}]}));
@@ -70,7 +70,7 @@ fn shared(name: &str) -> (Host, Host, Driver) {
 }
 
 fn opened(d: &Driver) -> Panel {
-    Panel::of(d.engine.history_of("plan").unwrap())
+    Panel::of(d.engine.history_of("plan", false).unwrap())
 }
 
 #[test]
@@ -122,6 +122,18 @@ fn the_persons_own_version_can_stand() {
     assert_eq!((text(&d.engine).as_str(), &there(&org)["content"]), ("Two boats.\n\nThe end.", &json!("Two boats.\n\nThe end.")));
     let authors: Vec<_> = panel.versions().page.versions.iter().map(|version| version.author.clone()).collect();
     assert!(authors.contains(&Author::Member("bob".into())), "what bob wrote stays in its history: {authors:?}");
+}
+
+/// Others read what comes of it, so their computer asks the person first.
+#[test]
+fn an_agent_leaves_the_choice_to_the_person() {
+    let (org, _host, d) = clash("own-clash-agent");
+    let mut panel = Panel::of(d.engine.history_of("plan", true).unwrap());
+    panel.history.decide(true);
+    let waits = "This waits for your answer in your agent’s chat.".to_owned();
+    assert_eq!(panel.told(), Outcome::Failed(HistoryProblem::Said(waits)));
+    assert!(matches!(share(&d.engine).unwrap().state, ShareState::Conflict { .. }));
+    assert_eq!(there(&org)["content"], "Three boats.\n\nThe end.");
 }
 
 /// Nothing says that it is decided before it is.

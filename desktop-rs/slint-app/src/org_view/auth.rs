@@ -337,8 +337,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         // It carries no access: what is held here is for other organizations.
         let client = OrgHttpClient::new(target.clone(), "");
         let agreed = b.get_join_agreement().then_some(CALL_TEXT);
-        // Nobody agrees in the person's place.
-        if agreed.is_some() && !(crate::control::by_a_reader() && crate::call_view::can_be_read(&app, &window)) {
+        // It is theirs to agree. An agent has shown them the words.
+        if agreed.is_some() && !(crate::control::at_their_word() && crate::call_view::can_be_read(&app, &window)) {
             return;
         }
         b.set_error_message(SharedString::new());
