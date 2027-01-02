@@ -228,6 +228,8 @@ async fn transcript(
         ];
         let mut said = of_it(&read, &about);
         if in_pieces {
+            // Who does not know who said what adds it as one text, and then there are no pieces.
+            said["text"] = read["text"].clone();
             said["segments"] = read["segments"].clone();
             said["gaps"] = read["gaps"].clone();
             return Ok(said);

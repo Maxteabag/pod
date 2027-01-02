@@ -34,6 +34,12 @@ recording heard with `POST /transcribe` and its own session in
 and never as words said to an agent. Cut a long recording at pauses first; some
 engines have only 30 seconds to answer, and the answer is text without times.
 
+A recording of your own goes the same way, with your session and with your turn in
+`X-Clarp-Turn` (`$pod_turn`, as below). It is heard in your languages and by your
+engines, never by those of the chat that is open, and the Host keeps nothing of it.
+Without the turn it is refused (`verified_turn_required`) where an agent works for an
+organization or is kept off cloud speech.
+
 Engines are tried in the order given; a set of languages needs Google Chirp,
 ElevenLabs Scribe or an OpenRouter engine. It holds from the next clip. The
 Python Host has no such command: there the owner sets it in the app's

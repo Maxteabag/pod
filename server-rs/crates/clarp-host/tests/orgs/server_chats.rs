@@ -49,6 +49,8 @@ pub(super) struct Call {
     pub(super) recording: Option<Recording>,
     /// Who wrote it down, and the agent that did it for them.
     pub(super) posted_by: Option<(String, Option<String>)>,
+    /// Whether they did not say who said what.
+    pub(super) in_one: bool,
 }
 
 impl State {
@@ -512,6 +514,7 @@ impl State {
             transcript: None,
             recording,
             posted_by: None,
+            in_one: false,
         };
         let id = random("call_");
         self.calls.insert(id.clone(), call);
@@ -542,7 +545,9 @@ impl State {
         let speakers: Vec<Value> = call.people.iter().map(speaker).collect();
         // Everybody says a line of it, in turns.
         let text = kept.now()["content"].as_str().unwrap();
-        let segments = text.lines().zip(call.people.iter().cycle()).zip(0_u64..);
+        let in_one = call.in_one.then_some(text);
+        let pieces = if call.in_one { "" } else { text };
+        let segments = pieces.lines().zip(call.people.iter().cycle()).zip(0_u64..);
         let segments = segments.map(|((line, speaker), at)| {
             json!({
                 "speaker": speaker, "start_ms": at * 3_000, "end_ms": at * 3_000 + 2_000,
@@ -558,7 +563,7 @@ impl State {
         let by = match self.before_recordings {
             true => json!({ "engine": { "model": "example", "locality": "local" } }),
             false => json!({
-                "posted_at": call.at, "updated_at": call.at,
+                "text": in_one, "posted_at": call.at, "updated_at": call.at,
                 "posted_by": call.posted_by.as_ref().map(|(person, agent)| json!({
                     "user_id": person, "display_name": self.people[person].name, "agent_name": agent,
                 })),

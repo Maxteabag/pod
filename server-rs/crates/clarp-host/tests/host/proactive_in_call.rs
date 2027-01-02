@@ -379,16 +379,27 @@ fn a_live_audio_stream_is_told_as_a_sign_that_the_user_talks() {
     assert!(asked.contains(open), "{asked}");
     assert!(asked.contains("on background noise alone"), "{asked}");
 
-    // It breaks off, and their words are not there: that is no pause.
+    // It breaks off, and their words are not there: that is no pause. What the agent has written
+    // down meanwhile are not theirs.
     stream.leaves();
-    std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(judged(&call.place).len(), 1);
-    // The recording comes: whatever is made of it, they are done.
-    call.chooses("now");
+    std::thread::sleep(Duration::from_millis(500));
     let headers = [
         ("Content-Type", "audio/wav"),
         ("X-Transcription-Session", call.session.as_str()),
     ];
+    let tools = clarp_host::tool_token("test-only");
+    fetch(
+        &call.host,
+        &tools,
+        "POST",
+        "/transcribe",
+        &headers,
+        b"a piece",
+    );
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(judged(&call.place).len(), 1);
+    // The recording comes: whatever is made of it, they are done.
+    call.chooses("now");
     fetch(
         &call.host,
         &call.phone,

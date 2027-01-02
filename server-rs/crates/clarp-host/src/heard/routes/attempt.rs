@@ -126,7 +126,7 @@ pub(super) async fn hear_chat(
                 } else {
                     model
                 };
-                if !janitor && model != first {
+                if !plan.quiet && model != first {
                     recovery.heard(app, session, engine, &said).await;
                 }
                 return Ok(SessionResult {
@@ -204,7 +204,9 @@ pub(super) async fn hear_chat(
                         chat_attempt(app, ears, &local, language, listen_for, clip, (false, None))
                             .await;
                     if let Ok(said) = result {
-                        recovery.heard(app, session, &local, &said).await;
+                        if !plan.quiet {
+                            recovery.heard(app, session, &local, &said).await;
+                        }
                         return Ok(SessionResult {
                             said,
                             engine: local,

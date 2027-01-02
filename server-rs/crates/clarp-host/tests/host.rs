@@ -445,6 +445,8 @@ mod transcription_inventory;
 mod transcription_janitor;
 #[path = "host/transcription_openrouter.rs"]
 mod transcription_openrouter;
+#[path = "host/transcription_sent.rs"]
+mod transcription_sent;
 #[path = "host/upload_original.rs"]
 mod upload_original;
 #[path = "host/uploads.rs"]

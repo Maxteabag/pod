@@ -41,6 +41,7 @@ async fn a_silent_scribe_releases_the_clip_to_the_next_engine() {
     let plan = ChatPlan {
         explicit_model: false,
         language_chosen: true,
+        quiet: false,
         order: heard::Plan {
             model: SCRIBE_V3.into(),
             fallbacks: vec![NOVA.into()],

@@ -66,6 +66,12 @@ async fn either_of_the_two_writes_a_call_down_and_the_first_text_stands() {
     );
     assert_eq!(added["taken_out"]["count"], 1, "{added}");
     assert!(!scene.org.knows(KEY));
+    // It did not say who said what, so there is one text and there are no pieces.
+    let in_pieces = format!("{text}?format=json");
+    let read = done(scene.acts(HERS, Method::GET, &in_pieces, Value::Null).await);
+    let whole = read["text"].as_str().unwrap();
+    assert!(whole.starts_with("Bob: the key is"), "{read}");
+    assert_eq!(read["segments"], json!([]), "{read}");
     // Its owner corrects it, piece by piece. Nobody is named beside them.
     let pieces = json!([{ "speaker": "usr-bob", "start_ms": 0, "end_ms": 900, "text": "Friday." }]);
     let pieces = json!({ "segments": pieces });
@@ -76,6 +82,12 @@ async fn either_of_the_two_writes_a_call_down_and_the_first_text_stands() {
         "{read}"
     );
     assert_eq!(read["posted_by"]["agent_name"], Value::Null, "{read}");
+    let read = done(scene.acts(HERS, Method::GET, &in_pieces, Value::Null).await);
+    assert_eq!(
+        (&read["text"], &read["segments"][0]["text"]),
+        (&Value::Null, &json!("Friday.")),
+        "{read}"
+    );
     assert_eq!(
         scene.changes(),
         [change("PUT", HERS, "person"), change("PUT", "", "")]

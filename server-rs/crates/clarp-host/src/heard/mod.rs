@@ -11,7 +11,8 @@
 //! twice is answered once: an answer is kept under the name of its job for thirty days,
 //! beside the Host's data, and nothing of a clip is kept at all.
 //!
-//! A clip is for the agent its user is looking at. That agent can have a language and
+//! A clip is for the agent its user is looking at, and one that an agent sends for that
+//! agent itself ([`routes`], `whose.rs`). That agent can have a language and
 //! engines of its own ([`clarp_kernel::languages`]): its first engine hears the clip, and
 //! the next one only when the one before failed, so that one provider's outage does not
 //! lose what was said. Only the last one's failure is the answer. These are settings the
@@ -131,6 +132,8 @@ use errors::{AttemptError, DisabledReason, deaf, disabled_response, engine_failu
 struct ChatPlan {
     explicit_model: bool,
     language_chosen: bool,
+    /// Whether its chat is not told that another engine had to hear it.
+    quiet: bool,
     order: heard::Plan,
     selected: String,
 }
@@ -431,6 +434,7 @@ impl Ears {
         }
         ChatPlan {
             language_chosen: false,
+            quiet: false,
             explicit_model: !requested.is_empty() && own.is_empty(),
             order,
             selected,

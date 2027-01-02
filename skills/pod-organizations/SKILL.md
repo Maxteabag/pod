@@ -216,8 +216,8 @@ pod-admin org call transcript --call CALL
 For the calls of a chat that you are in, once they are over: those from before you came too, unless you were
 let in for new messages only. There is a transcript where both people had the call written down
 (`transcript_state` `ready`, or `partial` where some of it is missing; `transcript_detail` may say why);
-`--format json` has who said what when. Say so where something is missing, and do not fill it in. Nobody is
-called from here, and no call is answered.
+`--format json` has who said what when, or `text` where it was added as one. Say so where something is missing,
+and do not fill it in. Nobody is called from here, and no call is answered.
 
 ### The recording, and a text for it (396, `org_call_recordings`)
 
@@ -232,10 +232,21 @@ pod-admin org call delete-transcript --call CALL                       # for bot
 ```
 
 Save each of the two by themselves (`people` in `show` has their `user_id`) and write out each file: so you know
-who said what. `POST /transcribe` on this Host takes the sound as its body and holds to the organization's rule on
-speech engines. Cut a long file at its pauses first, and keep the time at which each piece begins. Take another
-engine only where your user wants that. Then put the two together by time in `{"segments": [{"speaker": USER_ID, "start_ms": 0,
-"end_ms": 900, "text": "..."}]}`. A `.json` file is taken as that, and any other as the text itself. Both people read
+who said what. Cut a long file at its pauses first, and keep the time at which each piece begins. This Host writes
+out a piece (its words are `text` in the answer) and keeps nothing of it:
+
+```sh
+pod_turn="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
+curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "X-Clarp-Turn: $pod_turn" \
+  -H "X-Transcription-Session: $CLARP_SESSION" -H "Content-Type: audio/flac" \
+  --data-binary @piece.flac "$CLARP_SERVER_URL/transcribe"
+```
+
+The turn and your own session say whose it is. So only the engines hear it that the organization lets you be heard
+with, and not those of another chat. On a computer that an organization manages and where it has a say in speech, no
+agent can do this (`organization_managed`): tell your user. Take another engine only where they want that. Then put the
+two together by time in `{"segments": [{"speaker": USER_ID, "start_ms": 0, "end_ms": 900, "text": "..."}]}`. A `.json`
+file is taken as that, and any other as the text itself. Both people read
 it, with your name on it. The first text stands: where the other one was faster you are told so
 (`transcript_exists`). Correct your user's own text with the same command. Delete the sound you saved when you are done:
 the recording itself goes after some days, or when one of them deletes it.

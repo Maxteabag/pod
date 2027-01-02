@@ -2601,6 +2601,18 @@ janitor's own languages, or the Host's. It is nothing the user said to an agent:
 waits to speak takes it for an answer, and the Host keeps neither the clip nor its words, but for
 the answer a clip with an `X-Transcription-ID` is given again when it is sent again.
 
+**What an agent sends** (with the tools' token, or with a turn in `X-Clarp-Turn`) is a recording that it has, and
+nothing that its user says. It is heard as the agent that `X-Transcription-Session` names, or else as the one
+whose turn it shows, with that agent's languages and engines and by its rules, and never as the chat that somebody
+has open. An agent that is kept off cloud speech is heard as itself whomever it names. Without a turn and a name it
+is heard as nobody's, with the Host's engines. Where an agent works for an organization or is kept off cloud speech,
+a clip that shows no turn may be from that one: it is refused with `403 {"error": "verified_turn_required",
+"message"}`, whatever it names but a janitor. The Host keeps nothing of such a clip, as of a janitor's: not the
+sound, not the words, no line on the voice timeline and no vocabulary run, and no chat is told that another engine
+had to hear it. The answer has `stt` with `effective_engine`, `backup_for`, `speaker_segments` and `timed_segments`.
+A clip of a call (`X-Clarp-Call-Id`) is the call's, whoever sends it. Where an organization that manages the
+computer has a say in speech, no agent has anything transcribed (`organization_managed`).
+
 In a group call (feature `call_transcription_policy`), a clip captured for a
 participant also sends `X-Clarp-Call-Id: <call_id>` and
 `X-Transcription-Session: <that participant>`. The Host checks them before any
@@ -6275,7 +6287,8 @@ its `history` is `new`. No Host calls anybody, answers, or hears that it rings.
   the organization does. `GET /orgs/{org_id}/calls/{call_id}?room_id=`: `{org_id, call}`.
 - `GET /orgs/{org_id}/calls/{call_id}/transcript?format=md|json`: what was said, where both had it written down:
   `{org_id, call_id, room_id, artifact_id, state, started_at, duration_ms, speakers, content}`, with `content` in
-  Markdown. With `json` it has `segments` `[{speaker, start_ms, end_ms, language, text}]` and `gaps` in its place.
+  Markdown. With `json` it has `segments` `[{speaker, start_ms, end_ms, language, text}]` and `gaps` in its place, and
+  `text`: what was added as one text, without who said what (`segments` is empty then), or else `null`.
   `state` is `ready`, or `partial` where some of it is missing.
 - **The recording** (feature `org_call_recordings`, contract 396; where the organization's server says
   `call_recordings` on its card, otherwise `409 org_server_outdated`). A call where both wanted it is recorded there,
@@ -6545,8 +6558,9 @@ was after a restart. Two ways lead from there to an agent.
 **It waits, in a turn of its owner's.** `GET /orgs/{org_id}/changes?artifact_id=|room_id=|scope=&after=&wait=`
 answers `{org_id, changes, at, missed, listening}`, as soon as something happened or after `wait` seconds
 (25 at most). A row is `{change, at}` with ids and numbers: `created` and `updated` (`artifact_id`,
-`revision`, `updated_by`, `room_id`), `access` and `gone` (`artifact_id`), `message` (`room_id`, `seq`) and
-`transcript` (`room_id`, `call_id`). No title, name or word of anybody's is in it. Ask again with `after` =
+`revision`, `updated_by`, `room_id`), `access` and `gone` (`artifact_id`), `message` (`room_id`, `seq`), and
+`transcript` and `recording` (`room_id`, `call_id`): something is new about the text of a call, or about its
+recording. No title, name or word of anybody's is in it. Ask again with `after` =
 `at`; `missed` says that something before it is not known here any more, which `pull` then finds.
 
 **It follows something, and is woken.** `POST /orgs/{org_id}/subscriptions` `{artifact_id | room_id | scope,

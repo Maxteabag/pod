@@ -172,6 +172,7 @@ async fn add(
     let call = state.calls.get_mut(&id).unwrap();
     call.transcript = Some((artifact, "ready".to_owned()));
     call.posted_by = Some((who.person.clone(), agent));
+    call.in_one = asked["segments"].is_null();
     let answer = state.call(who.by(), &id)?;
     state.call_changed(&id);
     drop(state);

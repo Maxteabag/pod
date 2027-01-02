@@ -7,6 +7,7 @@ pub(crate) use recording::{
     JanitorTranscript, RecordingUpload, split_for_janitor, transcribe_for_janitor,
 };
 mod upload;
+mod whose;
 use attempt::{chat_attempt, hear_chat, local_language_support};
 pub(super) use attempt::{compatible, ready_local};
 
@@ -55,14 +56,15 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         &header_text(headers, "x-transcription-id"),
     );
     let client_ts = clarp_heard::parse_client_ts(&header_text(headers, "x-client-ts"));
-    // A piece of a recording is no utterance, whole or broken.
+    // A recording that an agent or a janitor has written down is no utterance, whole or broken.
+    let by_an_agent = whose::is_an_agents(&parts);
     let of_a_janitor = app
         .fleet
         .directory()
         .janitor(header_text(headers, NAMED_CHAT).trim())
         .is_some();
     let corrupt = |detail: Value| {
-        if !of_a_janitor {
+        if !by_an_agent && !of_a_janitor {
             crate::voice_timeline::record(
                 app,
                 "corrupt",
@@ -168,7 +170,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     // A janitor is named for a recording it writes down: heard with the Host's engines and the
     // janitor's own languages, and said to nobody. It is never the chat last opened.
     let known = |name: &str| directory.named(name).is_some();
-    let target = if scope.is_some() {
+    let target = if scope.is_some() || by_an_agent {
         String::new()
     } else {
         let named = header_text(headers, NAMED_CHAT);
@@ -186,26 +188,27 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         }
     };
     let recorded_for = match target.as_str() {
+        _ if by_an_agent => whose::sent_as(&directory, &parts).map_err(no_clip)?,
         "" => directory
             .focus
             .as_deref()
             .and_then(|id| directory.named(id)),
         target => directory.anyone(target),
     };
-    let written_down = recorded_for.is_some_and(|member| member.record.is_janitor);
+    let written_down = by_an_agent || recorded_for.is_some_and(|member| member.record.is_janitor);
     let session = scope
         .as_ref()
         .map(|s| s.session.as_str())
         .or_else(|| recorded_for.map(|m| m.record.session.as_str()))
         .unwrap_or("");
 
-    if let Some(member) = directory.named(session) {
+    if !written_down && let Some(member) = directory.named(session) {
         app.calls.words_came(&member.record.agent_id);
     }
 
     // Try to save the audio before the first request. A computer short of
     // space can still return words to a client with no copy of its own.
-    // A janitor has the recording it writes down; its pieces would push out the user's clips.
+    // Whoever has a recording written down has it: its pieces would push out the user's clips.
     let retained = if written_down {
         false
     } else {
@@ -359,7 +362,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
             &directory,
             recorded_for,
             &requested,
-            Some(&trace),
+            (!written_down).then_some(trace.as_str()),
             None,
             (&audio, &content_type),
         )
@@ -542,7 +545,9 @@ struct SessionResult {
 }
 
 /// The same session hearing service backs POST /transcribe and the Host's
-/// Janitors. A Janitor borrows its vocabulary without learning a user's words.
+/// Janitors. `trace` is that of what the user said. A clip without one is only
+/// written down: it borrows the chat's vocabulary without learning from it, and
+/// the chat is not told of it.
 async fn hear_session(
     app: &App,
     directory: &Directory,
@@ -564,6 +569,7 @@ async fn hear_session(
     let mut plan = ears.order(requested, &own, directory, long);
     plan.language_chosen =
         app.config.speech_language_chosen || !spoken_to(directory, member, "").1.is_empty();
+    plan.quiet = trace.is_none();
     if own.is_empty() {
         // Of the Host's list only those stand in that can take this agent's languages. Another
         // would turn a short outage of the first into a refusal for good.
@@ -615,8 +621,7 @@ async fn hear_session(
             });
         }
     }
-    let learnt_from = if janitor { None } else { trace };
-    let (audit, id) = crate::vocabulary::compile(app, session, &plan.order.model, learnt_from)
+    let (audit, id) = crate::vocabulary::compile(app, session, &plan.order.model, trace)
         .await
         .unwrap_or_default();
     let local_only = member.is_some_and(|m| !m.record.speaks_to_cloud());
