@@ -211,6 +211,10 @@ pub(super) enum Ask {
         settings: Vec<(String, String)>,
         answer: Answer<Result<(), Unavailable>>,
     },
+    AgentTags {
+        edit: tags::Edit,
+        answer: Answer<Result<serde_json::Value, crate::edge::ApiError>>,
+    },
     VoiceMigration {
         view: Box<clarp_kernel::voice_profile::HostView>,
         mode: VoiceMigration,
@@ -360,6 +364,7 @@ impl Ask {
             Self::PushDisable { .. } => "PushDisable",
             Self::Pushed { .. } => "Pushed",
             Self::Set { .. } => "Set",
+            Self::AgentTags { .. } => "AgentTags",
             Self::VoiceMigration { .. } => "VoiceMigration",
             Self::SetCoordination { .. } => "SetCoordination",
             Self::SetChatView { .. } => "SetChatView",

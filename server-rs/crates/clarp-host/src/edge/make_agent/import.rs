@@ -160,6 +160,7 @@ pub(in crate::edge) async fn import_agent(
         // An agent that was muted or put away stays so where it goes, and keeps its voice
         // and its heartbeat (which the Python Host writes as a number).
         muted: request.agent["muted"] == true,
+        tags: crate::fleet::tags::imported(request.agent.get("tags"))?,
         heartbeat_enabled: matches!(request.agent["heartbeat_enabled"].as_i64(), Some(1))
             || request.agent["heartbeat_enabled"] == true,
         archived_at_ms: request.agent["archived_at"].as_i64(),

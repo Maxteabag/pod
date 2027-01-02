@@ -627,8 +627,7 @@ pub fn summary(
         "latest_state_ts": state_stamp(record, status),
         "turn_started_at": turn_started_at,
         "last_activity": since,
-        // When a turn last ran to its end: a turn that failed or was stopped since does not
-        // take that away.
+        // Later failures and stops leave the last completed turn unchanged.
         "last_turn_end": status.completed_at_ms.unwrap_or(0),
         "status_text": status_text,
         "activity": activity(record, status),
@@ -645,6 +644,9 @@ pub fn summary(
         "backend_quota": null,
         "background_jobs": { "count": 0, "sub_agents": 0 },
     });
+    if !record.tags.is_empty() {
+        row["tags"] = json!(record.tags);
+    }
     if let Some(source) = &record.branch_from {
         row["branch_from"] = source.public();
     }
@@ -652,10 +654,7 @@ pub fn summary(
         row["branched_by"] = json!(by);
     }
     own_provider_fields(&mut row, record);
-    // A chat that is or was a helper's says so, only there: a helper's own chat, and one whose
-    // agent is a helper no more. An app can tell a helper's chat by this field alone, and an
-    // agent that moves to another Host takes it with it, so the turns other agents gave it stay
-    // its conversation there (issue 777).
+    // Preserve a former helper’s conversation and its delegated turns on a move (issue 777).
     if record.is_helper_chat() {
         row["helper_chat"] = json!(true);
     }

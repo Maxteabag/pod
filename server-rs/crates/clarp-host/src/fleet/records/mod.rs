@@ -71,6 +71,9 @@ pub struct AgentRecord {
     /// A muted chat receives its replies without new alerts or unread marks.
     #[serde(default, skip_serializing_if = "is_false")]
     pub muted: bool,
+    /// The owner's labels in sorted order. The record follows the agent across computers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     /// Epoch ms until which the owner snoozed this chat across every app (feature `chat_snooze`).
     /// Cleared automatically when the time passes or a new message of the agent arrives.
     #[serde(default, skip_serializing_if = "Option::is_none")]

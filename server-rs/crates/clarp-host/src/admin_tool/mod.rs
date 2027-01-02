@@ -237,7 +237,7 @@ const OVERVIEW: &str = "usage: pod-admin COMMAND [ARGS...]   (pod-admin COMMAND 
 
 Getting started:
   doctor             check the Host and each agent CLI, and say what to run next (--fix: put right what Pod can)
-  agent              create, branch, list, rename, mute, snooze and archive agents, and see their cost and
+  agent              create, branch, list, rename, tag, mute, snooze and archive agents, and see their cost and
                      changes (agent create NAME --backend claude --cwd DIR)
   sessions           list the agents and what they are doing
   pair               connect a phone or another computer (pair create)

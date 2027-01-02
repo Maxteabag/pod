@@ -143,6 +143,7 @@ def test_optional_features_keep_their_introduction_contract():
             "background_jobs_page_validator",
         },
         357: {"host_words"},
+        386: {"agent_tags"},
         382: {"function_plugins"},
         385: {"artifact_sync"},
         384: {"plugin_janitor_controls"},
