@@ -156,3 +156,121 @@ fn openrouter_and_scribe_v3_hear_a_clip_with_keys_from_the_owners_file() {
     assert_ne!(status, 200, "{said}");
     assert_eq!(routed.lock().unwrap().len(), 3);
 }
+
+#[test]
+fn dictation_and_call_continue_past_a_payment_refusal_only_with_a_next_engine() {
+    use super::{WHISPER_STAND_IN, pair, speech_reply_stand_in};
+    use clarp_ports::kv::KeyValueEngine as _;
+
+    const TWO: &str = "elevenlabs:scribe_v3,openrouter:microsoft/mai-transcribe-2.5";
+    let (scribe, first) = speech_reply_stand_in("502 Bad Gateway", "{}");
+    let (router, second) =
+        speech_reply_stand_in("402 Payment Required", r#"{"error":"credits depleted"}"#);
+    for local in [false, true] {
+        let place = Place::new("speech-order");
+        let worker = place.root.join("worker.sh");
+        std::fs::write(&worker, WHISPER_STAND_IN).unwrap();
+        if local {
+            // The settings endpoint accepts only cloud models in a list. Older lists
+            // may already contain a local model. Exercise the reader for those too.
+            std::fs::create_dir(place.root.join("data")).unwrap();
+            let db = clarp_store_sqlite::SqliteKeyValue
+                .open(&place.root.join("data/fleet.db"))
+                .unwrap();
+            let chain = format!("{TWO},faster-whisper:small");
+            db.put(
+                "setting",
+                clarp_kernel::languages::AGENT_ENGINES_KEY,
+                json!({"listener":chain}).to_string().as_bytes(),
+            )
+            .unwrap();
+            db.put(
+                "setting",
+                clarp_kernel::call_transcription::ENGINES,
+                chain.as_bytes(),
+            )
+            .unwrap();
+        }
+        let home = place.root.to_str().unwrap();
+        let host = place.start_in(
+            "admin",
+            &[
+                "--whisper-python",
+                "sh",
+                "--whisper-worker",
+                worker.to_str().unwrap(),
+                "--whisper-model",
+                "small",
+            ],
+            &[
+                ("HOME", home),
+                ("XDG_DATA_HOME", home),
+                ("CLARP_OPENROUTER_STT_ENDPOINT", &router),
+                ("CLARP_SCRIBE_ENDPOINT", &scribe),
+                ("OPENROUTER_API_KEY", "test-router"),
+                ("ELEVEN_API_KEY", "test-scribe"),
+            ],
+        );
+        super::wait_for("the local worker to be ready", || {
+            let warm = fetch(
+                &host,
+                "admin",
+                "POST",
+                "/transcribe",
+                &[("X-Transcription-Model", "faster-whisper:small")],
+                b"warm",
+            );
+            if warm.status == 503 {
+                return false;
+            }
+            assert_eq!(warm.status, 200, "{}", warm.text());
+            true
+        });
+        let listener = host.new_agent("Listener");
+        let caller = host.new_agent("Caller");
+        let mut settings = json!({"agent_languages": {(&listener): "no,en"}});
+        if !local {
+            settings["agent_engines"] = json!({(&listener): TWO});
+            settings["call_engines"] = json!(TWO);
+        }
+        host.post("/transcription-providers", settings);
+        let (phone, _) = pair(&host, "Phone", "full");
+        let (status, opened) =
+            host.ask_as(&phone, "POST", "/calls", Some(&json!({"agents":[caller]})));
+        assert_eq!(status, 200, "{opened}");
+        let call = opened["call"]["call_id"].as_str().unwrap();
+        for in_call in [false, true] {
+            let mut headers = vec![(
+                "X-Transcription-Session",
+                if in_call {
+                    caller.as_str()
+                } else {
+                    listener.as_str()
+                },
+            )];
+            if in_call {
+                headers.push(("X-Clarp-Call-Id", call));
+            }
+            let before = first.lock().unwrap().len();
+            let result = fetch(&host, &phone, "POST", "/transcribe", &headers, b"abc");
+            let body: Value = serde_json::from_slice(&result.body).unwrap();
+            assert_eq!(first.lock().unwrap().len(), before + 1, "{body}");
+            assert_eq!(second.lock().unwrap().len(), before + 1, "{body}");
+            if local {
+                assert_eq!(result.status, 200, "{body}");
+                assert_eq!(body["text"], "Open the log of 3 bytes.", "{body}");
+                if in_call {
+                    assert_eq!(body["stt"]["effective_engine"], "faster-whisper:small");
+                }
+            } else {
+                assert_eq!(result.status, 402, "{body}");
+                assert!(body["text"].is_null());
+                assert_eq!(body["error_code"], "provider_quota_exceeded");
+                assert!(
+                    body["error"].as_str().unwrap().contains("credits"),
+                    "{body}"
+                );
+            }
+        }
+    }
+}
