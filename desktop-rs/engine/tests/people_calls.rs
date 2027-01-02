@@ -509,29 +509,102 @@ fn a_call_that_an_agent_asked_for_says_so() {
     assert_eq!(asked.last().map(by), Some((Value::Null, Value::Null, Value::Null)));
 }
 
-/// The organization hears who answered, who wants nothing written down and
-/// who hung up, however often it has to be asked.
+/// Nobody has talked with carol yet, and whoever calls begins the chat too.
+#[test]
+fn a_call_to_somebody_new_is_for_whoever_makes_it() {
+    let org = org("call-somebody-new", &[]);
+    org.control("/__control/own", json!({"agents_may": {"call": "always", "decide": "always"}}));
+    let (mut desk, _media, _) = caller(&org);
+    let carol = desk.chat("carol");
+    desk.until("carol can be called", |people| people.can_call(&carol));
+    desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Other)));
+    assert!(desk.people.start_call(&carol, false));
+    desk.people.acts_for(None);
+    desk.until("it rings at carol", |people| stage(people) == Some(CallStage::Ringing));
+    for path in ["/v1/dms", "/v1/rooms/room_alice_carol/calls"] {
+        let asked: Vec<_> = org.requests("POST", path).iter().map(|asked| (asked["by_agent"].clone(), asked["turn"].clone())).collect();
+        assert_eq!(asked, [(json!("agent-alice"), json!("other"))], "{path}");
+    }
+}
+
+/// The organization hears who answered, however often it has to be asked.
+/// Whoever hangs up, or wants nothing written down, is not named: that needs
+/// nobody's leave.
 #[test]
 fn what_is_asked_once_more_is_still_for_the_same_one() {
     let org = org("call-by-agent-again", &[]);
     org.control("/__control/own", json!({"agents_may": {"call": "always", "decide": "always"}}));
     rules(&org, json!({"standing": {"alice": "always", "bob": "always"}}));
     let (mut desk, media, bob) = caller(&org);
-    let does = |desk: &mut Desk, what: &str, act: &dyn Fn(&mut People)| {
+    let named = (json!("agent-alice"), json!("other"));
+    let does = |desk: &mut Desk, what: &str, whose: &(Value, Value), act: &dyn Fn(&mut People)| {
         org.control("/__control/fail", json!({"method": "POST", "path": what, "status": 503, "error": "unavailable"}));
         desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Other)));
         act(&mut desk.people);
         desk.people.acts_for(None);
         desk.until("it is asked once more", |_| asked_about(&org, what).len() == 2);
         let by: Vec<_> = asked_about(&org, what).iter().map(|asked| (asked["by_agent"].clone(), asked["turn"].clone())).collect();
-        assert_eq!(by, vec![(json!("agent-alice"), json!("other")); 2], "{what}");
+        assert_eq!(by, vec![whose.clone(); 2], "{what}");
     };
     call(&org, "bob", "start");
     desk.until("it rings", |people| !people.rings().is_empty());
-    does(&mut desk, "/answer", &|people| assert!(people.answer_call(&bob, false)));
+    does(&mut desk, "/answer", &named, &|people| assert!(people.answer_call(&bob, false)));
     enter(&org, &mut desk, &media);
-    does(&mut desk, "/consent", &People::stop_transcribing);
-    does(&mut desk, "/end", &People::hang_up);
+    does(&mut desk, "/consent", &Default::default(), &People::stop_transcribing);
+    does(&mut desk, "/end", &Default::default(), &People::hang_up);
+}
+
+/// It opens nothing, and it may not fail because nobody knows which agent it
+/// was, or because the person leaves their agents nothing.
+#[test]
+fn whoever_closes_a_call_needs_nobodys_leave() {
+    let org = org("call-closed-by-any", &[]);
+    org.control("/__control/own", json!({"agents_may": {"call": "never", "decide": "never"}}));
+    rules(&org, json!({"standing": {"alice": "always", "bob": "always"}}));
+    let (mut desk, media, bob) = caller(&org);
+    for somebody in [Remote::Unsaid, Remote::Agent("agent-alice".into(), Turn::Person)] {
+        let does = |desk: &mut Desk, act: &dyn Fn(&mut People)| {
+            desk.people.acts_for(Some(somebody.clone()));
+            act(&mut desk.people);
+            desk.people.acts_for(None);
+        };
+        call(&org, "bob", "start");
+        desk.until("it rings", |people| !people.rings().is_empty());
+        does(&mut desk, &|people| people.decline_call(&bob));
+        desk.until("bob hears that it was declined", |_| kept(&org)["state"] == "declined");
+
+        ring(&mut desk, false);
+        does(&mut desk, &People::hang_up);
+        desk.until("it rings at bob no more", |_| kept(&org)["state"] == "cancelled");
+
+        talk(&org, &mut desk, &media, false);
+        desk.until("both have agreed", |_| agreed(&org));
+        does(&mut desk, &People::stop_transcribing);
+        desk.until("it is not written down", |_| consent(&org) == "withdrawn");
+        does(&mut desk, &People::hang_up);
+        desk.until("it is over", |_| kept(&org)["state"] == "ended");
+    }
+    for what in ["/decline", "/cancel", "/consent", "/end"] {
+        let asked = asked_about(&org, what);
+        assert!(asked.len() >= 2 && asked.iter().all(|asked| asked["by_agent"].is_null() && asked["turn"].is_null()), "{what}: {asked:?}");
+    }
+}
+
+/// A yes to being written down is theirs who gave it.
+#[test]
+fn a_yes_in_a_call_says_who_gave_it() {
+    let org = org("call-yes-by-agent", &[]);
+    org.control("/__control/own", json!({"agents_may": {"decide": "asked"}}));
+    rules(&org, json!({"standing": {"alice": "ask", "bob": "always"}}));
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.until("the call asks", |people| people.call().unwrap().asks());
+    desk.people.acts_for(Some(Remote::Agent("agent-alice".into(), Turn::Owner)));
+    desk.people.answer_in_call(true);
+    desk.people.acts_for(None);
+    desk.until("both have agreed", |_| consent(&org) == "yes");
+    let said: Vec<_> = asked_about(&org, "/consent").iter().map(|asked| [&asked["body"]["answer"], &asked["by_agent"], &asked["turn"]].map(Value::clone)).collect();
+    assert_eq!(said, [[json!("yes"), json!("agent-alice"), json!("owner")]]);
 }
 
 /// Nobody is asked whether an agent may close the app.

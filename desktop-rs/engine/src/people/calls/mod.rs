@@ -397,12 +397,14 @@ impl People {
         // Nobody is in two calls, and the organization says so too.
         match before.and_then(|live| Some((self.place_of(live.run)?, live.call?.id))) {
             Some((at, id)) => {
-                let (again, left) = (id.clone(), self.take_engine(number));
-                let asked = self.ask(at, move |client| async move { client.end_call(&id, false).await }, move |people, at, answer| {
+                let (again, by, left) = (id.clone(), self.acting.clone(), self.take_engine(number));
+                let asked = self.ask_itself(at, move |client| async move { client.end_call(&id, false).await }, move |people, at, answer| {
                     if answer.is_err_and(|failure| failure.passes()) {
                         people.say_goodbye(at, again, Goodbye::End, 1);
                     }
+                    let before = people.acts_for(by);
                     people.send_answer(number);
+                    people.acts_for(before);
                 });
                 if left && !asked {
                     self.send_answer(number);
@@ -595,7 +597,7 @@ impl People {
                 })
             }
             // Nothing was ever said to them.
-            None => self.ask_itself(at, move |client| async move { client.open_direct(&user).await }, move |people, at, answer| match answer {
+            None => self.ask(at, move |client| async move { client.open_direct(&user).await }, move |people, at, answer| match answer {
                 Ok(chat) => {
                     people.chat_began(at, chat);
                     people.ask_for_call(at, number, nonce, tries);
@@ -738,7 +740,7 @@ impl People {
     fn say_goodbye(&mut self, at: usize, id: CallId, how: Goodbye, tries: u32) {
         let (again, left) = (id.clone(), (self.orgs[at].run, id.clone()));
         let heard = left.clone();
-        let asked = self.ask(at, move |client| async move {
+        let asked = self.ask_itself(at, move |client| async move {
             match how {
                 Goodbye::Cancel => client.cancel_call(&id).await,
                 Goodbye::Decline => client.decline_call(&id).await,

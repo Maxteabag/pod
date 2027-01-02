@@ -352,7 +352,7 @@ fn signature(request: &Value) -> (String, String) {
 }
 
 /// Each goes as from whoever wrote it, whoever is at it when it goes. What
-/// was refused and is sent once more is what the person wants.
+/// was refused and is sent once more goes for whoever wants it then.
 #[test]
 fn what_waited_goes_as_from_whoever_wrote_it() {
     let (org, mut desk, key) = begun("decided-waits", json!({"agents_may": {"write": "asked", "decide": "asked"}}));
@@ -372,6 +372,13 @@ fn what_waited_goes_as_from_whoever_wrote_it() {
     let refused = rows(&desk.people, &bob).iter().find(|row| row.delivery_failed).unwrap();
     assert_eq!((refused.text.as_str(), refused.delivery_error.as_str()), ("Unasked", "Your agent has to ask you first."));
     let row = refused.id.clone();
+    // To an agent that nobody asked it is refused as before.
+    let asked = || org.requests("POST", "/v1/rooms/room_alice_bob/messages").len();
+    let before = asked();
+    desk.people.acts_for(Some(agent(Turn::Other)));
+    desk.people.retry(&bob, &row);
+    desk.people.acts_for(None);
+    desk.until("it is refused once more", |people| asked() > before && rows(people, &bob).iter().any(|row| row.delivery_failed));
     desk.people.retry(&bob, &row);
     desk.until("the person wants it all the same", |_| on_server(&org, "bob").len() == 5);
 
@@ -379,7 +386,8 @@ fn what_waited_goes_as_from_whoever_wrote_it() {
     let by: Vec<_> = posted.iter().filter(|sent| sent["away"] == false).map(|sent| (sent["body"]["body"].as_str().unwrap_or_default(), signature(sent))).collect();
     let person = || (String::new(), String::new());
     let agent = |turn: &str| ("agent-alice".to_owned(), turn.to_owned());
-    assert_eq!(by, [("Mine", person()), ("On my way", agent("owner")), ("Mine too", person()), ("Unasked", agent("other")), ("Unasked", agent("owner"))]);
+    let unasked = || ("Unasked", agent("other"));
+    assert_eq!(by, [("Mine", person()), ("On my way", agent("owner")), ("Mine too", person()), unasked(), unasked(), ("Unasked", agent("owner"))]);
 
     // And so does what is decided one after the other.
     for (decides, change) in [(Some(self::agent(Turn::Owner)), OwnSetting::AgentsRead(true)), (None, OwnSetting::NewDevices(true))] {
@@ -391,26 +399,56 @@ fn what_waited_goes_as_from_whoever_wrote_it() {
     assert_eq!(by, [agent("owner"), person()]);
 }
 
-/// An agent opened a chat, or writes to somebody new. That the chat was on the
-/// screen then, and that there is one, is not for it to decide.
+/// An agent opened a chat. That it was on the screen then is not for the agent
+/// to decide.
 #[test]
 fn what_the_app_does_by_itself_names_no_agent() {
-    let (org, mut desk, _) = begun("decided-itself", json!({"agents_may": {"write": "always", "seat": "never", "decide": "never"}}));
-    let carol = desk.chat("carol");
+    let (org, mut desk, _) = begun("decided-itself", json!({"agents_may": {"decide": "never"}}));
     desk.people.acts_for(Some(agent(Turn::Person)));
     let bob = desk.open("bob");
     desk.people.seen(&bob);
-    desk.people.acts_for(Some(agent(Turn::Other)));
+    desk.people.acts_for(None);
+    desk.until("bob's is read", |_| !org.requests("PUT", "/v1/rooms/room_alice_bob/read").is_empty());
+    let read = org.requests("PUT", "/v1/rooms/room_alice_bob/read");
+    assert_eq!(read.iter().map(signature).collect::<Vec<_>>(), [(String::new(), String::new())]);
+}
+
+/// To begin a chat with somebody new is more than to write in one. Whoever
+/// writes first begins it.
+#[test]
+fn a_chat_begins_for_whoever_writes_first() {
+    let (org, mut desk, key) = begun("decided-begins", json!({"agents_may": {"write": "always", "decide": "never"}}));
+    let (_host, driver) = computer("decided-begins-host", &org, "hst_alice");
+    desk.people.driven_by(driver.engine.driver());
+    let (carol, other) = (desk.open("carol"), agent(Turn::Other));
+    desk.people.acts_for(Some(other.clone()));
     assert!(desk.people.send(&carol, "Hello", Vec::new()));
     desk.people.acts_for(None);
+    desk.until("it is refused", |people| rows(people, &carol).iter().any(|row| row.delivery_failed));
+    let refused = rows(&desk.people, &carol)[0].clone();
+    assert_eq!(refused.delivery_error, "You don’t let your agents do this.");
+    assert!(on_server(&org, "carol").is_empty() && org.requests("POST", "/v1/rooms/room_alice_carol/messages").is_empty());
+
+    desk.people.decide(&key, setting(OwnSetting::AgentsMay(Act::Decide, May::Always)));
+    desk.until("they may begin one now", |people| people.lets(&key, Act::Decide, &other));
+    desk.people.acts_for(Some(other.clone()));
+    desk.people.retry(&carol, &refused.id);
+    desk.people.acts_for(None);
     desk.until("it is there", |_| on_server(&org, "carol") == ["Hello"]);
-    desk.until("bob's is read", |_| !org.requests("PUT", "/v1/rooms/room_alice_bob/read").is_empty());
-    let person = (String::new(), String::new());
-    for (method, path) in [("PUT", "/v1/rooms/room_alice_bob/read"), ("POST", "/v1/dms")] {
-        assert_eq!(org.requests(method, path).iter().map(signature).collect::<Vec<_>>(), std::slice::from_ref(&person), "{path}");
-    }
-    let sent = org.requests("POST", "/v1/rooms/room_alice_carol/messages");
-    assert_eq!(sent.iter().map(signature).collect::<Vec<_>>(), [("agent-alice".to_owned(), "other".to_owned())]);
+    let agents = || ("agent-alice".to_owned(), "other".to_owned());
+    assert_eq!(org.requests("POST", "/v1/dms").iter().map(signature).collect::<Vec<_>>(), [agents(), agents()]);
+    assert_eq!(org.requests("POST", "/v1/rooms/room_alice_carol/messages").iter().map(signature).collect::<Vec<_>>(), [agents()]);
+}
+
+#[test]
+fn a_chat_that_the_person_begins_names_nobody() {
+    let (org, mut desk, _) = begun("decided-begun", json!({"agents_may": {"decide": "always"}}));
+    let carol = desk.chat("carol");
+    assert!(desk.people.send(&carol, "Hello", Vec::new()));
+    // An agent does something meanwhile.
+    desk.people.acts_for(Some(agent(Turn::Other)));
+    desk.until("it is there", |_| on_server(&org, "carol") == ["Hello"]);
+    assert_eq!(org.requests("POST", "/v1/dms").iter().map(signature).collect::<Vec<_>>(), [(String::new(), String::new())]);
 }
 
 /// It is the person's message, says who wrote it, and is news to them.

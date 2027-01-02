@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use clarp_core::org_client::{CallId, OrgFailure, OrgKey, Standing, StandingAnswer};
+use clarp_core::org_client::{CallId, InCall, OrgFailure, OrgKey, Standing, StandingAnswer};
 use clarp_core::people::{Asked, CALL_TEXT, Note, Telling, ToSend, Transcribing};
 
 use super::super::reading::Reading;
@@ -65,7 +65,8 @@ impl People {
         self.answer_about_text(Transcribing::object);
     }
 
-    /// It may be sent later, or more than once, and is theirs who gave it.
+    /// It may be sent later, or more than once, and a yes is theirs who gave
+    /// it.
     fn answer_about_text(&mut self, answer: impl FnOnce(&mut Transcribing)) {
         let by = self.acting.clone();
         self.about_text(|live| {
@@ -123,7 +124,8 @@ impl People {
         let call = id.clone();
         let sent = match telling {
             Telling::ThisCall(answer) => {
-                let by = self.calls.live(number).and_then(|live| live.answered_by.clone());
+                // Whoever says no needs nobody's leave for it, and is not named.
+                let by = self.calls.live(number).and_then(|live| live.answered_by.clone()).filter(|_| answer == InCall::Yes);
                 let before = self.acts_for(by);
                 let sent = self.ask(at, move |client| async move { client.consent(&call, answer).await }, move |people, at, answer| {
                     let became = became(&answer);

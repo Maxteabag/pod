@@ -218,7 +218,7 @@ impl People {
         let id = message.client_id;
         let Some(chat) = org.chats.get(&user).map(|known| &known.chat) else {
             let peer = user.clone();
-            self.ask_itself(at, |client| async move { client.open_direct(&peer).await }, move |people, at, answer| {
+            self.ask(at, |client| async move { client.open_direct(&peer).await }, move |people, at, answer| {
                 let answer = answer.map(|chat| people.chat_began(at, chat));
                 people.stepped(at, &user, &id, answer);
             });
@@ -322,8 +322,8 @@ impl People {
         let Some(client_id) = org.talks.get_mut(&user).and_then(|open| open.talk.again(row)) else { return };
         if let Some(message) = org.outbox.find(&client_id) {
             message.failure = None;
-            // By now the person wants it, whoever wrote it.
-            message.turn = Turn::Owner;
+            // Whoever wrote it, it is sent for the one who wants it now.
+            message.turn = self.acting.as_ref().map_or(Turn::Owner, Remote::turn);
             org.unsaved.outbox = true;
         }
         let unmade = org.out.unmade.remove(&client_id).unwrap_or_default();

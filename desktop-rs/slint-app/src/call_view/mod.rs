@@ -148,16 +148,14 @@ pub(crate) fn can_be_read(app: &App, window: &AppWindow) -> bool {
 
 fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
     let Some((chat, muted, speaker, camera)) = app.people.borrow().call().map(|call| (call.chat.clone(), call.muted, call.speaker, call.camera)) else { return };
-    // Whoever drives this window may close the microphone and the camera. To
-    // open them is for the person, or for whom they let call for them. Whether
-    // the call becomes text is a decision, and a yes waits for their own word.
+    // Whoever drives this window may close the microphone and the camera, and
+    // keep the call from becoming text. To open them is for the person, or for
+    // whom they let call for them. A yes to the text waits for their own word.
     let may = match action {
-        "mute" if !muted => true,
-        "camera" if camera => true,
-        "speaker" => true,
-        "mute" | "camera" => control::may_in(app, &chat, Act::Call),
+        "mute" if muted => control::may_in(app, &chat, Act::Call),
+        "camera" if !camera => control::may_in(app, &chat, Act::Call),
         "yes" => control::may_in_at_their_word(app, &chat, Act::Decide),
-        _ => control::may_in(app, &chat, Act::Decide),
+        _ => true,
     };
     if !may {
         return;
@@ -213,10 +211,8 @@ pub(crate) fn answer(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, camera: 
     }
 }
 
+/// Nobody is asked about this, nor about hanging up: it opens nothing.
 pub(crate) fn decline(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
-    if !control::may_in(app, chat, Act::Call) {
-        return;
-    }
     app.people.borrow_mut().decline_call(chat);
     people_view::settle(app, window);
     sync(app, window);
@@ -224,10 +220,6 @@ pub(crate) fn decline(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
 
 /// Hangs up, or puts away what is said about a call that is over.
 pub(crate) fn end(app: &Rc<App>, window: &AppWindow) {
-    let goes_on = app.people.borrow().call().filter(|call| !call.is_over()).map(|call| call.chat.clone());
-    if goes_on.is_some_and(|chat| !control::may_in(app, &chat, Act::Call)) {
-        return;
-    }
     app.people.borrow_mut().hang_up();
     people_view::settle(app, window);
     sync(app, window);

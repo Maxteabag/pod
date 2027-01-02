@@ -638,9 +638,10 @@ impl People {
         true
     }
 
-    /// The same for what the app does by itself, because it is on the screen
-    /// or comes before something else. No agent is named for it, even if one
-    /// of them brought it about: it decided nothing there.
+    /// The same for what the app does by itself, because it is on the screen,
+    /// and for what ends a call or keeps it from being written down. No agent
+    /// is named for it, whoever brought it about. It opens nothing, and it may
+    /// not fail because of who that was.
     fn ask_itself<T: Send + 'static, F: Future<Output = Result<T, OrgFailure>> + Send + 'static>(
         &mut self,
         at: usize,

@@ -192,9 +192,10 @@ fn instead() -> Vec<Stage> {
         }),
         when("nobody else can be called now", |_, window| talks(window) && hung_up(AGENT) == 2, |_, window| {
             check(is_on_stage(window) && bridge(window).get_people().row_count() == 1, "the call stays as it was");
-            ctrl_alt("k");
+            let done = commanded("org.call.end", json!({}));
+            check(done.is_ok(), &format!("nobody needs leave to end it: {done:?}"));
         }),
-        when("the person hangs up, and is where they called the agent", |_, window| !is_on_stage(window) && window.get_surface() == "calls" && bridge(window).get_choices().iter().any(|agent| agent.session == "rachel"), |_, _| ctrl("1")),
+        when("the call is over, and the person is where they called the agent", |_, window| !is_on_stage(window) && window.get_surface() == "calls" && bridge(window).get_choices().iter().any(|agent| agent.session == "rachel"), |_, _| ctrl("1")),
         when("the chat with bob is there again", |app, window| window.get_surface() == "chats" && app.displays_teammate(&Side::Person.chat()), |app, _| app.focus_composer()),
     ]
 }
@@ -311,8 +312,6 @@ fn elsewhere(out: &str) -> Vec<Stage> {
             check(media().asked().last() == Some(&Ask::Mute(true)), &format!("{:?}", media().asked().last()));
             let done = commanded("ui.stage.stage_action", json!({"arg0": "mute", "arg1": ""}));
             check(is_refused(&done) && bridge(window).get_muted(), &format!("no agent opens the microphone: {done:?}"));
-            let done = commanded("org.call.end", json!({}));
-            check(is_refused(&done) && drawn("call-sign:bar").is_some(), &format!("or hangs up: {done:?}"));
             ctrl_alt("m");
         }),
         when("and opens it again", |_, window| !bridge(window).get_muted(), |_, _| press(Key::Escape)),
@@ -441,10 +440,8 @@ fn takes(out: &str) -> Vec<Stage> {
             check(report().composer_focused, "the keyboard stays where the person writes");
             check(tone() == Some(true), &format!("it rings: {:?}", heard().last()));
             shot(&out, "call-rings");
-            for command in ["org.call.answer", "org.call.decline"] {
-                let done = commanded(command, json!({}));
-                check(is_refused(&done) && drawn(&rings(app)).is_some(), &format!("no agent answers by {command}: {done:?}"));
-            }
+            let done = commanded("org.call.answer", json!({}));
+            check(is_refused(&done) && drawn(&rings(app)).is_some(), &format!("no agent answers: {done:?}"));
             type_text("thought");
         }),
         when("every letter is in the message", |app, _| app.active_draft() == "half a thought", |_, _| ctrl_alt("y")),
@@ -557,6 +554,13 @@ fn misses(out: &str) -> Vec<Stage> {
         when("and once more", |app, _| drawn(&rings(app)).is_some(), |_, _| ctrl_alt("k")),
         when("a key declines", move |app, window| over(app) && line(window, "Audio call, declined"), |_, _| {
             check(kept()["state"] == "declined", "and bob hears it");
+            does("bob", "start");
+        }),
+        when("bob does not give up", |app, _| drawn(&rings(app)).is_some(), |_, _| {
+            let done = commanded("org.call.decline", json!({}));
+            check(done.is_ok(), &format!("nobody needs leave to decline it: {done:?}"));
+        }),
+        when("an agent declines too", move |app, _| over(app) && kept()["state"] == "declined", |_, _| {
             does("bob", "start");
         }),
         when("a last time", |app, _| drawn(&rings(app)).is_some(), |_, _| {
@@ -680,8 +684,12 @@ fn is_asked(out: &str) -> Vec<Stage> {
         }),
         when("both have agreed to this call", move |_, window| !asks(window) && drawn("call-sign:stage").is_some(), |_, _| {
             check(agreed_here() == ["yes"] && answers().len() == 1, &format!("to this one alone: {:?} {:?}", agreed_here(), answers()));
-            ctrl_alt("k");
+            let done = commanded("org.call.consent", json!({"answer": "withdraw"}));
+            check(done.is_ok(), &format!("nobody needs leave to stop it: {done:?}"));
         }),
+        when("it is not transcribed any more, and the call goes on", |_, window| {
+            talks(window) && drawn("call-sign:stage").is_none() && agreed_here() == ["yes", "withdrawn"]
+        }, |_, _| ctrl_alt("k")),
         when("the person hangs up, and the chat is there", |_, window| window.get_surface() == "chats" && bridge(window).get_mode().is_empty(), |app, _| app.focus_composer()),
     ]);
     steps.extend(choose("what holds for all calls holds with bob again", 0, "default"));
