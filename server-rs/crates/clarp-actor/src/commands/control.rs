@@ -175,17 +175,38 @@ impl Actor {
         speak: Option<bool>,
         now_ms: i64,
     ) -> Result<(Reworded, Outputs), ActorError> {
+        self.reword_as(turn, text, speak, None, now_ms)
+    }
+
+    pub fn reword_as(
+        &mut self,
+        turn: TurnId,
+        text: &str,
+        speak: Option<bool>,
+        editor: Option<&clarp_kernel::conversation::Sender>,
+        now_ms: i64,
+    ) -> Result<(Reworded, Outputs), ActorError> {
         let unreadable = |error: serde_json::Error| JournalError::Encode(error.to_string());
         let anew = |kept: &[u8]| {
             let mut message: serde_json::Value =
                 serde_json::from_slice(kept).map_err(unreadable)?;
             message["text"] = text.into();
+            if let Some(sender) = editor {
+                message["sender"] = serde_json::json!(sender);
+                message["origin"] = serde_json::json!(clarp_kernel::turn::Origin::Agent {
+                    agent_id: sender.agent_id.clone()
+                });
+                message["text_chat"] = false.into();
+                message["client"] = serde_json::Value::Null;
+            }
             if let Some(speak) = speak {
                 message["speak"] = speak.into();
             }
             serde_json::to_vec(&message).map_err(unreadable)
         };
-        let reworded = self.recorder.reword(turn, anew, now_ms)?;
+        let reworded =
+            self.recorder
+                .reword_as(turn, editor.map(|s| s.agent_id.clone()), anew, now_ms)?;
         let out = Outputs {
             changed: Changed {
                 queue: reworded == Reworded::Done,

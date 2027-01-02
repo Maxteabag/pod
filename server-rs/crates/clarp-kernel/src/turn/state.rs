@@ -12,6 +12,9 @@ pub struct Queued {
     pub admission: Admission,
     pub accepted_at_ms: i64,
     pub user_word: bool,
+    /// An agent edited this queued user message. It retains the explicit
+    /// queue controls, but its new words are never attributed to the user.
+    pub edited_by_agent: bool,
     /// A held unsent continuation resumes on a fresh attempt, keeping its existing row.
     pub attempt: u32,
     /// How many turns took this message into their prompt and gave it back, one after the
@@ -178,6 +181,7 @@ impl Queued {
                 admission,
                 accepted_at_ms: at_ms,
                 user_word,
+                edited_by_agent: false,
                 attempt: 1,
                 given_back: 0,
                 alone: false,

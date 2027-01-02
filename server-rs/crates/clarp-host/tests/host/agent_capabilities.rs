@@ -591,7 +591,10 @@ fn a_personal_turn_manages_another_chats_queue_with_its_name_in_the_history() {
         action(&["edit", "later", "--text", "new words"])["ok"],
         true
     );
-    assert_eq!(list()["items"][0]["text"], "new words");
+    let edited = &list()["items"][0];
+    assert_eq!(edited["text"], "new words");
+    assert_eq!(edited["origin"], "agent");
+    assert_eq!(edited["sender"]["agent_id"], agent_id(&at.host, &at.open));
     assert_eq!(action(&["withdraw", "later"])["ok"], true);
     assert_eq!(list()["items"], json!([]));
     let log = at.said(&place, &["pod-admin", "actions"]);

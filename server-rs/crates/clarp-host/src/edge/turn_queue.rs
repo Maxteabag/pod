@@ -208,9 +208,25 @@ async fn reword(
         Some(true) => Some(app.mouth.can_speak(&member.record).await),
         asked => asked,
     };
+    // Never let an unidentified editor's words acquire the original author's identity.
+    let editor = if by.is_agent() {
+        let sender = by
+            .agent_id()
+            .and_then(|id| commands::sender_by_id(&app, id))
+            .ok_or_else(|| ApiError::new(StatusCode::FORBIDDEN, "verified_turn_required"))?;
+        let directory = app.fleet.directory();
+        let source = directory.by_id(&sender.agent_id).ok_or_else(not_waiting)?;
+        let recipient = crate::bound_privacy::Reader::agent(&member.record);
+        if !crate::bound_privacy::may_read(&recipient, &source.record) {
+            return Err(crate::bound_privacy::words_refused(&source.record.persona));
+        }
+        Some(sender)
+    } else {
+        None
+    };
     match member
         .agent
-        .reword(waiting.turn, text.to_string(), speak)
+        .reword(waiting.turn, text.to_string(), speak, editor)
         .await?
     {
         Reworded::Done => {
