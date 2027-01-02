@@ -3,6 +3,7 @@
 //! more, waits for their word.
 
 use super::*;
+use crate::bound_privacy::{bound_agent, own_home};
 
 /// A phone that this agent pairs: its token.
 fn paired_by(alice: &Computer, agent: &str) -> String {
@@ -70,9 +71,10 @@ fn a_phone_that_nobody_confirmed_changes_no_readers_and_ends_nothing_at_an_organ
 }
 
 /// What an agent needs its user's yes for: whom another one works for, who reads that one, what they
-/// decided for an organization, what they are called there, and more answers than they allowed. A
-/// phone that it paired does none of it before they said that it is theirs, but for the name. On a
-/// phone that is theirs the agent asks for it as it would itself.
+/// decided for an organization, what they are called there, more answers than they allowed, and that
+/// something goes there which one made that is kept apart. A phone that it paired does none of it
+/// before they said that it is theirs, but for the name. On a phone that is theirs the agent asks for
+/// it as it would itself.
 #[test]
 fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
     const ROOM: &str = "room-plans";
@@ -84,6 +86,8 @@ fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
     alice.agent("agent-own", None);
     alice.agent("agent-alice", Some(ALPHA));
     let host = alice.host();
+    let apart = bound_agent(host, "Ada", &own_home(&alice.place, "ada"));
+    let apart = alice.writes(&apart, "Kept apart.");
     let new = paired_by(&alice, "agent-own");
     let (own, _) = pair(host, "Own phone", "full");
     let asks = |phone: &str, is_used: bool, act: &(&str, String, Value)| {
@@ -127,6 +131,7 @@ fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
             "readers": host.post("/agent-provider", hers(json!({})))["readers"],
             "wakes": host.post(&of("subscriptions/limit"), wakes)["turns_an_hour"],
             "answers": room["answers_an_hour"],
+            "apart": alice.shown(&apart)["org_sync"],
         })
     };
 
@@ -143,12 +148,14 @@ fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
     let moves = hers(json!({ "org_id": null }));
     let reads = hers(json!({ "add_readers": ["agent-own"] }));
     let called = json!({ "display_name": "Alice of Alpha" });
+    let shares = format!("/artifacts/{apart}/share-to-org");
     let acts = [
         (("PATCH", of("settings"), settings), "owner_only"),
         (("POST", "/agent-org".to_owned(), moves), "asked"),
         (("POST", "/agent-provider".to_owned(), reads), "asked"),
         (wakes(9), "owner_only"),
         (answers(9), "not_in_room"),
+        (("POST", shares, json!({ "org_id": ALPHA })), "owner_only"),
         (("PATCH", of("profile"), called), "asked"),
     ];
     for (act, becomes) in &acts {
@@ -193,4 +200,5 @@ fn an_agent_gets_by_no_phone_what_it_would_ask_its_user_for() {
         "it worked for her alone"
     );
     assert_eq!(now["answers"], 9, "{now}");
+    assert_eq!(now["apart"]["state"], "live", "{now}");
 }

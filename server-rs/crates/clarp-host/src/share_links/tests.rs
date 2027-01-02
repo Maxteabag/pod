@@ -20,6 +20,7 @@ use super::kept::{Place, Received, ReceivedState, Sent, SentState};
 use super::receiving::{Next, Receiver};
 use super::relay::Relay;
 use super::sending::{Left, Sender, Snapshot};
+use crate::client_control::driven;
 use crate::edge::App;
 use crate::org::testing::{Host, done, photo, settled, until};
 
@@ -649,6 +650,25 @@ async fn an_agent_neither_makes_nor_opens_a_link_by_these_routes() {
         assert_eq!(status, 403, "{method} {path} {said}");
         assert!(!said.to_string().contains('#'));
     }
+}
+
+/// By an app of its user's that it uses an agent makes none and ends none either.
+#[tokio::test]
+async fn an_agent_makes_and_ends_no_link_by_an_app_of_its_users() {
+    let scene = Scene::new("links-driven").await;
+    let id = id_of(&scene.link(Value::Null).await);
+    let links = format!("/artifacts/{}/links", scene.artifact);
+    let one = format!("{links}/{id}");
+    for (method, path) in [(Method::POST, &links), (Method::DELETE, &one)] {
+        let asked = scene.alice.asks(method.clone(), path, Value::Null);
+        let (status, said) = driven(asked).await;
+        let told = (status, said["error"].as_str().unwrap());
+        assert_eq!(told, (403, "full_access_required"), "{method}: {said}");
+    }
+    settled().await;
+    let links = scene.links().await;
+    assert_eq!(links["links"].as_array().unwrap().len(), 1, "{links}");
+    assert_eq!(scene.link_state(&id).await, "open");
 }
 
 /// An agent makes a link where its user wrote to it and while it is at work on that, and not where

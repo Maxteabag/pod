@@ -145,6 +145,15 @@ fn a_phone_that_an_agent_paired_is_its_users_after_one_yes_on_a_device_they_use(
     // No server for links is set up here, which it is told only once it may make one.
     let (status, why) = asks("POST", &links, json!({}));
     assert_eq!((status, &why["error"]), (503, &json!("share_links_off")));
+    // Where an agent uses the phone it makes none and ends none, as it does not at this address.
+    let one = format!("{links}/{}", "L".repeat(22));
+    for (method, path) in [("POST", &links), ("DELETE", &one)] {
+        let used = [("x-pod-agent-action", "1")];
+        let refused = fetch(host, &phone, method, path, &used, b"");
+        let why: Value = serde_json::from_slice(&refused.body).unwrap();
+        let told = (refused.status, &why["error"]);
+        assert_eq!(told, (403, &json!("full_access_required")), "{method}");
+    }
     assert!(!waits(asks("PUT", "/connectors/docs", json!({}))));
     assert_eq!(asks("GET", "/uploads", Value::Null).1["total"], 1);
     // It is a device of theirs now, which can say the same of the next one.

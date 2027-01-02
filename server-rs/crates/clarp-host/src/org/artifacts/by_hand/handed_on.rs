@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use super::{Readers, Wish, refuses, shared_by};
 use crate::bound_privacy::{Change, asked_no_more};
+use crate::client_control::nameless;
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::org::artifacts::routes::for_whom;
@@ -53,7 +54,8 @@ pub(super) async fn asks(
     })
     .await?;
     let (id, org_id) = (&shared.artifact.artifact_id, &wish.org_id);
-    let (persona, title) = (&agent.record.persona, shared.title());
+    let persona = nameless().unwrap_or(&agent.record.persona);
+    let title = shared.title();
     let told = ForAgent {
         question: format!(
             "{persona} asks to share the artifact {id} with the organization {org_id}, for: {}.",

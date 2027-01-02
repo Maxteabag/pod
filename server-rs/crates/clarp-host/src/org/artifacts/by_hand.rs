@@ -19,6 +19,7 @@ use super::settle::{Asking, Now, Settled, Work, written};
 use super::signed::by_agent;
 use super::{Shared, no_such_artifact, outgoing, theirs, unshare};
 use crate::bound_privacy::Reader;
+use crate::client_control::controlled;
 use crate::edge::App;
 use crate::library::sides;
 use crate::org::routes::{org_of, text};
@@ -28,8 +29,9 @@ use crate::org::who::{Asker, Wants};
 /// `POST /artifacts/<id>/share-to-org` `{org_id, auto_push, scope, scope_role, members,
 /// source_room_id}`: shares an artifact with an organization. One that is shared there already is
 /// brought up to date. What came to its owner by a link an agent hands on only where they wrote to
-/// it in this turn, while that runs, and otherwise asks them on a card. A device that nobody knows
-/// yet to be theirs does not do here what an agent does not do by itself either.
+/// it in this turn, while that runs, and otherwise asks them on a card, as it does where it has an
+/// app of theirs share it. A device that nobody knows yet to be theirs does not do here what an
+/// agent does not do by itself either.
 pub(crate) async fn share(
     app: &App,
     asker: &Asker,
@@ -44,12 +46,13 @@ pub(crate) async fn share(
     asker.may(app, Wants::Into(&org_id))?;
     let wish = Wish {
         auto_push: truth(asked, "auto_push")?,
-        by_owner: asker.0 == Reader::Owner,
+        by_owner: asker.0 == Reader::Owner && !controlled(),
         readers: readers(asked)?,
         org_id,
     };
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
+    in_person_where_it_has_to_be(app, asker, &shared).await?;
     shared.may(asker, &wish.org_id)?;
     refuses(app, &shared, &wish.org_id, wish.by_owner)?;
     let is_handed_on = handed_on::is_so(&shared, &wish);
@@ -72,6 +75,19 @@ pub(crate) async fn share(
         handed_on::is_done(app, artifact_id).await;
     }
     Ok(said)
+}
+
+/// What only its owner in person has leave this computer ([`Shared::may`]) goes from no device that
+/// they have still to say is theirs.
+async fn in_person_where_it_has_to_be(
+    app: &App,
+    asker: &Asker,
+    shared: &Shared,
+) -> Result<(), OrgRefusal> {
+    match shared.member.record.bound() {
+        true => asker.is_confirmed(app).await,
+        false => Ok(()),
+    }
 }
 
 /// What stands against it as things are, and is said before anybody is asked for it: it is none
@@ -178,6 +194,7 @@ pub(crate) async fn change(
     if stop || link.is_closed() {
         return unshare::asked(app, asker, &shared, &link, without, one).await;
     }
+    in_person_where_it_has_to_be(app, asker, &shared).await?;
     shared.may(asker, &link.org_id)?;
     let asking = match (over, theirs) {
         (true, _) => Asking::Mine,

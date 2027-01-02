@@ -16,6 +16,7 @@ use super::making::{self, Wish};
 use super::relay::Relay;
 use super::sending::Sender;
 use super::{Opening, code, link_row, not_kept, of_artifact, open, shown};
+use crate::client_control::controlled;
 use crate::edge::{ApiError, App, Principal};
 use crate::library::{self, artifact_rest_param};
 use crate::own_device;
@@ -48,10 +49,14 @@ fn owners(principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
     }
 }
 
-/// The same for what an agent does not do by itself: a device that it paired does neither before
-/// its user has said that it is theirs.
+/// The same for what an agent does not do by itself. An app that it uses does neither: it has a
+/// command of its own for that. Nor does a device that it paired, before its user has said that it
+/// is theirs.
 async fn confirmed(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
     owners(principal, headers)?;
+    if controlled() {
+        return Err(full());
+    }
     let device = principal.device_id();
     match device.and_then(|id| own_device::unconfirmed(app, id)) {
         Some(device) => Err(own_device::refused(app, &device).await.into()),

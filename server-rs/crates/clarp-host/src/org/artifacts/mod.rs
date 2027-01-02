@@ -70,6 +70,7 @@ use super::routes::beside;
 use super::server::OrgRefusal;
 use super::who::Asker;
 use crate::bound_privacy::{OTHER_ORG, Reader, may_read};
+use crate::client_control::controlled;
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
 use crate::library;
@@ -454,7 +455,7 @@ impl Shared {
         if let Some(refused) = crosses(record, org_id) {
             return Err(refused);
         }
-        if record.bound() && asker.0 != Reader::Owner {
+        if record.bound() && (asker.0 != Reader::Owner || controlled()) {
             let why = format!(
                 "{} works with a model provider of its own: only the owner in person shares what \
                  it made.",

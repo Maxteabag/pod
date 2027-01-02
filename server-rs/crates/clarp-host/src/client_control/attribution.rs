@@ -129,6 +129,16 @@ pub(crate) fn controlled() -> bool {
     ACTIVE.try_with(|v| v.all).unwrap_or(false)
 }
 
+/// Does this as a request does it that an app marks as an agent's.
+#[cfg(test)]
+pub(crate) async fn driven<T>(work: impl Future<Output = T>) -> T {
+    let marked = Control {
+        all: true,
+        ..Control::default()
+    };
+    ACTIVE.scope(marked, work).await
+}
+
 /// A positive attribution needs the command's actual words. An unmatched
 /// message stays visibly the user's, even while it cannot authorize work.
 pub(crate) async fn command_sender(

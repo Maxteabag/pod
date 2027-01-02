@@ -100,6 +100,8 @@ async fn what_others_made_of_it_stays_here_and_nothing_of_it_stays_there() {
         again.exit == 1 && again.err.contains("owner_only"),
         "{again:?}"
     );
+    let (status, why) = scene.is_shared_by_an_app(&id).await;
+    assert_eq!((status, &why["error"]), (403, &json!("owner_only")));
     // What its agent writes from here on goes nowhere.
     scene
         .changes(

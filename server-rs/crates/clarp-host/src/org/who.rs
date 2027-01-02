@@ -127,8 +127,13 @@ impl Asker {
 
     /// The agent or the janitor that asks, and whether its owner wrote to it in this turn, which
     /// still runs: the rule by which it makes a link. What somebody else wrote may have been put
-    /// into such a turn too.
+    /// into such a turn too. Where an agent has an app ask, no turn shows that they did.
     pub(super) async fn is_written_to(&self, app: &App) -> Result<(Arc<Member>, bool), OrgRefusal> {
+        if controlled() {
+            let agent = self.who_acts(app).agent(app);
+            let nobody = || OrgRefusal::new(403, "owner_only", "Only the owner does this.");
+            return agent.map(|agent| (agent, false)).ok_or_else(nobody);
+        }
         let whose = whose_turn(app, self.1.as_deref()).await;
         whose.map_err(|why| OrgRefusal::new(503, NOT_KEPT, why))
     }

@@ -6979,9 +6979,12 @@ also on requests to remove an organization's artifact or change its
 sharing. Those actions go to an owner confirmation card.
 
 What an agent asks the user for, it asks for where it has an app do it, too. `POST /agent-org`,
-`POST /agent-provider` and `PATCH /orgs/{org_id}/profile` answer with `asked` then. What no agent does is
-refused with the same `403`: `PATCH /orgs/{org_id}/settings`, a reader that is taken back, and a limit on how
-often agents answer that is raised or lifted. Use the header on these requests as well.
+`POST /agent-provider`, `PATCH /orgs/{org_id}/profile` and, for what came by a link,
+`POST /artifacts/{id}/share-to-org` answer with `asked` then. What no agent does is refused with the same
+`403`: `PATCH /orgs/{org_id}/settings`, a reader that is taken back, a limit on how often agents answer that
+is raised or lifted, and a link that is made or ended (`POST /artifacts/{id}/links`,
+`DELETE /artifacts/{id}/links/{link_id}`), for which an agent has its own command. Use the header on these
+requests as well.
 
 The app that owns a call keeps sending its speech while it is under
 control. The command still disqualifies those words as proof of consent.

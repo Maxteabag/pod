@@ -40,6 +40,8 @@ async fn an_agent_does_not_go_on_with_what_its_owner_ended() {
         for more in [&[][..], &["--scope", "org"], &["--no-auto"]] {
             scene.may_not_share(HERS, id, more, "owner_only").await;
         }
+        let (status, why) = scene.is_shared_by_an_app(id).await;
+        assert_eq!((status, &why["error"]), (403, &json!("owner_only")));
         assert_eq!(scene.sync_of(id).await["state"], "stopping");
     }
     let words = json!({ "payload_patch": { "content": "Not for others any more." } });

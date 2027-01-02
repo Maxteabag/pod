@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::Shared;
 use crate::bound_privacy::{OTHER_ORG, Reader};
+use crate::client_control::driven;
 use crate::org::testing::{Host, OrgServer, Printed, done, settled, until};
 use crate::org::who::Asker;
 
@@ -120,6 +121,13 @@ impl Scene {
             .as_str()
             .unwrap()
             .to_string()
+    }
+
+    /// An agent has an app of its owner's share it.
+    async fn is_shared_by_an_app(&self, id: &str) -> (u16, Value) {
+        let path = format!("/artifacts/{id}/share-to-org");
+        let asked = json!({ "org_id": "org-alpha" });
+        driven(self.host.asks(Method::POST, &path, asked)).await
     }
 
     /// The artifact as its owner is shown it.

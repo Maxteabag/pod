@@ -245,6 +245,31 @@ async fn in_a_turn_that_something_else_began_an_agent_asks_first_whether_it_may_
     assert!(scene.cards(OWN).is_empty());
 }
 
+/// An agent that has an app of its owner's do it is on nobody's word there. They are asked, and the
+/// card names no agent, since nobody said which one it was.
+#[tokio::test]
+async fn where_an_agent_has_an_app_hand_it_on_its_owner_is_asked_as_well() {
+    let scene = Scene::new("came-driven").await;
+    let id = scene.receives("One.").await;
+    let said = done(scene.is_shared_by_an_app(&id).await);
+    assert!(
+        said["asked"].is_object() && said["org_sync"].is_null(),
+        "{said}"
+    );
+    settled().await;
+    assert!(scene.sync_of(&id).await.is_null() && scene.org.artifacts().is_empty());
+    let cards = scene.cards(OWN);
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    let question = &cards[0]["decision"]["said"]["question"]["en"];
+    let question = question.as_str().unwrap();
+    assert!(
+        question.starts_with("An app command asks to share “The plan” with"),
+        "{question}"
+    );
+    assert_eq!(scene.answers("", &cards[0], "accepted").await, 200);
+    scene.stands(&id, "live", 1).await;
+}
+
 #[tokio::test]
 async fn what_an_agent_here_made_itself_it_shares_in_every_turn() {
     let scene = Scene::new("came-own").await;
@@ -257,4 +282,8 @@ async fn what_an_agent_here_made_itself_it_shares_in_every_turn() {
         "{shared:?}"
     );
     assert!(shared.out["asked"].is_null() && scene.cards(OWN).is_empty());
+    let other = scene.writes(OWN, "Two.").await;
+    let shared = done(scene.is_shared_by_an_app(&other).await);
+    assert_eq!(shared["org_sync"]["state"], "live", "{shared}");
+    assert!(scene.cards(OWN).is_empty());
 }
