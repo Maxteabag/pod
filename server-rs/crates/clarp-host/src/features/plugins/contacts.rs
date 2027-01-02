@@ -25,6 +25,7 @@ pub(crate) async fn listed(app: &App) -> std::result::Result<Vec<Value>, Unavail
             if !r.is_janitor || r.archived_at_ms.is_some()
                 || r.agent_id != s.contact.trim_start_matches("plugin-") { continue }
             let runtime = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
+            let interval=s.interval.or_else(||bundle(db,&s.digest).ok().map(|b|s.interval(&b)));
             let last = s.runs.first();
             let error = last.and_then(|v| v["outcome"].as_str())
                 .filter(|v| !matches!(*v,"reviewed" | "idle")).unwrap_or_default();
@@ -40,7 +41,9 @@ pub(crate) async fn listed(app: &App) -> std::result::Result<Vec<Value>, Unavail
                 "capabilities":{"can_change_template":false,"can_remove":false,"can_release":false},
                 "enabled":s.enabled, "health":health, "revision":s.revision, "generation":s.revision,
                 "model":runtime.model, "effort":runtime.effort, "backend":runtime.backend,
-                "attachments":[], "supported_trigger_ids":[], "cadence":[{"lane":"plugin","next_run_at":s.enabled.then_some(s.next_ms)}],
+                "attachments":[{"attachment_id":"plugin-interval","trigger_id":"plugin-interval",
+                    "enabled":true,"trigger_version":1,"config":{"interval_seconds":interval},
+                    "next_run_at":s.enabled.then_some(s.next_ms)}], "supported_trigger_ids":["plugin-interval"], "cadence":[{"lane":"plugin","next_run_at":s.enabled.then_some(s.next_ms)}],
                 "cancellation_pending":false, "last_error":error, "last_run_at":last.map(|v|&v["timestamp_ms"])
             }));
         }

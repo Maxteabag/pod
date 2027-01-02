@@ -127,11 +127,10 @@ async fn of_an_agent(
         Err((status, none)) => return line::refused(status, &none),
     };
     let mut env = facts.env;
-    // What an organization's agent may read follows from whose turn its tools' calls name. One
-    // that names none is nobody's, and is let into the owner's own agents: so its tool names the
-    // agent's last turn here too. Before its first it names that one, which proves nothing until
-    // it has begun, and the call is refused.
-    if member.record.org_id.is_some() {
+    // Expired or not-yet-started turns would break unrelated commands in
+    // personal terminals. An organization must always identify itself,
+    // including when the token is too old and a command must be refused.
+    {
         let last = member
             .agent
             .view()
@@ -140,7 +139,12 @@ async fn of_an_agent(
             .as_ref()
             .map(|last| last.id.0);
         let token = app.turns.token(&member.record.agent_id, last.unwrap_or(1));
-        env.extend(token.map(|token| (crate::turn_identity::TURN_ENV.to_string(), token)));
+        if let Some(token) = token
+            && (member.record.org_id.is_some()
+                || matches!(crate::turn_identity::caller(&app,&token).await,Ok(Some(by)) if by.record.agent_id==member.record.agent_id))
+        {
+            env.push((crate::turn_identity::TURN_ENV.to_string(), token));
+        }
     }
     let mut env_remove = Vec::new();
     // An agent bound to a model provider of its own is spoken to by hand in its own home and

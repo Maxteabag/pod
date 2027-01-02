@@ -1,4 +1,5 @@
 //! One owner catalogue for compiled functions and local installations.
+pub(crate) mod bridge;
 pub(crate) mod contacts;
 pub(crate) mod dashboard;
 pub(super) mod options;
@@ -12,7 +13,7 @@ use super::package_control;
 use crate::edge::{ApiError, App, Principal};
 use axum::{
     Extension, Json, Router,
-    extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State},
+    extract::{DefaultBodyLimit, FromRequestParts, Path, Query},
     routing::{delete, get, patch, post},
 };
 use clarp_feature_sdk::nutrition::{FunctionManifest, FunctionOrigin};
@@ -41,16 +42,54 @@ pub(crate) fn owner(app: &App, who: &Principal, headers: &http::HeaderMap) -> bo
         && (*who != Principal::Administrator || !app.config.auth_token.is_empty())
 }
 
-struct Owner(App, Principal);
-impl FromRequestParts<App> for Owner {
+// Release notices in Updates still belong to the person alone. The controls
+// also serve their local tools, with the same organization boundary as Janitors.
+pub(crate) async fn personal(
+    app: &App,
+    who: &Principal,
+    headers: &http::HeaderMap,
+) -> Result<crate::bound_privacy::Reader> {
+    if owner(app, who, headers)
+        || (matches!(
+            who,
+            Principal::Device {
+                scope: crate::pairing::Scope::Full,
+                ..
+            }
+        ) && !who.is_agent_request(headers))
+    {
+        return Ok(crate::bound_privacy::Reader::Owner);
+    }
+    if who.device_id().is_some() || crate::coordination::from_a_peer(headers) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Use your personal Host from a full device or your own agent.",
+        ));
+    }
+    match crate::controls::personal_turn(app, who, headers).await {
+        Ok(Some(reader)) => Ok(reader),
+        Ok(None) => Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "A signed personal agent turn is required. Run pod-admin in a new turn of your own agent.",
+        )),
+        Err(e) if e.message() == crate::turn_identity::UNVERIFIED => Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "This turn has expired or could not be verified. Run pod-admin in a new turn of your own agent.",
+        )),
+        Err(e) => Err(e),
+    }
+}
+struct Operator(App, crate::bound_privacy::Reader);
+impl FromRequestParts<App> for Operator {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        if let Some(who) = parts.extensions.get::<Principal>()
-            && owner(app, who, &parts.headers)
-        {
-            return Ok(Self(app.clone(), who.clone()));
-        }
-        Err(ApiError::new(StatusCode::FORBIDDEN, "owner_required"))
+        let who = parts.extensions.get::<Principal>().ok_or_else(|| {
+            ApiError::new(
+                StatusCode::FORBIDDEN,
+                "Sign in on your personal Host or use your own agent.",
+            )
+        })?;
+        Ok(Self(app.clone(), personal(app, who, &parts.headers).await?))
     }
 }
 
@@ -97,10 +136,11 @@ fn function(mut data: Value, origin: FunctionOrigin) -> Value {
         fields
     })
 }
-async fn list(Owner(app, who): Owner) -> Reply {
-    let out = crate::bound_privacy::LeftOut::of(&app, crate::bound_privacy::Reader::Owner);
-    let Json(modules) =
-        package_control::list(State(app.clone()), Extension(who), Extension(out)).await?;
+async fn list(
+    Operator(app, ..): Operator,
+    Extension(out): Extension<crate::bound_privacy::LeftOut>,
+) -> Reply {
+    let Json(modules) = package_control::visible_modules(app.clone(), out).await?;
     let mut rows = Vec::new();
     for module in modules["modules"].as_array().into_iter().flatten() {
         let mut row = function(module.clone(), FunctionOrigin::Builtin);
@@ -110,12 +150,12 @@ async fn list(Owner(app, who): Owner) -> Reply {
         rows.push(row);
     }
     rows.extend(
-        access(&app, |_, db| {
+        access(&app, |app, db| {
             Ok(store::all(db)?
                 .into_iter()
                 .filter(|(_, s)| !s.digest.is_empty())
-                .map(|(id,s)| match bundle(db,&s.digest) {
-                    Ok(b)=>s.describe(&b),
+                .map(|(id,mut s)| match bundle(db,&s.digest) {
+                    Ok(b)=>{s.memory.narrow(app,&s.options); s.describe(&b)},
                     Err(_)=>json!({"origin":"plugin","id":id,"unavailable":true,"enabled":false,
                         "reason":"This package is damaged or needs a newer Pod.","revision":s.revision,
                         "can_remove":true,"pending_count":s.memory.wakes.len()})
@@ -125,8 +165,12 @@ async fn list(Owner(app, who): Owner) -> Reply {
     );
     Ok(Json(json!({"functions":rows})))
 }
-async fn one(owner: Owner, Path(id): Path<String>) -> Reply {
-    let Json(rows) = list(owner).await?;
+async fn one(
+    owner: Operator,
+    Path(id): Path<String>,
+    out: Extension<crate::bound_privacy::LeftOut>,
+) -> Reply {
+    let Json(rows) = list(owner, out).await?;
     rows["functions"]
         .as_array()
         .into_iter()
@@ -144,7 +188,7 @@ enum Upload {
     Own { own_folder: String },
     Archive { archive: String },
 }
-async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
+async fn preview(Operator(app, ..): Operator, Json(input): Json<Upload>) -> Reply {
     let own_root = app.config.data_dir.join("own-plugins");
     let b = tokio::task::spawn_blocking(move || {
         let files = match input {
@@ -215,7 +259,7 @@ async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
     app.schedules.plugin_wake.notify_one();
     Ok(Json(result))
 }
-async fn source(Owner(app, _): Owner, Path(digest): Path<String>) -> Reply {
+async fn source(Operator(app, ..): Operator, Path(digest): Path<String>) -> Reply {
     access(&app, move |_, db| {
         let b = bundle(db, &digest)?;
         Ok(b.source())
@@ -223,11 +267,11 @@ async fn source(Owner(app, _): Owner, Path(digest): Path<String>) -> Reply {
     .await
     .map(Json)
 }
-async fn install(Owner(app, _): Owner, Json(body): Json<Value>) -> Reply {
+async fn install(Operator(app, ..): Operator, Json(body): Json<Value>) -> Reply {
     change_inner(&app, None, "install".to_owned(), body).await
 }
 async fn change(
-    Owner(app, _): Owner,
+    Operator(app, ..): Operator,
     Path((id, action)): Path<(String, String)>,
     Json(body): Json<Value>,
 ) -> Reply {
@@ -297,6 +341,7 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
             s.memory.imported = false;
         }
         s.enabled = enabled;
+        s.memory.narrow(app, &s.options);
         save(db, &key, &mut s)?;
         Ok(s.describe(&b))
     })
@@ -313,17 +358,22 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
     Ok(Json(result))
 }
 fn notify(app: &App) {
+    crate::janitors::changed(app);
     app.schedules.plugin_wake.notify_one();
     app.schedules.prompt_wake.notify_one();
 }
 async fn edit(
-    Owner(app, _): Owner,
+    Operator(app, ..): Operator,
     Path((id, key)): Path<(String, String)>,
     Json(body): Json<Value>,
 ) -> Reply {
     modify(&app, id, Some(key), body).await
 }
-async fn settings(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<Value>) -> Reply {
+async fn settings(
+    Operator(app, ..): Operator,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Reply {
     modify(&app, id, None, body).await
 }
 async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Reply {
@@ -342,7 +392,6 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
         }
         if previous.get("excluded_chats") != s.options.get("excluded_chats") {
             s.memory.readmitted(app, &previous, &s.options);
-            s.memory.narrow(app, &s.options);
             if !b.package.dashboards.is_empty() {
                 s.draft = None;
                 s.memory.rebuild = true;
@@ -359,6 +408,7 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
                 .now_ms()
                 .saturating_add(s.interval(&b) as i64 * 1000)
         }
+        s.memory.narrow(app, &s.options);
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
     })
@@ -371,7 +421,11 @@ struct Removal {
     keep_data: bool,
     revision: u64,
 }
-async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Removal>) -> Reply {
+async fn remove(
+    Operator(app, ..): Operator,
+    Path(id): Path<String>,
+    Query(q): Query<Removal>,
+) -> Reply {
     let _guard = app.schedules.plugin_gate.lock().await;
     let (mut result, session, page, dashboard_id) = access(&app, move |_, db| {
         let state = load(db, &id)?;
@@ -416,7 +470,11 @@ async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Re
     notify(&app);
     Ok(Json(result))
 }
-async fn import(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<Value>) -> Reply {
+async fn import(
+    Operator(app, ..): Operator,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Reply {
     access(&app, move |app, db| {
         let mut s = load(db, &id)?;
         check_revision(&s, &body)?;
@@ -428,19 +486,21 @@ async fn import(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<V
         s.since = body["state"]["since_ms"]
             .as_i64()
             .ok_or_else(|| bad("Missing since_ms"))?;
+        s.memory.narrow(app, &s.options);
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
     })
     .await
     .map(Json)
 }
-async fn scheduled(Owner(app, _): Owner, Path(id): Path<String>) -> Reply {
-    access(&app, move |_, db| {
-        let s = load(db, &id)?;
+async fn scheduled(Operator(app, ..): Operator, Path(id): Path<String>) -> Reply {
+    access(&app, move |app, db| {
+        let mut s = load(db, &id)?;
         if s.digest.is_empty() {
             return Err(missing());
         }
-        Ok(json!({"revision":s.revision,"scheduled_messages":s.memory.list()}))
+        s.memory.narrow(app, &s.options);
+        Ok(json!({"revision":s.revision,"scheduled_messages":s.memory.list(),"withheld":s.memory.has_withheld()}))
     })
     .await
     .map(Json)
@@ -450,7 +510,7 @@ struct Revision {
     revision: u64,
 }
 async fn cancel(
-    Owner(app, _): Owner,
+    Operator(app, ..): Operator,
     Path((id, key)): Path<(String, String)>,
     Query(q): Query<Revision>,
 ) -> Reply {

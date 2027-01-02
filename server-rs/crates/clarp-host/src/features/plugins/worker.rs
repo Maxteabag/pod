@@ -226,16 +226,8 @@ impl Memory {
         }
     }
 
-    pub(super) fn export(&self, app: &App, since: i64) -> Value {
-        let mut cursors = BTreeMap::new();
-        for m in &app.fleet.directory().members {
-            if let Some(value) = self.cursors.get(&m.record.conversation_id) {
-                cursors.insert(m.record.session.clone(), *value);
-            }
-        }
-        json!({"notebook":self.notebook,"withheld_notebooks":self.withheld_notebooks,
-            "state":{"since_ms":since,"cursors":cursors,"timers":self.legacy,"pending":null},
-            "conversation_cursors":self.cursors,"pending_wakes":self.wakes,"closed":self.closed,"refusals":self.refusals})
+    pub(super) fn has_withheld(&self) -> bool {
+        !self.withheld_notebooks.is_empty() || self.wakes.values().any(|w| w.held)
     }
     pub(super) fn release(&mut self, index: usize, approved: &str) -> Result<()> {
         if index >= self.withheld_notebooks.len() {
@@ -735,6 +727,7 @@ async fn review_once(
 }
 
 mod dispatch;
+mod export;
 mod history;
 mod pages;
 pub(crate) use dispatch::{due, start};

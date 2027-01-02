@@ -125,7 +125,7 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             None | Some("pack" | "--help" | "-h" | "help")
         )
     {
-        return super::plugin::run("", "", false, &argv[1..]);
+        return super::plugin::run("", "", false, None, &argv[1..]);
     }
     // Offline backup restore must run while clarp-host is stopped, so handle it locally
     // before attempting any HTTP connection to a running Host.
@@ -185,7 +185,8 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
         && argv.first().is_some_and(|s| s == "plugin")
     {
         let owner = owner_mode && !env.contains_key(crate::turn_identity::TURN_ENV);
-        return super::plugin::run(&address, token, owner, &argv[1..]);
+        let turn = env.get(crate::turn_identity::TURN_ENV).map(String::as_str);
+        return super::plugin::run(&address, token, owner, turn, &argv[1..]);
     }
     let cwd = std::env::current_dir()
         .map(|dir| dir.display().to_string())

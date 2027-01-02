@@ -239,3 +239,14 @@ pub(super) fn check_runtime(app: &App, s: &Installed, b: &Bundle) -> Result<()> 
     }
     Ok(())
 }
+pub(super) fn supports(id: &str, web: bool) -> bool {
+    clarp_backend::by_id(id).is_some_and(|tool| {
+        let reading = clarp_backend::Reading::default();
+        tool.reads_bare()
+            && if web {
+                tool.reads_web(&reading).is_some()
+            } else {
+                tool.reads(&reading).is_some()
+            }
+    })
+}

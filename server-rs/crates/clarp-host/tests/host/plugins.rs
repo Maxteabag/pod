@@ -23,17 +23,11 @@ fn owner_reviews_exact_files_and_versions_leave_data_and_overrides_alone() {
     let digest = v1["digest"].as_str().unwrap();
     assert_eq!(digest.len(), 64);
     let request = json!({"digest":digest,"revision":v1["revision"]});
-    let agent = clarp_host::tool_token(OWNER);
-    assert_eq!(
-        host.ask_as(&agent, "POST", "/plugins/install", Some(&request))
-            .0,
-        403
-    );
+    let on_disk = approve(&host, "/plugins/install", &v1);
     assert_eq!(
         host.get(&format!("/plugins/source/{digest}"))["files"],
         folder("1.0.0", "Stay quiet.")["files"]
     );
-    let on_disk = approve(&host, "/plugins/install", &v1);
     assert_eq!(on_disk["enabled"], false);
     let contact = on_disk["janitors"][0]["contact_session"].as_str().unwrap();
     let entry = host.get(&format!("/janitors/{contact}"));
@@ -374,7 +368,7 @@ fn the_installed_digest_controls_web_access_and_rollback_revokes_it() {
 }
 
 #[test]
-fn owner_only_export_and_compatible_inspection_include_install_history() {
+fn local_export_and_compatible_inspection_include_install_history() {
     let place = Place::new("plugins-owner-only");
     let host = place.start_with_token(OWNER);
     let (limited, _) = pair(&host, "Reader", "limited");
@@ -992,3 +986,5 @@ mod review;
 mod briefing;
 #[path = "owner_dashboard.rs"]
 mod dashboard;
+#[path = "plugins_bridge.rs"]
+mod bridge;

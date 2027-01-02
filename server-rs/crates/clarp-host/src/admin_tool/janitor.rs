@@ -38,13 +38,18 @@ fn object_of(call: &ToolCall, given: &str) -> Result<serde_json::Map<String, Val
 
 /// One request of the janitors' routes, taken as the Python tool takes an answer: what the
 /// Host refuses ends the tool, with the Host's words and the tool's own around them.
+type Requester<'a> = (&'a App, Option<(&'a ToolCall, bool)>);
 async fn janitor_asked(
-    app: &App,
+    (app, caller): Requester<'_>,
     method: Method,
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value, ToolAnswer> {
-    let (status, answer) = janitors::asked(app, method, path, body).await;
+    let (status, answer) = if let Some((call, owner)) = caller {
+        crate::edge::own_ask(app, call, owner, method, path, body.cloned()).await
+    } else {
+        janitors::asked(app, method, path, body).await
+    };
     if status < 400 {
         return Ok(answer);
     }
@@ -59,7 +64,7 @@ async fn janitor_asked(
 
 /// A request that changes something: sent, or with `--dry-run` only shown.
 async fn janitor_sent(
-    app: &App,
+    caller: Requester<'_>,
     dry: bool,
     method: Method,
     path: &str,
@@ -72,7 +77,7 @@ async fn janitor_sent(
             body,
         ));
     }
-    janitor_asked(app, method, path, body.as_ref()).await
+    janitor_asked(caller, method, path, body.as_ref()).await
 }
 
 /// `pod-admin trigger list`: the triggers a janitor can be given.
@@ -84,7 +89,7 @@ pub(super) async fn trigger(app: &App, args: &[String]) -> ToolAnswer {
             format!("usage: pod-admin trigger [-h] {{list}} ...\npod-admin trigger: error: {why}"),
         );
     }
-    match janitor_asked(app, Method::GET, "/janitor-triggers", None).await {
+    match janitor_asked((app, None), Method::GET, "/janitor-triggers", None).await {
         Ok(triggers) => shown(&triggers),
         Err(answer) => answer,
     }
@@ -93,7 +98,12 @@ pub(super) async fn trigger(app: &App, args: &[String]) -> ToolAnswer {
 /// `pod-admin janitor ...`: the janitors of this Host, read and set by an agent's own
 /// tool, and what a run says of itself (`outcome`). Each command asks the Host's own routes
 /// what the Python tool asks them (`server/lib/janitor_cli.py`), and prints what it prints.
-pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
+pub(super) async fn janitor(
+    app: &App,
+    call: &ToolCall,
+    args: &[String],
+    owner: bool,
+) -> ToolAnswer {
     let usage = |command: &str, why: &str| {
         let named = match command {
             "" => "pod-admin janitor".to_string(),
@@ -252,6 +262,10 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
     // request can be sent again whatever becomes of its answer.
     let mut said_first = String::new();
     let done: Result<Value, ToolAnswer> = async {
+        let plugin = app
+            .anyone(first)
+            .is_some_and(|m| m.record.is_janitor && m.record.session.starts_with("plugin-"));
+        let caller = (app, plugin.then_some((call, owner)));
         let path = format!("/janitors/{}", quoted(first));
         let run_path = format!("/janitor-runs/{}", quoted(first));
         // The revision a change says it saw: the one it names, or the one the janitor has.
@@ -259,34 +273,34 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
             if let Some(expected) = expected {
                 return Ok(expected);
             }
-            let current = janitor_asked(app, Method::GET, &path, None).await?;
+            let current = janitor_asked(caller, Method::GET, &path, None).await?;
             Ok(current["janitor"]["revision"].as_i64().unwrap_or(0))
         };
         match command {
-            "list" => janitor_asked(app, Method::GET, "/janitors", None).await,
+            "list" => janitor_asked(caller, Method::GET, "/janitors", None).await,
             "templates" => {
-                let all = janitor_asked(app, Method::GET, "/janitors", None).await?;
+                let all = janitor_asked(caller, Method::GET, "/janitors", None).await?;
                 Ok(json!({ "templates": all["templates"] }))
             }
-            "inspect" => janitor_asked(app, Method::GET, &path, None).await,
+            "inspect" => janitor_asked(caller, Method::GET, &path, None).await,
             "runs" => {
                 let asked = format!("{path}/runs?limit={}", limit.unwrap_or(30));
-                janitor_asked(app, Method::GET, &asked, None).await
+                janitor_asked(caller, Method::GET, &asked, None).await
             }
             "export" => {
                 let asked = format!("{path}/migration-state");
-                janitor_asked(app, Method::GET, &asked, None).await
+                janitor_asked(caller, Method::GET, &asked, None).await
             }
             "reset-defaults" => {
                 let body = json!({ "expected_revision": revision().await? });
                 let asked = format!("{path}/reset-defaults");
-                janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
+                janitor_sent(caller, dry, Method::POST, &asked, Some(body)).await
             }
             "configure" => {
                 let mut body = configuration(false).map_err(|why| failed(&why))?;
                 body.insert("expected_revision".to_string(), json!(revision().await?));
                 let asked = format!("{path}/configure");
-                janitor_sent(app, dry, Method::POST, &asked, Some(Value::Object(body))).await
+                janitor_sent(caller, dry, Method::POST, &asked, Some(Value::Object(body))).await
             }
             "attach" => {
                 let named = option("--trigger").unwrap_or_default();
@@ -295,7 +309,7 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                         "--trigger must be a versioned identifier such as agent-work-completed@1";
                     return Err(failed(why));
                 }
-                let current = janitor_asked(app, Method::GET, &path, None).await?;
+                let current = janitor_asked(caller, Method::GET, &path, None).await?;
                 let body = clarp_janitors::build_attach_body(
                     &named,
                     &current["janitor"],
@@ -306,17 +320,17 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                 )
                 .map_err(|why| failed(&why))?;
                 let asked = format!("{path}/configure");
-                janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
+                janitor_sent(caller, dry, Method::POST, &asked, Some(body)).await
             }
             "enable" | "pause" => {
                 let on = command == "enable";
                 let body = json!({ "expected_revision": revision().await?, "enabled": on });
                 let asked = format!("{path}/enabled");
-                janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
+                janitor_sent(caller, dry, Method::POST, &asked, Some(body)).await
             }
             "remove" => {
                 let asked = format!("{path}?expected_revision={}", revision().await?);
-                janitor_sent(app, dry, Method::DELETE, &asked, None).await
+                janitor_sent(caller, dry, Method::DELETE, &asked, None).await
             }
             "release" => {
                 let mut body = json!({ "expected_revision": revision().await? });
@@ -326,7 +340,8 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                             Some(given) => given,
                             None => {
                                 let other = format!("/janitors/{}", quoted(&successor));
-                                let other = janitor_asked(app, Method::GET, &other, None).await?;
+                                let other =
+                                    janitor_asked(caller, Method::GET, &other, None).await?;
                                 other["janitor"]["revision"].as_i64().unwrap_or(0)
                             }
                         };
@@ -339,7 +354,7 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                     (None, None) => {}
                 }
                 let asked = format!("{path}/release");
-                janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
+                janitor_sent(caller, dry, Method::POST, &asked, Some(body)).await
             }
             "create" => {
                 let generated = ids::hex(16);
@@ -362,7 +377,7 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                         format!("{}\n", python::dumps(&json!({ "request_id": request_id })));
                 }
                 janitor_sent(
-                    app,
+                    caller,
                     dry,
                     Method::POST,
                     "/janitors",
@@ -372,12 +387,12 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
             }
             "run-context" => {
                 let asked = format!("{run_path}/context");
-                janitor_asked(app, Method::GET, &asked, None).await
+                janitor_asked(caller, Method::GET, &asked, None).await
             }
             "outcome" => {
                 let body = json!({ "activity": status, "summary": option("--summary") });
                 let asked = format!("{run_path}/activity");
-                janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
+                janitor_sent(caller, dry, Method::POST, &asked, Some(body)).await
             }
             "review" => {
                 let label = parsed.option("--label");
@@ -391,7 +406,7 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                     label,
                 );
                 let asked = format!("{run_path}/review");
-                janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
+                janitor_sent(caller, dry, Method::POST, &asked, Some(body)).await
             }
             _ => Err(not_here("janitor")),
         }

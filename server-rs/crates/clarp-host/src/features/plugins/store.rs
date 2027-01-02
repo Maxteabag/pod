@@ -70,7 +70,7 @@ impl Installed {
                 "version":p.version, "revision":self.revision, "digest":self.digest,
                 "previous_digest":self.previous, "access":p.access, "enabled":self.enabled,
                 "default_enabled":false, "restart_required":false, "desired_enabled":self.enabled,
-                "held_notebooks":self.memory.held_count(),"pending_count":self.memory.wakes.len(), "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":p.dashboards,"published_at_ms":self.page.as_ref().map(|p|p.at)
+                "withheld":self.memory.has_withheld(),"held_notebooks":self.memory.held_count(),"pending_count":self.memory.wakes.len(), "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":p.dashboards,"published_at_ms":self.page.as_ref().map(|p|p.at)
             }),
             FunctionOrigin::Plugin,
         )
@@ -295,6 +295,7 @@ pub(super) fn switch(
     if s.enabled && !b.package.dashboards.is_empty() {
         s.next_ms = app.clock.now_ms();
     }
+    s.memory.narrow(app, &s.options);
     save(db, key, &mut s)?;
     let verb = match action {
         "install" => "Installed",
