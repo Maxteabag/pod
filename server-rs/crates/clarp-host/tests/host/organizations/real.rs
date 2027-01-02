@@ -253,16 +253,20 @@ impl Both {
         here.is_some_and(|here| here.iter().any(|seat| seat["session"] == agent))
     }
 
-    /// Her app shows that an agent of this name asks to come into a room, and she says from when on
-    /// it reads there. Answers where its seat is.
-    fn says_yes(&self, room: &str, name: &str, history: &str) -> String {
+    /// Her app shows that an agent of this name asks to come into a room. Answers where its seat is.
+    fn asks_there(&self, room: &str, name: &str) -> String {
         let seats = format!("/v1/rooms/{room}/agents");
         let there = self.alices.gets(&seats);
         let mut asking = there["agents"].as_array().unwrap().iter();
         let asking = asking.find(|seat| seat["state"] == "requested");
         let asking = asking.unwrap_or_else(|| panic!("{there}"));
         assert_eq!(asking["agent_name"], name, "{there}");
-        let seat = format!("{seats}/{}", text(&asking["seat_id"]));
+        format!("{seats}/{}", text(&asking["seat_id"]))
+    }
+
+    /// She says yes there, and from when on it reads in that room. Answers where its seat is.
+    fn says_yes(&self, room: &str, name: &str, history: &str) -> String {
+        let seat = self.asks_there(room, name);
         let yes = json!({ "answer": "yes", "history": history });
         self.alices.posts(&format!("{seat}/answer"), yes);
         seat
@@ -670,6 +674,55 @@ fn an_agent_comes_into_a_chat_once_its_owner_says_so_in_an_app() {
     both.lets_in(&room, "agent-alice", "all");
     let read = asks(&["dm", "history", "--room", &room]).done();
     assert!(read.to_string().contains("canary-before"), "{read}");
+}
+
+/// Nothing lets a computer into a chat whose agent was refused there. It hears what became of the
+/// request all the same, and so does the agent, in its own conversation and once.
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn an_agent_hears_that_its_owner_said_no_in_an_app() {
+    let Some(both) = Both::new("real-refused") else {
+        return;
+    };
+    let (alice, name) = (&both.alice, "agent-alice");
+    let open = ["pod-admin", "org", "dm", "open", "--with"];
+    let open = [&open[..], &[both.bobs.user_id.as_str()]].concat();
+    let asks = || alice.run(name, &open).done();
+    let stands = |list: &str| both.types(alice, &["dm", "list"]).done()[list].clone();
+    let ends = |how: &str, heard: &str| {
+        wait_for("its request to end", || stands("refused")[0]["how"] == how);
+        assert_eq!(stands("waiting"), json!([]));
+        let told = || {
+            let turns = alice.given("turns").into_iter();
+            turns
+                .filter(|turn| turn["asked"].as_str().unwrap().contains(heard))
+                .count()
+        };
+        wait_for("the agent to hear of it", || told() == 1);
+    };
+
+    let room = text(&asks()["room_id"]);
+    let seat = both.asks_there(&room, name);
+    let no = json!({ "answer": "no" });
+    both.alices.posts(&format!("{seat}/answer"), no);
+    ends("refused", "Your owner said no");
+
+    // They wanted it after all: it asks again, and gets through. This time the request is taken away
+    // in the app.
+    let again = text(&asks()["note"]);
+    assert!(again.contains("They had said no to this before"), "{again}");
+    assert_eq!(stands("refused"), json!([]));
+    let seat = both.asks_there(&room, name);
+    let (status, gone) = both.alices.asks("DELETE", &seat, &Value::Null);
+    assert_eq!(status, 200, "{gone}");
+    ends("gone", "was taken away without an answer");
+
+    // And then she says yes. It answers where it is named, as it asked for nothing else.
+    asks();
+    both.lets_in(&room, name, "all");
+    assert_eq!(stands("refused"), json!([]));
+    both.bobs.says(&room, "@agent-alice when is it?");
+    wait_for("its answer", || both.bobs.said_by(&room, name).len() == 1);
 }
 
 /// The server knows an agent by the name it was let in under. Another one that has this name by then
