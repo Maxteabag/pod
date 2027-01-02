@@ -54,6 +54,10 @@ async fn an_agent_is_handed_over_without_what_its_owner_or_the_organization_hold
             ("/home/alice/plan.md", own),
             ("\u{200b}", own),
             ("\u{202e}", own),
+            ("\u{ad}", own),
+            ("\u{e000}", own),
+            ("a\u{200d}b", own),
+            ("\u{1f600}\u{fe01}\u{fe02}\u{fe03}", own),
         ] {
             let text = format!("Look for {found} there.");
             let agent = handed(&s, &author, &text).await;
@@ -69,6 +73,7 @@ async fn an_agent_is_handed_over_without_what_its_owner_or_the_organization_hold
         // has a sign in common with an address or a number.
         for plain in [
             "Check the build:\n\t1. the log \u{1F469}\u{200D}\u{1F4BB}\r\n\t2. 12 +3 of 15",
+            "\u{2764}\u{fe0f}\u{200d}\u{1f525} 1\u{fe0f}\u{20e3} \u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
             "Run npm i tool@18.2.0 @org/kit@1.0.0-rc.1 with org/checkout@v4.1.1 or lint@5.6.15.Final",
             "Run git clone git@example.test:org/repo.git, or git%40example.test",
             "Show _icon@2x.png_ of 1.2.3+20270102 and tool-1.0.0-beta+20270102",

@@ -40,34 +40,22 @@ const RULES: &[&str] = &[
     r"(?i)\b(?:contact|customer|patient|employee|username|e-?mail|phone|address|owner|author|manager|user|assistant|system)\s*[:=]\s*[^\r\n]+",
     r"\b\p{Lu}\p{Ll}+(?:[-']\p{L}+)?[ \t]+(?:\p{Lu}\.[ \t]+)?\p{Lu}\p{Ll}+(?:[-']\p{L}+)?\b",
     r"(?i)(?:%[0-9a-f]{2}|&#(?:x[0-9a-f]+|\d+);?|&(?:commat|period);|\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}))",
-    HIDDEN,
 ];
 
-// Nobody sees these who reads the text and decides about it.
-const HIDDEN: &str = r"[\p{Cf}\p{Co}\p{Zl}\p{Zp}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]";
-
-type Scanner = OnceLock<Result<Vec<Regex>, regex::Error>>;
-
-fn compiled(scanner: &'static Scanner, rules: &[&str]) -> Result<&'static [Regex], ApiError> {
-    scanner
-        .get_or_init(|| rules.iter().map(|r| Regex::new(r)).collect())
+fn compiled() -> Result<&'static [Regex], ApiError> {
+    static SCANNER: OnceLock<Result<Vec<Regex>, regex::Error>> = OnceLock::new();
+    SCANNER
+        .get_or_init(|| RULES.iter().map(|r| Regex::new(r)).collect())
         .as_deref()
         .map_err(|_| ApiError::internal("sharing scanner unavailable"))
-}
-
-pub(super) fn has_hidden_characters(text: &str) -> Result<bool, ApiError> {
-    static SCANNER: Scanner = OnceLock::new();
-    let rules = compiled(&SCANNER, &[HIDDEN])?;
-    Ok(rules.iter().any(|rule| rule.is_match(text)))
 }
 
 /// Offline help for preparing a new candidate. Masks recognized values. The author
 /// must still review every line before submitting anything.
 pub fn redact_text(text: &str) -> Result<String, ApiError> {
-    static SCANNER: Scanner = OnceLock::new();
-    let (scrubbed, _) = org_agents::scrub_text(text);
-    let mut output = scrubbed;
-    for rule in compiled(&SCANNER, RULES)? {
+    let (seen, _) = org_agents::scrub_hidden(text);
+    let (mut output, _) = org_agents::scrub_text(&seen);
+    for rule in compiled()? {
         if rule.is_match(&output) {
             output = rule.replace_all(&output, MASK).into_owned();
         }
@@ -169,6 +157,7 @@ mod tests {
             "1. Check the build.\n2. Compare the release tags.\n",
             "Run the test suite on the isolated worker.",
             "Review the team's changes before merging.",
+            "Ask the \u{1f469}\u{200d}\u{1f4bb} who wrote it.",
         ] {
             assert!(is_clean(input).unwrap(), "{input}");
         }

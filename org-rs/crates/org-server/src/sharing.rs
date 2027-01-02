@@ -71,7 +71,7 @@ fn left_to_author(conn: &Connection, texts: &[&str]) -> Result<(), ApiError> {
     let policy = OrgPolicy::stored(conn)?;
     let strict = policy.contact_details() != OrgPolicy::OWNER_DECIDES;
     for text in texts {
-        if gate::has_hidden_characters(text)? {
+        if org_agents::has_hidden_characters(text) {
             return refused("remove the characters that nobody can see");
         }
         if strict && org_agents::has_contact_details(text) {

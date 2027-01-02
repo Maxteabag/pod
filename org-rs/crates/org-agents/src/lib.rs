@@ -3,7 +3,6 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::people::is_hidden;
 use org_core::{now_ms, record_audit, settings, ApiError, AppState, OrgPolicy, Principal};
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -13,6 +12,7 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 mod contacts;
+mod hidden;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -182,11 +182,13 @@ pub fn has_contact_details(text: &str) -> bool {
     scrub_contacts(text).1 > 0
 }
 
-/// Takes out the characters that nobody sees who reads it, and says how many there were.
-fn scrub_hidden(input: &str) -> (String, usize) {
-    let is_hidden = |ch: &char| is_hidden(*ch) && !matches!(ch, '\n' | '\r' | '\t');
-    let seen = input.chars().filter(|ch| !is_hidden(ch)).collect();
-    (seen, input.chars().filter(is_hidden).count())
+/// Takes out the characters that nobody sees who reads it, and says in how many places some were.
+pub fn scrub_hidden(input: &str) -> (String, usize) {
+    scrub(hidden::rules(), input)
+}
+
+pub fn has_hidden_characters(text: &str) -> bool {
+    scrub_hidden(text).1 > 0
 }
 
 fn scrub(rules: &[DlpRule], input: &str) -> (String, usize) {
