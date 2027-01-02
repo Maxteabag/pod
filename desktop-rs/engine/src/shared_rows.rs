@@ -165,15 +165,6 @@ impl Engine {
         }
     }
 
-    /// The organization was left.
-    pub fn forget_shared_of(&mut self, keeper: &OrgKey) {
-        let before = self.shared.rows.len();
-        self.shared.rows.retain(|_, shared| shared.keeper.org() != Some(keeper));
-        if self.shared.rows.len() != before {
-            self.changes.push(Change::Updates);
-        }
-    }
-
     /// Every name that something is shown under.
     pub fn shared_names(&self) -> impl Iterator<Item = &str> {
         self.shared.rows.keys().map(String::as_str)

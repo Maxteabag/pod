@@ -214,16 +214,9 @@ fn whoever_reads_a_version_keeps_it_when_a_newer_one_arrives() {
 }
 
 #[test]
-fn what_an_organization_keeps_goes_with_it() {
-    let host = Host::start("shared-left");
+fn a_name_of_a_host_is_never_taken_over() {
+    let host = Host::start("shared-name");
     let mut driver = Driver::new(&host.base);
-    let beta = keeper("beta");
-    driver.engine.show_shared("shared:1", &alpha(), podcast(1), None);
-    driver.engine.show_shared("shared:2", &beta, json!({"artifact_id": "shared:2", "session": "shared:2", "type": "document"}), None);
-    driver.engine.forget_shared_of(alpha().org().unwrap());
-    assert!(driver.engine.artifact_by_id("shared:1").is_none());
-    assert!(driver.engine.artifact_by_id("shared:2").is_some());
-    // A name of a Host's artifact is never taken over.
-    driver.engine.show_shared("report-1", &beta, json!({"artifact_id": "report-1", "session": "report-1", "type": "document"}), None);
+    driver.engine.show_shared("report-1", &alpha(), json!({"artifact_id": "report-1", "session": "report-1", "type": "document"}), None);
     assert!(driver.engine.artifact_by_id("report-1").is_none());
 }
