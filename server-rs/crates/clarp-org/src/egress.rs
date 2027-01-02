@@ -119,11 +119,11 @@ const SPECS: [Spec; 14] = [
         false,
         all,
     ),
-    // It lets a device into the owner's own computer. To whoever reads what was taken out, both
-    // are links that invite.
+    // It lets a device into the owner's own computer, or signs one in at an organization as them.
+    // To whoever reads what was taken out, all of these are links that invite.
     (
         "org_invitation",
-        r"(?i)(?:(?-u:\b)|_)((?:pod|clarp)://pair\?[^\s\x22'`<>)]+)",
+        r"(?i)(?:(?-u:\b)|_)((?:pod|clarp)://(?:pair|org-device)\?[^\s\x22'`<>)]+)",
         "[REDACTED:PAIRING_LINK]",
         false,
         all,

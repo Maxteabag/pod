@@ -204,19 +204,24 @@ fn an_invitation_is_taken_out_in_every_form_it_has() {
     }
 }
 
-/// Whoever opens it is let into the owner's own computer.
+/// Whoever opens it is let into the owner's own computer, or signed in at an organization as them.
 #[test]
-fn a_link_that_pairs_a_device_is_taken_out() {
+fn a_link_that_lets_a_device_in_is_taken_out() {
     for link in [
         "clarp://pair?name=Desk&url=https%3A%2F%2Fhost.example.test&code=ABCD-1234",
         "pod://pair?code=ABCD-1234",
+        "pod://org-device?org_id=org-alpha&code=ABCD-1234&url=https://org.example.test",
     ] {
         let done = scrub_all_but_contact_details(&format!("Open [this]({link}) there."));
         assert_eq!(done.scrubbed, "Open [this]([REDACTED:PAIRING_LINK]) there.");
         assert_eq!(done.redacted_categories, ["org_invitation"], "{link}");
     }
-    let plain = "Open pod://pair and type the code in.";
-    assert_eq!(scrub_egress(plain).scrubbed, plain);
+    for plain in [
+        "Open pod://pair and type the code in.",
+        "Links begin with pod://org-device here.",
+    ] {
+        assert_eq!(scrub_egress(plain).scrubbed, plain);
+    }
 }
 
 #[test]

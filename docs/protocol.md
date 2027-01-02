@@ -6421,8 +6421,8 @@ keeps them (`GET /orgs/{org_id}/settings`). That holds for everything that goes 
 agent wrote it. Passwords are not known, and nothing
 in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds, by_kind?}` tells it, and the own
 text stays as it was written. The `kinds` are `private_key`, `bearer_token`, `org_token`, `api_secret_key`,
-`github_token`, `slack_token`, `aws_access_key`, `org_invitation` (a link that lets somebody into an
-organization, or a device into this Host), `local_home_path`, `email_address` and `international_phone`;
+`github_token`, `slack_token`, `aws_access_key`, `org_invitation` (a link that lets somebody or a device into
+an organization, or a device into this Host), `local_home_path`, `email_address` and `international_phone`;
 an app shows one it does not know as something else that was private. `by_kind` says how many there were of each
 (`{"email_address": 2, "org_token": 1}`). It is left out where that is not known: of what was shared by an older
 Host. Where contact details are taken out and somebody changes an artifact, those that stand in the revision they
