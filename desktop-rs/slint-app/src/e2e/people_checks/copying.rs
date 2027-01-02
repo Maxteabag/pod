@@ -4,6 +4,7 @@
 //! copy says where it came from. What the window says is held against what the
 //! organization was asked for and has.
 
+use clarp_core::org_client::Turn;
 use slint::ComponentHandle;
 
 use super::deciding::agent;
@@ -175,17 +176,17 @@ fn by_an_agent() -> Vec<Stage> {
     vec![
         when("an agent opens the sheet", |_, window| card(window, GATE).is_some(), |_, window| {
             let card = card(window, GATE).unwrap_or_default();
-            let done = agent(false, "ui.share.open", json!({"arg0": card.id.as_str()}));
+            let done = agent(Turn::Person, "ui.share.open", json!({"arg0": card.id.as_str()}));
             check(done.is_ok(), &format!("it can: {done:?}"));
         }),
         when("it chooses everybody", |_, window| is_fresh(window), |_, _| {
-            let done = agent(false, "ui.share.choose_audience", json!({"arg0": 1}));
+            let done = agent(Turn::Person, "ui.share.choose_audience", json!({"arg0": 1}));
             check(done.is_ok(), &format!("it can: {done:?}"));
         }),
         when("it may share only when the person asks for it", |_, window| !sheet(window).get_widening().is_empty() && sheet(window).get_ready(), |_, window| {
-            let done = agent(false, "ui.share.apply", json!({}));
+            let done = agent(Turn::Other, "ui.share.apply", json!({}));
             check(is_refused(&done) && is_up(window) && asked_for().len() == 3, &format!("not by itself: {done:?}"));
-            let done = agent(true, "ui.share.apply", json!({}));
+            let done = agent(Turn::Owner, "ui.share.apply", json!({}));
             check(done.is_ok(), &format!("the person has asked it: {done:?}"));
         }),
         when("the chat says which agent it was", |_, window| {

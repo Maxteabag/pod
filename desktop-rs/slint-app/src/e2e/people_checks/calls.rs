@@ -23,7 +23,7 @@ fn bridge(window: &AppWindow) -> StageBridge<'_> {
 }
 
 /// One of the two does something about the newest call between them.
-fn does(who: &str, what: &str) -> Value {
+pub(super) fn does(who: &str, what: &str) -> Value {
     org_does("alpha", "call", json!({"by": who, "does": what}))["call"].clone()
 }
 
@@ -33,7 +33,7 @@ fn kept() -> Value {
 }
 
 /// Both are let in, and hear each other.
-fn enter() {
+pub(super) fn enter() {
     media().say(Heard::In);
     does("alice", "in");
     does("bob", "in");
@@ -41,11 +41,11 @@ fn enter() {
     media().say(Heard::Levels { mine: 0.1, theirs: 0.45 });
 }
 
-fn is_on_stage(window: &AppWindow) -> bool {
+pub(super) fn is_on_stage(window: &AppWindow) -> bool {
     window.get_surface() == "calls" && bridge(window).get_mode() == "person"
 }
 
-fn talks(window: &AppWindow) -> bool {
+pub(super) fn talks(window: &AppWindow) -> bool {
     bridge(window).get_mode() == "person" && !bridge(window).get_over() && bridge(window).get_elapsed() != ""
 }
 
@@ -66,7 +66,7 @@ fn tone() -> Option<bool> {
 }
 
 /// What the organization was told about the sign, in order.
-fn signs() -> Vec<bool> {
+pub(super) fn signs() -> Vec<bool> {
     let about = |entry: &Value| entry["method"] == "POST" && entry["path"].as_str().is_some_and(|path| path.starts_with("/v1/calls/") && path.ends_with("/sign"));
     asked("alpha").iter().filter(|entry| about(entry)).map(|entry| entry["body"]["shown"] == true).collect()
 }
@@ -85,7 +85,7 @@ fn picture(red: u8, blue: u8) -> Picture {
     Picture { width: 320, height: 240, points: (0..240).flat_map(|row| (0..320).flat_map(move |column| point(column, row))).collect() }
 }
 
-fn rings(app: &App) -> String {
+pub(super) fn rings(app: &App) -> String {
     rings_of(app, "bob")
 }
 
@@ -311,6 +311,8 @@ fn elsewhere(out: &str) -> Vec<Stage> {
             check(media().asked().last() == Some(&Ask::Mute(true)), &format!("{:?}", media().asked().last()));
             let done = commanded("ui.stage.stage_action", json!({"arg0": "mute", "arg1": ""}));
             check(is_refused(&done) && bridge(window).get_muted(), &format!("no agent opens the microphone: {done:?}"));
+            let done = commanded("org.call.end", json!({}));
+            check(is_refused(&done) && drawn("call-sign:bar").is_some(), &format!("or hangs up: {done:?}"));
             ctrl_alt("m");
         }),
         when("and opens it again", |_, window| !bridge(window).get_muted(), |_, _| press(Key::Escape)),
@@ -439,8 +441,10 @@ fn takes(out: &str) -> Vec<Stage> {
             check(report().composer_focused, "the keyboard stays where the person writes");
             check(tone() == Some(true), &format!("it rings: {:?}", heard().last()));
             shot(&out, "call-rings");
-            let done = commanded("org.call.answer", json!({}));
-            check(is_refused(&done) && drawn(&rings(app)).is_some(), &format!("no agent answers: {done:?}"));
+            for command in ["org.call.answer", "org.call.decline"] {
+                let done = commanded(command, json!({}));
+                check(is_refused(&done) && drawn(&rings(app)).is_some(), &format!("no agent answers by {command}: {done:?}"));
+            }
             type_text("thought");
         }),
         when("every letter is in the message", |app, _| app.active_draft() == "half a thought", |_, _| ctrl_alt("y")),

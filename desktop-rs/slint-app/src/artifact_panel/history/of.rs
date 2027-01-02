@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use clarp_core::org_client::{ArtifactRole, OrgArtifactSummary, OrgKey};
 use clarp_engine::history::HistorySource;
+use clarp_engine::sharing::only_place;
 use clarp_engine::{MediaPairing, TextOf};
 use clarp_presenter::history::Kept;
 use serde_json::Value;
@@ -126,7 +127,7 @@ impl Of {
             return Some(org.clone());
         };
         let with = self.row(app, |row| row["org_sync"]["org_id"].as_str().map(str::to_owned)).flatten()?;
-        app.people.borrow().organizations().iter().find(|organization| organization.key.org_id == with).map(|organization| organization.key.clone())
+        only_place(&app.people.borrow().places(), &with).map(|place| place.org.clone())
     }
 }
 

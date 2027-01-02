@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use clarp_core::org_client::{ActingHost, LetInBy, OrgDevice};
 use clarp_engine::people::{Account, Link};
-use clarp_presenter::people::{Outcome, belongs, leaving, outcome, profile_note, starts_fresh, waiting};
+use clarp_presenter::people::{Outcome, belongs, leaving, outcome, profile_note, signing_out, starts_fresh, waiting};
 
 const LONG: Duration = Duration::from_secs(60);
 const BRIEF: Duration = Duration::from_secs(1);
@@ -98,6 +98,21 @@ fn leaving_says_what_becomes_of_the_computers() {
 }
 
 // ---- one profile in all of them
+
+/// Asked before the sign-in ends here: after that nothing brings back what was
+/// written and not sent.
+#[test]
+fn signing_out_says_what_goes_from_this_computer() {
+    let devices = [device("dev_a", "app", true, true), device("dev_laptop", "host", false, true)];
+    let host = |by| ActingHost { id: "hst_laptop".into(), name: "Laptop".into(), for_owner: true, managed: false, let_in_by: Some(by) };
+    let by_here = [host(LetInBy { device: "dev_a".into(), name: "Desktop".into() })];
+    let gone = "Your direct messages and drafts are removed from this computer.";
+    assert_eq!(signing_out(true, &[], &[], true), gone);
+    assert_eq!(signing_out(false, &[], &[], true), "", "an organization without direct messages has nothing to add");
+    let both = signing_out(true, &devices, &by_here, true);
+    assert!(both.starts_with(&format!("{gone} ")) && both.len() > gone.len() + 1, "and what becomes of the computers: {both}");
+    assert_eq!(signing_out(false, &devices, &by_here, true), both[gone.len() + 1..]);
+}
 
 #[test]
 fn every_organization_has_a_result_of_its_own() {

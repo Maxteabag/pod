@@ -31,7 +31,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     })];
     steps.extend(made(Side::Agent, mine));
     for part in [
-        shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), apart(out),
+        places::walk(out), shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), apart(out),
         left_out(out), recording(out), theirs(out), saving::walk(out), on_the_page(out), driven(), choices::walk(out),
         deleting::walk(out),
     ] {
@@ -101,6 +101,10 @@ fn note(window: &AppWindow) -> (String, bool) {
 
 pub(super) fn shift_s() {
     headless::press_with(&[Key::Shift], "S");
+}
+
+pub(super) fn shift_u() {
+    headless::press_with(&[Key::Shift], "U");
 }
 
 /// This control has the keyboard. What has it may be a little larger.
@@ -320,6 +324,15 @@ fn for_everybody(out: &str) -> Vec<Stage> {
             let roles: Vec<_> = sheet(window).get_audience_roles().iter().map(|role| role.to_string()).collect();
             check(roles == ["Can view", "Can edit"] && sheet(window).get_audience_role() == 0, &format!("they can view it unless the person says more: {roles:?}"));
             shot(&out, "sharing-everybody");
+        }),
+        when("Tab goes to what ends it all", tab_to(on("share-stop")), |_, _| press(Key::Return)),
+        when("Ctrl+Return is no answer to the question", |_, window| !sheet(window).get_question().is_empty(), |_, window| {
+            ctrl(Key::Return);
+            check(is_up(window) && !sheet(window).get_busy() && !sheet(window).get_question().is_empty(), "it stays, and nothing is sent");
+            press(Key::Escape);
+        }),
+        when("Escape is a no", |_, window| is_up(window) && sheet(window).get_question().is_empty(), |_, _| {
+            check(readers(PLAN) == ["private", "usr_bob view", "usr_carol view"], &format!("nobody else can read it yet: {:?}", readers(PLAN)));
             ctrl(Key::Return);
         }),
         when("everybody there can read it", |_, window| is_down(window) && sign(window, PLAN) == quiet("Shared with everyone in org-alpha"), |_, window| {
@@ -378,7 +391,7 @@ fn taken_back(out: &str) -> Vec<Stage> {
             check(people(window).len() == 3 && sheet(window).get_again(), &format!("what was known stays: {:?}", people(window)));
         }),
         when("Tab goes to Stop sharing", tab_to(on("share-stop")), |_, _| press(Key::Return)),
-        when("the person is asked once", move |_, window| question(window).starts_with("Your copy stays with you. Others lose access now."), move |_, _| {
+        when("the person is asked once", move |_, window| question(window).starts_with("Your copy stays with you. Others lose access once your organization can be reached."), move |_, _| {
             shot(&asks, "sharing-question");
             press(Key::Return);
         }),
@@ -485,8 +498,10 @@ fn apart(out: &str) -> Vec<Stage> {
         when("D shows what stands here", |_, window| panel(window).get_tab() == "preview", |_, window| {
             check(text(window).starts_with("Start at dusk.") && line(window) == asks(), &format!("it is the person’s own, and they are asked: {:?}", text(window)));
             type_text("u");
+            check(line(window) == asks(), &format!("U shows a newer version, and throws nothing away: {:?}", line(window)));
+            shift_u();
         }),
-        when("U takes what bob wrote", |_, window| line(window)[0] == "This is bob’s version now" && text(window).starts_with("Start at noon."), |_, window| {
+        when("Shift+U takes what bob wrote", |_, window| line(window)[0] == "This is bob’s version now" && text(window).starts_with("Start at noon."), |_, window| {
             check(line(window)[1] == "Undo", &format!("they can have their own back: {:?}", line(window)));
             check(sign(window, PLAN) == quiet("Shared with bob in org-alpha"), &format!("and there is nothing left to know: {:?}", sign(window, PLAN)));
             type_text("r");

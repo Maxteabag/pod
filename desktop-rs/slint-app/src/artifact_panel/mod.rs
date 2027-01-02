@@ -4,7 +4,7 @@
 //! images, native canvases, code blocks, tables, long messages, and the
 //! publishing chat's artifacts alongside the live workspace.
 
-use clarp_core::chat_key::{Session, names_shared};
+use clarp_core::chat_key::names_shared;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, Model, SharedString};
 
 use crate::panel_webview::{self, MountOutcome, PreviewBounds};
-use crate::people_view::{self, shelf, things};
+use crate::people_view::{shelf, things};
 use crate::{
     App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, PanelArtifactItem,
     PlaybackBridge, TableRow, control::bindings::*,
@@ -22,6 +22,7 @@ use crate::{
 const MAX_INLINE_PDF_PAGES: usize = 40;
 const PDF_PAGE_MAX_SIDE: u32 = 2048;
 
+mod answers;
 mod canvas;
 mod citations;
 mod differences;
@@ -57,6 +58,8 @@ pub use citations::{
 };
 #[allow(unused_imports)]
 pub use external::open_external;
+pub use answers::{save_message_as_artifact, show_saved_answers};
+use answers::recipient_unavailable;
 pub use keys::key;
 pub(crate) use transcript::{sync as sync_transcript, why_gone as why_transcript_gone};
 pub use pdf::settle_inline_fetches;
@@ -122,8 +125,6 @@ thread_local! {
     /// `Change::Conversation` ticks skip rebuilding `PanelArtifactItem`s and
     /// re-parsing RFC3339 timestamps when nothing in the list changed.
     static LIST_FINGERPRINT: RefCell<String> = const { RefCell::new(String::new()) };
-    /// The words of a message that are on their way to be an artifact.
-    static SENT: RefCell<Option<(String, SharedString)>> = const { RefCell::new(None) };
     /// The bridge owns the current source and draft, including oversized documents.
     static CURRENT_CANVAS_KEY: RefCell<Option<canvas::CanvasKey>> = const { RefCell::new(None) };
     /// Extracted citations per `(pane_id, message_id)` for inline chips and the Sources drawer.
@@ -149,6 +150,18 @@ pub fn is_open(window: &AppWindow) -> bool {
 pub(crate) fn trim_caches(window: &AppWindow) {
     panel_webview::release_blank();
     pdf::trim_caches(is_open(window));
+}
+
+fn fill_window(bridge: &ArtifactPanelBridge<'_>, fullscreen: bool) {
+    bridge.set_fullscreen(fullscreen);
+    bridge.invoke_fullscreen_changed(fullscreen);
+}
+
+/// Something else is to be seen now. The panel stays beside it.
+pub(crate) fn leave_fullscreen(window: &AppWindow) {
+    if is_fullscreen(window) {
+        fill_window(&window.global::<ArtifactPanelBridge>(), false);
+    }
 }
 
 pub fn is_fullscreen(window: &AppWindow) -> bool {
@@ -255,7 +268,8 @@ pub fn bind(window: &AppWindow) {
         };
         PREVIEW_BOUNDS.with(|b| b.set(bounds));
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            if panel_webview::is_alive() {
+            let bounds = panel_webview::beside_calls(&window, bounds);
+            if panel_webview::is_alive() && bounds.is_usable() {
                 panel_webview::set_bounds(&window, bounds);
             } else {
                 sync_webview(&app, &window);
@@ -279,7 +293,7 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.bind_save_as_artifact(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            save_current_message_as_artifact(&app, &window);
+            answers::save_current(&app, &window);
         }
     });
     bridge.bind_zoom_in(|| {
@@ -584,7 +598,7 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         window.global::<LinkHints>().get_active(),
     ) || window.window().is_minimized();
     let visible = on_preview_tab && !covered && !bridge.get_reader_active();
-    let bounds = PREVIEW_BOUNDS.with(|b| b.get());
+    let bounds = panel_webview::beside_calls(window, PREVIEW_BOUNDS.with(|b| b.get()));
 
     #[cfg(feature = "embedded-webview")]
     if let Some(outcome) = media::sync(app, window, open && is_report_mode && visible, bounds) {
@@ -646,80 +660,15 @@ pub fn show_save_toast(window: &AppWindow, text: &str) {
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_save_toast(text.into());
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::SingleShot, Duration::from_millis(2200), || {
+    // A sentence takes longer to read than two words.
+    let reads = Duration::from_millis((60 * text.chars().count() as u64).max(2200));
+    timer.start(slint::TimerMode::SingleShot, reads, || {
         if let Some(window) = crate::window() {
             window.global::<ArtifactPanelBridge>().set_save_toast(SharedString::new());
             window.global::<crate::BlockBridge>().set_saved_answer(SharedString::new());
         }
     });
     TOAST_TIMER.with(|t| *t.borrow_mut() = Some(timer));
-}
-
-/// Saves an assistant message from a chat pane as a persistent `document`
-/// artifact via `POST /artifacts`.
-pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str, message_id: &str) {
-    if let Some(chat) = people_view::with(app, pane_id) {
-        let text = crate::select_text::message_text(app, pane_id, message_id).unwrap_or_default();
-        return people_view::saving::save(app, window, &chat, message_id, &text);
-    }
-    let session = app.session_of(pane_id);
-    if viewer::chat_key(&app.engine.borrow(), &session, message_id).is_none() {
-        recipient_unavailable(window);
-        return;
-    }
-    let Some(markdown) = crate::select_text::message_text(app, pane_id, message_id) else {
-        return;
-    };
-    if app.engine.borrow_mut().save_answer_as_artifact(&session, message_id, &markdown) {
-        crate::pump_now(app);
-    }
-}
-
-/// Says which answers the Host has saved, on the message and in the toast.
-pub fn show_saved_answers(app: &App, window: &AppWindow) {
-    let saved = app.engine.borrow_mut().take_saved_answers();
-    let Some(last) = saved.last() else { return };
-    let current = CURRENT_MESSAGE.with_borrow(|m| m.as_ref().map(|ctx| ctx.message_id.clone())).filter(|id| saved.contains(id));
-    if let Some(id) = current {
-        let bridge = window.global::<ArtifactPanelBridge>();
-        if let Some((_, text)) = SENT.take().filter(|(of, text)| *of == id && *text != bridge.get_source_text()) {
-            canvas::take_text(window, text);
-            differences::show(app, window);
-        }
-        bridge.set_saved_artifact(!bridge.get_dirty());
-    }
-    // i18n: toast shown after saving an assistant answer as an artifact
-    show_save_toast(window, &clarp_core::tr!("Saved as artifact"));
-    window.global::<crate::BlockBridge>().set_saved_answer(last.as_str().into());
-}
-
-fn recipient_unavailable(window: &AppWindow) {
-    // i18n: the original chat or computer pairing is no longer available
-    show_save_toast(window, &clarp_core::tr!("Chat unavailable. Reopen the original item."));
-}
-
-fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
-    if let Some((chat, row)) = things::words_beside(window) {
-        let bridge = window.global::<ArtifactPanelBridge>();
-        let text = if bridge.get_dirty() { bridge.get_edit_text() } else { bridge.get_source_text() };
-        return people_view::saving::save(app, window, &chat, &row, &text);
-    }
-    let ctx = CURRENT_MESSAGE.with(|m| m.borrow().clone());
-    let Some(ctx) = ctx else { return };
-    let current = CURRENT_CANVAS_KEY.with(|k| {
-        k.borrow().as_ref().is_some_and(|key| viewer::message_current(&app.engine.borrow(), key, &ctx))
-    });
-    if !current {
-        recipient_unavailable(window);
-        return;
-    }
-    // As the person left it, when they wrote in it.
-    let bridge = window.global::<ArtifactPanelBridge>();
-    let text = if bridge.get_dirty() { bridge.get_edit_text() } else { ctx.markdown.into() };
-    if app.engine.borrow_mut().save_answer_as_artifact(&Session::new(&ctx.session), &ctx.message_id, &text) {
-        SENT.set(Some((ctx.message_id, text)));
-        crate::pump_now(app);
-    }
 }
 
 /// Only the open chat switcher needs a per-session list and count.

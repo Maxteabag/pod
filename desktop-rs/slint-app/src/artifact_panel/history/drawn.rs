@@ -12,7 +12,7 @@ use slint::{ComponentHandle, SharedString};
 
 use super::compare::loading;
 use super::rival::writes;
-use super::{Of, Place, SLOW, differences, viewer, with};
+use super::{Of, Place, SLOW, canvas, differences, viewer, with};
 use crate::people_view::{names, picture_of, things};
 use crate::{App, AppWindow, ArtifactPanelBridge, PanelVersionItem, avatar_view, share_view, view};
 
@@ -59,7 +59,8 @@ fn key_of(choice: &Choice) -> &'static str {
     match choice {
         Choice::Restore(_) | Choice::Undo(_) | Choice::Anyway(_) | Choice::Draft => "viewer-restore",
         Choice::Current => "escape",
-        Choice::Look | Choice::Theirs => "newer-version",
+        Choice::Look => "newer-version",
+        Choice::Theirs => "viewer-theirs",
         Choice::Mine => "viewer-save",
     }
 }
@@ -169,7 +170,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     bridge.set_version_secondary_key(secondary_key);
     bridge.set_version_mine(view.heads.0.into());
     bridge.set_version_theirs(view.heads.1.into());
-    bridge.set_can_save_edit(bridge.get_can_save_artifact() || (offered && may_change && is_text && viewer::shows_its_text()));
+    bridge.set_can_save_edit(canvas::is_block(&bridge) || bridge.get_can_save_artifact() || (offered && may_change && is_text && viewer::shows_its_text()));
     differences::show(app, window);
     things::say_newer(app, window);
     share_view::on_panel(app, window);
@@ -277,7 +278,7 @@ mod tests {
         assert_eq!(keys(&outrun), [("Look first", "newer-version"), ("Restore anyway", "viewer-restore")]);
         let clash = strip(&reading(&Outcome::Clash { current: 8, places: Vec::new() }), None, true);
         assert_eq!((clash.trouble, clash.dismiss), (true, false));
-        assert_eq!(keys(&clash), [("Keep mine", "viewer-save"), ("Take theirs", "newer-version")]);
+        assert_eq!(keys(&clash), [("Keep mine", "viewer-save"), ("Take theirs", "viewer-theirs")]);
         let dropped = strip(&Reading { notice: Some(words::clash::dropped()), ..Reading::default() }, None, true);
         assert_eq!((keys(&dropped), dropped.dismiss), (vec![("Undo", "viewer-restore")], true));
         let others = strip(&Reading { notice: Some(words::clash::others(None)), ..Reading::default() }, None, true);

@@ -8,7 +8,7 @@ use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::{OrgKey, media_id};
 use clarp_core::tr;
 use clarp_engine::{Change, Hydration, TextOf};
-use clarp_engine::people::{Link, PeopleChange};
+use clarp_engine::people::PeopleChange;
 use slint::{ComponentHandle, SharedString};
 
 use super::{names, rows};
@@ -287,12 +287,12 @@ pub(super) fn follow(app: &App, window: &AppWindow, changes: &[PeopleChange]) {
     say_newer(app, window);
 }
 
-/// Where the person does not belong any more, nothing stays of what they
-/// opened in another program or were writing in a shared text.
+/// Where the person has no right to anything any more, or somebody else has
+/// signed in, nothing stays of what they wrote, opened or kept at the top.
 fn leave_organizations(app: &App) {
     let now: Vec<_> = {
         let people = app.people.borrow();
-        let here = people.organizations().iter().filter(|organization| organization.link != Link::Removed);
+        let here = people.organizations().iter().filter(|organization| !organization.is_over());
         here.map(|organization| (organization.key.clone(), organization.me().clone())).collect()
     };
     let before = MEMBER_OF.replace(now.clone());
@@ -301,8 +301,12 @@ fn leave_organizations(app: &App) {
         return;
     }
     for org in &left {
-        app.engine.borrow_mut().forget_texts_of(org);
+        app.engine.borrow_mut().forget_drafts_of(org);
+        super::list::forget(app, org);
+        org_view::forget_pictures_of(org);
     }
+    super::trim_caches();
+    app.reload_drafts();
     artifacts_view::copies::keep_only(now.into_iter().map(|(org, _)| org).filter(|org| !left.contains(org)).collect());
 }
 
@@ -411,8 +415,8 @@ fn over(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
     artifacts_view::trim_caches();
     org_view::forget_pictures_of(org);
     artifacts_view::copies::end(org, id);
-    // Whoever signed out or left knows why.
-    let member = app.people.borrow().organization(org).is_some();
+    // Whoever signed out or left knows why, and who was signed out is told.
+    let member = app.people.borrow().organization(org).is_some_and(|org| !org.is_over());
     let why = artifact_panel::why_transcript_gone(app, org, id).unwrap_or_else(gone);
     if member && (read || played) && !why.is_empty() {
         app.engine.borrow_mut().report_error(&why);

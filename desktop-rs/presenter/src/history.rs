@@ -53,6 +53,20 @@ pub fn maker(author: &Author) -> Maker {
     }
 }
 
+/// Who it was, in the middle of a sentence. An agent can have any name, also
+/// that of a person, so it always says that it is one.
+pub(crate) fn who(author: &Author) -> String {
+    let Author::Agent { name, owner } = author else { return maker(author).name };
+    match owner.as_deref().map(str::trim) {
+        // i18n: in a sentence, in place of a name, as in “Edited by {}”; {} is an agent of yours
+        None => tr!("{} (your agent)", name),
+        // i18n: in a sentence, in place of a name, as in “Edited by {}”; {} is an agent, and nobody knows whose
+        Some("") => tr!("{} (an agent)", name),
+        // i18n: in a sentence, in place of a name, as in “Edited by {}”; {0} is an agent, {1} the person it works for
+        Some(owner) => tr!("{0} ({1}’s agent)", name, owner),
+    }
+}
+
 /// What a version is called: "v2, version 5", or its number alone where its
 /// maker called it nothing.
 pub fn name(label: &str, number: u64) -> String {
@@ -152,7 +166,7 @@ pub fn bar<Tz: TimeZone>(version: &Version, now: &DateTime<Tz>) -> String {
     if version.at_ms == 0 && version.author == Author::Unknown {
         return name(&version.label, version.number);
     }
-    let parts = [name(&version.label, version.number), maker(&version.author).name, time_format::day_of(version.at_ms, now)];
+    let parts = [name(&version.label, version.number), who(&version.author), time_format::day_of(version.at_ms, now)];
     parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ")
 }
 
@@ -162,7 +176,7 @@ pub fn edited(author: &Author) -> String {
         // i18n: beside a shared artifact's title: the person at this computer changed it last
         Author::Me => tr!("Edited by you"),
         // i18n: beside a shared artifact's title; {} is the person or agent that changed it last
-        Author::Member(name) | Author::Agent { name, .. } => tr!("Edited by {}", name),
+        Author::Member(_) | Author::Agent { .. } => tr!("Edited by {}", who(author)),
         // i18n: beside a shared artifact's title: it was changed, and nobody knows by whom (participle)
         Author::Unknown => tr!("version" => "Edited"),
     }
@@ -330,7 +344,7 @@ fn first(page: &VersionPage, number: u64) -> String {
         // i18n: a version could not be brought back or saved, because you saved another one first (from another device); {} is its number
         Some(Author::Me) => tr!("You saved version {} just now.", number),
         // i18n: a version could not be brought back or saved, because somebody else saved one first; {0} is a person or an agent, {1} the version's number
-        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("{0} saved version {1} just now.", name, number),
+        Some(author @ (Author::Member(_) | Author::Agent { .. })) => tr!("{0} saved version {1} just now.", who(author), number),
         // i18n: a version could not be brought back or saved, because somebody saved one first and nobody knows who; {} is its number
         _ => tr!("Version {} was saved just now.", number),
     }
@@ -342,7 +356,7 @@ fn meanwhile(page: &VersionPage, number: u64) -> String {
         // i18n: you and you again, on another device, changed the same words of a text; {} is the number of the version saved there
         Some(Author::Me) => tr!("You saved version {} somewhere else while you were writing.", number),
         // i18n: somebody changed the same words of a text as you; {0} is a person or an agent, {1} the number of their version
-        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("{0} saved version {1} while you were writing.", name, number),
+        Some(author @ (Author::Member(_) | Author::Agent { .. })) => tr!("{0} saved version {1} while you were writing.", who(author), number),
         // i18n: somebody changed the same words of a text as you, and nobody knows who; {} is the number of their version
         _ => tr!("Version {} was saved while you were writing.", number),
     }
@@ -353,8 +367,10 @@ fn merged(page: &VersionPage, number: u64) -> String {
     match page.version(number).map(|version| &version.author) {
         // i18n: your change was saved together with one that you made elsewhere at the same time
         Some(Author::Me) => tr!("Merged with your changes from another place"),
-        // i18n: your change was saved together with somebody else's; {} is a person or an agent
-        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("Merged with {}’s changes", name),
+        // i18n: your change was saved together with somebody else's; {} is a person
+        Some(Author::Member(name)) => tr!("Merged with {}’s changes", name),
+        // i18n: your change was saved together with an agent's; {} is the agent and whose it is, as “Milo (Ada’s agent)”
+        Some(agent @ Author::Agent { .. }) => tr!("Merged with changes by {}", who(agent)),
         // i18n: your change was saved together with somebody else's, and nobody knows whose
         _ => tr!("Merged with newer changes"),
     }

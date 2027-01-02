@@ -4,37 +4,46 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use clarp_core::media::{self, NoPicture};
-use clarp_core::org_client::OrgFailure;
+use clarp_core::org_client::{OrgFailure, OrgKey};
 use slint::ComponentHandle;
 
-use super::{PAGE, fill, turn};
+use super::{PAGE, fill, is_open, turn};
 use crate::platform::clipboard::{self, Contents, Request};
 use crate::{AccountBridge, App, AppWindow, people_view, view};
 
 /// A larger file is no photo, and is not read to find out.
 const MOST: u64 = 256 << 20;
 
+/// The profile that is on the page, which a picture is for from the moment
+/// that the person asks for one. None while the page is closed.
+pub(crate) fn whose(app: &App) -> Option<OrgKey> {
+    PAGE.with_borrow(|page| page.key.clone().filter(|_| is_open(app)))
+}
+
 pub(super) fn choose() {
-    view::choose_picture(|path| take(move || read(&path)));
+    let Some(key) = crate::app().and_then(|app| whose(&app)) else { return };
+    view::choose_picture(move |path| take(&key, move || read(&path)));
 }
 
 pub(crate) fn paste() {
-    clipboard::read(Request::Image, |contents| match contents {
-        Contents::Image(bytes) => pasted(bytes),
-        Contents::Text(_) | Contents::Empty => refused(NoPicture::Unreadable),
+    let Some(key) = crate::app().and_then(|app| whose(&app)) else { return };
+    clipboard::read(Request::Image, move |contents| match contents {
+        Contents::Image(bytes) => pasted(&key, bytes),
+        Contents::Text(_) | Contents::Empty => refused(&key, NoPicture::Unreadable),
     });
 }
 
-/// A picture that was pasted while the page is open.
-pub(crate) fn pasted(bytes: Vec<u8>) {
-    take(move || Ok(bytes));
+/// A picture that was pasted while the profile of `key` was on the page.
+pub(crate) fn pasted(key: &OrgKey, bytes: Vec<u8>) {
+    take(key, move || Ok(bytes));
 }
 
 /// Files dropped on the page. The first one is taken: there is one picture.
 pub(crate) fn dropped(window: &AppWindow, files: Vec<PathBuf>) {
     window.global::<AccountBridge>().set_drop_here(false);
-    if let Some(path) = files.into_iter().next() {
-        take(move || read(&path));
+    let key = crate::app().and_then(|app| whose(&app));
+    if let Some((key, path)) = key.zip(files.into_iter().next()) {
+        take(&key, move || read(&path));
     }
 }
 
@@ -57,20 +66,24 @@ fn read(path: &std::path::Path) -> Result<Vec<u8>, NoPicture> {
     std::fs::read(path).map_err(|_| NoPicture::Unreadable)
 }
 
-fn refused(why: NoPicture) {
+fn refused(key: &OrgKey, why: NoPicture) {
     turn(|page| {
-        page.preparing = false;
-        page.no_picture = OrgFailure::no_picture(why).sentence();
+        if page.key.as_ref() == Some(key) {
+            page.preparing = false;
+            page.no_picture = OrgFailure::no_picture(why).sentence();
+        }
     });
 }
 
 /// Cuts the picture to an upright square, off the window's thread, and sends
-/// it to the organization whose profile was shown when it was chosen.
-fn take(bytes: impl FnOnce() -> Result<Vec<u8>, NoPicture> + Send + 'static) {
-    let Some(key) = PAGE.with_borrow(|page| page.key.clone().filter(|_| !page.preparing)) else { return };
-    if !crate::window().is_some_and(|window| is_wanted(&window)) {
+/// it to the organization of `key`. Nobody gets it where the person has gone
+/// on to another profile before there was one.
+fn take(key: &OrgKey, bytes: impl FnOnce() -> Result<Vec<u8>, NoPicture> + Send + 'static) {
+    let stays = PAGE.with_borrow(|page| page.key.as_ref() == Some(key) && !page.preparing);
+    if !stays || !crate::window().is_some_and(|window| is_wanted(&window)) {
         return;
     }
+    let key = key.clone();
     turn(|page| {
         page.preparing = true;
         page.everywhere = false;
@@ -79,14 +92,14 @@ fn take(bytes: impl FnOnce() -> Result<Vec<u8>, NoPicture> + Send + 'static) {
     crate::platform::runtime::handle().spawn_blocking(move || {
         let made = bytes().and_then(|bytes| media::profile_picture(&bytes));
         let _ = slint::invoke_from_event_loop(move || match made {
-            Err(why) => refused(why),
+            Err(why) => refused(&key, why),
             Ok((kind, picture)) => crate::with_window(|app, window| send(app, window, &key, kind, picture)),
         });
     });
 }
 
-fn send(app: &Rc<App>, window: &AppWindow, key: &clarp_core::org_client::OrgKey, kind: &str, picture: Vec<u8>) {
-    PAGE.with_borrow_mut(|page| page.preparing = false);
+fn send(app: &Rc<App>, window: &AppWindow, key: &OrgKey, kind: &str, picture: Vec<u8>) {
+    PAGE.with_borrow_mut(|page| page.preparing &= page.key.as_ref() != Some(key));
     app.people.borrow_mut().set_picture(key, kind, picture);
     fill(app, window);
     people_view::settle(app, window);

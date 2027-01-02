@@ -155,6 +155,7 @@ fn begin<T: Send + 'static>(
     cancel_step(window);
     note(window, &status);
     set_managed_busy(window, true);
+    let by = crate::control::acting();
     let task = runtime.spawn(async move {
         let result = work.await;
         let _ = slint::invoke_from_event_loop(move || {
@@ -163,7 +164,7 @@ fn begin<T: Send + 'static>(
             }
             STEP.take();
             if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-                done(&app, &window, result);
+                crate::control::acting_for(by, || done(&app, &window, result));
             }
         });
     });
@@ -176,7 +177,7 @@ fn begin<T: Send + 'static>(
 fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, org: OrgConnection, fresh: bool) {
     // i18n: Organization, waiting for a computer to be assigned
     let waiting = clarp_core::tr!("Getting your work computer ready…");
-    let client = renewal::client(&org);
+    let client = crate::control::signed(renewal::client(&org));
     let work = async move {
         if fresh && let Err(failure) = client.start_fresh().await {
             return Err((failure, Vec::new()));
@@ -355,7 +356,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             let Some((runtime, _, org)) = super::current_client() else { return };
             // From when on this computer reads is for the member to say, and
             // only where it was offered.
-            if crate::control::may(app, &org.key(), Act::Decide) && window.global::<OrgGovBridge>().get_managed_host_fresh() {
+            if crate::control::may_at_their_word(app, &org.key(), Act::Decide) && window.global::<OrgGovBridge>().get_managed_host_fresh() {
                 spawn_provision(window, runtime, org, true);
             }
         });

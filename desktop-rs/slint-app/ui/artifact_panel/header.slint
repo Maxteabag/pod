@@ -619,6 +619,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                         // i18n: living canvas save edits button
                         label: @tr("Save");
+                        // i18n: artifact menu, keep the open chat message as an artifact
+                        tip: ArtifactPanelBridge.can-save-artifact ? @tr("Save as artifact") : "";
                         primary: true;
                         key-id: "artifact-panel-save-edit";
                         clicked => { ArtifactPanelBridge.save-edit(); }

@@ -427,7 +427,9 @@ impl Audio {
             if recording {
                 self.cancel_recording();
             }
-            self.live.cancel_all();
+            for (tag, wav) in self.live.cancel_all() {
+                self.dictations.given_up(&tag, wav);
+            }
             self.live_path = None;
             let words = self.dictations.words();
             if self.dictations.clear(&mut self.notices) || recording {

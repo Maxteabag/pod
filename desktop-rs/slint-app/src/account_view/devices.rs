@@ -61,25 +61,26 @@ pub(super) fn fill(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], 
 }
 
 /// The device that the window calls `id`, if the member decides about it
-/// themselves or lets whoever asks do it. It can be in another organization
-/// than the one whose profile is shown, and there they may allow other things.
-fn find(app: &Rc<App>, id: &str) -> Option<(OrgKey, OwnDevice)> {
+/// themselves or lets whoever asks do it (`may`). It can be in another
+/// organization than the one whose profile is shown, and there they may allow
+/// other things.
+fn find(app: &Rc<App>, id: &str, may: fn(&App, &OrgKey, Act) -> bool) -> Option<(OrgKey, OwnDevice)> {
     organizations::mine(app).into_iter().find_map(|org| {
         let device = of(app, &org).into_iter().find(|device| named(&org.key, &device.id) == id)?;
-        control::may(app, &org.key, Act::Decide).then_some((org.key, device))
+        may(app, &org.key, Act::Decide).then_some((org.key, device))
     })
 }
 
 pub(super) fn wire(bridge: &AccountBridge<'_>) {
     bridge.bind_approve_device(|id| act(|app, _| {
-        if let Some((key, device)) = find(app, &id).filter(|(_, device)| device.waits) {
+        if let Some((key, device)) = find(app, &id, control::may_at_their_word).filter(|(_, device)| device.waits) {
             app.people.borrow_mut().approve_device(&key, &device.id);
         }
     }));
     bridge.bind_ask_sign_out(|id| turn(|page| page.signing_out = (!id.is_empty()).then(|| id.into())));
     bridge.bind_sign_out_device(|id, stolen| act(|app, _| {
         // This computer is left the way the organization is.
-        let Some((key, device)) = find(app, &id).filter(|(_, device)| !device.current) else { return };
+        let Some((key, device)) = find(app, &id, control::may).filter(|(_, device)| !device.current) else { return };
         // Only what the person was asked about.
         let asked = PAGE.with_borrow_mut(|page| page.signing_out.take_if(|asked| *asked == id.as_str()));
         if asked.is_some() {

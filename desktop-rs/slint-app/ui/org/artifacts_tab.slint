@@ -258,8 +258,8 @@ export component OrgArtifactsTab inherits Rectangle {
                     property <int> rows: Math.min(OrgBridge.artifacts.length, more.shown);
                     focus-on-click: false;
                     key-pressed(event) => {
-                        if (event.text == Key.DownArrow) { self.at = Math.min(self.rows - 1, self.at + 1); return accept; }
-                        if (event.text == Key.UpArrow) { self.at = Math.max(0, self.at - 1); return accept; }
+                        if (event.text == Key.DownArrow) { self.at = Math.max(0, Math.min(self.rows - 1, self.at + 1)); return accept; }
+                        if (event.text == Key.UpArrow) { self.at = Math.max(0, Math.min(self.rows, self.at) - 1); return accept; }
                         if (event.text == Key.Home) { self.at = 0; return accept; }
                         if (event.text == Key.End) { self.at = Math.max(0, self.rows - 1); return accept; }
                         if (event.text == Key.Return || event.text == " ") {

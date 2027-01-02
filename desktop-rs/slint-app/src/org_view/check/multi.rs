@@ -52,6 +52,8 @@ struct Walk {
     entered: bool,
     since: Instant,
     color: slint::Color,
+    /// The button for a newer version was there, and was pressed.
+    renewed: bool,
 }
 
 fn command(id: &str, params: Value) -> Result<(), String> {
@@ -314,9 +316,11 @@ impl Walk {
                         self.shot("newer");
                         buttons_fit(w, &["pub-newer", "pub-inspect"]);
                         click(w, "pub-newer");
+                        self.renewed = true;
                     }
                     return false;
                 }
+                assert!(self.renewed, "it changes only when the person says so");
                 assert_eq!(b.get_selected_artifact_content(), "The beta plan, second draft");
                 assert_eq!(b.get_selected_artifact_title(), "Org Beta plan, revised");
                 if item(w, "pub-newer").is_some() {
@@ -617,6 +621,7 @@ pub(crate) fn start(out: String) {
         entered: false,
         since: Instant::now(),
         color: Default::default(),
+        renewed: false,
     };
     let timer = std::rc::Rc::new(slint::Timer::default());
     let running = timer.clone();

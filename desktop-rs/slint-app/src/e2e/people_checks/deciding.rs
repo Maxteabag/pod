@@ -2,6 +2,7 @@
 //! drives this window then does: exactly that, by its name, and nothing of it
 //! once the member has taken it back.
 
+use clarp_core::org_client::Turn;
 use clarp_engine::people::Remote;
 use slint::ComponentHandle;
 
@@ -11,11 +12,23 @@ use crate::{AccountBridge, ComputersBridge, OrgBridge, PersonBridge, StageBridge
 
 const READERS: &str = "All your agents can read this chat, also what was said before.";
 
-/// An agent on the member's computer asks for a command. `asked`: the member
-/// asked it for that.
-pub(super) fn agent(asked: bool, command: &str, params: Value) -> Result<(), String> {
-    let remote = Remote { agent: Some("agent-alice".into()), asked };
+/// An agent on the member's computer asks for a command, because of what was
+/// said by `turn`.
+pub(super) fn agent(turn: Turn, command: &str, params: Value) -> Result<(), String> {
+    let remote = Remote { agent: Some("agent-alice".into()), turn };
     crate::control::commanded_by(remote, || crate::control::registry::DesktopCommandRegistry::named(command, params))
+}
+
+/// It was not done, and the agent hears that it may once the member says yes.
+fn has_to_ask(done: &Result<(), String>) -> bool {
+    is_refused(done) && done.as_ref().is_err_and(|why| why.ends_with("ask them on a card first"))
+}
+
+/// What is written to bob is taken away again.
+fn empty(app: &Rc<App>) {
+    let chat = crate::control::composer_chat(app).expect("the chat with bob");
+    app.engine.borrow_mut().set_draft(&chat, "");
+    app.replace_draft(&chat, "", None);
 }
 
 fn to_bob(more: Value) -> Value {
@@ -112,11 +125,9 @@ fn closed() -> Vec<Stage> {
         when("the page is opened", |_, _| report().composer_focused, |app, window| {
             let told = told(app, window);
             check(told["active_person"].is_null() && told["composer_text"] == "", &format!("the computer hears nothing of bob: {}", told["active_person"]));
-            let done = agent(true, "org.dm.send", to_bob(json!({"text": "On my way"})));
+            let done = agent(Turn::Owner, "org.dm.send", to_bob(json!({"text": "On my way"})));
             check(done.is_ok() && sent().is_empty() && view().draft == "On my way", &format!("what an agent writes waits for the member: {done:?} {:?}", view().draft));
-            let chat = crate::control::composer_chat(app).expect("the chat with bob");
-            app.engine.borrow_mut().set_draft(&chat, "");
-            app.replace_draft(&chat, "", None);
+            empty(app);
             ctrl("7");
         }),
         when("its overview is chosen", |_, window| window.get_surface() == "organization" && window.global::<OrgBridge>().get_signed_in() && !window.global::<OrgBridge>().get_busy(), |_, window| {
@@ -137,8 +148,8 @@ fn opens(out: &str) -> Vec<Stage> {
             ];
             let lines = lines(window);
             check(lines.iter().map(|(label, answer)| (label.as_str(), answer.as_str())).eq(wanted), &format!("everything begins closed: {lines:?}"));
-            let done = agent(true, "ui.computers.answer", json!({"arg0": 0, "arg1": 1, "arg2": 2}));
-            check(is_refused(&done) && kept().is_empty(), &format!("an agent opens nothing for itself: {done:?}"));
+            let done = agent(Turn::Owner, "ui.computers.answer", json!({"arg0": 0, "arg1": 1, "arg2": 2}));
+            check(is_refused(&done) && !has_to_ask(&done) && kept().is_empty(), &format!("an agent opens nothing for itself: {done:?}"));
         }),
         when("Tab goes to the first of them", tab_to(at("org-choice:0:0")), |_, _| press(Key::Space)),
         when("Space lets them read", |_, window| answer_to(window, "Read all your chats") == "on" && !kept().is_empty(), |_, window| {
@@ -177,10 +188,13 @@ fn opens(out: &str) -> Vec<Stage> {
 fn writes(out: &str) -> Vec<Stage> {
     let (out, card) = (out.to_owned(), out.to_owned());
     vec![
-        when("the chat with bob says who reads along", |_, window| window.get_surface() == "chats" && report().composer_focused && says_who_reads(window), |_, _| {
+        when("the chat with bob says who reads along", |_, window| window.get_surface() == "chats" && report().composer_focused && says_who_reads(window), |app, _| {
+            let done = agent(Turn::Person, "org.dm.send", to_bob(json!({"text": "As the letter says"})));
+            check(done.is_ok() && sent().is_empty() && view().draft == "As the letter says", &format!("what somebody else's words led to waits for the member all the same: {done:?} {:?}", view().draft));
+            empty(app);
             let done = commanded("org.dm.send", to_bob(json!({"text": "Who is this?"})));
             check(done.is_ok() && sent().is_empty() && view().draft == "Who is this?", &format!("nobody writes without a name: {done:?}"));
-            let done = agent(false, "org.dm.send", to_bob(json!({"text": "On my way"})));
+            let done = agent(Turn::Other, "org.dm.send", to_bob(json!({"text": "On my way"})));
             check(done.is_ok(), &format!("an agent does: {done:?}"));
         }),
         when("it is sent", |_, window| mine(window, "On my way").is_some_and(|row| !row.pending && drawn(&format!("author:{}", row.id)).is_some()), move |_, window| {
@@ -191,9 +205,9 @@ fn writes(out: &str) -> Vec<Stage> {
             let (label, bubble) = (drawn(&format!("author:{}", row.id)).unwrap_or_default(), drawn(&format!("row:{}", row.id)).unwrap_or_default());
             check(label.2 > 5.0 * row.speaker.chars().count() as f32, &format!("every word of that is there, however short the message: {label:?} in {bubble:?}"));
             shot(&out, "agent-wrote");
-            let done = agent(false, "org.call.start", to_bob(json!({})));
-            check(is_refused(&done) && crate::e2e::calls::stage().engines() == 0, &format!("and it rings nobody by itself: {done:?}"));
-            let done = agent(true, "org.call.start", to_bob(json!({})));
+            let done = agent(Turn::Other, "org.call.start", to_bob(json!({})));
+            check(has_to_ask(&done) && crate::e2e::calls::stage().engines() == 0, &format!("and it rings nobody by itself: {done:?}"));
+            let done = agent(Turn::Owner, "org.call.start", to_bob(json!({})));
             check(done.is_ok(), &format!("but it does when the member asks for it: {done:?}"));
         }),
         when("the page with the call says whose idea it was", |_, window| window.global::<StageBridge>().get_status() == "Ringing…" && drawn("call-asked").is_some(), |_, window| {
@@ -230,14 +244,20 @@ fn reaches() -> Vec<Stage> {
     vec![
         when("the page is there again", |_, window| window.get_surface() == "organization" && lines(window).len() == 6, |_, window| picks(window, "Use this app for you", 1)),
         when("an agent that was asked may use the app", |_, window| answer_to(window, "Use this app for you") == "When you ask" && kept().len() == 6, |app, window| {
-            let done = agent(false, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
-            check(is_refused(&done) && kept().len() == 6, &format!("and not by itself: {done:?}"));
-            let done = agent(true, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
+            let done = agent(Turn::Other, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
+            check(has_to_ask(&done) && kept().len() == 6, &format!("and not by itself: {done:?}"));
+            let done = agent(Turn::Owner, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
             check(done.is_ok(), &format!("it presses what the member can: {done:?}"));
             check(told(app, window)["active_person"].is_null(), "no other agent is told of bob");
         }),
         when("it has changed this very page", |_, window| answer_to(window, "Read all your chats") == "off" && kept().len() == 7, |_, window| picks(window, "Use this app for you", 2)),
-        when("now every agent may", |_, window| answer_to(window, "Use this app for you") == "Always" && kept().len() == 8, |_, _| ctrl("1")),
+        when("now every agent may", |_, window| answer_to(window, "Use this app for you") == "Always" && kept().len() == 8, |_, _| {
+            let done = agent(Turn::Person, "ui.computers.choose", json!({"arg0": 1, "arg1": 0, "arg2": true}));
+            check(has_to_ask(&done), &format!("but not because of somebody else's words: {done:?}"));
+            let done = agent(Turn::Other, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": true}));
+            check(has_to_ask(&done) && kept().len() == 8, &format!("and what agents may read waits for the member's own: {done:?}"));
+            ctrl("1");
+        }),
         when("nobody reads along any more", |_, window| window.get_surface() == "chats" && report().composer_focused && !says_who_reads(window), |app, window| {
             let told = told(app, window);
             check(told["active_person"]["user_id"] == "usr_bob" && told["composer_text"] == "Who is this?", &format!("with whom, and what is written: {} {}", told["active_person"], told["composer_text"]));
@@ -256,7 +276,7 @@ fn ends() -> Vec<Stage> {
         }),
         when("it acts no more", move |_, window| !computer(window).on && !with_method("alpha", "PATCH", "/v1/me/hosts/hst_alice").is_empty(), |app, window| {
             check(told(app, window)["active_person"].is_null(), "and is told of nobody");
-            let done = agent(true, "org.dm.send", to_bob(json!({"text": "Still me"})));
+            let done = agent(Turn::Owner, "org.dm.send", to_bob(json!({"text": "Still me"})));
             check(done.is_ok() && sent().len() == 1, &format!("what it writes waits for the member again: {done:?}"));
             org_does("alpha", "host", json!({"host_id": "hst_shop", "managed": true, "name": "shop floor"}));
             // What waits for them is in front now.
@@ -308,9 +328,14 @@ fn devices(out: &str) -> Vec<Stage> {
             org_does("alpha", "own", json!({"agents_may": {"decide": "always"}}));
             org_does("beta", "device", json!({"id": "dev_new", "name": "another laptop"}));
         }),
-        when("an agent opens it", |_, _| agent(false, "org.account.open", json!({})).is_ok() && agent(false, "ui.account.open_devices", json!({"arg0": true})).is_ok(), |_, _| {}),
+        when("an agent opens it, and the choice there once the member said so", |_, _| {
+            agent(Turn::Other, "org.account.open", json!({})).is_ok() && agent(Turn::Owner, "ui.account.open_devices", json!({"arg0": true})).is_ok()
+        }, |_, _| {
+            let done = agent(Turn::Other, "ui.account.open_devices", json!({"arg0": true}));
+            check(has_to_ask(&done), &format!("by itself it does not: {done:?}"));
+        }),
         when("a device waits in the other organization", |_, window| window.get_overlay() == "account" && another(window).is_some(), |_, window| {
-            let done = agent(false, "ui.account.approve_device", json!({"arg0": another(window).unwrap_or_default()}));
+            let done = agent(Turn::Owner, "ui.account.approve_device", json!({"arg0": another(window).unwrap_or_default()}));
             check(is_refused(&done) && posted("beta", "/v1/me/devices/dev_new/approve").is_empty(), &format!("an agent lets nobody in there: {done:?}"));
             press(Key::Escape);
         }),

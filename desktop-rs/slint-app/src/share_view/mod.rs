@@ -26,7 +26,7 @@ use crate::people_view::{self, names, person};
 use crate::{App, AppWindow, ShareBridge, artifacts_view, commands, control, publications_view};
 
 pub(crate) const OVERLAY: &str = "share";
-/// How long typing waits before the organizations are asked.
+/// How long typing waits before the organization is asked.
 const PAUSE: Duration = Duration::from_millis(120);
 
 /// What the sheet lies on, and what had the keyboard there.
@@ -111,7 +111,7 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow, name: &str) {
     let mut open = Open::new(app, what, wake);
     open.asks_who(app);
     OPEN.set(Some((open, below)));
-    app.people.borrow_mut().look_up("");
+    look_again(app);
     fill(app, window);
     commands::open_overlay(app, window, OVERLAY);
     people_view::settle(app, window);
@@ -198,6 +198,9 @@ fn settle(app: &App, window: &AppWindow) {
     if with(|open| open.stands(app)).is_some_and(|stands| stands != Stands::There) {
         return over(app, window);
     }
+    if with(|open| open.has_to_look()) == Some(true) {
+        look_again(app);
+    }
     ask_around(app);
     fill(app, window);
 }
@@ -237,8 +240,12 @@ fn finish(app: &App, window: &AppWindow) {
     let done: Vec<Open> = LEFT.with_borrow_mut(|left| left.extract_if(.., |open| open.is_done()).collect());
     for mut open in done {
         let outcome = open.hears().unwrap_or(Outcome::Failed(SharingProblem::Closed));
-        let (note, _) = open.becomes(app, &outcome);
+        let (mut note, unsaid) = open.becomes(app, &outcome);
         count_at_once(app, &open, &outcome);
+        // What others do not see of it is worth more than who they are.
+        if let Some(left_out) = open.left_out().filter(|_| unsaid && !note.trouble) {
+            note.text = left_out;
+        }
         tell(app, window, &open.title, &note);
     }
 }
@@ -255,13 +262,16 @@ fn over(app: &App, window: &AppWindow) {
 
 /// What the sheet says of an organization and its people is asked there.
 fn ask_around(app: &App) {
-    let Some((org, everybody, owner)) = with(|open| open.wonders()).flatten() else { return };
+    let Some(wonders) = with(|open| open.wonders(&app.people.borrow())).flatten() else { return };
     let mut people = app.people.borrow_mut();
-    if everybody {
-        people.count_members(&org);
+    if wonders.counts {
+        people.count_members(&wonders.org);
     }
-    if let Some(owner) = owner {
-        people.look_at_member(&org, &owner);
+    if let Some(owner) = wonders.owner {
+        people.look_at_member(&wonders.org, &owner);
+    }
+    for one in wonders.namesakes {
+        people.look_closer(&wonders.org, &one);
     }
 }
 
@@ -294,7 +304,7 @@ fn fill(app: &App, window: &AppWindow) {
     }
 }
 
-/// Who was found before is filtered at once. The organizations are asked when
+/// Who was found before is filtered at once. The organization is asked when
 /// the typing pauses.
 fn look_later() {
     TYPING.with(|timer| timer.start(slint::TimerMode::SingleShot, PAUSE, || {
@@ -305,10 +315,13 @@ fn look_later() {
     }));
 }
 
+/// Only where the artifact goes is anybody asked: a name that somebody types
+/// here is nothing for their other organizations.
 fn look_again(app: &App) {
     TYPING.with(slint::Timer::stop);
-    if let Some(typed) = with(|open| open.typed.trim().to_owned()) {
-        app.people.borrow_mut().look_up(&typed);
+    let mut people = app.people.borrow_mut();
+    if let Some((org, typed)) = with(|open| open.looks_for(&people)).flatten() {
+        people.look_up_in(&org, &typed);
     }
 }
 
@@ -354,7 +367,12 @@ pub(crate) fn wire(window: &AppWindow) {
         act(|_, open| open.types(&text));
         look_later();
     });
-    bridge.bind_look_further(|| act(|app, _| app.people.borrow_mut().look_further()));
+    bridge.bind_look_further(|| act(|app, open| {
+        let mut people = app.people.borrow_mut();
+        if open.org().is_some_and(|org| people.found().only.as_ref() == Some(org)) {
+            people.look_further();
+        }
+    }));
     bridge.bind_move(|by| act(|_, open| open.moves(by)));
     bridge.bind_add(|index| {
         act(|app, open| open.adds(app, at(index)));

@@ -13,7 +13,8 @@ card, and where it is listed, how the web view draws it on a display of its own,
 while it changes and is taken back, on the Organization page, what it was
 before, what the person writes in it, and who they let read it. Then there is
 one each for what the person gives others of a chat, for calls, for coming into
-an organization, and for what the member lets their agents do.
+an organization, for being signed out of it, and for what the member lets their
+agents do.
 
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
@@ -46,6 +47,9 @@ PRIVATE = ["usr_", "room_alice", "lakes", "heron", "half a", "the survey is done
            "only for", "half a thought", "ship on Friday", "hi carol", "after the storm", "Three so far", "Lake plan", "counts herons", "no computer here",
            "written while away", "alice@example.test"]
 
+# What was said or written in one organization alone.
+ITS_OWN = dict(alpha=["hello from alpha", "only for alpha", "after the storm", "written while away"], beta=["hello from beta", "only for beta"])
+
 
 def tone(path, seconds=1.0, pitch=8):
     """What the microphone hears."""
@@ -54,6 +58,21 @@ def tone(path, seconds=1.0, pitch=8):
         sound.setsampwidth(2)
         sound.setframerate(16000)
         sound.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / pitch))) for n in range(int(16000 * seconds))))
+
+
+def size_of(picture):
+    """How wide and high a PNG or JPEG picture is, and 0 where it is neither."""
+    if picture[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">II", picture[16:24])
+    at = 2
+    # A JPEG is made of parts that say how long they are. One of them begins with the size.
+    while picture[:2] == b"\xff\xd8" and picture[at:at + 1] == b"\xff" and len(picture) >= at + 9:
+        kind, length = picture[at + 1], struct.unpack(">H", picture[at + 2:at + 4])[0]
+        if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+            height, width = struct.unpack(">HH", picture[at + 5:at + 9])
+            return width, height
+        at += 2 + length
+    return 0, 0
 
 
 # The process groups of the walks that are going on, and the fake Hosts.
@@ -249,7 +268,7 @@ class Scene:
                 text = text.replace("usr_", "")
             # The words that were looked for in every chat are asked of the Host too, as ever.
             found = [word for word in PRIVATE if word in text and not (entry["path"] == "/search" and word == "heron")]
-            if entry["path"] in ("/send", "/upload") and entry["body"].get("session", "rachel") == "rachel":
+            if entry["path"] in ("/send", "/upload") and entry["body"].get("session") == "rachel":
                 continue
             if found:
                 self.check(False, f"the Host was told {found}: {text[:300]}")
@@ -264,7 +283,9 @@ class Scene:
             self.check(all(messages), f"org-{word}: every message can be told from its repetition")
             streams = [entry for entry in asked if entry["path"] == "/v1/events"]
             self.check(bool(streams), f"org-{word}: the app listened")
-        self.check(any("Lake plan" not in row["body"] for room in self.alpha.rooms.values() for row in room["messages"]), "org-alpha has the chats")
+            theirs = [self.orgs[other].url, *ITS_OWN[other]]
+            heard = [what for what in theirs if any(what in json.dumps(entry) for entry in asked)]
+            self.check(not heard, f"org-{word} hears nothing of org-{other}: {heard}")
 
     def left_behind(self):
         """What the app keeps on this computer after org-beta was left."""
@@ -289,10 +310,8 @@ class Scene:
     def picture(self):
         """The photo was cut to a square, and says nothing of where it was taken."""
         data = self.alpha.pictures.get("alice") or b""
-        self.check(data[:8] == b"\x89PNG\r\n\x1a\n" or data[:2] == b"\xff\xd8", "a picture arrived")
-        if data[:4] == b"\x89PNG":
-            width, height = struct.unpack(">II", data[16:24])
-            self.check(width == height and width <= 1024, f"it is a square: {width}x{height}")
+        width, height = size_of(data)
+        self.check(0 < width == height <= 1024, f"it is a square: {width}x{height}")
         self.check(b"Exif" not in data and b"eXIf" not in data, "without the place and time of the photo")
 
     def close(self):
@@ -335,6 +354,7 @@ def people_alone(scene):
     with scene.beta.changed:
         scene.beta.away = False
     scene.run("again")
+    scene.told_the_host()
     scene.told_goodbye()
     # And once more without a Host. A walk that ended early left it away.
     with scene.alpha.changed:
@@ -425,9 +445,18 @@ def joining(scene):
     """Somebody comes into an organization by its link."""
     scene.belongs_to("beta")
     scene.run("joining")
+    scene.told_the_host()
     kept = b"".join(path.read_bytes() for path in scene.scratch.rglob("*")
                     if path.is_file() and path.name not in ("alpha.log", "beta.log"))
     scene.check(b"invite-alpha" not in kept, "the code is left nowhere on this computer")
+
+
+def signed_out(scene):
+    """Another device of the member's ends the sign-in of this computer."""
+    scene.run("signed_out")
+    scene.check("org_alpha" not in scene.credentials.read_text(), "of the sign-in of org-alpha nothing is left")
+    scene.told_the_host()
+    scene.told_the_organizations()
 
 
 def deciding(scene):
@@ -459,7 +488,9 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = [name for name in os.environ.get("PEOPLE_ONLY", "").split(",") if name]
-    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_drawn, shared_versions, shared_page, shared_history, shared_writing, sharing, copying, calls, joining, deciding)
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_drawn, shared_versions, shared_page, shared_history, shared_writing, sharing, copying, calls, joining, signed_out, deciding)
+    if unknown := set(only) - {part.__name__ for part in scenes}:
+        raise SystemExit(f"PEOPLE_ONLY names no scene: {sorted(unknown)}")
     parts = [part for part in scenes if not only or part.__name__ in only]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]

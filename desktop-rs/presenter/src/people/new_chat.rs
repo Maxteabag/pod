@@ -9,10 +9,9 @@ use crate::launch::HubRow;
 /// asked for. `key` is what the window calls somebody, and `chatting` whether
 /// there is a chat with them.
 pub fn listed(found: &Found, query: &str, key: impl Fn(&ChatKey) -> String, chatting: impl Fn(&ChatKey) -> bool) -> Vec<HubRow> {
-    let needle = query.trim().to_lowercase();
     let organization = found.people.first().map(|person| &person.organization);
     let several = found.people.iter().any(|person| Some(&person.organization) != organization);
-    let fit = found.people.iter().filter(|person| person.member.name.to_lowercase().contains(&needle));
+    let fit = found.people.iter().filter(|person| super::is_called(&person.member.name, query));
     fit.map(|person| HubRow {
         key: key(&person.chat),
         name: person.member.name.clone(),

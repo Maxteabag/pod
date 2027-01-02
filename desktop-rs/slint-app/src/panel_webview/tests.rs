@@ -13,6 +13,26 @@ fn preview_bounds_usability_and_diff() {
 }
 
 #[test]
+fn a_page_makes_room_for_the_bar_of_a_call_and_for_whoever_calls() {
+    let page = PreviewBounds { x: 0.0, y: 81.0, width: 1280.0, height: 719.0 };
+    let stands = |height: f64| PreviewBounds { x: 430.0, y: 8.0, width: 420.0, height };
+    assert_eq!(page.below(PreviewBounds::default()), page, "there is no call");
+    assert_eq!(page.below(stands(50.0)), page, "the bar ends above it");
+    let cut = page.below(stands(170.0));
+    assert_eq!(cut, PreviewBounds { y: 186.0, height: 614.0, ..page }, "it goes on below the card");
+    let docked = PreviewBounds { x: 850.0, width: 430.0, ..page };
+    assert_eq!(docked.below(stands(170.0)), docked, "it stands beside them");
+    assert!(!PreviewBounds { height: 100.0, ..page }.below(stands(170.0)).is_usable(), "a low one has no room left");
+
+    let pixels = |bounds: PreviewBounds| to_physical_bounds(bounds, 1.5, 1920, 1200);
+    assert!(pixels(page).meets(pixels(stands(170.0))) && pixels(stands(170.0)).meets(pixels(page)));
+    for clear in [cut, docked, PreviewBounds::default()] {
+        assert!(!pixels(clear).meets(pixels(stands(170.0))), "nothing of {clear:?} covers the card");
+    }
+    assert!(!pixels(page).meets(pixels(PreviewBounds::default())), "nor is anything covered that is not there");
+}
+
+#[test]
 fn physical_bounds_scales_logical_coords_by_ui_and_dpi_scale() {
     // 1440x900 window at default uiScale = 1.15 -> logical 1252.17 x 782.61
     let docked = PreviewBounds { x: 776.0, y: 87.0, width: 476.0, height: 696.0 };

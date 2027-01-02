@@ -22,7 +22,16 @@ fn all_of_it_stands_in_one_order_and_calls_only_where_there_are_some() {
     let labels = |calls| agents(&settings(), calls).into_iter().map(|row| row.label).collect::<Vec<_>>();
     assert_eq!(labels(true), ["Read all your chats", "Send messages for you", "Let agents into your chats", "Share from your chats", "Call people for you", "Use this app for you"]);
     assert!(!labels(false).contains(&"Call people for you".to_owned()));
-    assert!(agents_footer(&agents(&settings(), true)).starts_with("“When you ask” means"));
+    let footer = agents_footer(&agents(&settings(), true));
+    assert!(footer.starts_with("“When you ask” means") && footer.ends_with("asks you first, also with “Always”."), "both answers are explained: {footer}");
+}
+
+/// What agents may do is never for them to change by themselves.
+#[test]
+fn whoever_may_use_the_app_asks_before_these_settings_change() {
+    let decide = agents(&settings(), true).pop().unwrap();
+    assert_eq!(decide.about, About::Act(Act::Decide));
+    assert!(decide.note.ends_with("Before they change these settings, they ask you."), "{:?}", decide.note);
 }
 
 #[test]

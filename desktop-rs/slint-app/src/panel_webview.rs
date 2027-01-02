@@ -9,6 +9,8 @@
 //!   Only a visible, enabled, uncovered preview can navigate it.
 //! - Switching to the Source tab or opening an overlay immediately hides the
 //!   WebView so native child surfaces never z-order over Slint overlays.
+//! - The bar of a call and the cards of those who call take nothing from the
+//!   person, so the page goes on below them ([`beside_calls`]).
 //! - Closing the panel, switching to a non-HTML artifact, or disabling
 //!   `inpanelwebview`
 //!   drops the live page completely. Memory pressure releases the blank too.
@@ -19,10 +21,12 @@
 #[cfg(feature = "embedded-webview")]
 use std::cell::RefCell;
 
-#[cfg(feature = "embedded-webview")]
 use slint::ComponentHandle;
 
 use crate::AppWindow;
+
+/// Between the bar of a call and a page below it, in logical pixels.
+const AIR: f64 = 8.0;
 
 #[cfg(any(feature = "embedded-webview", test))]
 fn player_navigation(target: &str, page: &str) -> bool {
@@ -49,6 +53,18 @@ impl PreviewBounds {
         self.width >= 16.0 && self.height >= 16.0
     }
 
+    /// What is left of it below `over`, where the two meet.
+    fn below(self, over: Self) -> Self {
+        let top = over.y + over.height + AIR;
+        let meets = over.width > 0.0 && over.height > 0.0
+            && over.x < self.x + self.width && self.x < over.x + over.width
+            && over.y < self.y + self.height && self.y < top;
+        if !meets {
+            return self;
+        }
+        Self { y: top, height: (self.y + self.height - top).max(0.0), ..self }
+    }
+
     fn differs_from(self, other: Self) -> bool {
         (self.x - other.x).abs() >= 1.0
             || (self.y - other.y).abs() >= 1.0
@@ -70,6 +86,34 @@ impl PhysicalBounds {
     pub fn is_usable(self) -> bool {
         self.width >= 16 && self.height >= 16
     }
+
+    #[cfg(any(feature = "embedded-webview", test))]
+    fn meets(self, other: Self) -> bool {
+        let apart = |at: i32, long: u32, other: i32, others: u32| at >= other + others as i32 || other >= at + long as i32;
+        self.is_usable() && other.is_usable()
+            && !apart(self.x, self.width, other.x, other.width)
+            && !apart(self.y, self.height, other.y, other.height)
+    }
+}
+
+/// Where the bar of a call and the cards of those who call stand.
+fn calls_place(window: &AppWindow) -> PreviewBounds {
+    let place = window.global::<crate::StageBridge>().get_layer();
+    PreviewBounds { x: place.x.into(), y: place.y.into(), width: place.width.into(), height: place.height.into() }
+}
+
+/// What a page of the web may have of `bounds`. It is drawn over everything
+/// that the window draws, and the bar of a call and the cards of those who
+/// call have to be seen.
+pub(crate) fn beside_calls(window: &AppWindow, bounds: PreviewBounds) -> PreviewBounds {
+    bounds.below(calls_place(window))
+}
+
+/// Whether a page of the web lies over what stands there of calls, so that
+/// nobody can see it.
+pub(crate) fn hides_calls(window: &AppWindow) -> bool {
+    let size = window.window().size();
+    imp::lies_over(to_physical_bounds(calls_place(window), window.window().scale_factor().into(), size.width, size.height))
 }
 
 /// Converts Slint logical preview bounds into exact physical pixels inside the
@@ -172,6 +216,10 @@ mod imp {
     pub(crate) fn test_visit() -> Option<std::sync::Arc<str>> { None }
 
     pub fn is_alive() -> bool {
+        false
+    }
+
+    pub(super) fn lies_over(_place: PhysicalBounds) -> bool {
         false
     }
 

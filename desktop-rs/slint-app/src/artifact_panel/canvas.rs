@@ -143,15 +143,53 @@ pub(super) fn can_save(bridge: &ArtifactPanelBridge<'_>) -> bool {
     bridge.get_editable() && !bridge.get_read_only() && bridge.get_dirty() && bridge.get_can_save_edit() && !bridge.get_edit_text().is_empty()
 }
 
+/// A piece of a message, which is on the panel by itself. Nobody keeps it.
+pub(super) fn is_block(bridge: &ArtifactPanelBridge<'_>) -> bool {
+    matches!(bridge.get_mode().as_str(), "code" | "table")
+}
+
+/// What was written in it holds for as long as it is on the panel.
+fn keep_block(window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_editing(false);
+    take_draft(window);
+    let text = bridge.get_source_text();
+    let mut block = bridge.get_code_block();
+    if bridge.get_mode() == "code" {
+        block.text = text;
+    } else if let Some(table) = text_blocks(&text, false, None).into_iter().find(|block| block.kind == "table") {
+        // What is no table any more is drawn as the last one.
+        let (head, body) = crate::block_view::table(&table);
+        bridge.set_table_head(head);
+        bridge.set_table_body(slint::ModelRc::new(slint::VecModel::from(body)));
+        block = table;
+    }
+    bridge.set_code_block(block);
+    if bridge.get_tab() == "diff" {
+        // There is nothing left to compare it with.
+        differences::toggle(window);
+    }
+    // i18n: Canvas edit of a code sample or a table out of a message: it holds on the panel, and no version of it is kept
+    show_save_toast(window, &clarp_core::tr!("Changes applied without version history"));
+}
+
 pub(super) fn save_canvas_edit(app: &Rc<App>, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     if !can_save(&bridge) {
         return;
     }
-    if bridge.get_can_save_artifact() {
+    if is_block(&bridge) {
+        keep_block(window);
+        history::written(app, window);
+        differences::show(app, window);
+        window.invoke_focus_artifact_panel();
+    } else if bridge.get_can_save_artifact() {
+        if !answers::may_send(app, window) {
+            return;
+        }
         // What an agent said stays as it was said.
         bridge.set_editing(false);
-        save_current_message_as_artifact(app, window);
+        answers::save_current(app, window);
         window.invoke_focus_artifact_panel();
     } else {
         history::save(app, window);
@@ -359,7 +397,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
         }
         "browser" => { open_panel_browser(app, window); }
         "external" => super::external::open_external(app, window),
-        "save-artifact" => save_current_message_as_artifact(app, window),
+        "save-artifact" => answers::save_current(app, window),
         "audio-overview" => {
             let label = if title.is_empty() { "this artifact" } else { &title };
             let prompt = format!(

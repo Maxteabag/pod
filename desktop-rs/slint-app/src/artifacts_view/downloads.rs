@@ -476,7 +476,11 @@ pub(crate) fn open_artifact_externally(app: &App, id: &str) {
             == Some(clarp_presenter::artifact_panel::MediaKind::Video) => download(app, &artifact, "video"),
         "file" | "audio" | "podcast" | "story" | "media" | "image" | "pdf" => download(app, &artifact, "file"),
         "video" => download(app, &artifact, "video"),
-        "directory" => open_directory(app, &on_its_computer(&app.engine.borrow(), artifact)),
+        "directory" => {
+            // The engine is let go of before the folder is opened, which says in it where that is.
+            let folder = on_its_computer(&app.engine.borrow(), artifact);
+            open_directory(app, &folder);
+        }
         "workflow_run" => crate::open_link(&text(&artifact, "run_url")),
         _ => {
             let _ = open_in_browser(app, id);

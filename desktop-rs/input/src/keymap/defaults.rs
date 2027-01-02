@@ -597,6 +597,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("viewer-next", &["Right"], tr!("Next artifact"), false, Always, true),
             // i18n: Keys (artifact side panel): shows the version that came while an older one is open (verb phrase)
             b("newer-version", &["U"], tr!("Show new version"), false, Always, true),
+            // i18n: Keys (artifact side panel): when you and somebody else changed the same words, drops your text for theirs (verb phrase)
+            b("viewer-theirs", &["Shift+U"], tr!("Take theirs"), false, Always, true),
             // i18n: Keys (artifact side panel): opens the sheet where you say who can read the artifact (verb phrase)
             b("share-artifact", &["Shift+S"], tr!("Share artifact"), false, Always, true),
             // i18n: Keys (artifact side panel): opens the list of what the artifact was before (noun)

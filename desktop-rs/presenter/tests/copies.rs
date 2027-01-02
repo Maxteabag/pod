@@ -93,11 +93,11 @@ fn it_says_who_can_open_the_copy_and_speaks_of_no_earlier_versions() {
     let page = Seen { groups: &groups, ..seen(&sheet, &[]) }.page();
     assert_eq!((page.widening.as_str(), page.ready), ("All 24 members of org-alpha can open the copy.", true));
     assert_eq!(page.audiences, ["Only people added", "Everyone in org-alpha", "Sales"]);
-    assert_eq!(sheet.widening("org-alpha", None).as_deref(), Some("Everyone in org-alpha can open the copy."));
-    assert_eq!(sheet.widening("", None).as_deref(), Some("Everyone in the organization can open the copy."));
+    assert_eq!(sheet.widening("org-alpha", None, &[]).as_deref(), Some("Everyone in org-alpha can open the copy."));
+    assert_eq!(sheet.widening("", None, &[]).as_deref(), Some("Everyone in the organization can open the copy."));
     assert!(matches!(sheet.done(), Some(Next::Write(change)) if change.audience == Audience::Everyone && change.audience_role == ArtifactRole::View));
     sheet.open_to(Audience::Group("sales".into()));
-    assert_eq!(sheet.widening("org-alpha", Some(24)).as_deref(), Some("Everyone in Sales can open the copy."));
+    assert_eq!(sheet.widening("org-alpha", Some(24), &[]).as_deref(), Some("Everyone in Sales can open the copy."));
 }
 
 /// A copy of a copy, and a sheet that was opened for something else, stay what

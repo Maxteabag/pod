@@ -253,9 +253,9 @@ fn description(id: &str) -> String {
         "org.dm.send" => "Put text in the chat with a teammate, below what is written there. It stays a draft for the member to send, unless they let their agents send messages for them. The receipt says which.".into(),
         "org.call.start" => "Call a teammate. For the person at this computer, and for agents that they let call people.".into(),
         "org.call.answer" => "Take the call of whoever rings first. For the person at this computer, and for agents that they let use this app.".into(),
-        "org.call.decline" => "Decline the call of whoever rings first.".into(),
-        "org.call.end" => "Hang up the call with a teammate.".into(),
-        "org.call.consent" => "Say whether a call is transcribed: yes, where the call asks, no or withdraw. Anybody may withdraw. The rest is for the person at this computer, and for agents that they let use this app.".into(),
+        "org.call.decline" => "Decline the call of whoever rings first. For the person at this computer, and for agents that they let use this app.".into(),
+        "org.call.end" => "Hang up the call with a teammate. For the person at this computer, and for agents that they let use this app.".into(),
+        "org.call.consent" => "Say whether a call is transcribed: yes, where the call asks, no or withdraw. For the person at this computer, and for agents that they let use this app. A yes takes their own word.".into(),
         _ => id.replace(['.', '_'], " "),
     }
 }

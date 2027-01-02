@@ -10,9 +10,12 @@ use clarp_core::tr;
 use clarp_core::versions::Author;
 
 use crate::org_governance::readable_slug;
+use crate::people::is_called;
 
+mod names;
 mod page;
 mod sheet;
+pub use names::namesakes;
 pub use page::{Note, Offer, Page, Person, Seen, told};
 pub use sheet::{Next, Reach, Reader, Sheet, audience_label, whoever_looks};
 
@@ -75,7 +78,7 @@ fn will_stop() -> String {
 fn changed_too(other: Option<&Author>) -> String {
     match other {
         // i18n: sign on a shared artifact: you and {} (a person or an agent) changed the same words; you have to choose
-        Some(Author::Member(name) | Author::Agent { name, .. }) if !name.is_empty() => tr!("Changed by {} too", name),
+        Some(author @ (Author::Member(name) | Author::Agent { name, .. })) if !name.is_empty() => tr!("Changed by {} too", crate::history::who(author)),
         // i18n: sign on a shared artifact: you changed the same words on this computer and on another device; you have to choose
         Some(Author::Me) => tr!("Changed elsewhere too"),
         // i18n: sign on a shared artifact: you and another person changed the same words; you have to choose
@@ -205,11 +208,11 @@ pub fn copied(from: &CopiedFrom, me: &UserId, name: impl Fn(&UserId) -> String) 
 /// typed is looked for at once, before the organization has answered.
 /// Whoever has it in their chat with the person is found, and not suggested.
 pub fn suggestions<'a>(sheet: &Sheet, typed: &str, found: &'a [OrgMember], talks: &[UserId]) -> Vec<&'a OrgMember> {
-    let typed = typed.trim().to_lowercase();
+    let typed = typed.trim();
     let has_it = |user: &UserId| typed.is_empty() && sheet.copied_with() == Some(user);
     let mut free: Vec<&OrgMember> = found
         .iter()
-        .filter(|member| sheet.can_add(&member.user) && !has_it(&member.user) && member.name.to_lowercase().contains(&typed))
+        .filter(|member| sheet.can_add(&member.user) && !has_it(&member.user) && is_called(&member.name, typed))
         .collect();
     // The order of the others stays as it is.
     free.sort_by_key(|member| talks.iter().position(|user| *user == member.user).unwrap_or(talks.len()));

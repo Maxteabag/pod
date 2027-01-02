@@ -22,7 +22,46 @@ use super::{
 /// The audience and the words a list was asked for.
 pub(super) type Filter = (String, String);
 
+/// What happened to an artifact while it was being read again.
+#[derive(Default)]
+pub(super) struct Reading {
+    /// It changed, so it is read once more.
+    changed: bool,
+    /// The member's access to it ended, so the answer from before is not taken.
+    ended: bool,
+}
+
 impl OrgState {
+    /// What the member may read is another matter now. Lists on their way may
+    /// have been made before that.
+    fn access_moved(&mut self) {
+        self.artifacts_outdated = self.artifacts_asked;
+    }
+
+    /// Whether list `number`, which has come now, has to be asked for again.
+    fn outdated(&self, number: u64, filter: &Filter) -> bool {
+        number <= self.artifacts_outdated && number >= self.artifacts_taken && self.artifacts_filter.as_ref() == Some(filter)
+    }
+
+    /// The member may not read this one any more.
+    fn end_artifact(&mut self, id: &str) {
+        self.access_moved();
+        self.artifacts.retain(|a| a.artifact_id != id);
+        if let Some(reading) = self.artifacts_reading.get_mut(id) {
+            reading.ended = true;
+        }
+    }
+
+    /// Takes the answer about one artifact that was read again. True when it
+    /// has to be read once more.
+    fn take_reading(&mut self, id: &str, now: Option<&OrgArtifactSummary>) -> bool {
+        let Some(reading) = self.artifacts_reading.remove(id) else { return false };
+        if let Some(now) = now.filter(|_| !reading.ended) {
+            self.take_artifact(now);
+        }
+        reading.changed
+    }
+
     /// Takes a list that was read. Answers overtake each other, and an artifact
     /// may have changed again while this one was on its way.
     fn take_artifacts(&mut self, number: u64, filter: &Filter, mut list: Vec<OrgArtifactSummary>) -> bool {
@@ -214,6 +253,7 @@ fn list(filter: Filter, told: bool) {
             let Some(window) = crate::window() else { return };
             if workspace != workspace::mark() { return; }
             match res {
+                Ok(_) if STATE.with_borrow(|st| st.outdated(number, &filter)) => self::list(filter, told),
                 Ok(list) => {
                     if STATE.with_borrow_mut(|st| st.take_artifacts(number, &filter, list)) {
                         sync_list(&window);
@@ -257,6 +297,7 @@ pub(super) fn follow(window: &AppWindow, change: &OrgArtifactChange) {
 /// The member may read an artifact from now on, or no longer.
 pub(super) fn access_changed(window: &AppWindow, id: &str, readable: bool) {
     if readable {
+        STATE.with_borrow_mut(OrgState::access_moved);
         read_again(id);
     } else {
         ended(window, id);
@@ -266,7 +307,7 @@ pub(super) fn access_changed(window: &AppWindow, id: &str, readable: bool) {
 /// What the member cannot read any more leaves the page.
 fn ended(window: &AppWindow, id: &str) {
     let (open, wanted) = STATE.with_borrow_mut(|st| {
-        st.artifacts.retain(|a| a.artifact_id != id);
+        st.end_artifact(id);
         let wanted = st.wanted_artifact == id;
         if wanted {
             st.wanted_artifact.clear();
@@ -291,9 +332,17 @@ fn read_again(id: &str) {
     let Some((runtime, client, _)) = current_client() else { return };
     let workspace = workspace::mark();
     let id = id.to_owned();
-    let under_way = STATE.with_borrow_mut(|st| st.artifacts_reading.insert(id.clone(), false).is_some());
+    let under_way = STATE.with_borrow_mut(|st| match st.artifacts_reading.get_mut(&id) {
+        Some(reading) => {
+            reading.changed = true;
+            true
+        }
+        None => {
+            st.artifacts_reading.insert(id.clone(), Reading::default());
+            false
+        }
+    });
     if under_way {
-        STATE.with_borrow_mut(|st| st.artifacts_reading.insert(id, true));
         return;
     }
     runtime.spawn(async move {
@@ -301,12 +350,10 @@ fn read_again(id: &str) {
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
             if workspace != workspace::mark() { return; }
-            let changed = STATE.with_borrow_mut(|st| st.artifacts_reading.remove(&id)) == Some(true);
-            if let Ok(detail) = res {
-                STATE.with_borrow_mut(|st| st.take_artifact(&detail.summary));
-                sync_list(&window);
-            }
-            if changed {
+            let now = res.ok().map(|detail| detail.summary);
+            let again = STATE.with_borrow_mut(|st| st.take_reading(&id, now.as_ref()));
+            sync_list(&window);
+            if again {
                 read_again(&id);
             }
         });
@@ -334,7 +381,7 @@ fn select(app: &App, window: &AppWindow, id: &str) {
 
 /// Shows the newest version of a text, which waited while somebody read.
 fn show_newest(app: &App, window: &AppWindow) {
-    let Some((org, id)) = open_artifact() else { return };
+    let Some((org, id)) = shown_artifact() else { return };
     let newest = app.people.borrow().opened_artifact(&org, &id).and_then(|read| read.detail.clone());
     if let Some(newest) = newest {
         show_detail(app, window, newest);
@@ -344,6 +391,12 @@ fn show_newest(app: &App, window: &AppWindow) {
 /// The artifact that is open, or about to be.
 pub(crate) fn open_artifact() -> Option<(OrgKey, String)> {
     STATE.with_borrow(|st| (!st.wanted_artifact.is_empty()).then(|| (st.orgs.active.key(), st.wanted_artifact.clone())))
+}
+
+/// The one that is on the page, and which its buttons are about. Another one
+/// may have been chosen since and is still being read.
+pub(super) fn shown_artifact() -> Option<(OrgKey, String)> {
+    STATE.with_borrow(|st| st.open_artifact().map(|open| (st.orgs.active.key(), open.artifact_id.clone())))
 }
 
 /// Shows what was read of the organization on screen: the artifact that is
@@ -460,7 +513,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     bridge.bind_show_newer_artifact(|| crate::with_window(|app, window| show_newest(app, window)));
 
     bridge.bind_download_artifact(|| crate::with_window(|app, _| {
-        let Some((org, id)) = open_artifact().filter(|(org, id)| rows::put(app, org, id)) else { return };
+        let Some((org, id)) = shown_artifact().filter(|(org, id)| rows::put(app, org, id)) else { return };
         artifacts_view::save_artifact_file(app, &things::name(&org, &id));
         crate::pump_now(app);
     }));
@@ -501,12 +554,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     });
 
     bridge.bind_open_artifact_in_panel(|| crate::with_window(|app, window| {
-        if let Some((org, id)) = open_artifact() {
+        if let Some((org, id)) = shown_artifact() {
             things::open_beside(app, window, &things::name(&org, &id));
         }
     }));
     bridge.bind_open_artifact_sharing(|| crate::with_window(|app, window| {
-        if let Some((org, id)) = open_artifact() {
+        if let Some((org, id)) = shown_artifact() {
             share_view::open(app, window, &things::name(&org, &id));
         }
     }));
@@ -516,6 +569,19 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The next one is chosen in the list while this one is still there.
+    #[test]
+    fn the_buttons_of_the_page_are_about_what_it_shows() {
+        STATE.with_borrow_mut(|st| {
+            st.wanted_artifact = "art_2".into();
+            st.selected_artifact = Some(OrgArtifactDetail { summary: row("art_1", 3, 1), ..OrgArtifactDetail::default() });
+        });
+        assert_eq!(open_artifact().map(|(_, id)| id).as_deref(), Some("art_2"));
+        assert_eq!(shown_artifact().map(|(_, id)| id).as_deref(), Some("art_1"));
+        STATE.with_borrow_mut(|st| (st.wanted_artifact.clear(), st.selected_artifact.take()));
+        assert_eq!(shown_artifact(), None);
+    }
 
     fn row(id: &str, revision: u64, created_at: i64) -> OrgArtifactSummary {
         OrgArtifactSummary {
@@ -547,6 +613,37 @@ mod tests {
         state.artifacts[0] = row("plan", 4, 1);
         assert!(state.take_artifacts(3, &all(), vec![row("plan", 3, 1)]));
         assert_eq!(titles(&state), ["plan 4"]);
+    }
+
+    #[test]
+    fn what_ended_does_not_come_back_with_an_older_answer() {
+        let mut state = OrgState { artifacts_filter: Some(all()), ..Default::default() };
+        state.artifacts = vec![row("plan", 1, 20), row("notes", 1, 10)];
+        // The list and the one artifact were asked for before access to it ended.
+        state.artifacts_asked = 3;
+        state.artifacts_taken = 2;
+        state.artifacts_reading.insert("plan".into(), Reading::default());
+        state.end_artifact("plan");
+        assert_eq!(titles(&state), ["notes 1"]);
+        assert!(state.outdated(3, &all()), "that list is asked for again");
+        assert!(!state.outdated(3, &("private".into(), String::new())), "nobody waits for another audience");
+        assert!(!state.outdated(1, &all()), "a later one was taken already");
+        assert!(!state.outdated(4, &all()), "what is asked for from now on counts");
+        assert!(!state.take_reading("plan", Some(&row("plan", 1, 20))));
+        assert_eq!(titles(&state), ["notes 1"]);
+
+        // It is shared again while the answer from before is still on its way.
+        state.artifacts_reading.insert("plan".into(), Reading { changed: true, ended: true });
+        assert!(state.take_reading("plan", Some(&row("plan", 1, 20))), "it is read once more");
+        assert_eq!(titles(&state), ["notes 1"]);
+        state.artifacts_reading.insert("plan".into(), Reading::default());
+        assert!(!state.take_reading("plan", Some(&row("plan", 2, 20))));
+        assert_eq!(titles(&state), ["plan 2", "notes 1"]);
+
+        // A list from before that does not know it yet.
+        state.artifacts_asked = 4;
+        state.access_moved();
+        assert!(state.outdated(4, &all()));
     }
 
     #[test]

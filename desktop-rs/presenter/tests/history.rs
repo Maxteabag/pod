@@ -131,7 +131,7 @@ fn a_version_that_is_not_in_the_list_yet_is_said_of_nobody() {
 #[test]
 fn the_line_over_an_older_version_says_which_it_is() {
     let page = page();
-    assert_eq!(bar(page.version(3).unwrap(), &now()), "v2, version 3, agent-alice, Dec 23");
+    assert_eq!(bar(page.version(3).unwrap(), &now()), "v2, version 3, agent-alice (your agent), Dec 23");
     assert_eq!(bar(page.version(1).unwrap(), &now()), "v1, version 1, You, Dec 21");
     // From before anybody wrote down who.
     assert_eq!(bar(&version(2, Author::Unknown), &now()), "Version 2, Unknown, Dec 22");
@@ -145,7 +145,7 @@ fn the_line_over_an_older_version_says_which_it_is() {
 fn an_older_version_can_be_brought_back_from_the_line_over_it() {
     let page = page();
     let over = looked(&page, page.version(3).unwrap(), true, &now());
-    assert_eq!((over.text.as_str(), over.trouble, over.stays), ("v2, version 3, agent-alice, Dec 23", false, true));
+    assert_eq!((over.text.as_str(), over.trouble, over.stays), ("v2, version 3, agent-alice (your agent), Dec 23", false, true));
     assert_eq!(over.choices, [Choice::Restore(3), Choice::Current]);
     assert_eq!(over.choices.iter().map(Choice::label).collect::<Vec<_>>(), ["Restore", "Current version"]);
     // Whoever may only look is not even told of it.
@@ -185,7 +185,7 @@ fn whoever_was_first_is_named_and_the_person_decides() {
     assert_eq!(told.text, "bob saved version 4 just now.");
     assert_eq!(told.choices, [Choice::Look, Choice::Anyway(1)]);
     assert_eq!(told.choices.iter().map(Choice::label).collect::<Vec<_>>(), ["Look first", "Restore anyway"]);
-    assert_eq!(outrun(3).text, "agent-alice saved version 3 just now.");
+    assert_eq!(outrun(3).text, "agent-alice (your agent) saved version 3 just now.");
     assert_eq!(outrun(1).text, "You saved version 1 just now.");
     // Nobody knows who, or it could not be read.
     assert_eq!(outrun(2).text, "Version 2 was saved just now.");
@@ -207,6 +207,7 @@ fn a_saved_change_says_with_whose_it_was_put_together() {
     let saved = |with: Option<u64>| notice(&Outcome::Saved { current: 4, with }, &page(), Kept::Shared).text;
     assert_eq!(saved(None), "Saved as version 4");
     assert_eq!(saved(Some(4)), "Merged with bob’s changes");
+    assert_eq!(saved(Some(3)), "Merged with changes by agent-alice (your agent)");
     assert_eq!(saved(Some(1)), "Merged with your changes from another place");
     assert_eq!(saved(Some(2)), "Merged with newer changes");
 }
@@ -226,7 +227,10 @@ fn why_something_could_not_be_done_is_said_in_words() {
 #[test]
 fn the_quiet_line_beside_the_title_says_who_changed_it_last() {
     assert_eq!(edited(&member("bob")), "Edited by bob");
-    assert_eq!(edited(&agent("agent-bob", Some("bob"))), "Edited by agent-bob");
+    // An agent can be called like a person, and is not taken for one.
+    assert_eq!(edited(&agent("bob", Some("bob"))), "Edited by bob (bob’s agent)");
+    assert_eq!(edited(&agent("agent-alice", None)), "Edited by agent-alice (your agent)");
+    assert_eq!(edited(&agent("agent-bob", Some(" "))), "Edited by agent-bob (an agent)");
     assert_eq!(edited(&Author::Me), "Edited by you");
     assert_eq!(edited(&Author::Unknown), "Edited");
 }

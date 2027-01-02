@@ -134,10 +134,11 @@ export global OrgBridge {
     // The error goes away by signing in; the banner offers that.
     in property <bool> error-sign-in;
 
-    // What becomes of the member's computers when they sign out here.
-    in property <string> computers-then;
-    public pure function with-computers(question: string) -> string {
-        return root.computers-then == "" ? question : question + " " + root.computers-then;
+    // What goes, and what becomes of the member's computers, when they sign
+    // out here.
+    in property <string> signing-out;
+    public pure function before-signing-out(question: string) -> string {
+        return root.signing-out == "" ? question : question + " " + root.signing-out;
     }
 
     // Every organization of the member, and the name, the letters and the

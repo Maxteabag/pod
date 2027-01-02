@@ -36,9 +36,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         return true;
     }
     if action == Some("viewer-fullscreen") {
-        let fullscreen = !bridge.get_fullscreen();
-        bridge.set_fullscreen(fullscreen);
-        bridge.invoke_fullscreen_changed(fullscreen);
+        fill_window(&bridge, !bridge.get_fullscreen());
         return true;
     }
     if action == Some("viewer-wrap") && bridge.get_showing_source() {

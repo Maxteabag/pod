@@ -6,8 +6,8 @@ use std::cell::RefCell;
 
 use clarp_core::org_client::ArtifactEdit;
 use clarp_core::versions::VersionPage;
-use clarp_engine::Unsaved;
 use clarp_engine::history::Outcome;
+use clarp_engine::{TextOf, Unsaved};
 use clarp_presenter::history as words;
 use clarp_presenter::history::reading::Reading;
 use slint::{ComponentHandle, SharedString};
@@ -79,12 +79,15 @@ fn keep(app: &App, window: &AppWindow) {
     if !may_act(app, window) || !ensure(app) {
         return;
     }
-    let edit = ArtifactEdit { content: Some(bridge.get_edit_text().into()), ..ArtifactEdit::on(from) };
+    let text = String::from(bridge.get_edit_text());
+    let name = with(|place| place.of.clone()).and_then(|of| of.text(app));
+    let edit = ArtifactEdit { content: Some(text.clone()), ..ArtifactEdit::on(from) };
     // Nothing is written while it is on its way: it could go over what comes
     // back.
     bridge.set_editing(false);
     with(|place| {
         place.reading.notice = None;
+        place.saving = name.map(|name| (name, text));
         place.waits();
         place.history.save(edit);
     });
@@ -186,7 +189,7 @@ pub(super) fn finish(app: &App, window: &AppWindow) {
             continue;
         };
         let notice = words::notice(&outcome, place.page().unwrap_or(&VersionPage::default()), kept);
-        settle_text(app, &place.of, &outcome);
+        settle_text(app, place.saving.take(), &outcome);
         if matches!(outcome, Outcome::Saved { .. } | Outcome::Restored { .. } | Outcome::Same { .. } | Outcome::Decided { .. }) {
             show_save_toast(window, &notice.text);
         } else {
@@ -198,16 +201,44 @@ pub(super) fn finish(app: &App, window: &AppWindow) {
 }
 
 /// What was written waits until the person is back and chooses, unless it was
-/// saved.
-fn settle_text(app: &App, of: &Of, outcome: &Outcome) {
-    let Some(name) = of.text(app) else { return };
+/// saved. It waits where it did when it was sent: the same ID can mean another
+/// computer's artifact by now.
+pub(super) fn settle_text(app: &App, saving: Option<(TextOf, String)>, outcome: &Outcome) {
+    let Some((name, sent)) = saving else { return };
     let mut engine = app.engine.borrow_mut();
+    let waits = engine.unsaved_text(&name);
+    let left = left_of(waits, &sent, outcome);
+    engine.keep_unsaved_text(&name, left);
+}
+
+/// What goes on waiting of `waits`, now that it is known what became of `sent`.
+fn left_of(waits: Option<Unsaved>, sent: &str, outcome: &Outcome) -> Option<Unsaved> {
+    let waits = waits?;
     match outcome {
-        Outcome::Saved { .. } => engine.keep_unsaved_text(&name, None),
-        Outcome::Clash { current, .. } => {
-            let clash = engine.unsaved_text(&name).map(|unsaved| Unsaved { base: *current, clash: true, ..unsaved });
-            engine.keep_unsaved_text(&name, clash);
+        // Something else was written since.
+        _ if waits.text != sent => Some(waits),
+        Outcome::Saved { .. } => None,
+        Outcome::Clash { current, .. } => Some(Unsaved { base: *current, clash: true, ..waits }),
+        _ => Some(waits),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clarp_engine::history::HistoryProblem;
+
+    use super::*;
+
+    #[test]
+    fn only_what_was_sent_is_done_with() {
+        let waits = |text: &str| Some(Unsaved { text: text.into(), base: 3, clash: false });
+        let (saved, clash) = (Outcome::Saved { current: 4, with: None }, Outcome::Clash { current: 5, places: Vec::new() });
+        assert_eq!(left_of(waits("mine"), "mine", &saved), None);
+        assert_eq!(left_of(waits("mine"), "mine", &clash), Some(Unsaved { text: "mine".into(), base: 5, clash: true }));
+        assert_eq!(left_of(waits("mine"), "mine", &Outcome::Failed(HistoryProblem::Unreachable)), waits("mine"));
+        for outcome in [saved, clash] {
+            assert_eq!(left_of(waits("other"), "mine", &outcome), waits("other"), "the person wrote something else since");
+            assert_eq!(left_of(None, "mine", &outcome), None);
         }
-        _ => {}
     }
 }

@@ -156,6 +156,7 @@ pub fn paste_into_focused_text(window: &slint::Window, app: &crate::App, request
     let chat = app.active_chat();
     let pane = app.active_id();
     let composer = app.active_report().composer_focused;
+    let profile = crate::account_view::whose(app);
     if composer && request == Request::ImageOrText {
         crate::scroll_journal::input(&pane);
     }
@@ -170,10 +171,9 @@ pub fn paste_into_focused_text(window: &slint::Window, app: &crate::App, request
             return;
         }
         if let Contents::Image(png) = contents {
-            if crate::account_view::is_open(&app) {
-                crate::account_view::pasted(png);
-            } else {
-                app.attach_picture(&window, chat.as_ref(), png);
+            match &profile {
+                Some(profile) => crate::account_view::pasted(profile, png),
+                None => app.attach_picture(&window, chat.as_ref(), png),
             }
             return;
         }

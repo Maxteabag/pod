@@ -63,8 +63,8 @@ pub fn agents_heading() -> String {
 /// Below them, where one of the answers is meant.
 pub fn agents_footer(rows: &[Row]) -> String {
     if rows.iter().any(|row| matches!(row.value, Value::OneOf(_))) {
-        // i18n: Organization, below choices about your own agents: explains the answer "When you ask"
-        tr!("“When you ask” means in your own chat with the agent, not when somebody else writes to it.")
+        // i18n: Organization, below choices about your own agents: explains the answers "When you ask" and "Always"
+        tr!("“When you ask” means in your own chat with the agent, and “Always” also by itself. When somebody else’s message leads to it, the agent asks you first, also with “Always”.")
     } else {
         String::new()
     }
@@ -130,8 +130,8 @@ fn words(act: Act) -> (String, String) {
         Act::Decide => (
             // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent presses what otherwise only you can press (verb phrase)
             tr!("Use this app for you"),
-            // i18n: Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's
-            tr!("They then see its screen and can press what you can, these settings included."),
+            // i18n: Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's. The second sentence: whatever the answer is
+            tr!("They then see its screen and can press what you can. Before they change these settings, they ask you."),
         ),
     }
 }

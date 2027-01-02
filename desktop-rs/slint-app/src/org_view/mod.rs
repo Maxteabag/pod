@@ -83,6 +83,8 @@ struct OrgState {
     looked_up: HashSet<OrgKey>,
     /// Those that have taken the member out.
     removed: HashSet<OrgKey>,
+    /// Those that have ended the member's sign-in here.
+    ended: HashSet<OrgKey>,
     /// A link asked for the sign-in, which starts when the session was read.
     sign_in: bool,
     /// The organization and account that everything below was read for.
@@ -112,9 +114,11 @@ struct OrgState {
     /// that was taken: they overtake each other.
     artifacts_asked: u64,
     artifacts_taken: u64,
-    /// Artifacts that are being read again, and whether another change arrived
-    /// meanwhile.
-    artifacts_reading: HashMap<String, bool>,
+    /// Lists up to this number were asked for before the member's access to
+    /// something changed.
+    artifacts_outdated: u64,
+    /// Artifacts that are being read again, and what happened meanwhile.
+    artifacts_reading: HashMap<String, artifacts::Reading>,
     /// What the page shows of an artifact, and the one that was chosen last:
     /// the page may still wait for that.
     selected_artifact: Option<OrgArtifactDetail>,
@@ -167,14 +171,14 @@ fn current_client() -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConnect
     know_connections(&app);
     let runtime = app.engine.borrow().runtime();
     let org = STATE.with_borrow(|st| st.orgs.active.clone());
-    Some((runtime, renewal::client(&org), org))
+    Some((runtime, crate::control::signed(renewal::client(&org)), org))
 }
 
 /// The same for an organization that need not be on screen.
 fn client_of(key: &OrgKey) -> Option<(tokio::runtime::Handle, OrgHttpClient)> {
     let runtime = crate::app()?.engine.borrow().runtime();
     let org = STATE.with_borrow(|st| st.orgs.get(key).filter(|org| org.has_session()).cloned())?;
-    Some((runtime, renewal::client(&org)))
+    Some((runtime, crate::control::signed(renewal::client(&org))))
 }
 
 /// Goes to the address in the field. The organization that was on screen keeps

@@ -116,14 +116,19 @@ pub fn bind(window: &AppWindow) {
     });
 }
 
+/// A table's first line, and the others.
+pub(crate) fn table(block: &MessageBlock) -> (TableRow, Vec<TableRow>) {
+    let rows: Vec<TableRow> = block.rows.iter().collect();
+    match rows.split_first() {
+        Some((head, body)) => (head.clone(), body.to_vec()),
+        None => (TableRow::default(), Vec::new()),
+    }
+}
+
 /// Shows `block` in the right-hand slide-in side panel, keeping `block_view`
 /// properties in sync for keyboard & test compatibility.
 pub fn open(app: &App, window: &AppWindow, block: MessageBlock) {
-    let rows: Vec<TableRow> = block.rows.iter().collect();
-    let (head, body) = match rows.split_first() {
-        Some((head, body)) => (head.clone(), body.to_vec()),
-        None => (TableRow::default(), Vec::new()),
-    };
+    let (head, body) = table(&block);
     let report = window.global::<crate::ReportBridge>();
     crate::model_sync::sync_model_rc(&report.get_block_view_body(), body, |m| {
         report.set_block_view_body(m);

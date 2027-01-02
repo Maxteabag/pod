@@ -5,7 +5,7 @@
 use clarp_core::tr;
 use clarp_core::versions::{Author, VersionPage};
 
-use super::{Choice, Notice, name};
+use super::{Choice, Notice, name, who};
 use crate::artifact_panel::compute_unified_diff;
 
 // i18n-screen: artifact versions
@@ -70,8 +70,9 @@ fn yours() -> String {
 /// None for the person themselves, and where nobody knows who it was.
 fn somebodys(author: Option<&Author>) -> Option<String> {
     match author {
-        // i18n: over the text that somebody else wrote, beside your own; {} is a person or an agent
-        Some(Author::Member(name) | Author::Agent { name, .. }) => Some(tr!("{}’s", name)),
+        // i18n: over the text that somebody else wrote, beside your own; {} is a person
+        Some(Author::Member(name)) => Some(tr!("{}’s", name)),
+        Some(agent @ Author::Agent { .. }) => Some(who(agent)),
         _ => None,
     }
 }
@@ -81,8 +82,10 @@ fn somebodys(author: Option<&Author>) -> Option<String> {
 /// others read, once that is known.
 pub fn others(theirs: Option<&Author>) -> Notice {
     let text = match theirs {
-        // i18n: over an artifact of yours that somebody you share it with changed at the same time as you; {0} is that person or agent, twice
-        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("{0} changed this too. Others read {0}’s version.", name),
+        // i18n: over an artifact of yours that somebody you share it with changed at the same time as you; {0} is that person, twice
+        Some(Author::Member(name)) => tr!("{0} changed this too. Others read {0}’s version.", name),
+        // i18n: over an artifact of yours that an agent changed at the same time as you; {} is the agent and whose it is, as “Milo (Ada’s agent)”
+        Some(agent @ Author::Agent { .. }) => tr!("{} changed this too. Others read that version.", who(agent)),
         // i18n: over an artifact that you share, and that you changed in two places at the same time
         Some(Author::Me) => tr!("You changed this somewhere else too. Others read that version."),
         // i18n: over an artifact of yours that somebody you share it with changed at the same time as you, and nobody knows who
@@ -101,8 +104,10 @@ pub fn others_heads(theirs: Option<&Author>) -> (String, String) {
 /// The others' stands now, which is the newest version.
 pub(super) fn taken(page: &VersionPage) -> String {
     match page.versions.first().map(|newest| &newest.author) {
-        // i18n: others and you changed an artifact at the same time, and you let theirs stand; {} is the person or agent who made it
-        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("This is {}’s version now", name),
+        // i18n: others and you changed an artifact at the same time, and you let theirs stand; {} is the person who made it
+        Some(Author::Member(name)) => tr!("This is {}’s version now", name),
+        // i18n: others and you changed an artifact at the same time, and you let theirs stand; {} is the agent that made it and whose it is, as “Milo (Ada’s agent)”
+        Some(agent @ Author::Agent { .. }) => tr!("This is now the version by {}", who(agent)),
         // i18n: others and you changed an artifact at the same time, and you let theirs stand
         _ => tr!("This is the other version now"),
     }

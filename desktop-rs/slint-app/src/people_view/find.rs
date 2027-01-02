@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use clarp_core::chat_key::ChatKey;
-use clarp_presenter::people::{hit_line, hit_snippet, team_member};
+use clarp_presenter::people::{hit_line, hit_snippet, is_called, team_member};
 
 use super::list;
 use crate::search_view::{self, DEBOUNCE};
@@ -52,11 +52,10 @@ pub(crate) fn ask(app: &App, query: &str, messages: bool) {
     }));
 }
 
-/// The teammates whose name has `query` in it: those with a chat, then
+/// The teammates whom `query` finds by name: those with a chat, then
 /// everybody else who was found.
 pub(crate) fn people(app: &App, query: &str) -> Vec<Person> {
-    let needle = query.trim().to_lowercase();
-    let fits = |name: &str| name.to_lowercase().contains(&needle);
+    let fits = |name: &str| is_called(name, query);
     let kept = list::kept(app);
     let open = app.active_teammate();
     let people = app.people.borrow();
@@ -71,7 +70,7 @@ pub(crate) fn people(app: &App, query: &str) -> Vec<Person> {
     let chats = people.chats();
     let mut rows: Vec<Person> = chats.iter().filter(|chat| fits(&chat.name))
         .map(|chat| row(&chat.chat, &chat.name, &chat.organization, chat.unread > 0)).collect();
-    if !needle.is_empty() {
+    if !query.trim().is_empty() {
         let known: HashSet<&ChatKey> = chats.iter().map(|row| &row.chat).collect();
         let others = people.found().people.iter().filter(|found| fits(&found.member.name) && !known.contains(&found.chat));
         rows.extend(others.map(|found| row(&found.chat, &found.member.name, &found.organization, false)));

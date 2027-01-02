@@ -27,6 +27,10 @@ pub(super) fn check(window: &AppWindow, told: bool) {
     let Some((runtime, client, org)) = current_client() else {
         return;
     };
+    // An older version joined at any address. Nobody is signed in there now.
+    if org.is_member() && !org_client::keeps_secrets(&org.effective_base_url()) {
+        return set_error(window, needs_encryption());
+    }
     if told {
         set_busy(window, true);
     }
@@ -125,6 +129,7 @@ pub(super) fn save_auth_session(
         st.orgs.sign_in(base_url, &found.org_id, &found.org_name, session, engine.settings_mut());
         let key = st.orgs.active.key();
         st.removed.remove(&key);
+        st.ended.remove(&key);
         st.orgs.active.clone()
     });
     credentials::keep(&app, &org);
@@ -145,7 +150,7 @@ fn end_session(window: &AppWindow, known: bool) {
         st.orgs.sign_out(app.engine.borrow_mut().settings_mut())
     });
     credentials::forget(&app, &left);
-    app.engine.borrow_mut().forget_texts_of(&left.key());
+    app.engine.borrow_mut().forget_drafts_of(&left.key());
     if !known {
         super::goodbyes::say(&app, &left);
     }

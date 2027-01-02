@@ -15,6 +15,8 @@ export struct StagePerson {
 // A teammate calls. `asked` names their agent, where it was one that asked
 // their app to.
 export struct RingingCall { chat: string, name: string, initial: string, portrait: image, kind: string, asked: string, organization: string, mark: color, video: bool }
+// A part of the window, in the pixels that the markup counts in.
+export struct LayerPlace { x: float, y: float, width: float, height: float }
 export global StageBridge {
     in property <[StagePerson]> people;
     in property <[StagePerson]> choices;
@@ -54,6 +56,8 @@ export global StageBridge {
     in property <bool> asks;
     in property <bool> answer-lost;
     in property <[RingingCall]> rings;
+    // Where the bar and the cards stand, all without a size when there are none.
+    in-out property <LayerPlace> layer;
     // The page takes the keyboard when this goes up.
     in property <int> wants-keyboard;
 }

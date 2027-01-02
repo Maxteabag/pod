@@ -10,6 +10,7 @@ use clarp_core::own_sharing::{OwnShare, ShareState};
 use clarp_core::versions::{Author, VersionPage};
 use clarp_engine::Unsaved;
 use clarp_engine::history::{History, HistoryProblem, HistorySource, Outcome, Shown};
+use clarp_engine::sharing::only_place;
 use clarp_presenter::history::wording::{Wording, both, is_same_text};
 use clarp_presenter::history::{self as words, Choice, Compared, Kept};
 use serde_json::Value;
@@ -36,8 +37,7 @@ struct Theirs {
 impl Theirs {
     fn of(app: &App, share: &OwnShare) -> Option<Self> {
         let ShareState::Conflict { revision } = share.state else { return None };
-        // A computer calls the organization by its ID alone.
-        let org = app.people.borrow().places().into_iter().map(|place| place.org).find(|org| org.org_id == share.org_id);
+        let org = only_place(&app.people.borrow().places(), &share.org_id).map(|place| place.org.clone());
         Some(Self { org, id: share.artifact_id.clone(), number: revision, base: share.base })
     }
 

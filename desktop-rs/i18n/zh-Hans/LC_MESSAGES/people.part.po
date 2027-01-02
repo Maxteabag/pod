@@ -506,6 +506,10 @@ msgstr "正在查找人员…"
 msgid "Lost or stolen"
 msgstr "丢失或被盗"
 
+#. your change was saved together with an agent's; {} is the agent and whose it is, as “Milo (Ada’s agent)”
+msgid "Merged with changes by {}"
+msgstr "已与 {} 所做的更改合并"
+
 #. your change was saved together with somebody else's, and nobody knows whose
 msgid "Merged with newer changes"
 msgstr "已与较新的更改合并"
@@ -514,7 +518,7 @@ msgstr "已与较新的更改合并"
 msgid "Merged with your changes from another place"
 msgstr "已与你在其他地方的更改合并"
 
-#. your change was saved together with somebody else's; {} is a person or an agent
+#. your change was saved together with somebody else's; {} is a person
 msgid "Merged with {}’s changes"
 msgstr "已与 {} 的更改合并"
 
@@ -887,6 +891,7 @@ msgid "Saving in {}…"
 msgstr "正在保存到 {}…"
 
 #. Account page, button while your name and words about yourself are being saved
+#. toast, an assistant answer is being kept as an artifact
 #. Account page, beside the Save button while name and bio are sent
 #. sharing an artifact that is shared already, the same button while what was chosen is sent
 msgid "Saving…"
@@ -1075,6 +1080,7 @@ msgid "Take nothing out of what you share"
 msgstr "不从你共享的内容中移除任何信息"
 
 #. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
+#. Keys (artifact side panel): when you and somebody else changed the same words, drops your text for theirs (verb phrase)
 msgid "Take theirs"
 msgstr "采用对方的"
 
@@ -1132,6 +1138,10 @@ msgstr "副本只包含最新版本。副本会注明来自你与 {0} 的聊天�
 msgid "The newest version says the same already."
 msgstr "最新版本的内容已与此相同。"
 
+#. sharing an artifact with a group of the organization; {} is the group's name
+msgid "The organization’s administrators have the same access as “{}”."
+msgstr "组织的管理员拥有与“{}”相同的访问权限。"
+
 #. Account page, "Use this in all my organizations" while the picture itself is still being read
 msgid "The picture isn’t here yet. Try again."
 msgstr "头像尚未就绪。请重试。"
@@ -1175,10 +1185,10 @@ msgid ""
 "They then read what teammates wrote there, and what is shared with your groups. Chats, rooms and calls still need an agent to be let in."
 msgstr "这样它们就能读取同事在那里写的内容，以及与你的群组共享的内容。在聊天、房间和通话中，仍需先让智能体加入。"
 
-#. Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's
+#. Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's. The second sentence: whatever the answer is
 msgid ""
-"They then see its screen and can press what you can, these settings included."
-msgstr "开启后，它们能看到应用屏幕，并可点按你能点按的一切，包括这些设置。"
+"They then see its screen and can press what you can. Before they change these settings, they ask you."
+msgstr "开启后，它们能看到应用屏幕，并可点按你能点按的一切。更改这些设置之前，它们会先询问你。"
 
 #. who can read an artifact that was sent in a chat of two people
 #. sharing an artifact that was sent in a chat of two people
@@ -1188,6 +1198,15 @@ msgstr "此内容属于某个聊天。只有聊天中的人可以阅读。"
 #. a call with a teammate, it ended before it was answered or entered
 msgid "This call is over."
 msgstr "此通话已结束。"
+
+#. error banner: messages to teammates are on their way, and the disk of this computer is full
+msgid ""
+"This computer can’t save what is still to be sent. Free up some space, and keep Pod open until it’s sent."
+msgstr "这台电脑无法保存尚待发送的内容。请释放一些空间，并保持 Pod 打开，直到发送完成。"
+
+#. a teammate's chat, a message or a file that was to be sent could not be written down here: this computer's disk is full
+msgid "This computer couldn’t save this. Free up some space and try again."
+msgstr "这台电脑无法保存此内容。请释放一些空间后重试。"
 
 #. Organization, under the choice "Call people for you"
 msgid "This computer is in the call from the start, as if you had begun it."
@@ -1210,6 +1229,10 @@ msgstr "此文件已不在这台电脑上。"
 msgid "This has been answered already."
 msgstr "此请求已得到答复。"
 
+#. others and you changed an artifact at the same time, and you let theirs stand; {} is the agent that made it and whose it is, as “Milo (Ada’s agent)”
+msgid "This is now the version by {}"
+msgstr "现在显示的是 {} 的版本"
+
 #. sharing one's own artifact, which one organization at a time can have
 msgid "This is shared in another organization already. Stop that first."
 msgstr "此内容已在另一个组织中共享。请先停止那里的共享。"
@@ -1226,7 +1249,7 @@ msgstr "现在这是另一个版本"
 msgid "This is too large for your organization."
 msgstr "此内容超过了组织允许的大小。"
 
-#. others and you changed an artifact at the same time, and you let theirs stand; {} is the person or agent who made it
+#. others and you changed an artifact at the same time, and you let theirs stand; {} is the person who made it
 msgid "This is {}’s version now"
 msgstr "现在这是 {} 的版本"
 
@@ -1497,6 +1520,10 @@ msgstr "可阅读此内容的人同时被更改了。你的选择仍然保留。
 msgid "Who can read “{}”"
 msgstr "谁可以阅读“{}”"
 
+#. sharing an artifact: somebody was taken off the list, and everybody in the organization or a group can open it; {} is the choice for everybody, such as "Everyone in org-alpha"
+msgid "Whoever you remove can still open this if they belong to “{}”."
+msgstr "你移除的人如果属于“{}”，仍然可以打开此内容。"
+
 #. Account page, in place of the name of one of your devices or computers that has none
 msgid "Without a name"
 msgstr "未命名"
@@ -1551,6 +1578,11 @@ msgstr "你已不再属于此组织。"
 msgid "You don’t belong to {} any more."
 msgstr "你已不再属于 {}。"
 
+#. error banner: an organization has taken the person out, and what this computer kept of it is gone; {} is its name
+msgid ""
+"You don’t belong to {} any more. Your chats and drafts there were removed from this computer."
+msgstr "你已不再属于 {}。你在其中的聊天和草稿已从这台电脑中移除。"
+
 #. an agent was to do something for you in an organization, and you don't let your agents do that there
 msgid "You don’t let your agents do this."
 msgstr "你不允许你的智能体这样做。"
@@ -1566,6 +1598,11 @@ msgstr "你编辑期间，在其他地方保存了版本 {}。"
 #. a call with a teammate, you have said that your calls are not to be turned into text
 msgid "You turned transcription off."
 msgstr "你已关闭转写。"
+
+#. error banner: the person's sign-in in an organization was ended on another device, or has run out; {} is its name
+msgid ""
+"You were signed out of {}. Your chats and drafts there were removed from this computer."
+msgstr "你已退出 {} 的登录。你在其中的聊天和草稿已从这台电脑中移除。"
 
 #. list of an artifact's versions, under the name of an agent of yours that made it
 msgid "Your agent"
@@ -1588,9 +1625,18 @@ msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr "你的副本会保留。其他人将立即失去访问权限。他们已保存或读过的内容无法收回。"
 
+#. sharing an artifact, before you stop while its organization is out of reach: what happens to your copy and to what others have
+msgid ""
+"Your copy stays with you. Others lose access once your organization can be reached. What they already saved or read can’t be taken back."
+msgstr "你的副本会保留。你的组织可连接后，其他人将失去访问权限。他们已保存或读过的内容无法收回。"
+
 #. Account page, section title (noun, plural): where you are signed in to this organization, and your computers that run agents there
 msgid "Your devices"
 msgstr "你的设备"
+
+#. Organization, added to the question whether you want to sign out on this computer
+msgid "Your direct messages and drafts are removed from this computer."
+msgstr "你的私信和草稿会从这台电脑中移除。"
 
 #. call with a colleague: this computer has no microphone that works, so nobody can hear you
 msgid "Your microphone is not available."
@@ -1701,6 +1747,10 @@ msgstr "共享"
 msgid "email addresses"
 msgstr "电子邮件地址"
 
+#. sharing an artifact, behind the name of somebody who is called the same as another member: you have a chat with this one; part of a list
+msgid "in your chats"
+msgstr "在你的聊天中"
+
 #. what was left out of a shared version, without a number: links that let somebody into an organization; part of a list
 msgid "invitations"
 msgstr "邀请"
@@ -1785,11 +1835,15 @@ msgctxt "version"
 msgid "Yours"
 msgstr "你的"
 
+#. in a sentence, in place of a name, as in “Edited by {}”; {0} is an agent, {1} the person it works for
+msgid "{0} ({1}’s agent)"
+msgstr "{0}（{1} 的智能体）"
+
 #. a colleague calls, under the buttons; {0} and {1} are keys, such as Ctrl+Alt+Y
 msgid "{0} answers, {1} declines"
 msgstr "{0} 接听，{1} 拒绝"
 
-#. over an artifact of yours that somebody you share it with changed at the same time as you; {0} is that person or agent, twice
+#. over an artifact of yours that somebody you share it with changed at the same time as you; {0} is that person, twice
 msgid "{0} changed this too. Others read {0}’s version."
 msgstr "{0} 也更改了此内容。其他人读到的是 {0} 的版本。"
 
@@ -1916,6 +1970,14 @@ msgid "{n} private detail was left out of the shared version: {}."
 msgid_plural "{n} private details were left out of the shared version: {}."
 msgstr[0] "共享版本中已省略 {n} 条私密信息：{}。"
 
+#. in a sentence, in place of a name, as in “Edited by {}”; {} is an agent, and nobody knows whose
+msgid "{} (an agent)"
+msgstr "{}（智能体）"
+
+#. in a sentence, in place of a name, as in “Edited by {}”; {} is an agent of yours
+msgid "{} (your agent)"
+msgstr "{}（你的智能体）"
+
 #. call with a colleague: it was an agent that had their app call; {} is “alice’s agent “Name””
 msgid "{} asked for this call"
 msgstr "{} 发起了这次通话"
@@ -1927,6 +1989,10 @@ msgstr "{} 已无法再阅读此聊天。"
 #. sharing an artifact, search for people to add: the only one with such a name was added before; {} is that person
 msgid "{} can read this already"
 msgstr "{} 已经可以阅读此内容"
+
+#. over an artifact of yours that an agent changed at the same time as you; {} is the agent and whose it is, as “Milo (Ada’s agent)”
+msgid "{} changed this too. Others read that version."
+msgstr "{} 也更改了此内容。其他人读到的是那个版本。"
 
 #. Organization, under a setting of your own computer that the organization has decided for all its members; {} is the organization's name
 msgid "{} decides this for everyone."
@@ -2017,7 +2083,7 @@ msgstr "{}，未接通"
 msgid "{}. Only you can see this version."
 msgstr "{}。只有你能看到此版本。"
 
-#. over the text that somebody else wrote, beside your own; {} is a person or an agent
+#. over the text that somebody else wrote, beside your own; {} is a person
 msgid "{}’s"
 msgstr "{} 的"
 
@@ -2030,10 +2096,14 @@ msgstr "{} 的智能体"
 msgid "“Allow everything” includes what {} wrote before."
 msgstr "“允许读取全部内容”也包括 {} 之前写的内容。"
 
-#. Organization, below choices about your own agents: explains the answer "When you ask"
+#. Organization, below choices about your own agents: explains the answers "When you ask" and "Always"
 msgid ""
-"“When you ask” means in your own chat with the agent, not when somebody else writes to it."
-msgstr "“你要求时”指在你自己与该智能体的聊天中，而不是其他人给它写消息时。"
+"“When you ask” means in your own chat with the agent, and “Always” also by itself. When somebody else’s message leads to it, the agent asks you first, also with “Always”."
+msgstr "“你要求时”指在你自己与该智能体的聊天中，“始终”还包括它自行操作。如果起因是其他人的消息，即使选择“始终”，智能体也会先询问你。"
+
+#. sharing an artifact: somebody was added who can only view it, and everybody can edit it; {0} is the choice for everybody, such as "Everyone in org-alpha", {1} is "Can view"
+msgid "“{0}” can edit this, also where “{1}” stands beside a name."
+msgstr "“{0}”可以编辑此内容，即使某个名字旁显示“{1}”。"
 
 #. a teammate's chat, over a message: a person's agent wrote and sent it as that person; {0} is the agent's name, {1} the person's
 msgid "“{0}” wrote this in {1}’s name"

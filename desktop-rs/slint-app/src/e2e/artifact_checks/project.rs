@@ -155,12 +155,32 @@ pub(super) fn directory_stages(out: &str) -> Vec<Stage> {
             window.global::<ArtifactBridge>().invoke_open("dir-out".into());
             true
         })),
-        ("directory remote", Box::new(|_, window, elapsed| {
+        ("directory remote", Box::new(|app, window, elapsed| {
             let said = card(window, "dir-out").map(|c| c.status_text.to_string()).unwrap_or_default();
             if !said.starts_with("On the computer") {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("a Host that does not share its files: the card says where the folder is: {said:?}")); true };
             }
             check(said.contains("build/out"), &format!("a Host that does not share its files: the card says where the folder is: {said:?}"));
+            // The side panel opens a folder by a way of its own.
+            app.engine.borrow_mut().set_artifact_status("dir-out", "");
+            let panel = window.global::<crate::ArtifactPanelBridge>();
+            panel.invoke_open_chat_artifacts("art-directory".into());
+            panel.invoke_select_item("dir-out".into());
+            true
+        })),
+        ("directory remote, on the side panel", Box::new(|app, window, _| {
+            let panel = window.global::<crate::ArtifactPanelBridge>();
+            if !panel.get_open() || panel.get_overview_kind() != "directory" {
+                return false;
+            }
+            check(!app.engine.borrow().shared_filesystem() && app.engine.borrow().artifact_status("dir-out").is_empty(), "nothing was said about the folder yet");
+            super::super::native_ui_checks::click("overview-open")
+        })),
+        ("directory remote, said there too", Box::new(|app, window, _| {
+            if !app.engine.borrow().artifact_status("dir-out").contains("build/out") {
+                return false;
+            }
+            crate::artifact_panel::close(app, window);
             true
         })),
     ]);

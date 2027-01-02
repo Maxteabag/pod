@@ -10,7 +10,7 @@ use clarp_engine::people::LiveCall;
 use slint::ComponentHandle;
 
 use super::sound;
-use crate::{App, AppWindow, ChatLook};
+use crate::{App, AppWindow, ChatLook, panel_webview};
 
 /// Before the notice is tried again where it could not be said.
 const AGAIN: Duration = Duration::from_secs(5);
@@ -42,8 +42,8 @@ thread_local! {
 }
 
 /// What is not shown is not seen, and what is hidden neither.
-fn sees(sign: bool, notice: Notice, call: u64, window_shown: bool) -> bool {
-    sign && notice == Notice::Said(call) && window_shown
+fn sees(sign: bool, notice: Notice, call: u64, in_sight: bool) -> bool {
+    sign && notice == Notice::Said(call) && in_sight
 }
 
 pub(super) fn follow(app: &Rc<App>, window: &AppWindow) {
@@ -58,8 +58,8 @@ pub(super) fn follow(app: &Rc<App>, window: &AppWindow) {
             crate::with_window(super::sync);
         });
     }
-    let shown = window.global::<ChatLook>().get_window_shown() && !window.window().is_minimized();
-    let seen = sees(sign, NOTICE.get(), id, shown);
+    let in_sight = window.global::<ChatLook>().get_window_shown() && !window.window().is_minimized() && !panel_webview::hides_calls(window);
+    let seen = sees(sign, NOTICE.get(), id, in_sight);
     if SEEN.replace(seen) != seen {
         app.people.borrow_mut().sign_seen(seen);
     }
@@ -72,10 +72,10 @@ mod tests {
     #[test]
     fn nobody_says_that_they_see_a_sign_which_is_not_there_or_was_not_announced() {
         for sign in [true, false] {
-            for shown in [true, false] {
+            for in_sight in [true, false] {
                 for notice in [Notice::None, Notice::Saying(7), Notice::Said(6), Notice::Said(7), Notice::Failed(7, Instant::now())] {
-                    let all = sign && shown && notice == Notice::Said(7);
-                    assert_eq!(sees(sign, notice, 7, shown), all, "{sign} {shown} {notice:?}");
+                    let all = sign && in_sight && notice == Notice::Said(7);
+                    assert_eq!(sees(sign, notice, 7, in_sight), all, "{sign} {in_sight} {notice:?}");
                 }
             }
         }

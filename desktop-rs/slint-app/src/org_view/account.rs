@@ -90,6 +90,7 @@ pub(crate) fn leave(app: &Rc<App>, window: &AppWindow, key: &OrgKey) {
     }
     let left = STATE.with_borrow_mut(|st| {
         st.removed.remove(key);
+        st.ended.remove(key);
         st.looked_up.remove(key);
         if shown {
             st.owner = Default::default();

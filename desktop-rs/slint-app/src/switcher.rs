@@ -611,8 +611,8 @@ mod tests {
         let names = |items: Vec<Item>| items.into_iter().map(|item| item.label).collect::<Vec<_>>();
         assert_eq!(names(recent(&engine, &[], people.clone(), "")), ["bob"], "neither the open chat nor one that was never opened");
         let found = vec![person("teammate:3", "bobby", 0), person("teammate:4", "abbot", 0), person("teammate:0", "my bob", 30)];
-        assert_eq!(names(recent(&engine, &[], found.clone(), "bob")), ["my bob", "bobby", "abbot"], "where one was before comes first");
-        assert_eq!(names(chats(&engine, found, "bob")), ["bobby", "my bob", "abbot"], "the better match");
+        assert_eq!(names(recent(&engine, &[], found.clone(), "  BoB ")), ["my bob", "bobby", "abbot"], "where one was before comes first");
+        assert_eq!(names(chats(&engine, found, " bOB  ")), ["bobby", "my bob", "abbot"], "the better match");
         let row = &recent(&engine, &[], people, "")[0];
         assert_eq!((&row.kind, row.target.as_str(), row.key_of().as_str()), (&Kind::Person, "teammate:0", "Person:teammate:0"));
     }

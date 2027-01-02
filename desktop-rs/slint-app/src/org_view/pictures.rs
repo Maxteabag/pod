@@ -2,7 +2,7 @@
 //! member's access to the organization the document is from, and drawn where
 //! the text is read: on the page and in the side panel.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use clarp_core::org_client::{OrgKey, OrgTextPart, split_pictures};
@@ -17,12 +17,21 @@ use crate::view::pictures::Pixels;
 use crate::{AppWindow, ArtifactPanelBridge, MessageBlock, MessageImage, OrgBridge, ReportBridge};
 
 thread_local! {
-    /// The pictures of the texts on screen, None while one is being read.
-    static KNOWN: RefCell<HashMap<Kept, Option<Image>>> = RefCell::default();
+    /// The pictures of the texts on screen.
+    static KNOWN: RefCell<HashMap<Kept, Picture>> = RefCell::default();
+    static READS: Cell<u64> = const { Cell::new(0) };
 }
 
 /// A picture, and where it is kept: IDs repeat between organizations.
 type Kept = (OrgKey, String);
+
+enum Picture {
+    /// It is being read. Only the read with this number brings it: one from
+    /// before the member's access ended brings nothing, also when the member
+    /// has access again.
+    Read(u64),
+    Here(Image),
+}
 
 /// A shared document's blocks as they are drawn. Its pictures come later, or
 /// at once when they are on screen already: a changed text keeps them.
@@ -52,19 +61,60 @@ pub(super) fn forget() {
     KNOWN.take();
 }
 
-/// The member may not read all of what this organization keeps any more.
+/// The member may not read all of what this organization keeps any more. What
+/// is still missing in the texts that stay is asked for again.
 pub(crate) fn forget_of(org: &OrgKey) {
     KNOWN.with_borrow_mut(|known| known.retain(|(of, _), _| of != org));
+    let Some(window) = crate::window() else { return };
+    for (_, pictures) in shown(&window).into_iter().filter(|(of, _)| of == org) {
+        for picture in pictures.iter().filter(|picture| !picture.loaded && !picture.failed) {
+            read_once((org.clone(), picture.url.to_string()));
+        }
+    }
+}
+
+/// Has a picture read that nobody knows or waits for.
+fn read_once(kept: Kept) {
+    if let Some(number) = wait_for(&kept) {
+        read(kept, number);
+    }
+}
+
+/// The number of the read that brings this picture from now on. None when it
+/// is there, or on its way.
+fn wait_for(kept: &Kept) -> Option<u64> {
+    KNOWN.with_borrow_mut(|known| {
+        (!known.contains_key(kept)).then(|| {
+            let number = READS.get() + 1;
+            READS.set(number);
+            known.insert(kept.clone(), Picture::Read(number));
+            number
+        })
+    })
+}
+
+/// Keeps what read `number` brought. False when nobody waits for it any more.
+fn take(kept: &Kept, number: u64, image: Option<&Image>) -> bool {
+    KNOWN.with_borrow_mut(|known| {
+        if !matches!(known.get(kept), Some(Picture::Read(waits)) if *waits == number) {
+            return false;
+        }
+        match image {
+            Some(image) => known.insert(kept.clone(), Picture::Here(image.clone())),
+            // It is asked for again when the text is drawn again.
+            None => known.remove(kept),
+        };
+        true
+    })
 }
 
 fn picture_block(alt: &str, kept: Kept) -> MessageBlock {
-    let known = KNOWN.with_borrow(|known| known.get(&kept).cloned());
+    let image = KNOWN.with_borrow(|known| match known.get(&kept) {
+        Some(Picture::Here(image)) => Some(image.clone()),
+        _ => None,
+    });
     let url = kept.1.as_str().into();
-    if known.is_none() {
-        KNOWN.with_borrow_mut(|known| known.insert(kept.clone(), None));
-        read(kept);
-    }
-    let image = known.flatten();
+    read_once(kept);
     let picture = MessageImage {
         url,
         alt: alt.into(),
@@ -75,7 +125,7 @@ fn picture_block(alt: &str, kept: Kept) -> MessageBlock {
     MessageBlock { kind: "images".into(), images: ModelRc::new(VecModel::from(vec![picture])), ..Default::default() }
 }
 
-fn read(kept: Kept) {
+fn read(kept: Kept, number: u64) {
     let Some((runtime, client)) = client_of(&kept.0) else { return };
     let member = account::member_of(&kept.0);
     runtime.spawn(async move {
@@ -89,20 +139,18 @@ fn read(kept: Kept) {
         let _ = slint::invoke_from_event_loop(move || {
             // Somebody else may not read what this member can.
             if member == account::member_of(&kept.0) {
-                landed(&kept, picture);
+                landed(&kept, number, picture);
             }
         });
     });
 }
 
-fn landed(kept: &Kept, picture: Option<Pixels>) {
+fn landed(kept: &Kept, number: u64, picture: Option<Pixels>) {
     let Some(window) = crate::window() else { return };
     let image = picture.map(Image::from_rgba8);
-    KNOWN.with_borrow_mut(|known| match &image {
-        Some(image) => known.insert(kept.clone(), Some(image.clone())),
-        // It is asked for again when the text is drawn again.
-        None => known.remove(kept),
-    });
+    if !take(kept, number, image.as_ref()) {
+        return;
+    }
     for (_, pictures) in shown(&window).into_iter().filter(|(org, _)| *org == kept.0) {
         for (at, mut picture) in pictures.iter().enumerate().filter(|(_, picture)| picture.url == kept.1) {
             picture.loaded = image.is_some();
@@ -133,7 +181,7 @@ fn keep_shown() {
     let rows = shown(&window);
     let shown: HashSet<Kept> =
         rows.iter().flat_map(|(org, pictures)| pictures.iter().map(move |picture| (org.clone(), picture.url.to_string()))).collect();
-    KNOWN.with_borrow_mut(|known| known.retain(|kept, image| image.is_none() || shown.contains(kept)));
+    KNOWN.with_borrow_mut(|known| known.retain(|kept, picture| matches!(picture, Picture::Read(_)) || shown.contains(kept)));
 }
 
 #[cfg(test)]
@@ -156,8 +204,30 @@ mod tests {
             ("images", "One b"), ("images", "Two a"), ("code", "![Code](/v1/media/c)"),
         ];
         assert_eq!(drawn, expected.map(|(kind, words)| (kind.to_owned(), words.to_owned())));
-        assert!(KNOWN.with_borrow(|known| known.len() == 2 && known.values().all(Option::is_none)), "each is asked for once");
+        let waits = |known: &HashMap<Kept, Picture>| known.values().all(|picture| matches!(picture, Picture::Read(_)));
+        assert!(KNOWN.with_borrow(|known| known.len() == 2 && waits(known)), "each is asked for once");
         forget();
         assert!(KNOWN.with_borrow(HashMap::is_empty));
+    }
+
+    #[test]
+    fn a_picture_read_before_access_ended_stays_away() {
+        let org = OrgKey::new("org-alpha", "https://alpha.example.test");
+        let other = OrgKey::new("org-beta", "https://beta.example.test");
+        let (floor, garden) = ((org.clone(), "floor".to_owned()), (other, "garden".to_owned()));
+        let (before, beside) = (wait_for(&floor).unwrap(), wait_for(&garden).unwrap());
+        assert_eq!(wait_for(&floor), None, "it is on its way");
+
+        forget_of(&org);
+        assert!(!take(&floor, before, Some(&Image::default())), "nobody waits for it");
+        assert!(KNOWN.with_borrow(|known| !known.contains_key(&floor)));
+        assert!(take(&garden, beside, Some(&Image::default())), "another organization's comes as before");
+
+        let after = wait_for(&floor).expect("the member has access again, and it is read anew");
+        assert!(!take(&floor, before, Some(&Image::default())), "the old one is still not taken");
+        assert!(take(&floor, after, Some(&Image::default())));
+        assert!(!take(&floor, after, None), "an answer is taken once");
+        assert!(KNOWN.with_borrow(|known| matches!(known.get(&floor), Some(Picture::Here(_)))));
+        forget();
     }
 }

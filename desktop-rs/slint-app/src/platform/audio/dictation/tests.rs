@@ -471,6 +471,26 @@ fn nothing_said_to_a_teammate_is_lost_with_the_computer_that_writes_it_down() {
     }
 }
 
+/// It was written down as it was spoken, and waited for its last words.
+#[test]
+fn a_recording_for_a_teammate_outlives_the_words_that_do_not_come() {
+    for (who, stays) in [(BOB, true), ("x", false)] {
+        let mut d = Dictations::default();
+        capture(&mut d, who, "live", own("A"));
+        d.requests.start("live", who);
+        d.given_up("live", vec![5]);
+        let mut notices = Vec::new();
+        assert_eq!(d.clear(&mut notices), !stays, "only what an agent was told goes with its computer");
+        assert_eq!(notices, if stays { vec![Notice::Dictation("live".into())] } else { vec![] });
+        let said = d.take("live", |_| None, |_, _| panic!("there is no computer"));
+        assert_eq!(said.is_some(), stays);
+        if stays {
+            assert_eq!(sound(said), (vec![5], true), "words were expected, so the person looks at it first");
+        }
+        assert_eq!(d.requests.in_flight(), 0);
+    }
+}
+
 #[test]
 fn a_computer_that_is_away_when_the_person_stops_is_not_waited_for() {
     let mut d = Dictations::default();

@@ -24,19 +24,21 @@ pub(crate) fn deliver(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, said: D
     // i18n: voice message: the name of the sound file that a teammate gets
     let name = tr!("Voice message") + ".wav";
     let goes = writable && !said.to_draft;
-    match said.what {
-        Said::Words(words) if goes => {
-            app.people.borrow_mut().send(chat, &words.text, Vec::new());
-        }
-        Said::Sound(wav) if goes => {
-            app.people.borrow_mut().send_recording(chat, &name, "audio/wav", wav);
-        }
-        Said::Words(words) => app.add_to_draft(chat, &words.text),
+    let sent = match said.what {
+        Said::Sound(wav) if goes => app.people.borrow_mut().send_recording(chat, &name, "audio/wav", wav),
         Said::Sound(wav) => {
             app.people.borrow_mut().attach_bytes(chat, &name, "audio/wav", wav);
+            false
         }
-    }
-    if goes {
+        Said::Words(words) => {
+            let sent = goes && app.people.borrow_mut().send(chat, &words.text, Vec::new());
+            if !sent {
+                app.add_to_draft(chat, &words.text);
+            }
+            sent
+        }
+    };
+    if sent {
         list::visited(app, chat);
         app.scroll_after_send_in(chat);
     }

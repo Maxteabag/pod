@@ -6,6 +6,7 @@
 use slint::ComponentHandle;
 
 use super::history::{line, makers, publish, versions};
+use super::sharing::shift_u;
 use super::things::{card, is_beside, is_open, made, reach};
 use super::versions::{id_of, kept, text};
 use super::*;
@@ -171,7 +172,7 @@ fn waits(side: Side, out: &str) -> Vec<Stage> {
 
 /// Who made the version that came in between.
 fn other(side: Side) -> &'static str {
-    if side == Side::Agent { "Rachel" } else { "bob" }
+    if side == Side::Agent { "Rachel (your agent)" } else { "bob" }
 }
 
 /// Both texts stand there, and the line over them asks. Who made the other
@@ -187,7 +188,8 @@ fn is_asked(side: Side, window: &AppWindow) {
     check(line(window) == asks, &format!("the line over the text asks: {:?}", line(window)));
     check(bridge(window).get_tab() == "diff", "both texts are there to be compared");
     let heads = [bridge(window).get_version_mine(), bridge(window).get_version_theirs()];
-    check(heads[0] == "Yours" && heads[1] == format!("{who}’s"), &format!("it says whose they are: {heads:?}"));
+    let theirs = if side == Side::Agent { who.to_owned() } else { format!("{who}’s") };
+    check(heads[0] == "Yours" && heads[1] == theirs, &format!("it says whose they are: {heads:?}"));
     let sides: Vec<_> = bridge(window).get_version_sides().iter().map(|side| json!([side.gap, side.apart, side.mine.as_str(), side.theirs.as_str()])).collect();
     check(sides.iter().any(|side| side[2].as_str().is_some_and(|mine| mine.starts_with("Two boats."))), &format!("what the person wrote is on the left: {sides:?}"));
     check(sides.iter().any(|side| side[3] == "Start at dawn."), "and what was written in between on the right");
@@ -220,9 +222,9 @@ fn chosen(side: Side) -> Vec<Stage> {
     vec![
         when(format!("{side:?}: the question is there after the next start"), move |_, window| asks(side, window), move |_, window| {
             is_asked(side, window);
-            type_text("u");
+            shift_u();
         }),
-        when(format!("{side:?}: U takes theirs"), |_, window| line(window)[0] == "Your changes are dropped", |_, window| {
+        when(format!("{side:?}: Shift+U takes theirs"), |_, window| line(window)[0] == "Your changes are dropped", |_, window| {
             check(!bridge(window).get_version_clash() && !bridge(window).get_dirty(), "there is one text again");
             check(text(window).contains("Start at dawn.") && !text(window).contains("Two boats."), &format!("it is theirs: {:?}", text(window)));
             type_text("r");
@@ -285,7 +287,7 @@ fn merged(out: &str) -> Vec<Stage> {
             publish(Side::Person, 0, &saying_now(AT_THE_MILL), true);
         }),
         when("agent-bob changes another line", |app, window| newest(app, window) == 6, |_, _| ctrl("s")),
-        when("both changes are in it", |_, window| line(window)[0] == "Merged with agent-bob’s changes", move |_, window| {
+        when("both changes are in it", |_, window| line(window)[0] == "Merged with changes by agent-bob (bob’s agent)", move |_, window| {
             check(text(window).contains("Bring tea. Start at night.") && text(window).contains("End at the mill."), &format!("the panel shows both: {:?}", text(window)));
             check(!bridge(window).get_dirty() && !bridge(window).get_version_clash(), "nobody is asked");
             check(asked_to_save(Side::Person)["on_conflict"] == "merge", "the organization put them together");

@@ -12,7 +12,7 @@ use clarp_core::org_client::{OrgKey, Sharing};
 use clarp_core::own_sharing::{OwnShare, ShareState};
 use clarp_engine::Change;
 use clarp_engine::people::{People, PeopleChange};
-use clarp_engine::sharing::Place;
+use clarp_engine::sharing::{Place, only_place};
 use clarp_presenter::sharing::{Mark, Say, copied, mark, own_mark};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, VecModel};
@@ -120,8 +120,7 @@ impl<'a> Signs<'a> {
     }
 
     fn of_own(&self, share: &OwnShare) -> Option<Mark> {
-        // Its computer calls the organization by its ID alone.
-        let Some(Place { org, .. }) = self.places.iter().find(|place| place.org.org_id == share.org_id) else {
+        let Some(Place { org, .. }) = only_place(&self.places, &share.org_id) else {
             return own_mark("", share, None, "", None);
         };
         let people = self.app.people.borrow();

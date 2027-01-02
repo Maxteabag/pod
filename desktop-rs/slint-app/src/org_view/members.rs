@@ -15,7 +15,10 @@ use crate::{App, AppWindow};
 enum Signed {
     /// The credential store was not asked yet.
     Soon,
+    /// There is none in it. It may be locked.
     Out,
+    /// The organization has ended the sign-in.
+    Ended,
     /// The organization has taken the member out.
     Removed,
     In,
@@ -52,19 +55,28 @@ pub(super) fn sync() {
     if TOLD.with_borrow(|before| before.as_ref() == Some(&now)) {
         return;
     }
-    TOLD.set(Some(now.clone()));
+    let before = TOLD.replace(Some(now.clone())).unwrap_or_default();
     let memberships = members.into_iter().map(|(connection, signed)| {
         let access = match signed {
             Signed::Soon => Access::Soon,
-            Signed::Out => Access::Ended,
+            Signed::Out => Access::Missing,
+            Signed::Ended => Access::Ended,
             Signed::Removed => Access::Removed,
             Signed::In => Access::Open(renewal::client(&connection)),
         };
         Membership { connection, access }
     });
     app.people.borrow_mut().set_memberships(memberships.collect());
-    app.engine.borrow_mut().with_panes(|panes| panes.leave_organizations(|key| now.iter().any(|told| told.key == *key)));
+    app.engine.borrow_mut().with_panes(|panes| panes.leave_organizations(|key| stays(&before, &now, key)));
     slint::Timer::single_shot(std::time::Duration::ZERO, || crate::with_window(|app, _| crate::pump_now(app)));
+}
+
+/// Whether the chats there that are open stay so. They are of one person, and
+/// not of whoever signs in after them.
+fn stays(before: &[Told], now: &[Told], key: &OrgKey) -> bool {
+    let user = |told: &[Told]| told.iter().find(|told| told.key == *key).map(|told| told.user.clone());
+    let was = user(before);
+    user(now).is_some_and(|user| was.is_none_or(|was| was == user))
 }
 
 fn told(org: &OrgConnection, signed: Signed) -> Told {
@@ -78,6 +90,7 @@ impl OrgState {
         let signed = |org: &OrgConnection| match org.has_session() {
             true => Signed::In,
             false if self.removed.contains(&org.key()) => Signed::Removed,
+            false if self.ended.contains(&org.key()) => Signed::Ended,
             false if self.signed_out(org) => Signed::Out,
             false => Signed::Soon,
         };
@@ -116,6 +129,8 @@ mod tests {
         assert_eq!(signed(&state), Signed::Soon);
         state.looked_up.insert(org("").key());
         assert_eq!(signed(&state), Signed::Out);
+        state.ended.insert(org("").key());
+        assert_eq!(signed(&state), Signed::Ended);
         state.removed.insert(org("").key());
         assert_eq!(signed(&state), Signed::Removed, "signing in again would not help");
         state.orgs.active = org("access-1");
@@ -128,5 +143,20 @@ mod tests {
         assert_ne!(told(&org("access-1"), Signed::In), told(&org(""), Signed::Out));
         let other = OrgConnection { user_id: "usr_bob".into(), ..org("access-1") };
         assert_ne!(told(&org("access-1"), Signed::In), told(&other, Signed::In), "another account");
+    }
+
+    #[test]
+    fn open_chats_stay_for_the_person_they_are_of() {
+        let (alice, signed_out) = (told(&org("access-1"), Signed::In), told(&org(""), Signed::Ended));
+        let bob = told(&OrgConnection { user_id: "usr_bob".into(), ..org("access-1") }, Signed::In);
+        let key = alice.key.clone();
+        let stays = |before: &[&Told], now: &[&Told]| {
+            let told = |told: &[&Told]| told.iter().map(|told| (*told).clone()).collect::<Vec<_>>();
+            stays(&told(before), &told(now), &key)
+        };
+        assert!(stays(&[], &[&alice]), "as the app starts");
+        assert!(stays(&[&alice], &[&signed_out]), "whose chat it was still stands there");
+        assert!(!stays(&[&alice], &[]), "they left");
+        assert!(!stays(&[&signed_out], &[&bob]), "somebody else signed in");
     }
 }

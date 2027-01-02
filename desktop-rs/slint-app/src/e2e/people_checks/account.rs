@@ -93,10 +93,16 @@ fn everywhere() -> Vec<Stage> {
         when("each result stands by itself", move |_, window| results(window).len() == 2 && results(window).iter().any(|(_, failed)| *failed), move |_, window| {
             let failed: Vec<_> = results(window).into_iter().filter(|(_, failed)| *failed).collect();
             check(failed.len() == 1 && failed[0].0.contains("org-beta"), &format!("one refusal hides no success: {:?}", results(window)));
+            check(profile_changes("beta").len() == 1, "it was asked once");
             click("account-save-everywhere");
         }),
-        when("and it can be tried again", move |_, window| results(window).len() == 2 && results(window).iter().all(|(_, failed)| !failed), |_, _| {
-            check(profile_changes("beta").last().is_some_and(|change| change["body"]["display_name"] == "alice a."), "now it is there too");
+        when("and it can be tried again", move |_, window| {
+            let mut told: Vec<_> = results(window).into_iter().map(|(text, _)| text).collect();
+            told.sort();
+            told == ["Saved in org-alpha.", "Saved in org-beta."]
+        }, |_, _| {
+            let asked = profile_changes("beta");
+            check(asked.len() == 2 && asked[1]["body"]["display_name"] == "alice a.", &format!("now it is there too: {asked:?}"));
         }),
     ]
 }

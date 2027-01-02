@@ -597,7 +597,6 @@ fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
             },
         )
     };
-    assert!(hints(None).iter().any(|h| h.key == "Left/Right" && h.action == "seek"));
     for (armed, label) in [
         (None, "Delete"),
         (Some(LeftThere::Nothing), "Confirm delete"),
@@ -606,6 +605,7 @@ fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
         (Some(LeftThere::Stays), "Delete only here"),
     ] {
         assert!(hints(armed).iter().any(|h| h.action == "discard" && h.label == label), "{armed:?}");
+        assert!(hints(armed).iter().any(|h| h.key == "Left/Right" && h.action == "seek"), "{armed:?}");
     }
 }
 

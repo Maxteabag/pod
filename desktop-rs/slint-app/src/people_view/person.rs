@@ -171,10 +171,11 @@ fn act(run: impl FnOnce(&Rc<App>, &AppWindow, &ChatKey)) {
 }
 
 /// What an agent is let into is for the person to say, or for whom they let
-/// do it.
-fn seats(run: impl FnOnce(&mut clarp_engine::people::People, &ChatKey)) {
+/// do it. A yes to one that asks is theirs (`yes`).
+fn seats(yes: bool, run: impl FnOnce(&mut clarp_engine::people::People, &ChatKey)) {
     act(|app, _, chat| {
-        if control::may_in(app, chat, Act::Seat) {
+        let may = if yes { control::may_in_at_their_word } else { control::may_in };
+        if may(app, chat, Act::Seat) {
             run(&mut app.people.borrow_mut(), chat);
         }
     });
@@ -213,8 +214,13 @@ pub(crate) fn wire(window: &AppWindow) {
         let choices = presenter::transcribe_choices(Transcribe::Default);
         let Some(choice) = usize::try_from(index).ok().and_then(|index| choices.get(index)) else { return };
         let setting = presenter::transcribe_setting(choice.value);
-        // All but one of them can come to a yes.
-        if setting == Transcribe::Never || control::may_in(app, chat, Act::Decide) {
+        // All but these can come to a yes without another one.
+        let may = match setting {
+            Transcribe::Never => true,
+            Transcribe::Ask => control::may_in(app, chat, Act::Decide),
+            Transcribe::Always | Transcribe::Default => control::may_in_at_their_word(app, chat, Act::Decide),
+        };
+        if may {
             menu::set(app, chat, DirectSetting::Transcribe(setting));
         }
     }));
@@ -226,9 +232,9 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_stop_agents(|| act(|app, _, chat| {
         menu::toggle_agents(app, chat);
     }));
-    bridge.bind_allow(|seat, all| seats(|people, chat| people.answer_agent(chat, seat.into(), Some(history(all)))));
-    bridge.bind_decline(|seat| seats(|people, chat| people.answer_agent(chat, seat.into(), None)));
-    bridge.bind_take_out(|seat| seats(|people, chat| people.remove_agent(chat, seat.into())));
+    bridge.bind_allow(|seat, all| seats(true, |people, chat| people.answer_agent(chat, seat.into(), Some(history(all)))));
+    bridge.bind_decline(|seat| seats(false, |people, chat| people.answer_agent(chat, seat.into(), None)));
+    bridge.bind_take_out(|seat| seats(false, |people, chat| people.remove_agent(chat, seat.into())));
     bridge.bind_pick_agent(|index| act(|app, window, _| {
         invite::pick_agent(index);
         refresh(app, window);

@@ -6,7 +6,7 @@ use clarp_engine::people::{Found, FoundPerson};
 use clarp_presenter::people::listed;
 
 fn person(org: &str, name: &str, bio: &str) -> FoundPerson {
-    let user = UserId::new(&format!("usr_{name}")).unwrap();
+    let user = UserId::new(&format!("usr_{}", name.replace(' ', "_"))).unwrap();
     FoundPerson {
         chat: ChatKey::Teammate { org: OrgKey::new(org, &format!("https://{org}.example.test")), user: user.clone() },
         organization: org.into(),
@@ -38,4 +38,7 @@ fn the_same_name_in_two_organizations_is_told_apart() {
 fn nobody_is_listed_who_does_not_fit_what_is_written_now() {
     let found = Found { people: vec![person("org-alpha", "bob", ""), person("org-alpha", "carol", "")], loading: true, ..Found::default() };
     assert_eq!(names(&found, " CAR ").iter().map(|row| row.0.as_str()).collect::<Vec<_>>(), ["carol"]);
+    // The organization finds the words in any order, and so they are listed.
+    let found = Found { people: vec![person("org-alpha", "Design Team", ""), person("org-alpha", "Design", "")], ..Found::default() };
+    assert_eq!(names(&found, "team des").iter().map(|row| row.0.as_str()).collect::<Vec<_>>(), ["Design Team"]);
 }

@@ -6,7 +6,8 @@ use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactRole, Audience, OrgMember, Sharing, SharingChange};
 use clarp_core::tr;
 
-use crate::org_governance::readable_slug;
+use super::names::group_name;
+use super::role_label;
 
 // i18n-screen: sharing an artifact
 
@@ -239,7 +240,7 @@ impl Sheet {
             all.push(now);
         }
         all.into_iter().map(|audience| {
-            let label = audience_label(&audience, organization);
+            let label = audience_label(&audience, organization, groups);
             (audience, label)
         }).collect()
     }
@@ -283,24 +284,46 @@ impl Sheet {
 
     /// Who will be able to read it that could not before, where that is more
     /// than some people by name. `members`: how many there are in the
-    /// organization, once they are counted.
-    pub fn widening(&self, organization: &str, members: Option<usize>) -> Option<String> {
+    /// organization, once they are counted. `groups`: the person's own.
+    pub fn widening(&self, organization: &str, members: Option<usize>, groups: &[String]) -> Option<String> {
         let chosen = self.audience.as_ref().filter(|audience| **audience != Audience::Named)?;
         let members = members.filter(|_| !organization.is_empty());
         if self.copied_with.is_some() {
             return Some(match (chosen, members) {
-                (Audience::Group(group), _) => everyone_can_open_the_copy(&readable_slug(group)),
+                (Audience::Group(group), _) => everyone_can_open_the_copy(&group_name(group, groups)),
                 // i18n: sharing a copy of something from a chat, before it is opened to a whole organization; {n} is how many members {} (the organization) has
                 (_, Some(members)) => tr!("The {n} member of {} can open the copy." | "All {n} members of {} can open the copy." % members, organization),
                 (_, None) => everyone_can_open_the_copy(organization),
             });
         }
         Some(match (chosen, members) {
-            (Audience::Group(group), _) => everyone_can(&readable_slug(group)),
+            (Audience::Group(group), _) => everyone_can(&group_name(group, groups)),
             // i18n: sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
             (_, Some(members)) => tr!("The {n} member of {} can open this and its earlier versions." | "All {n} members of {} can open this and its earlier versions." % members, organization),
             (_, None) => everyone_can(organization),
         })
+    }
+
+    /// Who can do more than the names above say, now or from then on: what
+    /// somebody can do is the most of what they were given by name and what
+    /// everybody there was given.
+    pub fn beyond(&self, organization: &str, groups: &[String]) -> Vec<String> {
+        let (audience, role) = self.audience();
+        if matches!(audience, Audience::Named | Audience::Room) {
+            return Vec::new();
+        }
+        let whose = audience_label(&audience, organization, groups);
+        let group = matches!(audience, Audience::Group(_));
+        let less = self.people().iter().any(|reader| reader.role < role);
+        let removed = self.chosen.iter().any(|(_, role)| role.is_none());
+        [
+            // i18n: sharing an artifact with a group of the organization; {} is the group's name
+            group.then(|| tr!("The organization’s administrators have the same access as “{}”.", whose)),
+            // i18n: sharing an artifact: somebody was added who can only view it, and everybody can edit it; {0} is the choice for everybody, such as "Everyone in org-alpha", {1} is "Can view"
+            less.then(|| tr!("“{0}” can edit this, also where “{1}” stands beside a name.", whose, role_label(ArtifactRole::View))),
+            // i18n: sharing an artifact: somebody was taken off the list, and everybody in the organization or a group can open it; {} is the choice for everybody, such as "Everyone in org-alpha"
+            removed.then(|| tr!("Whoever you remove can still open this if they belong to “{}”.", whose)),
+        ].into_iter().flatten().collect()
     }
 
     /// What is to be sent. None where it is as it was, or for nobody else as
@@ -374,8 +397,9 @@ fn everyone_can_open_the_copy(whose: &str) -> String {
     tr!("Everyone in {} can open the copy.", whose)
 }
 
-/// Who an artifact is open to, as its owner chooses it.
-pub fn audience_label(audience: &Audience, organization: &str) -> String {
+/// Who an artifact is open to, as its owner chooses it. `groups`: those the
+/// person can choose.
+pub fn audience_label(audience: &Audience, organization: &str, groups: &[String]) -> String {
     match audience {
         // i18n: sharing an artifact, choice: only the people in the list above can read it
         Audience::Named => tr!("Only people added"),
@@ -383,7 +407,7 @@ pub fn audience_label(audience: &Audience, organization: &str) -> String {
         Audience::Everyone if organization.is_empty() => tr!("Everyone in the organization"),
         // i18n: sharing an artifact, choice; {} is the organization's name
         Audience::Everyone => tr!("Everyone in {}", organization),
-        Audience::Group(group) => readable_slug(group),
+        Audience::Group(group) => group_name(group, groups),
         // i18n: sharing an artifact that was sent in a chat of two people: who can read it, which cannot be changed
         Audience::Room => tr!("Only the people in its chat"),
     }

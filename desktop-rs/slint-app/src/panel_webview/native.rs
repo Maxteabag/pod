@@ -5,6 +5,17 @@ use slint::winit_030::WinitWindowAccessor;
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{Rect, WebView, WebViewBuilder};
 
+thread_local! {
+    /// Where the players stand that lie over the main window now.
+    static PLAYERS: RefCell<Vec<std::rc::Weak<std::cell::Cell<PhysicalBounds>>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether one of them, or the page on the side panel, covers some of `place`.
+pub(super) fn lies_over(place: PhysicalBounds) -> bool {
+    LIVE.with_borrow(|live| live.as_ref().is_some_and(|live| live.visible && live.geometry.phys.meets(place)))
+        || PLAYERS.with_borrow(|players| players.iter().filter_map(std::rc::Weak::upgrade).any(|player| player.get().meets(place)))
+}
+
 struct LiveWebView {
     webview: WebView,
     url: String,
@@ -478,6 +489,8 @@ pub(crate) struct VideoChild {
     webview: WebView,
     geometry: Geometry,
     visible: bool,
+    /// What it covers of the main window.
+    covers: std::rc::Rc<std::cell::Cell<PhysicalBounds>>,
     #[cfg(target_os = "linux")]
     _pump: VideoGtk,
 }
@@ -503,7 +516,12 @@ impl VideoChild {
                     }
                 })
         })?;
-        Ok(Self { webview, geometry, visible: false, #[cfg(target_os = "linux")] _pump: VideoGtk(start_gtk_pump()) })
+        let covers = std::rc::Rc::<std::cell::Cell<PhysicalBounds>>::default();
+        PLAYERS.with_borrow_mut(|players| {
+            players.retain(|player| player.strong_count() > 0);
+            players.push(std::rc::Rc::downgrade(&covers));
+        });
+        Ok(Self { webview, geometry, visible: false, covers, #[cfg(target_os = "linux")] _pump: VideoGtk(start_gtk_pump()) })
     }
 
     pub fn update(&mut self, window: &slint::Window, bounds: PreviewBounds) -> Result<(), String> {
@@ -516,6 +534,8 @@ impl VideoChild {
             self.webview.set_visible(true).map_err(|e| e.to_string())?;
             self.visible = true;
         }
+        let is_main = crate::window().is_some_and(|main| std::ptr::eq(main.window(), window));
+        self.covers.set(if is_main { geometry.phys } else { PhysicalBounds::default() });
         Ok(())
     }
 
@@ -524,6 +544,7 @@ impl VideoChild {
             hide(&self.webview);
             self.visible = false;
         }
+        self.covers.take();
     }
 
     pub fn set_zoom(&self, window: &AppWindow, zoom: f64) {

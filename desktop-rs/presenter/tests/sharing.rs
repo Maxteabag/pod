@@ -11,7 +11,7 @@ use clarp_presenter::sharing::{self, Mark, Next, Note, Page, Reach, Say, Seen, S
 use ArtifactRole::{Edit, Owner, View};
 
 fn user(name: &str) -> UserId {
-    UserId::new(&format!("usr_{name}")).expect("an ID")
+    UserId::new(&format!("usr_{}", name.replace(' ', "_"))).expect("an ID")
 }
 
 /// What alice shares with these people.
@@ -119,7 +119,7 @@ fn whoever_changed_it_too_is_named() {
     clarp_core::i18n::set_current("en");
     let words = |other: Option<Author>| own_mark(&own(ShareState::Conflict { revision: 4 }), other.as_ref()).expect("there is something to know").words;
     assert_eq!(words(Some(Author::Member("bob".into()))), "Changed by bob too");
-    assert_eq!(words(Some(Author::Agent { name: "agent-bob".into(), owner: Some("bob".into()) })), "Changed by agent-bob too");
+    assert_eq!(words(Some(Author::Agent { name: "agent-bob".into(), owner: Some("bob".into()) })), "Changed by agent-bob (bob’s agent) too");
     assert_eq!(words(Some(Author::Me)), "Changed elsewhere too", "from another of the person's devices");
     for unknown in [None, Some(Author::Unknown), Some(Author::Member(String::new()))] {
         assert_eq!(words(unknown), "Changed by somebody else too");
@@ -220,11 +220,11 @@ fn it_can_be_opened_to_everybody() {
     clarp_core::i18n::set_current("en");
     let mut sheet = sheet(Some(shared(&[("bob", Edit)])));
     assert_eq!(sheet.audience(), (Audience::Named, View));
-    assert_eq!(sheet.widening("org-alpha", Some(24)), None);
+    assert_eq!(sheet.widening("org-alpha", Some(24), &[]), None);
     sheet.open_to(Audience::Everyone);
     assert_eq!(sheet.audience(), (Audience::Everyone, View));
-    assert_eq!(sheet.widening("org-alpha", Some(24)).as_deref(), Some("All 24 members of org-alpha can open this and its earlier versions."));
-    assert_eq!(sheet.widening("org-alpha", None).as_deref(), Some("Everyone in org-alpha can open this and its earlier versions."));
+    assert_eq!(sheet.widening("org-alpha", Some(24), &[]).as_deref(), Some("All 24 members of org-alpha can open this and its earlier versions."));
+    assert_eq!(sheet.widening("org-alpha", None, &[]).as_deref(), Some("Everyone in org-alpha can open this and its earlier versions."));
     sheet.audience_may(Edit);
     let change = sheet.change().expect("it was opened");
     assert_eq!((change.audience, change.audience_role, change.readers), (Audience::Everyone, Edit, vec![(user("bob"), Edit)]));
@@ -232,14 +232,14 @@ fn it_can_be_opened_to_everybody() {
     assert_eq!(sheet.change(), None, "what everybody could do says nothing where nobody is let in");
     assert_eq!(sheet.done(), Some(Next::Close), "bob still reads it");
     sheet.open_to(Audience::Group("engineering".into()));
-    assert_eq!(sheet.widening("org-alpha", Some(24)).as_deref(), Some("Everyone in Engineering can open this and its earlier versions."));
+    assert_eq!(sheet.widening("org-alpha", Some(24), &[]).as_deref(), Some("Everyone in Engineering can open this and its earlier versions."));
     // What everybody could do while nobody was let in is not what the person chose.
     let mut closed = self::sheet(Some(Sharing { audience_role: Edit, ..shared(&[]) }));
     closed.open_to(Audience::Everyone);
     assert_eq!(closed.audience(), (Audience::Everyone, View));
     // It was open to them before, so nobody new is let in.
     let open = self::sheet(Some(open_to(Audience::Everyone)));
-    assert_eq!(open.widening("org-alpha", Some(24)), None);
+    assert_eq!(open.widening("org-alpha", Some(24), &[]), None);
 }
 
 #[test]
@@ -384,6 +384,10 @@ fn who_the_person_talks_to_comes_first() {
     assert_eq!(names(&sheet, " CAR"), ["carol"]);
     assert_eq!(names(&sheet, "a"), ["carol", "dave"]);
     assert!(names(&sheet, "bob").is_empty());
+    // Each word counts by itself, as it does where the organization looks.
+    let teams = [member("Design Team Oslo", "member"), member("Team Lead", "member")];
+    let words = |typed: &str| sharing::suggestions(&sheet, typed, &teams, &talks).iter().map(|member| member.name.clone()).collect::<Vec<_>>();
+    assert_eq!((words("team  design"), words("TEAM").len(), words("team bergen").len()), (vec!["Design Team Oslo".to_owned()], 2, 0));
     sheet.add(&found[3]);
     sheet.remove(&user("bob"));
     assert_eq!(names(&sheet, ""), ["carol", "bob", "dave"]);
@@ -678,6 +682,9 @@ fn to_stop_asks_once() {
     assert_eq!(seen(Some(&shared)).page().question, "");
     let page = Seen { asks: true, ..seen(Some(&shared)) }.page();
     assert_eq!(page.question, "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back.");
+    // Nobody is promised what has to wait.
+    let away = Seen { asks: true, problem: Some(&SharingProblem::Unreachable), ..seen(Some(&shared)) }.page();
+    assert_eq!(away.question, "Your copy stays with you. Others lose access once your organization can be reached. What they already saved or read can’t be taken back.");
 }
 
 /// What went wrong stands beside what the person chose, which is still there.

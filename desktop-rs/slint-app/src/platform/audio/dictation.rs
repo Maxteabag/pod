@@ -243,12 +243,20 @@ impl Dictations {
         self.pending.iter_mut().find(|p| p.tag == tag && p.for_teammate()).is_some_and(Pending::as_it_was_said)
     }
 
+    /// The recording `tag` was being written down as it was spoken, and its
+    /// last words don't come any more. A teammate can have it all the same.
+    pub fn given_up(&mut self, tag: &str, wav: Vec<u8>) {
+        if let Some(p) = self.pending.iter_mut().find(|p| p.tag == tag && p.for_teammate()) {
+            p.stage = Stage::Posted { id: String::new(), wav };
+        }
+    }
+
     /// The computer is another one now. What was said to agents went with it:
     /// true when there was any.
     pub fn clear(&mut self, notices: &mut Vec<Notice>) -> bool {
         let (mut dropped, recording) = (false, &self.recording);
         self.pending.retain_mut(|p| {
-            // A live transcript that ends has the sound, and went too.
+            // A recording that ended, and whose sound nobody gave back.
             let gone = !p.for_teammate() || p.tag != *recording && matches!(p.stage, Stage::Recording);
             if gone {
                 dropped |= self.requests.finish(&p.tag).is_some();

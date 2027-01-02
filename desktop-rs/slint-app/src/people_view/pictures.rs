@@ -2,18 +2,28 @@
 //! made again from the organization's copy, and only ever held in memory.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+use std::time::Duration;
 
 use beauty_compiler::grammar::Avatar;
 use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::media;
 use clarp_core::org_client::OrgKey;
 use clarp_engine::people::PeopleChange;
+use tokio::sync::Semaphore;
 
 use crate::model_sync::LruCache;
+use crate::platform::runtime;
 use crate::view::pictures::{Pixels, decode_bytes};
 use crate::{App, avatar_view};
 
+/// So many stay, and all that is on the screen.
 const KEPT: usize = 256;
+/// What is made within this time is shown together.
+const TOGETHER: Duration = Duration::from_millis(30);
+/// However many people a list has, only a few are made at a time.
+static MAKERS: Semaphore = Semaphore::const_new(4);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key {
@@ -25,15 +35,60 @@ struct Key {
     corner: u32,
 }
 
-#[derive(Clone)]
-enum Portrait {
-    Making,
-    /// Empty when it is no picture.
-    Made(slint::Image),
+/// What is drawn over and over, and takes its time to make. All that the last
+/// drawing needed stays, however much that is: a list that is longer than
+/// what is kept would have them made again for ever.
+struct Portraits<K, V> {
+    /// With the drawing that needed it last.
+    made: HashMap<K, (V, u64)>,
+    making: HashSet<K>,
+    drawing: u64,
+}
+
+impl<K, V> Default for Portraits<K, V> {
+    fn default() -> Self {
+        Self { made: HashMap::new(), making: HashSet::new(), drawing: 0 }
+    }
+}
+
+impl<K: Clone + Eq + Hash, V: Clone> Portraits<K, V> {
+    fn look(&mut self, key: &K) -> Option<V> {
+        let (value, needed) = self.made.get_mut(key)?;
+        *needed = self.drawing;
+        Some(value.clone())
+    }
+
+    /// Whether somebody has to make it. It is asked for with each drawing
+    /// until it is there.
+    fn begin(&mut self, key: &K) -> bool {
+        self.making.insert(key.clone())
+    }
+
+    fn take(&mut self, key: K, value: V) {
+        self.making.remove(&key);
+        self.made.insert(key, (value, self.drawing));
+    }
+
+    /// Everything was drawn. Of what it did not need the oldest go.
+    fn drawn(&mut self) {
+        let too_many = self.made.len().saturating_sub(KEPT);
+        if too_many > 0 {
+            let unused = self.made.iter().filter(|(_, (_, needed))| *needed < self.drawing);
+            let mut unused: Vec<_> = unused.map(|(key, (_, needed))| (*needed, key.clone())).collect();
+            unused.sort_by_key(|(needed, _)| *needed);
+            for (_, key) in unused.into_iter().take(too_many) {
+                self.made.remove(&key);
+            }
+        }
+        self.drawing += 1;
+    }
 }
 
 thread_local! {
-    static PORTRAITS: RefCell<LruCache<Key, Portrait>> = RefCell::new(LruCache::new(KEPT));
+    /// An empty one stands for what is no picture.
+    static PORTRAITS: RefCell<Portraits<Key, slint::Image>> = RefCell::default();
+    /// Whose was made and is not shown yet.
+    static READY: RefCell<Vec<PeopleChange>> = const { RefCell::new(Vec::new()) };
     /// The one of each person that was made last, and how round it is. It
     /// stands there, scaled, while another size or a new picture is made.
     static LATEST: RefCell<LruCache<(OrgKey, UserId), (u32, slint::Image)>> = RefCell::new(LruCache::new(KEPT));
@@ -41,7 +96,7 @@ thread_local! {
 
 /// Lets go of them while the window is hidden.
 pub(crate) fn trim_caches() {
-    PORTRAITS.with_borrow_mut(LruCache::clear);
+    PORTRAITS.with_borrow_mut(|portraits| portraits.made.clear());
     LATEST.with_borrow_mut(LruCache::clear);
 }
 
@@ -63,26 +118,39 @@ pub(crate) fn of(app: &App, org: &OrgKey, user: &UserId, logical: f32) -> slint:
     let Some(picture) = app.people.borrow().picture(org, user) else { return slint::Image::default() };
     let (side, shape) = avatar_view::made_for(logical);
     let key = Key { org: org.clone(), user: user.clone(), version: picture.version, side, corner: media::avatar_corner_ratio(shape).to_bits() };
-    match PORTRAITS.with_borrow_mut(|portraits| portraits.get_cloned(&key)) {
-        Some(Portrait::Made(image)) => return image,
-        Some(Portrait::Making) => return meanwhile(org, user, key.corner),
-        None => {}
+    if let Some(image) = PORTRAITS.with_borrow_mut(|portraits| portraits.look(&key)) {
+        return image;
     }
-    PORTRAITS.with_borrow_mut(|portraits| portraits.insert(key.clone(), Portrait::Making));
     let until_then = meanwhile(org, user, key.corner);
-    crate::platform::runtime::handle().spawn_blocking(move || {
-        let made = shaped(&picture.bytes, side, shape);
-        let _ = slint::invoke_from_event_loop(move || {
-            let changed = PeopleChange::Picture(key.org.clone(), key.user.clone());
-            let image = made.map(slint::Image::from_rgba8);
-            if let Some(image) = image.clone() {
-                LATEST.with_borrow_mut(|latest| latest.insert((key.org.clone(), key.user.clone()), (key.corner, image)));
-            }
-            PORTRAITS.with_borrow_mut(|portraits| portraits.insert(key, Portrait::Made(image.unwrap_or_default())));
-            crate::with_window(|app, window| super::show(app, window, &[changed]));
+    if PORTRAITS.with_borrow_mut(|portraits| portraits.begin(&key)) {
+        runtime::handle().spawn(async move {
+            let _maker = MAKERS.acquire().await;
+            let made = tokio::task::spawn_blocking(move || shaped(&picture.bytes, side, shape)).await;
+            let _ = slint::invoke_from_event_loop(move || take(key, made.ok().flatten()));
         });
-    });
+    }
     until_then
+}
+
+/// One was made. Each could draw every list again, and there can be hundreds.
+fn take(key: Key, made: Option<Pixels>) {
+    let image = made.map(slint::Image::from_rgba8);
+    if let Some(image) = image.clone() {
+        LATEST.with_borrow_mut(|latest| latest.insert((key.org.clone(), key.user.clone()), (key.corner, image)));
+    }
+    let changed = PeopleChange::Picture(key.org.clone(), key.user.clone());
+    PORTRAITS.with_borrow_mut(|portraits| portraits.take(key, image.unwrap_or_default()));
+    let first = READY.with_borrow_mut(|ready| {
+        ready.push(changed);
+        ready.len() == 1
+    });
+    if first {
+        slint::Timer::single_shot(TOGETHER, || {
+            let ready = READY.take();
+            crate::with_window(|app, window| super::show(app, window, &ready));
+            PORTRAITS.with_borrow_mut(Portraits::drawn);
+        });
+    }
 }
 
 fn shaped(bytes: &[u8], side: u32, shape: Avatar) -> Option<Pixels> {
@@ -96,6 +164,37 @@ fn shaped(bytes: &[u8], side: u32, shape: Avatar) -> Option<Pixels> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list can have more people than are kept. It is drawn again each time
+    /// that some are ready.
+    #[test]
+    fn a_long_list_has_each_picture_made_once() {
+        let mut portraits = Portraits::<usize, usize>::default();
+        let (mut waiting, mut made) = (Vec::new(), 0);
+        loop {
+            for person in 0..3 * KEPT {
+                if portraits.look(&person).is_none() && portraits.begin(&person) {
+                    waiting.push(person);
+                }
+            }
+            portraits.drawn();
+            if waiting.is_empty() {
+                break;
+            }
+            for person in waiting.drain(..waiting.len().min(8)) {
+                portraits.take(person, person);
+                made += 1;
+            }
+            assert!(made <= 3 * KEPT, "some are made again");
+        }
+        assert_eq!((made, portraits.made.len()), (3 * KEPT, 3 * KEPT));
+
+        // Another page has fewer of them.
+        assert!((0..20).all(|person| portraits.look(&person).is_some()));
+        portraits.drawn();
+        assert_eq!(portraits.made.len(), KEPT);
+        assert!((0..20).all(|person| portraits.look(&person).is_some()), "what is on the screen stays");
+    }
 
     #[test]
     fn a_picture_is_cut_to_the_size_and_shape_of_the_others_and_other_bytes_are_none() {

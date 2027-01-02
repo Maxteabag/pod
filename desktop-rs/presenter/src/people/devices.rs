@@ -149,7 +149,7 @@ fn of_computer(organization: &str, computer: &ActingHost, joined: Option<&LetInB
 
 /// What becomes of the computers when the person signs out on this one.
 /// Empty where there is nothing to say.
-pub fn computers_then(devices: &[OrgDevice], computers: &[ActingHost], spares: bool) -> String {
+pub(super) fn computers_then(devices: &[OrgDevice], computers: &[ActingHost], spares: bool) -> String {
     if !spares {
         // i18n: Account page and Organization, added to the question whether you want to sign out on this computer
         return tr!("Computers that you allowed here are signed out too.");

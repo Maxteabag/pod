@@ -244,4 +244,78 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             true
         }),
     ));
+    stages.extend(written_on());
+}
+
+/// Somebody writes on and saves again before the first save is answered.
+fn written_on() -> Vec<Stage> {
+    fn write(w: &AppWindow, text: &str) {
+        let panel = w.global::<ArtifactPanelBridge>();
+        if !panel.get_editing() {
+            panel.invoke_toggle_edit();
+        }
+        check(panel.get_editing(), "the answer can be written in");
+        panel.set_edit_text(text.into());
+        panel.invoke_edit_changed(panel.get_edit_text());
+        check(panel.get_dirty(), "what was written is not saved yet");
+    }
+    let sent = || -> Vec<String> {
+        let posts = posts("/artifacts");
+        posts.iter().filter_map(|post| post["body"]["payload"]["content"].as_str()).filter(|text| text.starts_with("Edit")).map(str::to_owned).collect()
+    };
+    vec![
+        ("no agent sends what the person wrote", Box::new(|_, w, _| {
+            if element("export-md").is_some() {
+                click(MORE);
+            }
+            write(w, "Edit A");
+            let panel = w.global::<ArtifactPanelBridge>();
+            for command in ["ui.artifactpanel.save_edit", "ui.artifactpanel.save_as_artifact"] {
+                let done = crate::control::commanded(|| crate::control::registry::DesktopCommandRegistry::named(command, serde_json::json!({})));
+                check(
+                    done.as_ref().is_err_and(|why| why == "only the person at this computer can do that") && panel.get_editing() && panel.get_dirty(),
+                    &format!("{command} leaves what the person wrote where it is: {done:?}"),
+                );
+            }
+            true
+        })),
+        ("two saves of one answer", Box::new(move |_, w, t| {
+            // A command that was not refused would have sent it by now.
+            if t < Duration::from_millis(300) {
+                return false;
+            }
+            check(sent().is_empty(), &format!("nothing of it left: {:?}", sent()));
+            let panel = w.global::<ArtifactPanelBridge>();
+            panel.invoke_save_edit();
+            write(w, "Edit B");
+            panel.invoke_save_edit();
+            true
+        })),
+        ("the first answer speaks for the first words", Box::new(move |app, w, _| {
+            let kept = app.engine.borrow().update_artifacts().iter().any(|a| a["artifact_id"] == "saved-first-edit");
+            if !kept || sent().len() < 2 {
+                return false;
+            }
+            check(sent() == ["Edit A", "Edit B"], &format!("each goes once, one after the other: {:?}", sent()));
+            let panel = w.global::<ArtifactPanelBridge>();
+            check(
+                panel.get_edit_text() == "Edit B" && panel.get_source_text() == "Edit A" && panel.get_dirty() && !panel.get_saved_artifact(),
+                "what was written since is still not saved",
+            );
+            check(crate::e2e::control("/__control/release-second-save", &serde_json::json!({})).is_ok(), "the second one may be answered now");
+            true
+        })),
+        ("a refused save leaves the words unsaved", Box::new(move |_, w, _| {
+            if !w.get_error().starts_with("Could not save artifact") {
+                return false;
+            }
+            let panel = w.global::<ArtifactPanelBridge>();
+            check(
+                panel.get_edit_text() == "Edit B" && panel.get_dirty() && !panel.get_saved_artifact() && panel.get_can_save_edit(),
+                "the person can save it again",
+            );
+            check(sent().len() == 2, &format!("nobody sends it again by itself: {:?}", sent()));
+            true
+        })),
+    ]
 }

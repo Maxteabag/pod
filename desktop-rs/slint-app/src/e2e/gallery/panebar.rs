@@ -88,6 +88,7 @@ fn check_toolbar_type(w: &crate::AppWindow, more: bool) {
             "artifact-tab-source",
             "artifact-tab-diff",
             "artifact-panel-edit-toggle",
+            "artifact-panel-save-edit",
             "artifact-panel-revert-edit",
         ]
     };
@@ -265,6 +266,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "artifact-tab-source",
                 "artifact-tab-diff",
                 "artifact-panel-edit-toggle",
+                "artifact-panel-save-edit",
                 "artifact-panel-revert-edit",
             ] {
                 let button = bounds(id);

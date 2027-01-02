@@ -517,6 +517,18 @@ fn native_popup(host: &str, session: &str, note: Option<Note>) {
     }
 }
 
+/// Many desktops read markup in the words of a popup: links, pictures, bold.
+/// What somebody wrote is none, and is shown as they wrote it.
+#[cfg(target_os = "linux")]
+async fn as_written(connection: &zbus::Connection, body: &str) -> String {
+    let can = connection.call_method(Some(NOTIFICATIONS), NOTIFICATIONS_PATH, Some(NOTIFICATIONS), "GetCapabilities", &()).await;
+    let can = can.and_then(|reply| reply.body().deserialize::<Vec<String>>());
+    if can.is_ok_and(|can| !can.iter().any(|one| one == "body-markup")) {
+        return body.to_owned();
+    }
+    body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 /// A freedesktop notification: the agent's portrait, the `im.received`
 /// category, the chat's earlier popup replaced, and buttons.
 #[cfg(target_os = "linux")]
@@ -574,13 +586,14 @@ fn send(note: Note, closed: Option<u32>) {
                 hints.insert("sound-name", zbus::zvariant::Value::from("message-new-instant"));
             }
             let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
+            let body = as_written(&connection, &note.body).await;
             let reply = connection
                 .call_method(
                     Some(NOTIFICATIONS),
                     NOTIFICATIONS_PATH,
                     Some(NOTIFICATIONS),
                     "Notify",
-                    &("Pod", replaces, "clarp", note.title.as_str(), note.body.as_str(), actions, hints, if note.host == RINGING { 0 } else { 8_000i32 }),
+                    &("Pod", replaces, "clarp", note.title.as_str(), body.as_str(), actions, hints, if note.host == RINGING { 0 } else { 8_000i32 }),
                 )
                 .await?;
             reply.body().deserialize::<u32>()

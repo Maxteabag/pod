@@ -4,6 +4,7 @@
 
 mod devices;
 mod picture;
+mod words;
 
 use crate::control::bindings::*;
 use std::cell::RefCell;
@@ -14,6 +15,7 @@ use clarp_engine::people::{Organization, OwnWish, PeopleChange};
 use clarp_presenter::people as presenter;
 use slint::ComponentHandle;
 
+use self::words::{Words, Written};
 use crate::model_sync::{sync_model_rc, sync_strings};
 use crate::org_view::account::{self as organizations, Belongs, Page as Place};
 use crate::{
@@ -21,26 +23,22 @@ use crate::{
     people_view, settings_view, view,
 };
 
-pub(crate) use picture::{dropped, hovered, paste, pasted};
+pub(crate) use picture::{dropped, hovered, paste, pasted, whose};
 
 // i18n-screen: Account page
 
 pub(crate) const OVERLAY: &str = "account";
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Words {
-    name: String,
-    bio: String,
-}
 
 #[derive(Default)]
 struct Page {
     /// Whose copy of the profile is shown.
     key: Option<OrgKey>,
     /// What the person wrote and did not save yet.
-    written: Option<Words>,
+    written: Option<Written>,
     /// What the fields hold.
     shown: Words,
+    /// What was sent last.
+    sent: Words,
     /// The profile was being saved when it was drawn last.
     saving: bool,
     /// All organizations were asked to take it, and say how that went.
@@ -200,20 +198,29 @@ fn profile(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &m
     let nothing = clarp_engine::people::Account::default();
     let account = known.map_or(&nothing, |known| &known.account);
 
-    // What was written is what the organization has now.
+    let saved = member.map(|member| Words { name: member.name.clone(), bio: member.bio.clone() }).unwrap_or_default();
+    // What was sent is what the organization has now, and what was typed since
+    // stands on top of it.
     if page.saving && !account.saving && account.problem.is_none() {
-        page.written = None;
+        page.written.take_if(|written| written.words() == page.sent);
+        page.written.iter_mut().for_each(|written| written.stands_on(&saved));
+    }
+    if account.outrun {
+        // They were told, so the next time it is what they want.
+        page.written.iter_mut().for_each(|written| written.stands_on(&saved));
     }
     page.saving = account.saving;
-    let saved = member.map(|member| Words { name: member.name.clone(), bio: member.bio.clone() }).unwrap_or_default();
-    let words = page.written.clone().unwrap_or_else(|| saved.clone());
+    if profile.is_some() {
+        page.written.iter_mut().for_each(|written| written.follow(&saved));
+    }
+    let words = page.written.as_ref().map_or_else(|| saved.clone(), Written::words);
     if page.shown != words {
         bridge.set_name(words.name.as_str().into());
         bridge.set_bio(words.bio.as_str().into());
         bridge.set_filled(bridge.get_filled().wrapping_add(1));
         page.shown.clone_from(&words);
     }
-    bridge.set_changed(!change(&words, &saved).is_empty());
+    bridge.set_changed(!words.change(&saved).is_empty());
     bridge.set_initial(view::initial(if words.name.trim().is_empty() { "?" } else { &words.name }));
     bridge.set_email(profile.map(|profile| profile.email.as_str()).unwrap_or_default().into());
     bridge.set_has_profile(profile.is_some());
@@ -258,12 +265,6 @@ fn profile(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &m
     bridge.set_fresh_offered(waits.is_some_and(|known| presenter::starts_fresh(&known.devices)));
 }
 
-/// What is different from what the organization has.
-fn change(words: &Words, saved: &Words) -> ProfileChange {
-    let new = |written: &str, saved: &str| (written.trim() != saved.trim()).then(|| written.trim().to_owned());
-    ProfileChange { name: new(&words.name, &saved.name), bio: new(&words.bio, &saved.bio) }
-}
-
 /// Changes what the page shows, and draws it.
 fn turn(change: impl FnOnce(&mut Page)) {
     crate::with_window(|app, window| {
@@ -292,11 +293,11 @@ fn named(app: &Rc<App>, id: &str) -> Option<OrgKey> {
     organizations::mine(app).into_iter().map(|org| org.key).find(|key| key.to_string() == id)
 }
 
-/// What decides who reads the member's chats is for them to say, or for whom
-/// they let do it.
-fn by_the_member(run: impl FnOnce(&Rc<App>, &OrgKey)) {
+/// What decides who reads the member's chats is for them to say. An agent
+/// does it once they said so.
+fn at_their_word(run: impl FnOnce(&Rc<App>, &OrgKey)) {
     act(|app, key| {
-        if control::may(app, key, Act::Decide) {
+        if control::may_at_their_word(app, key, Act::Decide) {
             run(app, key);
         }
     });
@@ -308,14 +309,20 @@ fn saved(org: &Organization) -> Words {
 }
 
 fn save() {
-    let words = PAGE.with_borrow_mut(|page| {
-        page.everywhere = false;
-        page.shown.clone()
-    });
     act(|app, key| {
-        let changed = app.people.borrow().organization(key).map(|org| change(&words, &saved(org)));
-        if let Some(changed) = changed.filter(|changed| !changed.is_empty()) {
-            app.people.borrow_mut().save_profile(key, changed);
+        let Some(saved) = app.people.borrow().organization(key).map(saved) else { return };
+        let (changed, against) = PAGE.with_borrow_mut(|page| {
+            page.everywhere = false;
+            page.sent.clone_from(&page.shown);
+            (page.shown.change(&saved), page.written.as_mut().and_then(|written| written.goes_out(&saved)))
+        });
+        if changed.is_empty() {
+            return;
+        }
+        let mut people = app.people.borrow_mut();
+        match against {
+            Some(revision) => people.save_profile_over(key, changed, revision),
+            None => people.save_profile(key, changed),
         }
     });
 }
@@ -323,6 +330,7 @@ fn save() {
 fn save_everywhere() {
     let words = PAGE.with_borrow_mut(|page| {
         page.everywhere = true;
+        page.sent.clone_from(&page.shown);
         page.shown.clone()
     });
     act(|app, key| {
@@ -372,10 +380,19 @@ pub(crate) fn wire(window: &AppWindow) {
         });
         fill(app, window);
     }));
-    bridge.bind_edited(|name, bio| turn(|page| {
-        page.shown = Words { name: name.into(), bio: bio.into() };
-        page.written = Some(page.shown.clone());
-        page.everywhere = false;
+    bridge.bind_edited(|name, bio| crate::with_window(|app, window| {
+        PAGE.with_borrow_mut(|page| {
+            let revision = || {
+                let people = app.people.borrow();
+                page.key.as_ref().and_then(|key| people.organization(key)?.profile.as_ref()).map_or(0, |profile| profile.member.revision)
+            };
+            let mut written = page.written.take().unwrap_or_else(|| Written::new(&page.shown, revision()));
+            written.types(&name, &bio);
+            page.shown = written.words();
+            page.written = Some(written);
+            page.everywhere = false;
+        });
+        fill(app, window);
     }));
     bridge.bind_save(save);
     bridge.bind_save_everywhere(save_everywhere);
@@ -383,7 +400,7 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_paste_picture(picture::paste);
     bridge.bind_remove_picture(|| act(|app, key| app.people.borrow_mut().remove_picture(key)));
     devices::wire(&bridge);
-    bridge.bind_start_fresh(|| by_the_member(|app, key| app.people.borrow_mut().start_fresh(key)));
+    bridge.bind_start_fresh(|| at_their_word(|app, key| app.people.borrow_mut().start_fresh(key)));
     bridge.bind_open_organization(|id| go(Some(&id), Place::Last));
     bridge.bind_sign_in(|id| go(Some(&id), Place::SignIn));
     bridge.bind_ask_leave(|id| crate::with_window(|app, window| {
@@ -394,7 +411,7 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_leave(|id| leave(&id));
     bridge.bind_join(|| go(None, Place::Join));
     // Nobody agrees in the member's place.
-    bridge.bind_set_transcribe(|index| by_the_member(|app, key| {
+    bridge.bind_set_transcribe(|index| act(|app, key| {
         let Some(standing) = app.people.borrow().standing(key) else { return };
         let choices = presenter::standing_choices(&standing);
         let answer = match usize::try_from(index).ok().and_then(|index| choices.get(index)).map(|choice| choice.value) {
@@ -403,27 +420,12 @@ pub(crate) fn wire(window: &AppWindow) {
             Some("off") => Standing::Off,
             _ => return,
         };
-        app.people.borrow_mut().answer_standing(key, answer);
+        let may = if answer == Standing::Always { control::may_at_their_word } else { control::may };
+        if may(app, key, Act::Decide) {
+            app.people.borrow_mut().answer_standing(key, answer);
+        }
     }));
-    bridge.bind_open_devices(|open| by_the_member(move |app, key| {
+    bridge.bind_open_devices(|open| at_their_word(move |app, key| {
         app.people.borrow_mut().decide(key, OwnWish::Setting(OwnSetting::NewDevices(open)));
     }));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(name: &str, bio: &str) -> Words {
-        Words { name: name.into(), bio: bio.into() }
-    }
-
-    #[test]
-    fn only_what_is_different_is_saved() {
-        let saved = words("alice", "Release planning");
-        assert!(change(&words("alice ", "Release planning"), &saved).is_empty(), "a space is no change");
-        let changed = change(&words("alice a.", "Release planning"), &saved);
-        assert_eq!((changed.name.as_deref(), changed.bio), (Some("alice a."), None), "the phone may have changed the rest");
-        assert_eq!(change(&words("alice", ""), &saved).bio.as_deref(), Some(""), "it can be taken away");
-    }
 }

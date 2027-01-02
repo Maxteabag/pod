@@ -22,7 +22,7 @@ use clarp_presenter::people::{Shown, asked_for_call, call_note, call_status};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::model_sync::sync_model_rc;
-use crate::{App, AppWindow, StageBridge, StagePerson, commands, control, people_view, view};
+use crate::{App, AppWindow, StageBridge, StagePerson, artifact_panel, commands, control, people_view, playback, view};
 
 // i18n-screen: Call with a colleague
 
@@ -148,16 +148,17 @@ pub(crate) fn can_be_read(app: &App, window: &AppWindow) -> bool {
 
 fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
     let Some((chat, muted, speaker, camera)) = app.people.borrow().call().map(|call| (call.chat.clone(), call.muted, call.speaker, call.camera)) else { return };
-    // Whoever drives this window may close the microphone and the camera, and
-    // say that nothing is to be written down. To open them, and to agree, is
-    // for the person, or for whom they let do it.
-    let asks = match action {
-        "mute" => muted,
-        "camera" => !camera,
-        "yes" | "no" => true,
-        _ => false,
+    // Whoever drives this window may close the microphone and the camera. The
+    // rest is for the person, or for whom they let do it, and a yes waits for
+    // their own word.
+    let may = match action {
+        "mute" if !muted => true,
+        "camera" if camera => true,
+        "speaker" => true,
+        "yes" => control::may_in_at_their_word(app, &chat, Act::Decide),
+        _ => control::may_in(app, &chat, Act::Decide),
     };
-    if asks && !control::may_in(app, &chat, Act::Decide) {
+    if !may {
         return;
     }
     if action == "yes" && !can_be_read(app, window) {
@@ -211,8 +212,10 @@ pub(crate) fn answer(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, camera: 
     }
 }
 
-/// Anybody who drives this window may say no for the person.
 pub(crate) fn decline(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
+    if !control::may_in(app, chat, Act::Decide) {
+        return;
+    }
     app.people.borrow_mut().decline_call(chat);
     people_view::settle(app, window);
     sync(app, window);
@@ -220,6 +223,10 @@ pub(crate) fn decline(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
 
 /// Hangs up, or puts away what is said about a call that is over.
 pub(crate) fn end(app: &Rc<App>, window: &AppWindow) {
+    let goes_on = app.people.borrow().call().filter(|call| !call.is_over()).map(|call| call.chat.clone());
+    if goes_on.is_some_and(|chat| !control::may_in(app, &chat, Act::Decide)) {
+        return;
+    }
     app.people.borrow_mut().hang_up();
     people_view::settle(app, window);
     sync(app, window);
@@ -267,6 +274,9 @@ fn takes_microphone(app: &App) -> bool {
 }
 
 fn open_page(app: &Rc<App>, window: &AppWindow) {
+    // What fills the window would stand over the page.
+    artifact_panel::leave_fullscreen(window);
+    playback::leave_fullscreen(window);
     if window.get_surface() != PAGE {
         with(|place| place.from = window.get_surface());
         crate::commands::show_voice_page(window, PAGE);

@@ -15,9 +15,9 @@
 //! it, `copying` for what they give others of a chat, `calls`, `calls_behind`
 //! and `calls_back` for calls with a teammate,
 //! `calls_real` for one over the real servers, which another script starts,
-//! `joining` for coming into an organization, `deciding` for what the member
-//! lets their agents do, `again` for a start while one is
-//! away, `alone` without a Host.
+//! `joining` for coming into an organization, `signed_out` for when that is
+//! over, `deciding` for what the member lets their agents do, `again` for a
+//! start while one is away, `alone` without a Host.
 
 mod account;
 mod again;
@@ -33,8 +33,10 @@ mod history;
 mod joining;
 mod page;
 mod person;
+mod places;
 mod saving;
 mod sharing;
+mod signed_out;
 mod things;
 mod versions;
 mod writing;
@@ -90,6 +92,7 @@ pub(super) fn run(out: String) {
         "calls_back" => calls::back(),
         "calls_real" => calls_real::walk(&out),
         "joining" => joining::walk(&out),
+        "signed_out" => signed_out::walk(&out),
         "deciding" => deciding::walk(&out),
         "drawn" => drawn::walk(&out),
         "again" => again::away(&out),
@@ -478,9 +481,9 @@ fn commanded(command: &str, mut params: Value) -> Result<(), String> {
     crate::control::commanded(|| crate::control::registry::DesktopCommandRegistry::named(command, params))
 }
 
-/// It was not done, because it is for the person alone.
+/// It was not done, because it is for the person, or waits for their yes.
 fn is_refused(done: &Result<(), String>) -> bool {
-    done.as_ref().is_err_and(|why| why == "only the person at this computer can do that")
+    done.as_ref().is_err_and(|why| why.starts_with("only the person at this computer can do that"))
 }
 
 /// The dialog or page that is open closes with Escape, and the keyboard is

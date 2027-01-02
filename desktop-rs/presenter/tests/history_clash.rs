@@ -20,7 +20,7 @@ fn whoever_saved_first_is_named_whenever_the_person_comes_back_to_it() {
     clarp_core::i18n::set_current("en");
     let told = |current: u64| notice(&Outcome::Clash { current, places: Vec::new() }, &page(), Kept::Shared);
     assert_eq!(told(4).text, "bob saved version 4 while you were writing.");
-    assert_eq!(told(3).text, "agent-alice saved version 3 while you were writing.");
+    assert_eq!(told(3).text, "agent-alice (your agent) saved version 3 while you were writing.");
     assert_eq!(told(2).text, "Version 2 was saved while you were writing.");
     assert_eq!(told(1).text, "You saved version 1 somewhere else while you were writing.");
     assert_eq!(told(9).text, "Version 9 was saved while you were writing.");
@@ -32,7 +32,7 @@ fn each_text_says_whose_it_is() {
     clarp_core::i18n::set_current("en");
     let names = |number: u64| heads(&page(), number);
     assert_eq!(names(4), ("Yours".to_owned(), "bob’s".to_owned()));
-    assert_eq!(names(3).1, "agent-alice’s");
+    assert_eq!(names(3).1, "agent-alice (your agent)");
     // Nobody is guessed, and both are not called "yours".
     assert_eq!((names(2).1, names(1).1, names(9).1), ("Version 2".to_owned(), "Version 1".to_owned(), "Version 9".to_owned()));
 }
@@ -94,7 +94,7 @@ fn who_changed_ones_own_too_is_named_and_what_others_read() {
     assert_eq!(bob.text, "bob changed this too. Others read bob’s version.");
     assert_eq!((bob.choices.as_slice(), bob.trouble, bob.stays), ([Choice::Mine, Choice::Theirs].as_slice(), true, true));
     let agent = Author::Agent { name: "agent-bob".into(), owner: Some("bob".into()) };
-    assert_eq!(asked(Some(agent)).text, "agent-bob changed this too. Others read agent-bob’s version.");
+    assert_eq!(asked(Some(agent)).text, "agent-bob (bob’s agent) changed this too. Others read that version.");
     assert_eq!(asked(Some(Author::Me)).text, "You changed this somewhere else too. Others read that version.");
     // It is asked for who it was, or nobody wrote it down.
     for unknown in [None, Some(Author::Unknown)] {
@@ -113,6 +113,9 @@ fn what_was_chosen_is_told_with_whose_it_is() {
     assert_eq!(told(true, false, &page()).text, "Others read your version now");
     assert_eq!(told(true, true, &page()).text, "Your version stays, but it isn’t sent yet.");
     assert_eq!(told(false, false, &page()).text, "This is bob’s version now");
+    let agent = Author::Agent { name: "agent-bob".into(), owner: Some("bob".into()) };
+    let theirs = VersionPage { versions: vec![Version { number: 4, author: agent, ..Version::default() }], ..page() };
+    assert_eq!(told(false, false, &theirs).text, "This is now the version by agent-bob (bob’s agent)");
     let nobody = VersionPage { versions: vec![Version { number: 4, ..Version::default() }], ..page() };
     assert_eq!(told(false, false, &nobody).text, "This is the other version now");
     assert!(!told(true, false, &page()).trouble && !told(true, false, &page()).stays);

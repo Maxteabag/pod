@@ -2,14 +2,18 @@
 //! decided here, from what is known of the artifact and of the people around
 //! it, and the window only shows it.
 
+use std::collections::HashMap;
+
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactRole, Audience, OrgFailure, OrgMember};
 use clarp_core::own_sharing::TakenOut;
 use clarp_core::tr;
 use clarp_engine::sharing::{Outcome, SharingProblem};
 
+use super::names::told_apart;
 use super::{Next, Reach, Sheet, left_out, mark, role_label, suggestions, will_stop};
 use crate::org_governance::role_name;
+use crate::people::is_called;
 
 // i18n-screen: sharing an artifact
 
@@ -47,7 +51,9 @@ pub struct Seen<'a> {
     pub sheet: Option<&'a Sheet>,
     /// It is somebody else's, as far as is known before that.
     pub looks_only: bool,
-    /// What stands in the field, and who was found by it.
+    /// What stands in the field, and everybody who is known there: who was
+    /// found by it, and those who were added as far as more than their name is
+    /// known.
     pub typed: &'a str,
     pub found: &'a [OrgMember],
     /// Those the person talks to, the latest first.
@@ -159,7 +165,7 @@ impl Seen<'_> {
             Some(sheet) => self.with_choices(sheet, page),
             None if self.can_end && !self.ends => Page {
                 stop: stop(Next::Ask),
-                question: if self.asks { question(Reach::All) } else { String::new() },
+                question: if self.asks { self.question(Reach::All) } else { String::new() },
                 ..page
             },
             None => page,
@@ -177,7 +183,9 @@ impl Seen<'_> {
         let can_add = reach == Reach::All && !self.organization.is_empty();
         let typed = self.typed.trim();
         let asked = can_add && !typed.is_empty();
-        let offered = if can_add { self.offered(sheet) } else { Vec::new() };
+        // Who is called like somebody else here.
+        let called = told_apart(sheet, self.found, self.talks);
+        let offered = if can_add { self.offered(sheet, &called) } else { Vec::new() };
         let (audience, role) = sheet.audience();
         let mut audiences = sheet.audiences(self.organization, self.groups);
         if reach == Reach::Nothing {
@@ -193,13 +201,16 @@ impl Seen<'_> {
             found_note: if can_add { self.found_note(sheet, offered.is_empty()) } else { String::new() },
             more: asked && self.more,
             // What was typed is answered where the people stood.
-            people: if asked { Vec::new() } else { self.people(sheet) },
+            people: if asked { Vec::new() } else { self.people(sheet, &called) },
             offered,
             audience: audiences.iter().position(|(one, _)| *one == audience).unwrap_or_default(),
             audiences: audiences.into_iter().map(|(_, label)| label).collect(),
             audience_role: roles.iter().position(|one| *one == role).unwrap_or_default(),
             audience_roles: roles.into_iter().map(role_label).collect(),
-            widening: sheet.widening(self.organization, self.members).unwrap_or_default(),
+            widening: {
+                let widening = sheet.widening(self.organization, self.members, self.groups);
+                widening.into_iter().chain(sheet.beyond(self.organization, self.groups)).collect::<Vec<_>>().join(" ")
+            },
             earlier: match self.copy_with {
                 // i18n: sharing a copy of something from a chat, a line that always stands there; {0} is the person you have that chat with, {0} stands there twice
                 Some(with) => tr!("The copy has only the newest version. It says that it’s from your chat with {0}, and {0} sees in the chat that you shared it.", named(with)),
@@ -210,13 +221,13 @@ impl Seen<'_> {
             done: self.done(sheet),
             ready: !self.busy && reach != Reach::Nothing && sheet.done().is_some(),
             stop: sheet.stop(self.waits).filter(|_| reach != Reach::Nothing).map(stop).unwrap_or_default(),
-            question: if self.asks { question(reach) } else { String::new() },
+            question: if self.asks { self.question(reach) } else { String::new() },
             ..page
         }
     }
 
     /// Whoever it belongs to, and everybody who was added.
-    fn people(self, sheet: &Sheet) -> Vec<Person> {
+    fn people(self, sheet: &Sheet, called: &HashMap<UserId, String>) -> Vec<Person> {
         let owner = sheet.now().map_or(Some(sheet.me()), |now| now.owner.as_ref());
         let first = Person {
             user: owner.cloned(),
@@ -226,7 +237,7 @@ impl Seen<'_> {
         };
         let offers = self.reach(sheet) != Reach::Nothing;
         let readers = sheet.people().into_iter().map(|reader| Person {
-            name: if reader.me { you() } else { named(&reader.name) },
+            name: if reader.me { you() } else { named(called.get(&reader.user).unwrap_or(&reader.name)) },
             said: role_label(reader.role),
             choice: reader.roles.iter().position(|role| *role == reader.role).unwrap_or_default(),
             // i18n: sharing an artifact, choice beside a person: they can't read it any more
@@ -236,14 +247,15 @@ impl Seen<'_> {
         std::iter::once(first).chain(readers).collect()
     }
 
-    fn offered(self, sheet: &Sheet) -> Vec<Offer> {
+    fn offered(self, sheet: &Sheet, called: &HashMap<UserId, String>) -> Vec<Offer> {
         let some = if self.typed.trim().is_empty() { SUGGESTED } else { usize::MAX };
         let note = |role: &str| match role {
             // i18n: sharing an artifact, beside somebody who could be added and who owns the organization, not the artifact; {} is the organization's name
             "org_owner" => tr!("Owner of {}", self.organization),
             role => role_name(role),
         };
-        let offer = |member: &OrgMember| Offer { user: member.user.clone(), name: member.name.clone(), note: note(&member.role) };
+        let name = |member: &OrgMember| called.get(&member.user).unwrap_or(&member.name).clone();
+        let offer = |member: &OrgMember| Offer { user: member.user.clone(), name: name(member), note: note(&member.role) };
         suggestions(sheet, self.typed, self.found, self.talks).into_iter().take(some).map(offer).collect()
     }
 
@@ -251,7 +263,7 @@ impl Seen<'_> {
         if !self.look_problem.is_empty() {
             return self.look_problem.to_owned();
         }
-        let typed = self.typed.trim().to_lowercase();
+        let typed = self.typed.trim();
         if typed.is_empty() || !nobody {
             return String::new();
         }
@@ -259,7 +271,7 @@ impl Seen<'_> {
             // i18n: sharing an artifact, while people to share it with are being looked up
             return tr!("Looking for people…");
         }
-        let there: Vec<_> = sheet.people().into_iter().filter(|reader| reader.name.to_lowercase().contains(&typed)).collect();
+        let there: Vec<_> = sheet.people().into_iter().filter(|reader| is_called(&reader.name, typed)).collect();
         match &there[..] {
             // i18n: sharing an artifact, search for people to add: nobody in the organization has such a name
             [] => tr!("Nobody found"),
@@ -267,6 +279,18 @@ impl Seen<'_> {
             [only] => tr!("{} can read this already", only.name),
             // i18n: sharing an artifact, search for people to add: everybody with such a name was added before
             _ => tr!("Everybody with this name can read this already"),
+        }
+    }
+
+    /// Before the last access is taken away.
+    fn question(self, reach: Reach) -> String {
+        match reach {
+            // i18n: sharing an artifact whose owner has left, before an administrator takes the last access away
+            Reach::Less => tr!("Nobody can open it then, and you can’t either. What they already saved or read can’t be taken back."),
+            // i18n: sharing an artifact, before you stop while its organization is out of reach: what happens to your copy and to what others have
+            _ if self.problem == Some(&SharingProblem::Unreachable) => tr!("Your copy stays with you. Others lose access once your organization can be reached. What they already saved or read can’t be taken back."),
+            // i18n: sharing an artifact, before you stop: what happens to your copy and to what others have
+            _ => tr!("Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."),
         }
     }
 
@@ -345,15 +369,6 @@ fn whose(sheet: &Sheet, owner: &str) -> String {
     }
     // i18n: sharing an artifact that belongs to somebody else; {} is that person
     tr!("Only {} can change who can read this.", owner)
-}
-
-fn question(reach: Reach) -> String {
-    match reach {
-        // i18n: sharing an artifact whose owner has left, before an administrator takes the last access away
-        Reach::Less => tr!("Nobody can open it then, and you can’t either. What they already saved or read can’t be taken back."),
-        // i18n: sharing an artifact, before you stop: what happens to your copy and to what others have
-        _ => tr!("Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."),
-    }
 }
 
 fn you() -> String {

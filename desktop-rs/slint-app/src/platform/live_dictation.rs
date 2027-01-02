@@ -390,13 +390,18 @@ impl LiveDictation {
         }
     }
 
-    /// Cancels everything (Host switch or window shutdown).
-    pub fn cancel_all(&mut self) {
+    /// Cancels everything (Host switch or window shutdown). Each recording that
+    /// still waited for its words comes back, with its tag.
+    pub fn cancel_all(&mut self) -> Vec<(String, Vec<u8>)> {
         self.cancel_recording();
-        for (_, mut ending) in self.ending.drain() {
-            let _ = ending.state.on_cancel();
-            ending.handle.cancel();
-        }
+        self.ending
+            .drain()
+            .map(|(tag, mut ending)| {
+                let _ = ending.state.on_cancel();
+                ending.handle.cancel();
+                (tag, ending.wav)
+            })
+            .collect()
     }
 }
 
@@ -414,5 +419,17 @@ mod tests {
             let state = pipe.inner.lock().unwrap();
             assert_eq!(matches!(&*state, PipeState::Buffering(all) if all.len() == chunks), whole);
         }
+    }
+
+    #[test]
+    fn a_recording_comes_back_when_its_words_are_given_up() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let start = LiveStart::for_dictation(&Session::new("x"), "id");
+        let nowhere = Url::parse("http://127.0.0.1:1/").unwrap();
+        let handle = LiveTranscribeHandle::start(runtime.handle(), nowhere, String::new(), "transcribe/live".into(), start, |_| {});
+        let mut live = LiveDictation::default();
+        live.ending.insert("one".into(), EndingLive { target_session: "x".into(), wav: vec![7], state: LiveSessionState::new("id"), handle });
+        assert_eq!(live.cancel_all(), [("one".to_owned(), vec![7])]);
+        assert!(live.cancel_all().is_empty());
     }
 }

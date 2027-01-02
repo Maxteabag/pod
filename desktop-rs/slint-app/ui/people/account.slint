@@ -185,7 +185,8 @@ component ProfilePart inherits VerticalLayout {
             button-id: "account-save-everywhere";
             // i18n: Account page, button that gives every organization the same name, words and picture (verb phrase)
             text: @tr("Use this in all my organizations");
-            enabled: AccountBridge.editable && !AccountBridge.saving;
+            // While the picture is replaced it is not known yet which one it will be.
+            enabled: AccountBridge.editable && !AccountBridge.saving && AccountBridge.upload < 0;
             clicked => { AccountBridge.save-everywhere(); }
         }
     }

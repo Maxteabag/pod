@@ -15,9 +15,16 @@ mod profile;
 mod search;
 mod transcript;
 
-pub use account::{Belonging, Outcome, belongs, leaving, outcome, profile_note, settles_in};
+/// Whether `typed` finds somebody of this name. Their organization looks for
+/// each word by itself, wherever it stands, and what it finds is shown.
+pub fn is_called(name: &str, typed: &str) -> bool {
+    let name = name.to_lowercase();
+    typed.to_lowercase().split_whitespace().all(|word| name.contains(word))
+}
+
+pub use account::{Belonging, Outcome, belongs, leaving, outcome, profile_note, settles_in, signing_out};
 pub use calls::{CallLine, Shown, asked_for_call, call_kind, call_line, call_note, call_status, missed_call, standing_choices, standing_note, transcribe_choices, transcribe_setting, transcript_deleted};
-pub use devices::{OwnDevice, computers_then, own_devices, starts_fresh, waiting};
+pub use devices::{OwnDevice, own_devices, starts_fresh, waiting};
 pub use kept::{Kept, PutOff};
 pub use list::{Count, Line, Place, counts, in_scope, line, matches, merge};
 pub use new_chat::listed;

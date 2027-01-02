@@ -1,6 +1,7 @@
 //! The artifact whose sheet is open, and what the person does there.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use clarp_core::chat_key::{ChatKey, UserId};
@@ -8,9 +9,9 @@ use clarp_core::org_client::{ArtifactRole, OrgKey, OrgMember, SharingChange};
 use clarp_core::own_sharing::{OwnShare, TakenOut};
 use clarp_engine::history::HistoryProblem;
 use clarp_engine::people::{Link, People};
-use clarp_engine::sharing::{Outcome, Place, Readers, SharingProblem};
+use clarp_engine::sharing::{Outcome, Place, Readers, SharingProblem, only_place};
 use clarp_presenter::history::{self, Kept};
-use clarp_presenter::sharing::{Next, Note, Page, Seen, Sheet, left_out, told, whoever_looks};
+use clarp_presenter::sharing::{self, Next, Note, Page, Seen, Sheet, left_out, told, whoever_looks};
 
 use crate::App;
 use crate::people_view::{names, rows};
@@ -35,11 +36,12 @@ impl What {
     pub(super) fn of(app: &App, name: &str) -> Option<Self> {
         let engine = app.engine.borrow();
         if let Some((org, id)) = names::named(name) {
+            let people = app.people.borrow();
             // The computer that shares it knows how it stands.
-            if let Some(own) = engine.own_artifact_at(&org, &id) {
+            let own = only_place(&people.places(), &org.org_id).and_then(|_| engine.own_artifact_at(&org, &id));
+            if let Some(own) = own {
                 return Some(Self::Own(own));
             }
-            let people = app.people.borrow();
             if people.copies_from(&org, &id).is_some() {
                 let newest = || people.known_artifact(&org, &id).map(|artifact| artifact.revision);
                 let seen = names::number(&rows::shown(name)).or_else(newest).unwrap_or_default();
@@ -96,6 +98,10 @@ pub(super) struct Open {
     taken_out: Option<TakenOut>,
     /// How many there are in the organization was asked.
     counted: bool,
+    /// The organization whose people are looked for.
+    looks_in: Option<OrgKey>,
+    /// It was asked. It is not while it is away.
+    looked: bool,
     /// Since when the person waits.
     since: Instant,
     /// Who stood where when it was drawn last.
@@ -132,6 +138,8 @@ impl Open {
             asks: false,
             taken_out: None,
             counted: false,
+            looks_in: None,
+            looked: false,
             since: Instant::now(),
             people: Vec::new(),
             offered: Vec::new(),
@@ -269,6 +277,11 @@ impl Open {
         (note, left_out(taken).is_some())
     }
 
+    /// What others do not see of it.
+    pub(super) fn left_out(&self) -> Option<String> {
+        self.taken_out.as_ref().and_then(left_out)
+    }
+
     /// Something around it changed. It is asked again where somebody else may
     /// have changed who can read it. `connected`: an organization may be there
     /// again.
@@ -362,6 +375,26 @@ impl Open {
         self.told = None;
     }
 
+    /// Whom the person looks for, and the one organization to ask. There is
+    /// none before it is known where the artifact goes, and while that one is
+    /// away.
+    pub(super) fn looks_for(&mut self, people: &People) -> Option<(OrgKey, String)> {
+        let org = self.org()?.clone();
+        if self.looks_in.as_ref().is_some_and(|before| *before != org) {
+            // There are other people there. Whom somebody looked for among the
+            // ones before is not for them to read.
+            self.types("");
+        }
+        self.looked = people.organization(&org).is_some_and(|org| org.link == Link::Connected);
+        self.looks_in = Some(org.clone());
+        self.looked.then(|| (org, self.typed.trim().to_owned()))
+    }
+
+    /// Nobody was looked for yet where it goes now.
+    pub(super) fn has_to_look(&self) -> bool {
+        self.org().is_some_and(|org| !self.looked || self.looks_in.as_ref() != Some(org))
+    }
+
     fn marked(&self) -> Option<usize> {
         let last = self.offered.len().checked_sub(1)?;
         self.marked.map(|at| at.min(last))
@@ -423,8 +456,10 @@ impl Open {
         typed
     }
 
+    /// While it is asked whether to stop, nothing else that was chosen is
+    /// done.
     pub(super) fn done(&self) -> Option<Next> {
-        self.sheet.as_ref().filter(|_| self.is_free())?.done()
+        self.sheet.as_ref().filter(|_| self.is_free() && !self.asks)?.done()
     }
 
     pub(super) fn stop(&self) -> Option<Next> {
@@ -495,15 +530,14 @@ impl Open {
         profile.map(|profile| profile.member.groups.clone()).unwrap_or_default()
     }
 
-    /// The organization that is to be asked how many it has, if it is, and
-    /// for the name of whoever the artifact belongs to.
-    pub(super) fn wonders(&mut self) -> Option<(OrgKey, bool, Option<UserId>)> {
+    pub(super) fn wonders(&mut self, people: &People) -> Option<Wonders> {
         let org = self.org()?.clone();
         let sheet = self.sheet.as_ref()?;
-        let counts = !self.counted && sheet.widening("", None).is_some();
+        let counts = !self.counted && sheet.widening("", None, &[]).is_some();
         self.counted |= counts;
         let owner = sheet.now().and_then(|now| now.owner.clone()).filter(|owner| owner != sheet.me());
-        Some((org, counts, owner))
+        let namesakes = sharing::namesakes(sheet, &around(people, &org, Some(sheet)).0);
+        Some(Wonders { org, counts, owner, namesakes })
     }
 
     fn trouble(&self, people: &People) -> Option<SharingProblem> {
@@ -523,12 +557,13 @@ impl Open {
         let known = self.readers.sheet();
         let org = self.org().cloned();
         let organization = self.organization(&people);
-        let (found, talks) = org.as_ref().map(|org| around(&people, org)).unwrap_or_default();
+        let (found, talks) = org.as_ref().map(|org| around(&people, org, self.sheet.as_ref())).unwrap_or_default();
         let places = known.map(|known| &known.places[..]).unwrap_or_default();
         let named: Vec<(String, &OrgKey)> = places.iter().filter_map(|place| Some((people.organization(&place.org)?.name.clone(), &place.org))).collect();
         let owner = self.sheet.as_ref().and_then(|sheet| sheet.now()?.owner.as_ref());
         let trouble = self.trouble(&people);
-        let looked = people.found();
+        // What another page asked of everybody is no answer here.
+        let looked = org.as_ref().map(|_| people.found()).filter(|found| found.only == org);
         let page = Seen {
             title: &self.title,
             organization: &organization,
@@ -552,9 +587,9 @@ impl Open {
             typed: &self.typed,
             found: &found,
             talks: &talks,
-            looking: looked.loading,
-            more: looked.more && !looked.loading,
-            look_problem: looked.problem.as_deref().unwrap_or_default(),
+            looking: looked.is_some_and(|looked| looked.loading),
+            more: looked.is_some_and(|looked| looked.more && !looked.loading),
+            look_problem: looked.and_then(|looked| looked.problem.as_deref()).unwrap_or_default(),
             waits: known.is_some_and(|known| known.waits),
             ends: known.is_some_and(|known| known.ends),
             can_end: self.can_end(),
@@ -573,22 +608,31 @@ impl Open {
     }
 }
 
-/// Everybody known in `org` who could be added, and those the person talks to,
-/// the latest first. They are known before anybody was looked up.
-fn around(people: &People, org: &OrgKey) -> (Vec<OrgMember>, Vec<UserId>) {
+/// What is to be asked in an organization for what the sheet says of it.
+pub(super) struct Wonders {
+    pub org: OrgKey,
+    /// How many there are.
+    pub counts: bool,
+    /// Whoever the artifact belongs to.
+    pub owner: Option<UserId>,
+    /// Somebody else has their name too.
+    pub namesakes: Vec<UserId>,
+}
+
+/// Everybody known in `org` who could be added or was, and those the person
+/// talks to, the latest first. They are known before anybody was looked up.
+fn around(people: &People, org: &OrgKey, sheet: Option<&Sheet>) -> (Vec<OrgMember>, Vec<UserId>) {
     let user = |chat: &ChatKey| match chat {
         ChatKey::Teammate { org: of, user } if of == org => Some(user.clone()),
         _ => None,
     };
     let mut chats: Vec<_> = people.chats().into_iter().filter(|row| row.active && user(&row.chat).is_some()).collect();
     chats.sort_by_key(|row| Reverse(row.at_ms));
-    let met = chats.iter().filter_map(|row| people.person(&row.chat)?.member).filter(|member| member.active && member.person);
-    let mut all: Vec<OrgMember> = met.cloned().collect();
-    for other in people.found().people.iter().filter(|other| user(&other.chat).is_some()) {
-        if !all.iter().any(|known| known.user == other.member.user) {
-            all.push(other.member.clone());
-        }
-    }
+    let met = chats.iter().filter_map(|row| people.person(&row.chat)?.member);
+    let found = people.found().people.iter().filter(|other| user(&other.chat).is_some()).map(|other| &other.member);
+    let added = sheet.into_iter().flat_map(Sheet::people).filter_map(|reader| people.member(org, &reader.user));
+    let mut seen = HashSet::new();
+    let all = met.chain(found).chain(added).filter(|member| member.active && member.person && seen.insert(&member.user)).cloned().collect();
     (all, chats.iter().filter_map(|row| user(&row.chat)).collect())
 }
 

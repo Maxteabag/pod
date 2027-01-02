@@ -87,6 +87,16 @@ pub fn leaving(organization: &str, link: Link, devices: &[OrgDevice], computers:
     said.join(" ")
 }
 
+/// Added to the question before the person signs out on this computer: what
+/// goes from it where people write to each other (`chats`), and what becomes
+/// of their `computers`. `spares`: see [`super::own_devices`].
+pub fn signing_out(chats: bool, devices: &[OrgDevice], computers: &[ActingHost], spares: bool) -> String {
+    // i18n: Organization, added to the question whether you want to sign out on this computer
+    let gone = chats.then(|| tr!("Your direct messages and drafts are removed from this computer."));
+    let then = Some(computers_then(devices, computers, spares)).filter(|then| !then.is_empty());
+    gone.into_iter().chain(then).collect::<Vec<_>>().join(" ")
+}
+
 /// What became of one organization's copy of the profile.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outcome {

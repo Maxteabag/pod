@@ -69,7 +69,7 @@ impl Daemon {
     }
 
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["actions".into(), "body".into(), "body-images".into()]
+        vec!["actions".into(), "body".into(), "body-images".into(), "body-markup".into()]
     }
 
     fn get_server_information(&self) -> (String, String, String, String) {
@@ -161,7 +161,7 @@ pub fn notify_daemon_check(_out: String) {
             }
             window.invoke_chat_chosen("mike".into());
             // Two replies of one chat before the daemon has answered the first.
-            let mut first = reply("q-1", "First reply");
+            let mut first = reply("q-1", "First <b>reply</b> & more");
             first["order_epoch"] = "one".into();
             first["event_at_ms"] = 1.into();
             first["event_seq"] = 1.into();
@@ -183,6 +183,7 @@ pub fn notify_daemon_check(_out: String) {
             check(notified[0]["replaces_id"] == 0 && notified[1]["replaces_id"] == notified[0]["id"],
                   &format!("the second replaces the first's popup, by the id the daemon gave it: {notified:?}"));
             check(notified[1]["body"] == "Second reply", "and shows the newer reply");
+            check(notified[0]["body"] == "First &lt;b&gt;reply&lt;/b&gt; &amp; more", &format!("what was written is no markup: {}", notified[0]["body"]));
             // A reply, then the chat read on another device before the daemon answers.
             send(json!({"type":"agent-focus","session":"rachel","order_epoch":"one","read_through_ms":1,"read_through_seq":1}));
             true

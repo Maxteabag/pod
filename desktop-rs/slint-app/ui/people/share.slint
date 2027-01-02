@@ -148,7 +148,8 @@ export component ShareSheet inherits Modal {
         init => { self.focus(); }
         capture-key-pressed(event) => {
             if (event.text == Key.Return && event.modifiers.control) {
-                if (!event.repeat) { ShareBridge.apply(); }
+                // The button for it is not there while the sheet asks whether to stop.
+                if (!event.repeat && ShareBridge.question == "") { ShareBridge.apply(); }
                 return accept;
             }
             reject
@@ -383,8 +384,8 @@ export component ShareSheet inherits Modal {
                 if ShareBridge.busy: Busy { reduced-motion: ChatLook.reduced-motion; }
                 if ShareBridge.done != "": KeyButton {
                     button-id: "share-cancel";
-                    // i18n: sharing an artifact, button that closes the sheet and forgets what was chosen (verb)
-                    text: @tr("Cancel");
+                    // i18n: sharing an artifact, button that closes the sheet: while what was chosen is sent it goes on (verb), and before that it is forgotten (verb)
+                    text: ShareBridge.busy ? @tr("verb" => "Close") : @tr("Cancel");
                     clicked => { ShareBridge.close(); }
                 }
                 if ShareBridge.done != "": KeyButton {

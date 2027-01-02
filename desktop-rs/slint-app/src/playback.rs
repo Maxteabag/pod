@@ -680,6 +680,13 @@ pub fn toggle_fullscreen() {
     }
 }
 
+/// Something else is to be seen in the main window now.
+pub(crate) fn leave_fullscreen(window: &crate::AppWindow) {
+    if window.global::<PlaybackBridge>().get_fullscreen() {
+        toggle_fullscreen();
+    }
+}
+
 /// A video about to sound: speech and a chat's audio clip stop.
 pub(crate) fn quiet_other_sound() {
     platform::audio::with(|audio| {

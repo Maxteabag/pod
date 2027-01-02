@@ -86,6 +86,15 @@ pub(super) fn forget(app: &Rc<App>, org: &OrgConnection) {
     });
 }
 
+/// Forgets a session that its organization has ended, and that would be found
+/// again otherwise.
+pub(super) fn forget_ended(app: &Rc<App>, org: &OrgConnection) {
+    app.engine.borrow_mut().end_edge_session(org);
+    let Some(backend) = backend(app) else { return };
+    let (runtime, org) = (app.engine.borrow().runtime(), org.clone());
+    queue(&runtime, async move { org_credentials::remove_ended(&backend, &org).await });
+}
+
 /// Reads the session the store has for a connection. It finds none when what
 /// the app holds is newer. Without a store there is nothing to read.
 pub(super) fn stored(

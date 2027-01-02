@@ -92,6 +92,12 @@ pub(crate) fn again_in(wait: Duration, change: PeopleChange) {
 
 /// Nothing borrows the source while the window changes: what is drawn asks it.
 fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
+    for change in changes {
+        if let PeopleChange::Closed(org, user) = change {
+            app.engine.borrow_mut().forget_messages_to(org, user.as_ref());
+            app.reload_drafts();
+        }
+    }
     crate::call_view::people_changed(app, window, changes);
     // While somebody talks that is all that happens, many times a second.
     if changes.iter().all(|change| matches!(change, PeopleChange::CallSeen | PeopleChange::Call)) {

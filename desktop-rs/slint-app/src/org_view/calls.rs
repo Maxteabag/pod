@@ -22,8 +22,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     bridge.bind_answer_about_calls(|yes| {
         crate::with_window(|app, window| {
             let org = STATE.with_borrow(|st| st.orgs.active.key());
-            // Nobody agrees in the member's place whom they do not let do it.
-            if !crate::control::may(app, &org, Act::Decide) || (yes && !crate::call_view::can_be_read(app, window)) {
+            // Nobody agrees in the member's place.
+            let may = if yes { crate::control::may_at_their_word } else { crate::control::may };
+            if !may(app, &org, Act::Decide) || (yes && !crate::call_view::can_be_read(app, window)) {
                 return;
             }
             ANSWERED.set(true);

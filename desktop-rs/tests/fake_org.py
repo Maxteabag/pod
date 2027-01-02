@@ -261,8 +261,8 @@ class Org(Artifacts, Calls, Own):
             self.leaves("write", agent)
             if self.room_for(parts[2], me)["stopped"]:
                 raise Refused(409, "room_stopped", "room is halted; resume before posting messages")
-        elif agent and method != "GET" and parts[:2] == ["v1", "rooms"] and parts[3:4] == ["agents"]:
-            self.leaves("seat", agent)
+        elif agent and (act := self.act_of(method, parts, body)):
+            self.leaves(act[0], agent, act[1])
         if path == "/v1/me":
             if method == "PATCH":
                 self.change_profile(me, headers, body)

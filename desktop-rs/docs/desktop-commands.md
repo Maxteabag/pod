@@ -64,17 +64,18 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
   agent that they let use this app for them.
 - `org.dm.send` with `org_id`, `user_id` and `text` shows that chat and puts the
   text in its composer, below what is written there. Where the member lets their
-  agents send messages for them it is sent, and the message says which agent
-  wrote it. `sent` in the receipt's `result` says which of the two it was.
-- `org.call.decline` declines the call of whoever rings first, and `org.call.end`
-  hangs up a call with a teammate. `org.call.consent` with the `answer`
-  `withdraw` turns transcription off for the rest of the call. All three leave
-  everything else as it is.
-- `org.call.start` with `org_id`, `user_id` and `video`, `org.call.answer` with
-  `camera`, and `org.call.consent` with `yes` or `no` exist for the person's own
-  keys and for checks. From an agent they fail, unless the member lets their
-  agents call people or use this app. A call asks for a `yes` only where the
-  member wants to be asked in each call. Without a question it fails.
+  agents send messages for them, and nobody else's words led to it, it is sent,
+  and the message says which agent wrote it. `sent` in the receipt's `result`
+  says which of the two it was.
+- `org.call.start` with `org_id`, `user_id` and `video` calls a teammate.
+  `org.call.answer` with `camera` takes the call of whoever rings first,
+  `org.call.decline` declines it, and `org.call.end` hangs up.
+  `org.call.consent` with the `answer` `yes` or `no` says whether the call is
+  transcribed, and with `withdraw` turns that off for the rest of it. A call asks
+  for a `yes` only where the member wants to be asked in each call. Without a
+  question it fails. All of these exist for the person's own keys and for checks.
+  From an agent they fail, unless the member lets their agents call people
+  (`org.call.start`) or use this app (the others).
 
 The person at this computer writes to a teammate, calls one or takes their
 call, opens the microphone or the camera in a call, agrees to a call being turned
@@ -92,12 +93,33 @@ An organization can keep what the member lets their agents do for them: send
 messages, let agents into chats, share from chats, call people, and use this
 app. Each is never, when the member asks, or always (`ui.computers.answer`).
 Where one of them is allowed, the command does what it says, and the
-organization hears which agent did it. A command says that itself: `by_agent` is
-the agent's name, and `turn` is `owner` when the member asked for it in their own
-chat with that agent. Without a name no message is sent. On a computer that the
-member's own organization runs all of it is off until the member turns it on for
-that computer. It stays off on one that another organization runs, and on one
-that the member has taken it from.
+organization hears which agent did it. A command says itself who it is from:
+`by_agent` is the agent's name, and `turn` says whose words led to it.
+
+- `owner`: the member asked for it in their own chat with that agent, or said yes
+  on a card.
+- `other`: nobody else did either. It was a time that the member set, a goal, or
+  another agent of theirs.
+- `person`: somebody else's words, such as a teammate's message, a mail, a page or
+  a file that the agent was given to read. A command that says nothing, or
+  something else, counts as this.
+
+"When you ask" lets `owner` through, and "Always" lets `owner` and `other`
+through. Nothing lets `person` through: what is to be sent waits in the composer,
+and everything else fails. Where a yes of the member is all that is missing, the
+words of the failure end with "ask them on a card first". The agent asks, and
+after a yes the same command comes again with `owner`.
+
+Some of it takes `owner` also with "Always": what agents may do and read, whether
+a new device reads everything by itself, allowing one that waits, starting anew on
+this one, letting a computer act for the member, letting in an agent that asks to
+join a chat, and a yes to transcription. To say no there, and to take a yes back,
+goes by the setting alone.
+
+Without a name all of this fails, and a message waits in the composer. On a
+computer that the member's own organization runs all of it is off until the member
+turns it on for that computer. It stays off on one that another organization runs,
+and on one that the member has taken it from.
 
 ## Versions of an artifact
 
@@ -106,7 +128,8 @@ the member or an organization keeps it. `arg0` is a whole number.
 
 - `ui.artifactpanel.toggle_history` opens the list, or closes it.
 - `ui.artifactpanel.show_version` with a version's number shows that version in
-  the same viewer. The number of the newest one goes back to it.
+  the same viewer. The number of the newest one goes back to it. It took the place
+  of `ui.artifactpanel.select_version`, which counted places in the list.
 - `ui.artifactpanel.step_version` with `-1` shows the version before the one on
   the panel, with `1` the one after it.
 - `ui.artifactpanel.more_versions` reads older ones, or tries again when the
@@ -120,6 +143,11 @@ The history says who made each version. So only the person at this computer
 brings a version back or saves what was written in a text
 (`ui.artifactpanel.answer_version`, `ui.artifactpanel.save_edit` and the keys
 for them).
+
+An agent's answer on the panel becomes an artifact with
+`ui.artifactpanel.save_as_artifact`. While the person has words of their own in
+it that are not saved, that fails too, and so does
+`ui.artifactpanel.export_action` with `save-artifact`: nobody else sends those on.
 
 ## Who can read an artifact
 

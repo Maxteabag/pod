@@ -69,16 +69,17 @@ fn start(org: OrgConnection) {
             Some(read) => read.await,
             None => None,
         };
-        let result = renew(&org, stored).await;
-        let _ = slint::invoke_from_event_loop(move || renewed(&org, result));
+        let mut spent = org.refresh_token.clone();
+        let result = renew(&org, &mut spent, stored).await;
+        let _ = slint::invoke_from_event_loop(move || renewed(&org, &spent, result));
     });
 }
 
 /// Another copy of the app may have renewed this session already. What it
-/// stored is newer than what is held here, and that has been spent.
-async fn renew(org: &OrgConnection, stored: Option<OrgConnection>) -> Result<OrgRefreshResult, OrgAccess> {
-    let mut spend = org.refresh_token.clone();
-    let newer = stored.filter(|found| !found.refresh_token.is_empty() && found.refresh_token != spend);
+/// stored is newer than what is held here, and that has been spent. `spend`
+/// is what is given for new access.
+async fn renew(org: &OrgConnection, spend: &mut String, stored: Option<OrgConnection>) -> Result<OrgRefreshResult, OrgAccess> {
+    let newer = stored.filter(|found| !found.refresh_token.is_empty() && found.refresh_token != *spend);
     if let Some(found) = newer {
         match OrgHttpClient::from_connection(&found).member().await {
             Ok(member) if member.id == org.user_id => {
@@ -86,30 +87,36 @@ async fn renew(org: &OrgConnection, stored: Option<OrgConnection>) -> Result<Org
             }
             // Somebody else is signed in there. This session is its own.
             Ok(_) => {}
+            Err(OrgAccess::Failed(error)) => return Err(OrgAccess::Failed(error)),
             // The other one may be about an older session.
-            Err(OrgAccess::Expired | OrgAccess::Removed) => spend = found.refresh_token,
-            Err(failed) => return Err(failed),
+            Err(_) => *spend = found.refresh_token,
         }
     }
     if spend.is_empty() {
         return Err(OrgAccess::Expired);
     }
-    OrgHttpClient::new(org.effective_base_url(), "").renew(&spend).await
+    OrgHttpClient::new(org.effective_base_url(), "").renew(spend).await
 }
 
-fn renewed(org: &OrgConnection, result: Result<OrgRefreshResult, OrgAccess>) {
+/// `spent` is what was given for it.
+fn renewed(org: &OrgConnection, spent: &str, result: Result<OrgRefreshResult, OrgAccess>) {
     let key = org.key();
     let answer = match result {
         Err(OrgAccess::Failed(error)) => Err(OrgAccess::Failed(error)),
         Err(refused) => {
             let ended_here = STATE.with_borrow_mut(|st| {
                 let ended_here = st.orgs.expire(&key, &org.refresh_token);
-                if ended_here && refused == OrgAccess::Removed {
-                    st.removed.insert(key.clone());
-                }
+                match refused {
+                    OrgAccess::Removed if ended_here => st.removed.insert(key.clone()),
+                    OrgAccess::Ended if ended_here => st.ended.insert(key.clone()),
+                    _ => false,
+                };
                 ended_here
             });
             if ended_here {
+                if let (OrgAccess::Ended | OrgAccess::Removed, Some(app)) = (&refused, crate::app()) {
+                    credentials::forget_ended(&app, &OrgConnection { refresh_token: spent.into(), ..org.clone() });
+                }
                 ended(&key);
             }
             Err(refused)
@@ -207,7 +214,7 @@ mod tests {
             user_id: "alice".into(),
             ..Default::default()
         };
-        renewed(&org, Err(OrgAccess::Failed("away".into())));
+        renewed(&org, "", Err(OrgAccess::Failed("away".into())));
         for answer in [&mut one, &mut two] {
             assert_eq!(answer.try_recv().unwrap(), Err(OrgAccess::Failed("away".into())));
         }
@@ -215,6 +222,32 @@ mod tests {
         // The next refusal starts a renewal again.
         assert!(wait(key, oneshot::channel().0));
         WAITING.take();
+    }
+
+    /// A sign-in that is over takes what was saved along. One that is only
+    /// refused does not.
+    #[test]
+    fn only_the_organization_ends_a_sign_in_for_good() {
+        let org = OrgConnection {
+            org_id: "org-alpha".into(),
+            base_url: "https://alpha.example.test".into(),
+            user_id: "alice".into(),
+            access_token: "access".into(),
+            refresh_token: "refresh".into(),
+            ..Default::default()
+        };
+        let after = |held: &OrgConnection, refused: OrgAccess| {
+            STATE.with_borrow_mut(|st| st.orgs.active = held.clone());
+            renewed(&org, &org.refresh_token, Err(refused));
+            let st = STATE.take();
+            (st.ended.contains(&org.key()), st.removed.contains(&org.key()), st.orgs.active.has_session())
+        };
+        assert_eq!(after(&org, OrgAccess::Ended), (true, false, false));
+        assert_eq!(after(&org, OrgAccess::Removed), (false, true, false));
+        assert_eq!(after(&org, OrgAccess::Expired), (false, false, false));
+        assert_eq!(after(&org, OrgAccess::Failed("away".into())), (false, false, true));
+        let newer = OrgConnection { refresh_token: "refresh-new".into(), ..org.clone() };
+        assert_eq!(after(&newer, OrgAccess::Ended), (false, false, true), "that was about an older one");
     }
 
     #[test]

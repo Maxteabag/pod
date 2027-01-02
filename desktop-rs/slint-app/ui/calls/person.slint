@@ -4,7 +4,8 @@ import { AgentAvatar } from "../avatar.slint";
 import { GlassPopup } from "../glass.slint";
 import { KeyButton, KeyToggle } from "../kit/focus.slint";
 import { Keys } from "../tooltip.slint";
-import { StageBridge, StagePerson, RingingCall, Pane, Label } from "stage.slint";
+import { ArtifactPanelBridge } from "../artifact_panel/models.slint";
+import { StageBridge, StagePerson, RingingCall, LayerPlace, Pane, Label } from "stage.slint";
 import { CallQuestion } from "question.slint";
 
 // i18n-screen: Call with a colleague
@@ -411,11 +412,23 @@ component RingCard inherits CallCard {
 }
 
 // What of calls stands over everything else, wherever the person is.
-export component CallLayer inherits VerticalLayout {
+export component CallLayer inherits Rectangle {
     // The page with the call is in view. Anywhere else the bar stands for it.
     in property <bool> in-view;
-    alignment: start;
-    spacing: Space.normal;
-    if StageBridge.mode == "person" && !root.in-view: PersonBar { }
-    for ring in StageBridge.rings: RingCard { ring: ring; }
+    // A page of the web is drawn over everything in the window. It makes room
+    // for what stands here, and has to know when that changes.
+    property <LayerPlace> place: root.height > 0px ? {
+        x: root.absolute-position.x / Grid.pixel, y: root.absolute-position.y / Grid.pixel,
+        width: root.width / Grid.pixel, height: root.height / Grid.pixel,
+    } : { x: 0, y: 0, width: 0, height: 0 };
+    changed place => {
+        StageBridge.layer = root.place;
+        ArtifactPanelBridge.sync-webview();
+    }
+    height: stands.preferred-height;
+    stands := VerticalLayout {
+        spacing: Space.normal;
+        if StageBridge.mode == "person" && !root.in-view: PersonBar { }
+        for ring in StageBridge.rings: RingCard { ring: ring; }
+    }
 }

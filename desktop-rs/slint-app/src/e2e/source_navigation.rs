@@ -653,13 +653,12 @@ pub(super) fn run(out: String) {
                 b.get_dirty() && b.get_export_text().as_str() == revision("draft"),
                 "searching a removal does not change the exported draft",
             );
-            b.invoke_save_edit();
             b.invoke_step_version(-1);
             check(
                 b.get_dirty()
                     && b.get_edit_text().as_str() == revision("draft")
-                    && element(window, "artifact-panel-save-edit").is_none(),
-                "nobody keeps versions of a block, so what is written there stays a draft",
+                    && b.get_source_text().as_str() == revision("old"),
+                "nobody keeps versions of a block, and what is written there stays",
             );
             window.invoke_focus_artifact_panel();
             headless::press_with(&[Key::Control], "f");
@@ -711,6 +710,26 @@ pub(super) fn run(out: String) {
                 "the text that nobody changed offers no differences",
             );
             write(b, "draft");
+            true
+        }),
+        step("save a block", |_, window, b| {
+            if element(window, "artifact-panel-save-edit").is_none() {
+                return false;
+            }
+            b.invoke_save_edit();
+            check(
+                !b.get_dirty()
+                    && !b.get_editing()
+                    && b.get_source_text().as_str() == revision("draft")
+                    && b.get_code_block().text == b.get_source_text()
+                    && b.get_export_text() == b.get_source_text(),
+                "what was written in it is the block now",
+            );
+            check(
+                element(window, "artifact-tab-diff").is_none(),
+                "and there is nothing to compare it with",
+            );
+            write(b, "other");
             true
         }),
         step("compare again", |_, window, b| {

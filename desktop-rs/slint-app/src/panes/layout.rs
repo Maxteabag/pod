@@ -482,9 +482,10 @@ impl App {
         self.replace_draft(&chat, text, Some(id));
     }
 
-    /// Another Host has its own drafts for a chat of the same name: every
-    /// composer shows the engine's again, and never sends the other Host's.
-    pub(super) fn reload_drafts(&self) {
+    /// Another Host has its own drafts for a chat of the same name, and some
+    /// are forgotten: every composer shows the engine's again, and never sends
+    /// another one.
+    pub(crate) fn reload_drafts(&self) {
         let new_chat = crate::launch_view::is_instant_open().then(|| self.active_id());
         let mut panes = self.pane_state.borrow_mut();
         for index in 0..panes.len() {

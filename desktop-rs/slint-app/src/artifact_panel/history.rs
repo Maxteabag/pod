@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use clarp_core::org_client::Act;
 use clarp_core::tr;
 use clarp_core::versions::{Version, VersionPage};
-use clarp_engine::Unsaved;
+use clarp_engine::{TextOf, Unsaved};
 use clarp_engine::history::{History, HistoryProblem, Outcome};
 use clarp_presenter::history::reading::{Coming, Leave, Move, Reading, around};
 use clarp_presenter::history::{self as words, Choice, Kept, Notice};
@@ -65,6 +65,8 @@ struct Place {
     clash: bool,
     /// What they wrote and dropped.
     dropped: Option<Unsaved>,
+    /// What they wrote that is being saved, and where it waits until then.
+    saving: Option<(TextOf, String)>,
     /// The text of a version, for the differences.
     beside: Option<(u64, SharedString)>,
     /// What others read, who changed it at the same time as it was changed
@@ -118,6 +120,7 @@ impl Place {
             base: None,
             clash: false,
             dropped: None,
+            saving: None,
             beside: None,
             rival: None,
             sent: None,
@@ -360,6 +363,7 @@ fn is_live(app: &App, window: &AppWindow) -> bool {
 
 /// What became of what the person did.
 fn became(app: &App, window: &AppWindow, outcome: &Outcome) {
+    unsaved::settle_text(app, with(|place| place.saving.take()).flatten(), outcome);
     let current = with(|place| {
         let mut notice = words::notice(outcome, place.page().unwrap_or(&VersionPage::default()), place.of.kept());
         if let Outcome::Restored { number, .. } = outcome
@@ -381,7 +385,6 @@ fn became(app: &App, window: &AppWindow, outcome: &Outcome) {
         }
         Outcome::Saved { current: saved, with: others } => {
             canvas::take_draft(window);
-            unsaved::remember(app, None);
             // What is on the panel is that version, unless somebody else's
             // changes are in it too.
             with(|place| (place.base, place.clash) = (others.is_none().then_some(*saved), false));
@@ -390,7 +393,6 @@ fn became(app: &App, window: &AppWindow, outcome: &Outcome) {
         Outcome::Clash { current, .. } => {
             with(|place| (place.base, place.clash) = (Some(*current), true));
             let bridge = window.global::<ArtifactPanelBridge>();
-            unsaved::remember(app, Some(bridge.get_edit_text()));
             bridge.set_editing(false);
             bridge.set_tab("diff".into());
         }
@@ -742,7 +744,8 @@ pub(super) fn key(app: &App, window: &AppWindow, action: Option<&str>, chord: &s
             }
             return number.is_some();
         }
-        Some("newer-version") if answered(app, window, |choice| matches!(choice, Choice::Look | Choice::Theirs)) => return true,
+        Some("newer-version") if answered(app, window, |choice| matches!(choice, Choice::Look)) => return true,
+        Some("viewer-theirs") => return answered(app, window, |choice| matches!(choice, Choice::Theirs)),
         Some("viewer-save") => return answered(app, window, |choice| matches!(choice, Choice::Mine)),
         _ => {}
     }

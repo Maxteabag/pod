@@ -436,7 +436,7 @@ fn taken_out() -> Vec<Stage> {
             out && !is_open(window) && drawn(&row_of(&bob())).is_none()
         }, |_, window| {
             check(text(window).is_empty(), "none of its words stay behind");
-            check(window.get_error() == GONE, &format!("the person is told: {:?}", window.get_error()));
+            check(window.get_error().starts_with("You don’t belong to org-alpha any more."), &format!("the person is told: {:?}", window.get_error()));
         }),
     ]
 }
@@ -446,15 +446,32 @@ fn taken_out() -> Vec<Stage> {
 /// The folders in which this app can keep something.
 pub(super) fn folders() -> Vec<PathBuf> {
     let named = ["HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "CLARP_PEOPLE"];
-    named.iter().filter_map(std::env::var_os).map(PathBuf::from).chain([std::env::temp_dir()]).collect()
+    // The settings are a file of their own. What a test puts beside them, as the log of an organization, is not the app's.
+    let beside = ["CLARP_SETTINGS", "CLARP_CREDENTIALS_FILE"].iter().filter_map(std::env::var_os).map(PathBuf::from);
+    named.iter().filter_map(std::env::var_os).map(PathBuf::from).chain([std::env::temp_dir()]).chain(beside).collect()
 }
 
+/// What can't be read there is no proof of anything, so that fails. Something
+/// may go away meanwhile.
 pub(super) fn look_through(folder: &Path, see: &mut dyn FnMut(&Path, &[u8])) {
-    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+    let skipped = |path: &Path, why: std::io::Error| {
+        if why.kind() != std::io::ErrorKind::NotFound {
+            check(false, &format!("{} can’t be looked through: {why}", path.display()));
+        }
+    };
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(_) if folder.is_file() => return std::fs::read(folder).map_or_else(|why| skipped(folder, why), |bytes| see(folder, &bytes)),
+        Err(why) => return skipped(folder, why),
+    };
+    for entry in entries.flatten() {
         let path = entry.path();
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => look_through(&path, see),
-            Ok(kind) if kind.is_file() => see(&path, &std::fs::read(&path).unwrap_or_default()),
+            Ok(kind) if kind.is_file() => match std::fs::read(&path) {
+                Ok(bytes) => see(&path, &bytes),
+                Err(why) => skipped(&path, why),
+            },
             _ => {}
         }
     }

@@ -13,11 +13,12 @@ mod voice;
 
 use crate::{App, AppWindow};
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{Act, OrgKey};
+use clarp_core::org_client::{Act, OrgKey, Turn};
 use clarp_core::panes::Content;
 use clarp_engine::Engine;
 use clarp_engine::people::Remote;
 use clarp_net::control::Channel;
+use clarp_net::org::OrgHttpClient;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model};
 use std::{
@@ -31,7 +32,30 @@ thread_local! {
     /// window but a computer of theirs, or an agent on it.
     static REMOTE: RefCell<Option<Remote>> = const { RefCell::new(None) };
     /// It asked for something that it may not do.
-    static REFUSED: Cell<bool> = const { Cell::new(false) };
+    static REFUSED: Cell<Option<Refused>> = const { Cell::new(None) };
+}
+
+/// Why an agent was refused something, the last one being the graver.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Refused {
+    /// Until the person has said yes to it.
+    AskThem,
+    /// It is theirs alone.
+    Theirs,
+}
+
+impl Refused {
+    /// An agent reads this.
+    const fn said(self) -> &'static str {
+        match self {
+            Self::AskThem => "only the person at this computer can do that, or you once they said yes: ask them on a card first",
+            Self::Theirs => "only the person at this computer can do that",
+        }
+    }
+}
+
+fn refuse(why: Refused) {
+    REFUSED.set(REFUSED.get().max(Some(why)));
 }
 
 /// The chat that is written in: the one in the active pane, or beside the
@@ -46,7 +70,7 @@ pub(crate) fn composer_chat(app: &App) -> Option<ChatKey> {
 pub(crate) fn by_a_person() -> bool {
     let person = speaks_as_a_person() || REMOTE.with_borrow(Option::is_none);
     if !person {
-        REFUSED.set(true);
+        refuse(Refused::Theirs);
     }
     person
 }
@@ -63,11 +87,22 @@ fn speaks_as_a_person() -> bool {
 /// Whether what runs now may do this for the person in `org`. They may, and
 /// so may an agent that they let do it. Whoever else asks for that is told.
 pub(crate) fn may(app: &App, org: &OrgKey, act: Act) -> bool {
-    let may = lets(app, org, act);
-    if !may {
-        REFUSED.set(true);
-    }
-    may
+    lets(app, org, act) || { told_no(app, org, act); false }
+}
+
+/// The same for what waits for the person's own word, whatever they leave to
+/// their agents.
+pub(crate) fn may_at_their_word(app: &App, org: &OrgKey, act: Act) -> bool {
+    let may = speaks_as_a_person() || remote().is_none_or(|remote| app.people.borrow().lets_at_their_word(org, act, &remote));
+    may || { told_no(app, org, act); false }
+}
+
+/// A yes of the person is all that is missing where the same is let through
+/// once they gave it. Without a name nobody could tell them who asks.
+fn told_no(app: &App, org: &OrgKey, act: Act) {
+    let asks = remote().filter(|remote| remote.agent.is_some()).map(|remote| Remote { turn: Turn::Owner, ..remote });
+    let waits = asks.is_some_and(|remote| app.people.borrow().lets(org, act, &remote));
+    refuse(if waits { Refused::AskThem } else { Refused::Theirs });
 }
 
 /// The same for the chat with a teammate.
@@ -78,9 +113,30 @@ pub(crate) fn may_in(app: &App, chat: &ChatKey, act: Act) -> bool {
     }
 }
 
+/// A chat with a teammate that waits for the person's own word.
+pub(crate) fn may_in_at_their_word(app: &App, chat: &ChatKey, act: Act) -> bool {
+    match chat {
+        ChatKey::Teammate { org, .. } => may_at_their_word(app, org, act),
+        ChatKey::Agent(_) => true,
+    }
+}
+
 /// The same, where there is another way for whoever may not.
 pub(crate) fn lets(app: &App, org: &OrgKey, act: Act) -> bool {
-    speaks_as_a_person() || REMOTE.with_borrow(|remote| remote.as_ref().is_none_or(|remote| app.people.borrow().lets(org, act, remote)))
+    speaks_as_a_person() || remote().is_none_or(|remote| app.people.borrow().lets(org, act, &remote))
+}
+
+fn remote() -> Option<Remote> {
+    REMOTE.with_borrow(Clone::clone)
+}
+
+/// The way to an organization for whoever acts now. It hears which agent does
+/// something there, and goes by what the person leaves to them.
+pub(crate) fn signed(client: OrgHttpClient) -> OrgHttpClient {
+    match remote() {
+        Some(Remote { agent: Some(agent), turn }) => client.signed(&agent, turn),
+        _ => client,
+    }
 }
 
 /// Somebody drives this window for the person.
@@ -107,6 +163,21 @@ pub(crate) fn commanded<R>(run: impl FnOnce() -> Result<R, String>) -> Result<R,
 
 /// Runs what `remote` asked for.
 pub(crate) fn commanded_by<R>(remote: Remote, run: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
+    acting_for(Some(remote), || {
+        REFUSED.set(None);
+        let done = run();
+        REFUSED.take().map_or(done, |why| Err(why.said().into()))
+    })
+}
+
+/// Who acts now. What follows once there is an answer is done for the same one
+/// ([`acting_for`]).
+pub(crate) fn acting() -> Option<Remote> {
+    remote()
+}
+
+/// Runs something for `by`. None is the person at this window.
+pub(crate) fn acting_for<R>(by: Option<Remote>, run: impl FnOnce() -> R) -> R {
     fn acts(remote: Option<Remote>) -> Option<Remote> {
         // What an organization is asked meanwhile is asked by the same one.
         if let Some(app) = crate::app()
@@ -122,17 +193,17 @@ pub(crate) fn commanded_by<R>(remote: Remote, run: impl FnOnce() -> Result<R, St
             acts(self.0.take());
         }
     }
-    let _before = Before(acts(Some(remote)));
-    REFUSED.set(false);
-    let done = run();
-    if REFUSED.take() { Err("only the person at this computer can do that".into()) } else { done }
+    let _before = Before(acts(by));
+    run()
 }
 
 /// Who a command is from, as far as the computer says it: which agent, and
-/// whether the person asked it for that in their own chat with it.
+/// whose words led to it.
 fn sender(command: &Value) -> Remote {
-    let agent = command["by_agent"].as_str().filter(|agent| !agent.is_empty());
-    Remote { agent: agent.map(str::to_owned), asked: agent.is_some() && command["turn"] == "owner" }
+    let agent = command["by_agent"].as_str().filter(|agent| !agent.is_empty()).map(str::to_owned);
+    // Of nobody it says nothing.
+    let turn = agent.as_ref().and_then(|_| command["turn"].as_str()).map(Turn::named).unwrap_or_default();
+    Remote { agent, turn }
 }
 
 fn now() -> i64 {
@@ -198,7 +269,7 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":composer::told(app),"search_query":search.as_str(),
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
         "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
-    // This is for every agent on that computer.
+    // This is for every agent on that computer, whoever told it what.
     if let (Some(told), Some(ui)) = (person_on_screen(app, &Remote::default()), ui.as_object_mut()) {
         ui.extend(told);
     }
@@ -602,19 +673,31 @@ async fn legacy(
 
 #[cfg(test)]
 mod tests {
-    use super::{ATTENDED, Cell, Remote, UNATTENDED, by_a_person, commanded, pace, sender};
+    use super::{ATTENDED, Cell, Refused, Remote, Turn, UNATTENDED, acting, acting_for, by_a_person, commanded, commanded_by, pace, refuse, sender};
     use serde_json::json;
 
     #[test]
     fn a_command_says_who_it_is_from_as_far_as_its_computer_knows() {
-        let agent = |asked| Remote { agent: Some("agent-alice".into()), asked };
-        assert_eq!(sender(&json!({"by_agent": "agent-alice", "turn": "owner"})), agent(true));
-        assert_eq!(sender(&json!({"by_agent": "agent-alice", "turn": "other"})), agent(false));
-        assert_eq!(sender(&json!({"by_agent": "agent-alice"})), agent(false));
+        let agent = |turn| Remote { agent: Some("agent-alice".into()), turn };
+        for (word, turn) in [("owner", Turn::Owner), ("other", Turn::Other), ("person", Turn::Person), ("soon", Turn::Person)] {
+            assert_eq!(sender(&json!({"by_agent": "agent-alice", "turn": word})), agent(turn), "{word}");
+        }
+        assert_eq!(sender(&json!({"by_agent": "agent-alice"})), agent(Turn::Person), "it may have been somebody else's words");
         // That the person asked for it is said of an agent, or of nobody.
         for older in [json!({}), json!({"turn": "owner"}), json!({"by_agent": "", "turn": "owner"})] {
             assert_eq!(sender(&older), Remote::default(), "{older}");
         }
+    }
+
+    /// An answer comes later, and the person does other things meanwhile.
+    #[test]
+    fn what_follows_is_done_for_whoever_asked() {
+        let agent = Remote { agent: Some("agent-alice".into()), turn: Turn::Owner };
+        let by = commanded_by(agent.clone(), || Ok(acting())).unwrap();
+        assert_eq!((acting(), by.clone()), (None, Some(agent)));
+        assert_eq!(acting_for(by.clone(), acting), by);
+        assert!(acting_for(None, by_a_person) && !acting_for(by, by_a_person));
+        assert_eq!(acting(), None);
     }
 
     #[test]
@@ -637,6 +720,16 @@ mod tests {
         // Not that something was missing, when that is why.
         let failed = commanded(|| if by_a_person() { Ok(()) } else { Err("talk unavailable".to_owned()) }).unwrap_err();
         assert!(failed.contains("only the person"), "{failed}");
+    }
+
+    /// It can get it done with them, unless it asked for more than that.
+    #[test]
+    fn an_agent_hears_that_a_yes_is_all_that_is_missing() {
+        let refused = |reasons: &[Refused]| commanded(|| { reasons.iter().for_each(|why| refuse(*why)); Ok(()) }).unwrap_err();
+        assert!(refused(&[Refused::AskThem]).contains("once they said yes"));
+        for both in [[Refused::AskThem, Refused::Theirs], [Refused::Theirs, Refused::AskThem]] {
+            assert!(!refused(&both).contains("once they said yes"));
+        }
     }
 
     #[test]

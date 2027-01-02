@@ -11,7 +11,7 @@ use clarp_core::own_choices::Matter;
 use clarp_engine::people::{OwnChoices, People, PeopleChange};
 use clarp_presenter::own_agents::{self, About, Value};
 use clarp_presenter::own_choices::{heading, switches};
-use clarp_presenter::people::computers_then;
+use clarp_presenter::people::signing_out;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{STATE, switcher};
@@ -71,8 +71,8 @@ pub(super) fn say_what_becomes_of_them(app: &App, window: &AppWindow) {
     let people = app.people.borrow();
     let known = people.organization(&org);
     let devices = known.map(|known| known.devices.as_slice()).unwrap_or_default();
-    let spares = known.is_some_and(|known| known.abilities.spares_computers);
-    window.global::<OrgBridge>().set_computers_then(computers_then(devices, &people.acting_hosts(&org), spares).into());
+    let (chats, spares) = known.map_or((false, false), |known| (known.abilities.direct_messages, known.abilities.spares_computers));
+    window.global::<OrgBridge>().set_signing_out(signing_out(chats, devices, &people.acting_hosts(&org), spares).into());
 }
 
 pub(crate) fn people_changed(app: &App, window: &AppWindow, changes: &[PeopleChange]) {
@@ -100,7 +100,12 @@ fn choose(section: i32, row: i32, value: Value) {
     let Some(subject) = subject else { return };
     crate::with_window(|app, window| {
         let org = STATE.with_borrow(|st| st.orgs.active.key());
-        if !control::may(app, &org, Act::Decide) {
+        // No agent gives itself more, or takes it on to another computer.
+        let may = match (&subject, value) {
+            (Subject::Own(About::Readers | About::Act(_)), _) | (Subject::Own(About::Host(_)), Value::On(true)) => control::may_at_their_word,
+            _ => control::may,
+        };
+        if !may(app, &org, Act::Decide) {
             return;
         }
         match (subject, value) {

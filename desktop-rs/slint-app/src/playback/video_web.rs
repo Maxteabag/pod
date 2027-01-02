@@ -111,6 +111,7 @@ fn reconcile() {
         width: f64::from(stage.width),
         height: f64::from(stage.height),
     };
+    let bounds = if is_floating { bounds } else { crate::panel_webview::beside_calls(&main, bounds) };
     let size = window.size();
     // A new secondary Slint window can be visible before winit has
     // created its native handle. Wait until there is a parent to mount on.

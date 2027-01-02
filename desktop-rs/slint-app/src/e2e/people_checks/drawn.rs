@@ -2,15 +2,19 @@
 //! own, where the web view of the side panel stands, and looks at what is on
 //! it. A page, a film and a recording are made in both kinds of chat and
 //! opened by the same press on their card. A page that bob wrote opens its
-//! link after a click, and is gone once it is not the person's to read.
+//! link after a click, makes room while bob calls, and is gone once it is not
+//! the person's to read.
+
+use std::ops::Range;
 
 use slint::ComponentHandle;
 
+use super::calls::{does, enter, is_on_stage, rings, signs, talks};
 use super::things::{card, elsewhere, is_open, make, size};
 use super::versions::{sent, taken};
 use super::*;
 use crate::e2e::canvas_media::{PLAY, forget_probe, probed};
-use crate::{ArtifactBridge, ArtifactPanelBridge, artifact_panel, panel_webview, people_view};
+use crate::{ArtifactBridge, ArtifactPanelBridge, StageBridge, artifact_panel, panel_webview, people_view};
 
 const PAGE: &str = "Season in colors";
 const FILM: &str = "shore.webm";
@@ -76,10 +80,15 @@ impl Display {
     /// How many of the pixels that are looked at have this color, and where
     /// the middle of them is.
     fn of(&self, color: Color) -> (usize, (usize, usize)) {
+        self.within(color, (0..self.wide, 0..self.high))
+    }
+
+    /// The same in a part of the display.
+    fn within(&self, color: Color, (columns, rows): (Range<usize>, Range<usize>)) -> (usize, (usize, usize)) {
         let near = |one: Color| one.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 14);
         let (mut found, mut across, mut down) = (0, 0, 0);
-        for y in (0..self.high).step_by(Self::EACH) {
-            for x in (0..self.wide).step_by(Self::EACH).filter(|x| near(self.at(*x, y))) {
+        for y in rows.step_by(Self::EACH) {
+            for x in columns.clone().step_by(Self::EACH).filter(|x| near(self.at(*x, y))) {
                 (found, across, down) = (found + 1, across + x, down + y);
             }
         }
@@ -156,7 +165,9 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             steps.extend(part);
         }
     }
-    steps.extend(taken_back(out));
+    steps.extend(called(out));
+    steps.push(when("bob takes the page back", |_, window| is_open(window) && is_drawn(&[UPPER, LOWER]), |_, _| taken()));
+    steps.push(gone(out));
     steps
 }
 
@@ -232,17 +243,65 @@ fn read_in_parts(side: Side, name: &str) {
     }
 }
 
-fn taken_back(out: &str) -> Vec<Stage> {
-    let out = out.to_owned();
+/// The page fills the window, or stands beside the chat.
+fn fill(window: &AppWindow, whole: bool) {
+    let panel = window.global::<ArtifactPanelBridge>();
+    panel.set_fullscreen(whole);
+    panel.invoke_fullscreen_changed(whole);
+}
+
+/// The page fills the window, whatever room calls leave it.
+fn fills(window: &AppWindow) -> bool {
+    // Beside the chat it has less than half of the window.
+    artifact_panel::is_fullscreen(window) && shares(&[UPPER, LOWER]).iter().sum::<usize>() > 1_280 * 800 / 2 / Display::EACH.pow(2)
+}
+
+/// The bar and the cards of calls stand somewhere, and nothing of the page
+/// is there.
+fn is_clear(window: &AppWindow) -> bool {
+    let (place, scale) = (window.global::<StageBridge>().get_layer(), window.window().scale_factor());
+    let part = |from: f32, long: f32| (from * scale) as usize..((from + long) * scale) as usize;
+    place.height > 0.0 && Display::now().is_some_and(|display| {
+        [UPPER, LOWER].iter().all(|color| display.within(*color, (part(place.x, place.width), part(place.y, place.height))).0 == 0)
+    })
+}
+
+/// bob calls while a page fills the window, and both are told that the call
+/// is written down. The web view is drawn over everything in the window, so
+/// it has to make room.
+fn called(out: &str) -> Vec<Stage> {
+    let (ringing, talking) = (out.to_owned(), out.to_owned());
     vec![
         when("bob shares one more page", |_, window| !is_open(window), |_, _| {
+            org_does("alpha", "call_rules", json!({"standing": {"alice": "always", "bob": "always"}}));
             sent(json!({"title": TONIGHT, "artifact_kind": "html_form", "content_type": "text/html", "content": colors()}), "And tonight");
         }),
         when("the chat has it", |_, window| card(window, TONIGHT).is_some(), |_, window| press_card(window, TONIGHT)),
-        when("it is drawn too", |_, window| is_open(window) && is_drawn(&[UPPER, LOWER]), |_, _| taken()),
-        when("bob takes it back, and nothing of it is on the display", |_, window| !is_open(window) && nothing_of(&[UPPER, LOWER]), move |_, _| {
-            check(!panel_webview::is_alive(), "the web view is gone");
-            keep(&out, "taken-back");
+        when("it is drawn too", |_, window| is_open(window) && is_drawn(&[UPPER, LOWER]), |_, window| fill(window, true)),
+        when("it fills the window", |_, window| fills(window), |_, _| {
+            does("bob", "start");
         }),
+        when("bob calls, and the whole card can be seen over the page", |app, window| drawn(&rings(app)).is_some() && is_clear(window) && fills(window), move |_, window| {
+            check(!panel_webview::hides_calls(window), "the app knows that it can");
+            keep(&ringing, "page-while-it-rings");
+            ctrl_alt("y");
+        }),
+        when("the call is answered, and its page is there and not behind the other", |_, window| is_on_stage(window) && !artifact_panel::is_fullscreen(window), |_, _| enter()),
+        when("the sign is seen there", |_, window| talks(window) && drawn("call-sign:stage").is_some() && signs() == [true], |_, _| ctrl("1")),
+        when("the page is beside the chat again", |_, window| window.get_surface() == "chats" && is_open(window) && is_drawn(&[UPPER, LOWER]), |_, window| fill(window, true)),
+        when("the bar with the sign can be seen over it", |_, window| drawn("call-sign:bar").is_some() && is_clear(window) && fills(window), move |_, _| {
+            check(signs() == [true], &format!("nobody was told that it went: {:?}", signs()));
+            keep(&talking, "page-during-a-call");
+            ctrl_alt("k");
+        }),
+        when("the call is over, and the page has the whole room again", |_, window| window.global::<StageBridge>().get_layer().height == 0.0 && fills(window), |_, window| fill(window, false)),
     ]
+}
+
+fn gone(out: &str) -> Stage {
+    let out = out.to_owned();
+    when("nothing of it is on the display", |_, window| !is_open(window) && nothing_of(&[UPPER, LOWER]), move |_, _| {
+        check(!panel_webview::is_alive(), "the web view is gone");
+        keep(&out, "taken-back");
+    })
 }

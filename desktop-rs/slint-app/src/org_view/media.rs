@@ -74,7 +74,7 @@ fn landed(file: &Shown, found: Result<Option<Pixels>, String>) {
         // Choosing the artifact again asks for its file again. Its card says
         // why the picture is missing.
         SHOWN.take();
-        if let (Some(app), Some((org, id))) = (crate::app(), artifacts::open_artifact()) {
+        if let (Some(app), Some((org, id))) = (crate::app(), artifacts::shown_artifact()) {
             app.engine.borrow_mut().set_artifact_status(&things::name(&org, &id), &error);
             crate::pump_now(&app);
         }
