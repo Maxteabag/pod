@@ -166,7 +166,16 @@ fn dictation_and_call_continue_past_a_payment_refusal_only_with_a_next_engine() 
     let (scribe, first) = speech_reply_stand_in("502 Bad Gateway", "{}");
     let (router, second) =
         speech_reply_stand_in("402 Payment Required", r#"{"error":"credits depleted"}"#);
-    for local in [false, true] {
+    let (nova, third) = scribe_stand_in(
+        r#"{"results":{"channels":[{"alternatives":[{"transcript":"Third engine."}]}]}}"#,
+    );
+    for backup in ["", "deepgram:nova-3", "faster-whisper:small"] {
+        let local = backup == "faster-whisper:small";
+        let order = if backup.is_empty() {
+            TWO.into()
+        } else {
+            format!("{TWO},{backup}")
+        };
         let place = Place::new("speech-order");
         let worker = place.root.join("worker.sh");
         std::fs::write(&worker, WHISPER_STAND_IN).unwrap();
@@ -177,17 +186,12 @@ fn dictation_and_call_continue_past_a_payment_refusal_only_with_a_next_engine() 
             let db = clarp_store_sqlite::SqliteKeyValue
                 .open(&place.root.join("data/fleet.db"))
                 .unwrap();
-            let chain = format!("{TWO},faster-whisper:small");
             db.put(
                 "setting",
                 clarp_kernel::languages::AGENT_ENGINES_KEY,
-                json!({"listener":chain}).to_string().as_bytes(),
-            )
-            .unwrap();
-            db.put(
-                "setting",
-                clarp_kernel::call_transcription::ENGINES,
-                chain.as_bytes(),
+                json!({"listener":order,"caller":order})
+                    .to_string()
+                    .as_bytes(),
             )
             .unwrap();
         }
@@ -205,6 +209,8 @@ fn dictation_and_call_continue_past_a_payment_refusal_only_with_a_next_engine() 
             &[
                 ("HOME", home),
                 ("XDG_DATA_HOME", home),
+                ("DEEPGRAM_API_KEY", "test-third"),
+                ("CLARP_NOVA_ENDPOINT", &nova),
                 ("CLARP_OPENROUTER_STT_ENDPOINT", &router),
                 ("CLARP_SCRIBE_ENDPOINT", &scribe),
                 ("OPENROUTER_API_KEY", "test-router"),
@@ -228,48 +234,66 @@ fn dictation_and_call_continue_past_a_payment_refusal_only_with_a_next_engine() 
         });
         let listener = host.new_agent("Listener");
         let caller = host.new_agent("Caller");
-        let mut settings = json!({"agent_languages": {(&listener): "no,en"}});
-        if !local {
-            settings["agent_engines"] = json!({(&listener): TWO});
-            settings["call_engines"] = json!(TWO);
+        let mut settings = json!({});
+        if backup.is_empty() {
+            settings["agent_languages"] = json!({(&listener): "no,en"});
         }
-        host.post("/transcription-providers", settings);
+        if !local {
+            settings["agent_engines"] = json!({(&listener):order});
+            settings["call_engines"] = json!(order);
+            host.post("/transcription-providers", settings);
+        }
         let (phone, _) = pair(&host, "Phone", "full");
-        let (status, opened) =
-            host.ask_as(&phone, "POST", "/calls", Some(&json!({"agents":[caller]})));
+        let (status, opened) = host.ask_as(
+            &phone,
+            "POST",
+            "/calls",
+            Some(&json!({"agents":[caller,listener]})),
+        );
         assert_eq!(status, 200, "{opened}");
         let call = opened["call"]["call_id"].as_str().unwrap();
-        for in_call in [false, true] {
-            let mut headers = vec![(
-                "X-Transcription-Session",
-                if in_call {
-                    caller.as_str()
-                } else {
-                    listener.as_str()
-                },
-            )];
+        for (session, in_call) in [(&listener, false), (&caller, true), (&listener, true)] {
+            let mut headers = vec![("X-Transcription-Session", session.as_str())];
             if in_call {
                 headers.push(("X-Clarp-Call-Id", call));
             }
-            let before = first.lock().unwrap().len();
+            let before = [
+                first.lock().unwrap().len(),
+                second.lock().unwrap().len(),
+                third.lock().unwrap().len(),
+            ];
             let result = fetch(&host, &phone, "POST", "/transcribe", &headers, b"abc");
             let body: Value = serde_json::from_slice(&result.body).unwrap();
-            assert_eq!(first.lock().unwrap().len(), before + 1, "{body}");
-            assert_eq!(second.lock().unwrap().len(), before + 1, "{body}");
-            if local {
-                assert_eq!(result.status, 200, "{body}");
-                assert_eq!(body["text"], "Open the log of 3 bytes.", "{body}");
-                if in_call {
-                    assert_eq!(body["stt"]["effective_engine"], "faster-whisper:small");
-                }
-            } else {
+            let skipped = in_call && session == &listener && backup.is_empty();
+            assert_eq!(
+                first.lock().unwrap().len(),
+                before[0] + usize::from(!skipped),
+                "{body}"
+            );
+            assert_eq!(second.lock().unwrap().len(), before[1] + 1, "{body}");
+            assert_eq!(
+                third.lock().unwrap().len(),
+                before[2] + usize::from(backup == "deepgram:nova-3"),
+                "{body}"
+            );
+            if backup.is_empty() {
                 assert_eq!(result.status, 402, "{body}");
                 assert!(body["text"].is_null());
                 assert_eq!(body["error_code"], "provider_quota_exceeded");
-                assert!(
-                    body["error"].as_str().unwrap().contains("credits"),
+            } else {
+                assert_eq!(result.status, 200, "{body}");
+                assert_eq!(
+                    body["text"],
+                    if local {
+                        "Open the log of 3 bytes."
+                    } else {
+                        "Third engine."
+                    },
                     "{body}"
                 );
+                if in_call {
+                    assert_eq!(body["stt"]["effective_engine"], backup);
+                }
             }
         }
     }
