@@ -395,14 +395,40 @@ fn half_done(why: OrgRefusal) -> OrgRefusal {
     OrgRefusal::new(why.status, &why.code, told).with(CHANGED, true)
 }
 
-/// Looks up what the owner is called there now. The agents that sit in rooms there know them by
-/// that, and most change it in an app.
+/// Parses `settings.before_sharing` from `GET /v1/me`: `"clean"` -> `Some(true)`, `"keep"` -> `Some(false)`.
+fn before_sharing_in(me: &Value) -> Option<bool> {
+    match me["settings"]["before_sharing"].as_str() {
+        Some("clean") => Some(true),
+        Some("keep") => Some(false),
+        _ => None,
+    }
+}
+
+/// Looks up what the owner is called there now, and what their account says for `before_sharing`.
+/// The agents that sit in rooms there know them by that, and most change it in an app.
 pub(super) fn look_up_owner(app: &App, org: &Arc<Membership>) {
+    look_up_owner_inner(app, org, false);
+}
+
+/// Same as [`look_up_owner`], called when `/v1/events` reports `me_updated` (`change: "settings"`),
+/// so a change to `before_sharing` on the organization's server updates this Host's `scrub_secrets`.
+pub(super) fn look_up_owner_settings(app: &App, org: &Arc<Membership>) {
+    look_up_owner_inner(app, org, true);
+}
+
+fn look_up_owner_inner(app: &App, org: &Arc<Membership>, sync_settings: bool) {
     let (orgs, org) = (app.org.clone(), org.clone());
     tokio::spawn(async move {
         let of = org.clone();
         let looked = beside(move || {
             let me = of.server().get("/v1/me")?;
+            let before_sharing = before_sharing_in(&me);
+            of.set_before_sharing(before_sharing);
+            if sync_settings
+                && let Some(clean) = before_sharing
+            {
+                orgs.sync_before_sharing(&of, clean)?;
+            }
             orgs.is_called(&of, &me)
         });
         if let Err(why) = looked.await {

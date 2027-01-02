@@ -30,6 +30,11 @@ pub enum Scrub {
     /// Everything but e-mail addresses and phone numbers: where the organization leaves those to
     /// its members, and the owner of this computer does not have them taken out.
     AllButContactDetails,
+    /// Only e-mail addresses and phone numbers: where the owner turned off scrubbing of keys,
+    /// tokens, invitations and home paths, while contact details are still taken out.
+    ContactDetailsOnly,
+    /// Nothing is taken out: both contact details and secrets stay as written.
+    Nothing,
 }
 
 /// One kind of thing that is taken out.
@@ -314,8 +319,22 @@ impl Scrub {
         let mut redactions_count = 0usize;
         let mut redacted_categories: Vec<String> = Vec::new();
         let mut by_category: BTreeMap<String, usize> = BTreeMap::new();
+        if self == Self::Nothing {
+            return EgressDlpResult {
+                scrubbed: current,
+                redactions_count,
+                redacted_categories,
+                by_category,
+            };
+        }
         for rule in RULES.iter() {
-            if rule.contact && self == Self::AllButContactDetails {
+            let skip = match self {
+                Self::Everything => false,
+                Self::AllButContactDetails => rule.contact,
+                Self::ContactDetailsOnly => !rule.contact,
+                Self::Nothing => true,
+            };
+            if skip {
                 continue;
             }
             let pattern = pattern(rule);

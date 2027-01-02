@@ -214,7 +214,7 @@ pub(in crate::edge) async fn send_as_with(
         .and_then(|sender| {
             let directory = app.fleet.directory();
             let from = directory.by_id(&sender.agent_id)?;
-            crate::bound_privacy::withheld_message(&from.record, &member.record)
+            crate::bound_privacy::withheld_message_in(app, &from.record, &member.record)
         });
     let words_withheld = withheld.is_some();
     let text = withheld.unwrap_or(text);

@@ -42,7 +42,7 @@ async fn places(
         before,
         positions: None,
     };
-    let found = crate::search::find(app, &Reader::agent(own), asking)
+    let found = crate::search::find(app, &crate::bound_privacy::reader_of_agent(app, own), asking)
         .await
         .map_err(|why| why.message().to_owned())?;
     let hits = found["hits"].as_array().into_iter().flatten();
@@ -87,18 +87,24 @@ async fn messages(member: &Member, before: Option<String>) -> Result<String, Str
 }
 
 /// Whether what `other` is and does may be shown to the helper of `own`.
+#[cfg(test)]
 pub(super) fn shows(own: &AgentRecord, other: &AgentRecord) -> bool {
+    shows_for(&Reader::agent(own), own, other)
+}
+
+fn shows_for(reader: &Reader, own: &AgentRecord, other: &AgentRecord) -> bool {
     if own.agent_id == other.agent_id {
         return true;
     }
     let kept_to_its_own = other.kept_apart() || !other.speaks_to_cloud();
     let same_provider = own.bound() && own.bound_identity() == other.bound_identity();
-    (!kept_to_its_own || same_provider) && may_read(&Reader::agent(own), other)
+    (!kept_to_its_own || same_provider) && may_read(reader, other)
 }
 
 /// The agents, their background jobs and their schedules, as the apps show them to the owner.
 pub(super) async fn status(app: &App, member: &Member) -> Result<String, String> {
     let own = &member.record;
+    let reader = crate::bound_privacy::reader_of_agent(app, own);
     let now = app.clock.now_ms();
     let directory = app.fleet.directory();
     let mut left_out = 0;
@@ -114,7 +120,7 @@ pub(super) async fn status(app: &App, member: &Member) -> Result<String, String>
         {
             continue;
         }
-        if !shows(own, record) {
+        if !shows_for(&reader, own, record) {
             left_out += 1;
             continue;
         }
@@ -128,7 +134,7 @@ pub(super) async fn status(app: &App, member: &Member) -> Result<String, String>
     }
     let shown = |agent_id: &str| {
         let whose = directory.by_id(agent_id);
-        whose.is_some_and(|whose| shows(own, &whose.record))
+        whose.is_some_and(|whose| shows_for(&reader, own, &whose.record))
     };
     let jobs = crate::edge::shown_jobs(app, now)
         .await

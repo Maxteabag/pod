@@ -1,5 +1,7 @@
 //! Owner-approval policy wire types, binding diff rules, and approval card builders.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -120,6 +122,11 @@ pub enum Change {
     },
     /// Have a phone or computer that an agent paired be one of the user's own. A no disconnects it.
     Device { device_id: String },
+    /// Change one or more of the owner's per-organization settings on this Host.
+    OrgSettings {
+        org_id: String,
+        changes: BTreeMap<String, bool>,
+    },
 }
 
 /// The picture that others are to see of the owner.

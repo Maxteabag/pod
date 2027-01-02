@@ -445,7 +445,9 @@ pub(crate) fn may_send(
     let directory = app.fleet.directory();
     let agent = |id: &str| {
         let member = directory.by_id(id);
-        member.map_or(Reader::Unknown, |member| Reader::agent(&member.record))
+        member.map_or(Reader::Unknown, |member| {
+            super::reader_of_agent(app, &member.record)
+        })
     };
     let caller = match &made.turn {
         Some((caller, _)) => agent(caller),

@@ -75,8 +75,9 @@ impl Terms {
     }
 }
 
-/// Whether an agent can sit in a room of this organization: it works for it, and with a tool that
-/// can be asked with nothing to act with.
+/// Whether an agent can sit in a room of this organization: it works for it, and either
+/// `room_full_access` is on for this organization or its tool can be asked with nothing to act
+/// with.
 pub(crate) fn may_sit(app: &App, record: &AgentRecord, org_id: &str) -> Result<(), OrgRefusal> {
     if !app.org.works_for(record.org_id.as_deref(), org_id) {
         let why = format!(
@@ -85,6 +86,9 @@ pub(crate) fn may_sit(app: &App, record: &AgentRecord, org_id: &str) -> Result<(
             record.persona, record.session
         );
         return Err(OrgRefusal::new(409, "agent_not_in_org", why));
+    }
+    if app.org.room_full_access(app, org_id) {
+        return Ok(());
     }
     mind::can_sit(record)
 }

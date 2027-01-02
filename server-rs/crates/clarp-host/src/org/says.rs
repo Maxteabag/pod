@@ -9,6 +9,7 @@
 mod asked;
 mod from_there;
 mod handed_on;
+mod settings;
 
 use clarp_kernel::turn_error::Said;
 use clarp_org::plain_name;
@@ -22,6 +23,7 @@ pub(crate) use asked::{
 };
 pub(crate) use from_there::{Came, CameUp, LOOK_TWICE, Somebody, came_up, everybody};
 pub(crate) use handed_on::HandedOn;
+pub(crate) use settings::changes_settings;
 
 /// A name as it is filled in. Empty: it is not known here.
 fn name(called: Option<&str>) -> String {
@@ -202,6 +204,8 @@ pub(crate) enum Approved {
     Profile { org: Option<String> },
     /// That an agent works for somebody else.
     Move { agent: String, to: Place },
+    /// A change of the owner's settings for this organization on this Host.
+    Settings { org: Option<String> },
 }
 
 impl Approved {
@@ -260,6 +264,17 @@ impl Approved {
                     Said::new(
                         format!("having {agent} work {}", works.en),
                         format!("å la {agent} arbeide {}", works.nb),
+                    ),
+                )
+            }
+            Self::Settings { org } => {
+                let there = an_org(org.as_deref());
+                (
+                    ["org.settings_not_done", "org.settings_partly_done"],
+                    json!({ "org": name(org.as_deref()) }),
+                    Said::new(
+                        format!("changing your settings for {}", there.en),
+                        format!("å endre innstillingene dine for {}", there.nb),
                     ),
                 )
             }

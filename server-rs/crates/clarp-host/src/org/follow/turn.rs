@@ -605,9 +605,15 @@ impl Now {
             cause: self.cause(&news),
             shown,
         };
-        let said = match Mind::of(app, &self.agent.record).await {
-            Ok(mind) => talk(app, &mind, &part, news.from, asked, &mut behind).await,
-            Err(why) => Err(why),
+        let full = self.org.room_full_access(crate::features::package_control::managed(app));
+        let said = if full && news.from == Outside::Member {
+            let still = || Self::is_still(app, &self.of.id);
+            rooms::full_access::at_a_change(app, &self.agent, &self.of.id, &part, asked, &mut behind, still).await
+        } else {
+            match Mind::of(app, &self.agent.record).await {
+                Ok(mind) => talk(app, &mind, &part, news.from, asked, &mut behind).await,
+                Err(why) => Err(why),
+            }
         };
         let Behind::Subscription {
             hands, mut shown, ..

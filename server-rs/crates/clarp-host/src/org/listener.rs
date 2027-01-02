@@ -299,6 +299,9 @@ impl Stream {
                     if is_about(&event, &self.org.joined().user_id) {
                         people::look_up_owner(app, &self.org);
                     }
+                    if is_settings_update(&event) {
+                        people::look_up_owner_settings(app, &self.org);
+                    }
                     let Some(news) = News::of(&event) else {
                         continue;
                     };
@@ -384,6 +387,15 @@ fn is_about(event: &Event, user_id: &str) -> bool {
     }
     let data: Value = serde_json::from_str(&event.data).unwrap_or_default();
     data["user_id"] == user_id && (data["change"] == "profile" || data["change"] == "role")
+}
+
+/// Whether a stream tells that the person's own account settings changed there.
+fn is_settings_update(event: &Event) -> bool {
+    if event.name != "me_updated" {
+        return false;
+    }
+    let data: Value = serde_json::from_str(&event.data).unwrap_or_default();
+    data["change"] == "settings"
 }
 
 /// What a stream tells, as far as anybody here has to do with it. Whatever words come with it are

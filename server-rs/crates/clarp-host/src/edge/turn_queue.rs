@@ -213,7 +213,7 @@ async fn reword(
         let sender = commands::sender_by_id(&app, id).ok_or_else(not_waiting)?;
         let directory = app.fleet.directory();
         let source = directory.by_id(&sender.agent_id).ok_or_else(not_waiting)?;
-        let recipient = crate::bound_privacy::Reader::agent(&member.record);
+        let recipient = crate::bound_privacy::reader_of_agent(&app, &member.record);
         if !crate::bound_privacy::may_read(&recipient, &source.record) {
             return Err(crate::bound_privacy::words_refused(&source.record.persona));
         }

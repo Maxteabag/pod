@@ -172,20 +172,31 @@ async fn dispatch(
     if presented != Presented::Header {
         return Error::Forbidden.into_response();
     }
-    let (session, origin) = if principal.is_agent_request(&headers) {
+    let (session, origin, kept_from_owner) = if principal.is_agent_request(&headers) {
         let token = headers
             .get(crate::turn_identity::HEADER)
             .and_then(|v| v.to_str().ok());
         let Ok(Some(member)) = crate::turn_identity::presented(&app, token).await else {
             return Error::Forbidden.into_response();
         };
+        let reader = crate::bound_privacy::reader_of_agent(&app, &member.record);
         (
             Some(member.record.session.clone()),
             member.record.agent_id.clone(),
+            reader.kept_from_owner(),
         )
     } else {
-        (None, "owner".into())
+        (None, "owner".into(), false)
     };
+    if !enrolled(&app) && kept_from_owner {
+        let message = "Connected accounts are the owner's own. An agent that works for an \
+                       organization may not reach them unless org_agents_reach_owner is enabled.";
+        let body = json!({
+            "error": crate::bound_privacy::OTHER_ORG,
+            "message": message,
+        });
+        return (axum::http::StatusCode::FORBIDDEN, axum::Json(body)).into_response();
+    }
     let path = uri
         .path()
         .strip_prefix("/connectors")

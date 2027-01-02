@@ -21,7 +21,7 @@ use super::rooms::{End, History, Seat, Wish};
 use super::says::{self, Approved, Line, Place};
 use super::server::OrgRefusal;
 use super::who::Asker;
-use super::{artifacts, binding};
+use super::{artifacts, binding, settings};
 use crate::bound_privacy::{Asked, Change, ask_for_itself, ask_for_org};
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
@@ -179,6 +179,13 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 },
             )
         }
+        Change::OrgSettings { org_id, changes } => (
+            format!("change your settings for {org_id}"),
+            settings::apply(app, org_id, changes).await,
+            Approved::Settings {
+                org: app.org.called(org_id),
+            },
+        ),
         Change::Reader { .. }
         | Change::Binding { .. }
         | Change::Link { .. }

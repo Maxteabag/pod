@@ -155,6 +155,7 @@ pub(super) async fn create(
     Extension(out): Extension<LeftOut>,
     request: Request,
 ) -> Answer<(StatusCode, Json<Recording>)> {
+    calls::allow(&out, calls::Kind::Recording, None)?;
     let is_json = request
         .headers()
         .get(header::CONTENT_TYPE)

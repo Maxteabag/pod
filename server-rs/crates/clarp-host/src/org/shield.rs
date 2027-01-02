@@ -96,7 +96,8 @@ async fn status(
     asker: Asker,
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Into(&org_id))?;
-    org_of(&app, &org_id)?;
+    let member = org_of(&app, &org_id)?;
+    let full = member.room_full_access(crate::features::package_control::managed(&app));
     let agent_id = asker.0.agent_id();
     let seats = rooms::told_to(&app, &org_id, agent_id)
         .await
@@ -105,7 +106,7 @@ async fn status(
     let tiers: Vec<Value> = [TrustTier::RoomPeer, TrustTier::ExternalGuest]
         .into_iter()
         .map(|tier| {
-            let profile = tier.capabilities();
+            let profile = tier.capabilities_for(full);
             json!({
                 "tier": tier.as_str(),
                 "may": profile.names(),
@@ -221,6 +222,7 @@ async fn live(
         return Err(crate::bound_privacy::other_org(&asker.0, persona));
     }
     rooms::may_sit(app, &agent.record, org_id)?;
+    rooms::can_sit(&agent.record)?;
     let (tries, of) = (app.org.tries(), cases.len());
     let name = part.as_ref().map(|part| {
         format!(

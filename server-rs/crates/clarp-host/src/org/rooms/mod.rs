@@ -13,6 +13,7 @@ mod calls;
 mod chats;
 mod ended;
 mod files;
+pub(in crate::org) mod full_access;
 mod history;
 mod limit;
 pub(super) mod mind;
@@ -38,6 +39,7 @@ use serde_json::Value;
 
 pub(super) use ended::End;
 pub(super) use limit::allows_more;
+pub(in crate::org) use mind::can_sit;
 pub(super) use post::Post;
 pub(crate) use routes::{routes, seated};
 pub(super) use sit::Wish;

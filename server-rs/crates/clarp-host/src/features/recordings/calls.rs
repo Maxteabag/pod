@@ -4,7 +4,7 @@
 //! list that does not ask for calls has none, and none wakes a janitor. The Host never deletes
 //! it by itself. It goes when the user deletes it, and joins the library when they keep it.
 use super::*;
-use crate::bound_privacy::REFUSED;
+use crate::bound_privacy::{OTHER_ORG, REFUSED};
 use rusqlite::{
     Connection, Row, ToSql, params,
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Type, ValueRef},
@@ -101,11 +101,15 @@ pub(super) fn add_columns(db: &mut Connection) -> Answer<()> {
     Ok(())
 }
 
-/// Whether this reader may have it. What is said in a call belongs to the chats of its agents:
+/// Whether this reader may have it. Owner recordings are kept from an organization's agents unless
+/// `org_agents_reach_owner` is enabled. What is said in a call belongs to the chats of its agents:
 /// where one of them is withheld from the reader, so is the audio, also once it is kept. One that
 /// does not say whose it is goes the way of any row whose maker cannot be told.
 fn reads(out: &LeftOut, kind: Kind, call: Option<&Context>) -> bool {
-    if !out.anything() || (kind == Kind::Recording && call.is_none()) {
+    if kind == Kind::Recording && call.is_none() {
+        return !out.kept_from_owner();
+    }
+    if !out.anything() {
         return true;
     }
     let agents = call.and_then(|call| call.get("agent_ids")?.as_array());
@@ -120,6 +124,14 @@ pub(super) fn allow(out: &LeftOut, kind: Kind, call: Option<&Context>) -> Answer
     if reads(out, kind, call) {
         return Ok(());
     }
+    if out.kept_from_owner() && kind == Kind::Recording && call.is_none() {
+        let message = "Recordings are the owner's own. An agent that works for an organization \
+                       may not reach them unless org_agents_reach_owner is enabled.";
+        return Err(Error(
+            StatusCode::FORBIDDEN,
+            json!({"error": OTHER_ORG, "message": message}),
+        ));
+    }
     let message = "This is the audio of a call with a private agent, or of one that does not say \
                    which agents were in it. The owner can open it.";
     Err(Error(
@@ -130,11 +142,14 @@ pub(super) fn allow(out: &LeftOut, kind: Kind, call: Option<&Context>) -> Answer
 /// The ids of the recordings this reader may not have, as a JSON list.
 pub(super) fn hidden(db: &Connection, out: &LeftOut) -> Answer<String> {
     let mut hidden: Vec<String> = Vec::new();
-    if out.anything() {
-        let mut stmt = db.prepare(
+    if out.anything() || out.kept_from_owner() {
+        let sql = if out.kept_from_owner() {
+            "SELECT id, kind, context_json FROM recordings"
+        } else {
             "SELECT id, kind, context_json FROM recordings
-             WHERE kind<>'recording' OR context_json IS NOT NULL",
-        )?;
+             WHERE kind<>'recording' OR context_json IS NOT NULL"
+        };
+        let mut stmt = db.prepare(sql)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             if !reads(out, row.get(1)?, context(row, 2)?.as_ref()) {

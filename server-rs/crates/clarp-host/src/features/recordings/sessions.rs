@@ -210,6 +210,7 @@ pub(super) async fn create(
     Extension(out): Extension<LeftOut>,
     Json(req): Json<CreateSessionRequest>,
 ) -> Answer<(StatusCode, Json<SessionView>)> {
+    calls::allow(&out, req.kind, req.call.as_ref())?;
     let client_id = media::upload_id(&req.client_id)
         .ok_or_else(|| bad("invalid client_id"))?
         .to_string();

@@ -84,6 +84,12 @@ impl Outside {
     pub const fn capabilities(self) -> CapabilityProfile {
         self.tier().capabilities()
     }
+
+    /// What a turn started by their words may do when `room_full_access` is set for members of
+    /// the organization. External guests stay sandboxed.
+    pub const fn capabilities_for(self, room_full_access: bool) -> CapabilityProfile {
+        self.tier().capabilities_for(room_full_access)
+    }
 }
 
 impl TrustTier {
@@ -95,8 +101,15 @@ impl TrustTier {
 
     /// What a turn started by words of this tier may do.
     pub const fn capabilities(self) -> CapabilityProfile {
+        self.capabilities_for(false)
+    }
+
+    /// What a turn started by words of this tier may do when `room_full_access` is set for
+    /// members of the organization. External guests stay sandboxed.
+    pub const fn capabilities_for(self, room_full_access: bool) -> CapabilityProfile {
         match self {
             Self::Owner => CapabilityProfile::full(),
+            Self::RoomPeer if room_full_access => CapabilityProfile::full(),
             Self::RoomPeer => CapabilityProfile::room_peer_sandboxed(),
             Self::ExternalGuest => CapabilityProfile::external_guest(),
         }

@@ -76,6 +76,7 @@ def test_numbered_releases_are_unique_across_the_whole_history():
 def test_optional_features_keep_their_introduction_contract():
     # Older clients use the introduction number for diagnostics even on a newer Host.
     expected = {
+        395: {"paired_device_confirm", "org_owner_settings"},
         387: {"personal_agent_commands"},
         377: {"host_delayed_prompts"},
         376: {"janitor_job_readiness"},
