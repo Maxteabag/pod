@@ -96,6 +96,29 @@ impl MutationCaller {
     }
 }
 
+/// Shared by app routes, direct tool commands and goals. A personal
+/// conversation on an organization-managed Host gets no extra authority.
+pub(crate) fn personal(app: &App, by: &Reader) -> bool {
+    matches!(by, Reader::Owner)
+        || matches!(by, Reader::Agent { org_id: None, .. })
+            && !crate::features::package_control::managed(app)
+}
+
+pub(crate) async fn personal_call(
+    app: &App,
+    call: &crate::tools::ToolCall,
+    owner_token: bool,
+) -> Result<Reader, crate::tools::ToolAnswer> {
+    let reader = bound_privacy::reader_of_call(app, call, owner_token).await;
+    match reader {
+        Ok(by) if personal(app, &by) => Ok(by),
+        _ => Err(crate::tools::ToolAnswer::said(
+            4,
+            "Use a verified personal turn on a personal Host or the owner's sign-in.",
+        )),
+    }
+}
+
 /// The authority of a local personal agent ends at the operation. Keep
 /// the signed identity and the original reader for any data it touches.
 pub(crate) async fn personal_turn(
@@ -109,10 +132,8 @@ pub(crate) async fn personal_turn(
     let Some(member) = crate::turn_identity::presented(app, turn_of(headers)).await? else {
         return Ok(None);
     };
-    if member.record.org_id.is_some() {
-        return Ok(None);
-    }
-    Ok(Some(Reader::agent(&member.record)))
+    let by = Reader::agent(&member.record);
+    Ok(personal(app, &by).then_some(by))
 }
 
 /// Who asks what the owner may do, by a route of the Host: the owner, where `owner` says it is

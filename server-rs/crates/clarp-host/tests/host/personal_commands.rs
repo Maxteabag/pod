@@ -112,3 +112,61 @@ fn the_named_commands_change_one_default_and_preview_a_trigger_without_saving() 
     assert_eq!(times["next_runs"].as_array().unwrap().len(), 2);
     assert_eq!(times["timezone"], "Europe/London");
 }
+
+#[test]
+fn a_personal_agent_on_a_managed_host_gets_no_personal_command_privileges() {
+    let place = Place::new("managed-commands");
+    let at = scene_with(&place, &[("POD_HOST_MODE", "managed")]);
+    for line in [
+        &["jobs", "list"][..],
+        &["actions"],
+        &["queue", "list", &at.open],
+        &["accounts", "enable-switching"],
+        &["agent", "warm", &at.open],
+        &["settings", "send", "after_turn"],
+        &["vocab", "new-pack", "Names"],
+    ] {
+        assert_ne!(
+            at.tool(&place, &[&["pod-admin"][..], line].concat()).0,
+            0,
+            "{line:?}"
+        );
+    }
+    assert_eq!(
+        at.ask("POST", "/hotseat/switching", &json!({"enabled":true}))
+            .0,
+        403
+    );
+    let plan = goal(
+        &at.host,
+        &place.root,
+        &[
+            "create",
+            &at.open,
+            "export",
+            "Export",
+            "[]",
+            r#"{"outcome":"Export","limits":"Local","criteria":["File"]}"#,
+        ],
+    );
+    let id = plan["plan_id"].as_str().unwrap();
+    let change = json!({"criterion_id":"criterion-1","reason":"Different destination"});
+    assert_eq!(
+        at.ask(
+            "POST",
+            "/task-plan/action",
+            &json!({"plan_id":id,"revision":0,"action":"waive","data":change})
+        )
+        .0,
+        403
+    );
+    assert_ne!(
+        at.tool(
+            &place,
+            &["pod-goal", "act", id, "0", "waive", &change.to_string()]
+        )
+        .0,
+        0
+    );
+    assert_eq!(goal(&at.host, &place.root, &["get", id])["revision"], 0);
+}

@@ -48,10 +48,14 @@ fn owner(app: &App, plan_id: &str) -> Option<Arc<Member>> {
 
 /// Keep the tool and HTTP routes on the same attribution rule. Existing
 /// privacy and organization checks remain in force on both paths.
-pub(crate) fn verified_caller(who: &Member, target: Option<&Member>) -> crate::agent::GoalCaller {
+pub(crate) fn verified_caller(
+    app: &App,
+    who: &Member,
+    target: Option<&Member>,
+) -> crate::agent::GoalCaller {
     use crate::agent::GoalCaller;
     let id = who.record.agent_id.clone();
-    if who.record.org_id.is_none()
+    if crate::controls::personal(app, &crate::bound_privacy::Reader::agent(&who.record))
         && target.is_some_and(|member| {
             member.record.org_id.is_none()
                 && crate::bound_privacy::may_read(
@@ -178,9 +182,15 @@ impl PlansPort for App {
                     return Err(crate::bound_privacy::words_refused(&member.record.persona));
                 }
             }
-            if caller.is_none()
-                && principal == Principal::Tools
-                && matches!(action.as_str(), "waive" | "unwaive")
+            if matches!(action.as_str(), "waive" | "unwaive")
+                && (principal == Principal::Tools || caller.is_some())
+                && (principal.device_id().is_some()
+                    || !caller.as_ref().is_some_and(|who| {
+                        matches!(
+                            verified_caller(self, who, member.as_deref()),
+                            crate::agent::GoalCaller::Personal(_)
+                        )
+                    }))
             {
                 return Err(ApiError::new(
                     StatusCode::FORBIDDEN,
@@ -195,7 +205,7 @@ impl PlansPort for App {
                         action,
                         data,
                     },
-                    verified_caller(&who, member.as_deref()),
+                    verified_caller(self, &who, member.as_deref()),
                 ),
                 None => (
                     Ask::UserAct {

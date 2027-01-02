@@ -64,9 +64,9 @@ pub(crate) async fn note(app: &App, by: &Reader, action: &'static str, target: O
 }
 
 pub(super) async fn list(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
-    let by = match bound_privacy::reader_of_call(app, call, owner_token).await {
-        Ok(by @ (Reader::Owner | Reader::Agent { org_id: None, .. })) => by,
-        _ => return ToolAnswer::said(4, "A verified personal turn or owner is required"),
+    let by = match crate::controls::personal_call(app, call, owner_token).await {
+        Ok(by) => by,
+        Err(refused) => return refused,
     };
     let Ok(rows) = read(app).await else {
         return ToolAnswer::said(1, "Could not read agent activity");

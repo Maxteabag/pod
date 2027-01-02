@@ -29,10 +29,6 @@ pub(crate) async fn control(
     }
 }
 
-pub(super) fn personal(by: &Reader) -> bool {
-    matches!(by, Reader::Owner | Reader::Agent { org_id: None, .. })
-}
-
 fn allowed(app: &App, by: &Reader, pending: &Pending) -> bool {
     if *by == Reader::Owner
         || pending
@@ -42,7 +38,7 @@ fn allowed(app: &App, by: &Reader, pending: &Pending) -> bool {
     {
         return true;
     }
-    if !personal(by) {
+    if !crate::controls::personal(app, by) {
         return false;
     }
     let directory = app.fleet.directory();
@@ -64,13 +60,13 @@ pub(super) fn legacy_allowed(app: &App, by: &Reader, row: &Value) -> bool {
         app.anyone(name)
             .is_none_or(|m| m.record.org_id.is_none() && may_read(by, &m.record))
     };
-    personal(by)
+    crate::controls::personal(app, by)
         && row["from"].as_str().is_none_or(visible)
         && (row["remote"] == true || row["to"].as_str().is_none_or(visible))
 }
 
 pub(super) async fn remove(app: &App, caller: &Reader, key: &str) -> ToolAnswer {
-    if personal(caller) && key.starts_with("clarp-prompt-") {
+    if crate::controls::personal(app, caller) && key.starts_with("clarp-prompt-") {
         return super::legacy::cancel(app, caller, key).await;
     }
     if !key
@@ -153,7 +149,7 @@ pub(super) async fn list(
         }
     }
     drop(sending);
-    let warning = if personal(caller) {
+    let warning = if crate::controls::personal(app, caller) {
         super::legacy::append(app, caller, &mut prompts).await
     } else {
         None

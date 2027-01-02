@@ -42,7 +42,7 @@ pub(crate) async fn list(
         .filter(|m| {
             bound_privacy::may_read(&by, &m.record)
                 && (by == Reader::Owner
-                    || (manage::personal(&by) && m.record.org_id.is_none())
+                    || (crate::controls::personal(&app, &by) && m.record.org_id.is_none())
                     || by.agent_id() == Some(m.record.agent_id.as_str()))
         })
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Unknown agent"))?;

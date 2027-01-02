@@ -368,14 +368,10 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     if call
         .argv
         .first()
-        .is_some_and(|v| matches!(v.as_str(), "queue" | "jobs"))
-        && !owner_token
-        && !matches!(
-            crate::bound_privacy::reader_of_call(app, call, owner_token).await,
-            Ok(crate::bound_privacy::Reader::Agent { org_id: None, .. })
-        )
+        .is_some_and(|v| matches!(v.as_str(), "queue" | "jobs" | "accounts"))
+        && let Err(refused) = crate::controls::personal_call(app, call, owner_token).await
     {
-        return ToolAnswer::said(4, "A verified personal turn or owner is required");
+        return refused;
     }
     if let Some(answer) = capabilities::run(app, call, owner_token).await {
         return answer;

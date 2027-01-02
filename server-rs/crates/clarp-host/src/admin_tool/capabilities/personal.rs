@@ -188,9 +188,9 @@ pub(super) async fn run(
     command: &'static str,
     rest: &[String],
 ) -> ToolAnswer {
-    let by = match bound_privacy::reader_of_call(app, call, owner_token).await {
-        Ok(reader @ (Reader::Owner | Reader::Agent { org_id: None, .. })) => reader,
-        _ => return ToolAnswer::said(4, "A verified personal turn or owner is required"),
+    let by = match crate::controls::personal_call(app, call, owner_token).await {
+        Ok(by) => by,
+        Err(refused) => return refused,
     };
     let parsed = if matches!(
         command.split_once(' '),
