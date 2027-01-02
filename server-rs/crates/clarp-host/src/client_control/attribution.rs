@@ -29,19 +29,17 @@ pub(super) fn source(app: &App, reader: &Reader) -> Option<Sender> {
     )
 }
 
-pub(super) fn sign_in(
-    app: &App,
-    principal: &Principal,
-    headers: &axum::http::HeaderMap,
-) -> Option<String> {
-    if principal.is_agent_request(headers) || !principal.connector_owner(app) {
+/// A pairing can identify its own app without speaking for a person.
+/// User authority is checked separately at dispatch and on each request.
+pub(super) fn sign_in(principal: &Principal, headers: &axum::http::HeaderMap) -> Option<String> {
+    if principal.is_agent_request(headers) {
         return None;
     }
     Some(principal.device_id().unwrap_or_default().to_owned())
 }
 
-pub(super) fn app_key(app: &App, p: &Principal, h: &axum::http::HeaderMap) -> Result<String> {
-    sign_in(app, p, h).ok_or_else(|| {
+pub(super) fn app_key(p: &Principal, h: &axum::http::HeaderMap) -> Result<String> {
+    sign_in(p, h).ok_or_else(|| {
         ApiError::new(
             StatusCode::FORBIDDEN,
             "Only the app can report device state or receipts.",
@@ -73,7 +71,7 @@ pub(crate) fn stream_for(
     p: &Principal,
     headers: &axum::http::HeaderMap,
 ) -> Option<Stream> {
-    let id = sign_in(app, p, headers)?;
+    let id = sign_in(p, headers)?;
     let bus = app.client_control.clone();
     *bus.streams
         .lock()
@@ -186,7 +184,7 @@ pub(crate) async fn scope_request(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD
     ) && (!path.starts_with("/client-control/") || path == "/client-control/commands")
-        && let Some(id) = sign_in(app, principal, headers)
+        && let Some(id) = sign_in(principal, headers)
     {
         state = match queue::controls(app, &id, path).await {
             Ok(state) => state,

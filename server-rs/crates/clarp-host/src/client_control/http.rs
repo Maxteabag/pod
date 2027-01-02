@@ -67,14 +67,9 @@ async fn upload_delta(
     Json(body): Json<Value>,
 ) -> Reply {
     let id = text(&body, "device_id")?.to_owned();
-    report_delta(
-        &app,
-        &id,
-        body,
-        Some(attribution::app_key(&app, &p, &headers)?),
-    )
-    .await
-    .map(Json)
+    report_delta(&app, &id, body, Some(attribution::app_key(&p, &headers)?))
+        .await
+        .map(Json)
 }
 
 async fn catalog(State(app): State<App>, Path(id): Path<String>) -> Reply {
@@ -101,14 +96,9 @@ async fn sync(
     Json(body): Json<Value>,
 ) -> Reply {
     let _guard = app.client_control.writer.lock().await;
-    keep_state(
-        &app,
-        &id,
-        body,
-        Some(attribution::app_key(&app, &p, &headers)?),
-    )
-    .await
-    .map(Json)
+    keep_state(&app, &id, body, Some(attribution::app_key(&p, &headers)?))
+        .await
+        .map(Json)
 }
 
 #[derive(Deserialize)]
@@ -155,7 +145,7 @@ async fn pending(
     {
         return queue::history(&app, &id, usize::MAX, true).await.map(Json);
     }
-    if let Some(key) = attribution::sign_in(&app, &p, &headers) {
+    if let Some(key) = attribution::sign_in(&p, &headers) {
         return queue::hand_out(&app, &id, key).await.map(Json);
     }
     queue::history(&app, &id, usize::MAX, true).await.map(Json)
@@ -168,7 +158,7 @@ async fn receipt(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Reply {
-    let key = attribution::app_key(&app, &p, &headers)?;
+    let key = attribution::app_key(&p, &headers)?;
     queue::receipt(app, id, body, Some(key)).await.map(Json)
 }
 

@@ -247,10 +247,10 @@ impl AgentHandle {
         text: String,
         speak: Option<bool>,
         editor: Option<clarp_kernel::conversation::Sender>,
-        by_command: bool,
+        editor_in_person: bool,
     ) -> Result<Reworded, Unavailable> {
         self.ask(|answer| Ask::Reword {
-            by_command,
+            editor_in_person,
             editor,
             turn,
             text,

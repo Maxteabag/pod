@@ -84,6 +84,18 @@ impl Index {
     }
 }
 
+/// The writer is held. The registration and outstanding work must move
+/// together. Preserve delivery, wake narrowing and the original deadlines.
+pub(super) async fn move_app(app: &App, device: &str, key: String, state: Row) -> Result<()> {
+    let mut index = Index::load(app).await?;
+    for entry in &mut index.0 {
+        if entry.device == device && (entry.pending || entry.draft) {
+            entry.sign_in = Some(key.clone());
+        }
+    }
+    index.commit(app, vec![state]).await
+}
+
 fn public(mut command: Value) -> Value {
     if command["action"] == "host.add"
         && let Some(params) = command["params"].as_object_mut()

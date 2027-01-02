@@ -124,7 +124,7 @@ async fn state_row(
     id: &str,
     state: Value,
     sign_in: Option<String>,
-) -> Result<(u64, Row)> {
+) -> Result<(u64, Row, Option<String>)> {
     if !names_a_device(id)
         || state["device_id"] != id
         || !state["platform"]
@@ -140,10 +140,19 @@ async fn state_row(
         previous.as_ref().and_then(|d| d.sign_in.as_ref()),
         sign_in.as_ref(),
     ) && old != new
-        && (old.is_empty() || crate::edge::paired_by_the_user(app, old))
+        && !new.is_empty()
+        && !crate::edge::paired_by_the_user(app, new)
     {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "app identity changed"));
     }
+    let replacement = sign_in
+        .as_ref()
+        .filter(|new| {
+            previous
+                .as_ref()
+                .is_some_and(|d| d.sign_in.as_ref() != Some(*new))
+        })
+        .cloned();
     let revision = previous.as_ref().map_or(1, |d| d.revision + 1);
     let device = Device {
         sign_in: sign_in.or_else(|| previous.and_then(|d| d.sign_in)),
@@ -151,7 +160,7 @@ async fn state_row(
         revision,
         last_seen_ms: app.clock.now_ms(),
     };
-    Ok((revision, row(DEVICES, id, &device)?))
+    Ok((revision, row(DEVICES, id, &device)?, replacement))
 }
 
 async fn devices(app: &App, target: &str) -> Result<Vec<Value>> {
@@ -237,8 +246,12 @@ async fn report_delta(
 /// The caller holds the writer.
 async fn keep_state(app: &App, id: &str, state: Value, sign_in: Option<String>) -> Result<Value> {
     let catalog = catalog_revision(id, &state["commands"]);
-    let (revision, row) = state_row(app, id, state, sign_in).await?;
-    app.fleet.keep_together(vec![row]).await.map_err(storage)?;
+    let (revision, row, replacement) = state_row(app, id, state, sign_in).await?;
+    if let Some(key) = replacement {
+        queue::move_app(app, id, key, row).await?;
+    } else {
+        app.fleet.keep_together(vec![row]).await.map_err(storage)?;
+    }
     Ok(json!({"ok":true,"revision":revision,"catalog_revision":catalog}))
 }
 

@@ -233,7 +233,8 @@ async fn reword(
             text.to_string(),
             speak,
             editor,
-            crate::client_control::driven_chat(&member.record.agent_id),
+            crate::voice::thinker::own_app(&app, &principal, &headers).is_some()
+                && !crate::client_control::driven_chat(&member.record.agent_id),
         )
         .await?
     {

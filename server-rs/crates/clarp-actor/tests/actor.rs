@@ -10082,3 +10082,44 @@ fn a_reply_sent_before_a_question_is_too_old_even_if_queued_until_later() {
         "u-2"
     );
 }
+
+#[test]
+fn queue_edit_ownership_depends_on_both_the_writer_and_the_final_sender() {
+    let author = clarp_kernel::conversation::Sender {
+        agent_id: "id-lark".into(),
+        session: "lark".into(),
+        name: "Lark".into(),
+    };
+    for (which, original_agent, first_edit, in_person, expected) in [
+        ("agent-paired-device", false, false, false, false),
+        ("owner-after-agent", false, true, true, true),
+        ("owner-edits-agent", true, false, true, false),
+    ] {
+        let mut world = World::new(which);
+        let mut actor = world.open();
+        world.send(&mut actor, "u-1", "go", Admission::Queue);
+        let mut queued = message("u-2", "original");
+        queued.in_person = !original_agent;
+        if original_agent {
+            queued.origin = Origin::Agent {
+                agent_id: author.agent_id.clone(),
+            };
+            queued.sender = Some(author.clone());
+        }
+        let (_, out) = actor.send(&queued, Admission::Queue, world.tick()).unwrap();
+        world.carry_out(&mut actor, out);
+        if first_edit {
+            actor
+                .reword_as(TurnId(2), "agent edit", None, Some(&author), world.tick())
+                .unwrap();
+        }
+        actor
+            .edit_waiting(TurnId(2), "latest", None, None, in_person, world.tick())
+            .unwrap();
+        world.says(1, "Ready.");
+        world.exits(1, Some(0), None);
+        world.hint(&mut actor);
+        assert!(actor.status().live.is_some(), "{which}");
+        assert_eq!(actor.owners_turn(2).unwrap(), expected, "{which}");
+    }
+}

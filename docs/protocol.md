@@ -6825,9 +6825,10 @@ published to a connected device or fetched by the device. Each command
 keeps its own delivery state through restarts. On a later fetch only a
 command naming the target chat or decision can narrow to that target.
 Controls without a target stay in effect until the app acknowledges that
-command or its normal one-day lifetime ends. A replacement pairing does
-not acknowledge work delivered under the old pairing. After revocation
-the new pairing can register the installation again.
+command or its normal one-day lifetime ends. A new pairing made by the user can register the same installation again.
+Its open commands move with it and still need their receipts. An app paired
+by an agent can report state, fetch commands and send receipts for its own
+installation. It cannot take over another installation or speak for the user.
 
 A matching composer draft in the same chat keeps its attribution. A pointer,
 shortcut or other control that finishes before an old client submits its

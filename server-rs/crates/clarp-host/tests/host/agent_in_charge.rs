@@ -147,15 +147,81 @@ fn a_device_an_agent_pairs_says_which_agent_and_is_revoked_by_one() {
     let report = json!({"device_id":"test-control","name":"Test","platform":"ios","settings":{},"supported_actions":["agent.prompt"]});
     assert_eq!(
         at.host
+            .ask_as(&phone, "POST", "/client-control/state", Some(&report))
+            .0,
+        200
+    );
+    assert_eq!(
+        at.host
             .ask_as(device, "POST", "/client-control/state", Some(&report))
             .0,
         403
     );
+    let simulator = json!({"device_id":"simulator","name":"Simulator","platform":"ios","settings":{},"commands":[],"supported_actions":["agent.prompt"]});
+    let (status, saved) = at
+        .host
+        .ask_as(device, "POST", "/client-control/state", Some(&simulator));
+    assert_eq!(status, 200, "{saved}");
+    let mut delta = simulator.clone();
+    delta.as_object_mut().unwrap().remove("commands");
+    delta["catalog_revision"] = saved["catalog_revision"].clone();
     assert_eq!(
         at.host
-            .ask_as(&phone, "POST", "/client-control/state", Some(&report))
+            .ask_as(device, "POST", "/client-control/state/delta", Some(&delta))
             .0,
         200
+    );
+    let sent=at.host.post("/client-control/commands",json!({"target":"simulator","action":"agent.prompt","params":{"session":at.open,"prompt":"Try it"}}));
+    let queued = at
+        .host
+        .ask_as(
+            device,
+            "GET",
+            "/client-control/devices/simulator/pending",
+            None,
+        )
+        .1;
+    let cmd = sent["commands"][0]["command_id"].as_str().unwrap();
+    assert_eq!(queued["commands"][0]["command_id"], cmd);
+    let path = format!("/client-control/commands/{cmd}/receipt");
+    assert_eq!(
+        at.host
+            .ask_as(
+                device,
+                "POST",
+                &path,
+                Some(&json!({"device_id":"simulator","status":"applied"}))
+            )
+            .0,
+        200
+    );
+    let card = at
+        .host
+        .ask(
+            "POST",
+            "/decisions",
+            Some(&json!({"session":at.open,"question":"OK?"})),
+        )
+        .1;
+    let decision = card["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    let message = json!({"session":at.open,"text":"Try it","client_msg_id":"from-sim"});
+    assert_eq!(
+        at.host.ask_as(device, "POST", "/send", Some(&message)).0,
+        200
+    );
+    wait_for("simulator message", || {
+        at.host
+            .turns(&at.open)
+            .iter()
+            .any(|r| r["id"] == "u-from-sim")
+    });
+    let yes = json!({"choice":"accepted","expected_revision":1,"on_behalf_session":at.open,"reason":"Try it"});
+    assert_eq!(
+        at.ask("POST", &format!("/decisions/{decision}/resolve"), &yes)
+            .0,
+        403
     );
     let command = json!({"target":"test-control","action":"agent.prompt","params":{"session":at.open,"prompt":"sent by the app"}});
     let (code, sent) = at

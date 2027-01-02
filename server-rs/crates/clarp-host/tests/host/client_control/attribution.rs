@@ -192,3 +192,48 @@ fn a_marked_outbox_send_after_a_receipt_cannot_supply_user_words() {
     );
     assert_eq!(answer(&host, &key, &route), 200);
 }
+
+#[test]
+fn an_owner_can_pair_an_installation_again_and_take_its_delivered_work_with_it() {
+    for desktop in [false, true] {
+        let place = Place::new(if desktop {
+            "desktop-paired"
+        } else {
+            "paired-again"
+        });
+        let host = place.start_with_token(OWNER);
+        let previous = if desktop {
+            OWNER.to_owned()
+        } else {
+            pair(&host, "Old pairing", "full").0
+        };
+        let platform = if desktop { "desktop" } else { "ios" };
+        let mut body = state(APP, platform, "old");
+        body["supported_actions"] = json!(["window.pointer"]);
+        let report = |key: &str| {
+            host.ask_as(key, "POST", "/client-control/state", Some(&body))
+                .0
+        };
+        assert_eq!(report(&previous), 200);
+        let session = host.new_agent("Aster");
+        let route = card(&host, &session);
+        let command = dispatch(
+            &host,
+            &clarp_host::tool_token(OWNER),
+            "window.pointer",
+            &session,
+        );
+        fetch_pending(&host, &previous);
+        assert_eq!(answer(&host, &previous, &route), 403);
+        let (new, _) = pair(&host, "New pairing", "full");
+        assert_eq!(report(&new), 200);
+        // Authority must already be restricted before the new app wakes.
+        assert_eq!(answer(&host, &new, &route), 403);
+        let (status, waiting) = host.ask_as(&new, "GET", PENDING, None);
+        assert_eq!(status, 200);
+        assert_eq!(waiting["commands"][0]["command_id"], command);
+        assert_eq!(receipt(&host, &previous, &command), 403);
+        assert_eq!(receipt(&host, &new, &command), 200);
+        assert_eq!(answer(&host, &new, &route), 200);
+    }
+}
