@@ -2476,6 +2476,12 @@ request once on a temporary refusal or a stalled upload with enough time
 for the following engine. Chirp can also renew an expired token once. A refusal before any audio left (a language set the engine cannot
 take, no key, an unknown model) does not use up its provider, so its next model may still try.
 
+A storage failure does not prevent transcription. The Host returns the
+words even when it cannot save the clip or cache the answer for replay.
+If transcription also fails and no copy was kept, the failure includes
+`clip_retained: false` and no `X-Retained-Clip-Trace` header. A client
+that has the original should keep it for retry.
+
 A janitor that writes down a recording names itself in `X-Transcription-Session` (feature
 `transcribe_for_janitor`, Rust Host contract 366). The Host's engine hears the clip with the
 janitor's own languages, or the Host's. It is nothing the user said to an agent: no agent that
