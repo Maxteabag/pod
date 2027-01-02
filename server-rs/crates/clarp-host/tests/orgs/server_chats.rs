@@ -192,7 +192,7 @@ impl State {
             "created_at": seat.created_at,
             // Nobody waits long for an answer here.
             "joined_at": (state == "active").then_some(seat.created_at),
-            "removed_at": null, "removed_by": null,
+            "removed_at": null, "removed_by": null, "moving_since": null,
         })
     }
 

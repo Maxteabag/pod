@@ -708,6 +708,7 @@ impl State {
             "device_id": null, "host_id": null, "for_owner": null,
             "settings": {
                 "new_devices": "ask", "agents_read_chats": "invited",
+                "before_sharing": "clean",
                 "agents_may": {
                     "seat": "asked", "call": "asked", "share": "asked", "write": "never",
                     "decide": "never",
