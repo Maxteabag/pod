@@ -9,7 +9,7 @@ use clarp_kernel::conversation::{Entry, Message, Reply, TurnEnd};
 use clarp_kernel::journal::kind;
 use clarp_kernel::recovery;
 use clarp_kernel::steering::Join;
-use clarp_kernel::turn::{Admission, Origin, TurnId, Wait};
+use clarp_kernel::turn::{Admission, Origin, RunOutcome, TurnId, Wait};
 use clarp_ports::log::{LogEngine, NewItem};
 use serde_json::json;
 
@@ -625,32 +625,31 @@ fn parked_org_room_turn_with_steered_owner_message_requeues_only_owner_on_withdr
     assert!(!actor.status().paused);
 
     let started = launch_prompts(&cancel_out);
-    assert_eq!(
-        started.len(),
-        1,
-        "owner's steered message must get its own turn"
-    );
+    assert_eq!(started.len(), 1);
     assert_ne!(started[0].0, bob_turn);
-    let m1 = started[0]
-        .1
-        .find("Private doctor follow-up")
-        .expect("re-queued prompt must carry earlier steered M1");
-    let m2 = started[0]
-        .1
-        .find("Never mind, do X instead")
-        .expect("re-queued prompt must carry waiting correction M2");
+    assert!(started[0].1.contains("Private doctor follow-up"));
+    assert!(!started[0].1.contains("Never mind, do X instead"));
+    assert!(!started[0].1.contains("Bob asks something"));
     assert!(
-        m1 < m2,
-        "earlier steered M1 must come before waiting M2: {}",
-        started[0].1
-    );
-    assert!(
-        !started[0].1.contains("Bob asks something"),
-        "re-queued prompt must not carry Bob's words: {}",
-        started[0].1
+        actor
+            .waiting_turn_for("u-owner-waiting-2")
+            .unwrap()
+            .is_some()
     );
 
-    // Account returns: Bob's cancelled turn never relaunches.
+    // After M1 finishes, M2 runs next in order without Bob's words.
+    let ended = Command::TurnEnded {
+        turn: started[0].0,
+        outcome: RunOutcome::Completed,
+    };
+    let effects = actor.recorder.handle(ended, 1_055).unwrap();
+    let mut next_out = Outputs::default();
+    actor.carry_out(effects, &mut next_out, 1_055).unwrap();
+    let next = launch_prompts(&next_out);
+    assert_eq!(next.len(), 1);
+    assert!(next[0].1.contains("Never mind, do X instead"));
+    assert!(!next[0].1.contains("Bob asks something"));
+
     let retry_out = actor.login_changed(1_060).unwrap();
     assert!(launches(&retry_out).is_empty());
 }
