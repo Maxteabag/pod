@@ -25,6 +25,7 @@ pub mod renewal;
 pub mod ringing;
 pub mod rooms;
 pub mod search;
+pub mod served;
 pub mod settings;
 pub mod turns;
 

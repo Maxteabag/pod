@@ -1,32 +1,27 @@
 //! The files that artifacts show. An upload is the bytes themselves; the answer names them. One that
 //! was sent to a room is that room's, and nothing but the room opens it.
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::header::{
-    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH,
-    IF_RANGE, RANGE, X_CONTENT_TYPE_OPTIONS,
-};
+use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use futures_util::{stream, StreamExt};
+use futures_util::StreamExt;
 use org_core::auth::Session;
 use org_core::media::Received;
 use org_core::rooms::{self, Kind};
+use org_core::served::{self, Served};
 use org_core::{artifacts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::io::SeekFrom;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 mod unshown;
 mod uploads;
 
-const READ_BYTES: usize = 256 * 1024;
 /// Seven days, for what nobody gets on with or shows.
 const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Names the room that a file was sent to, and says when that was.
@@ -481,46 +476,7 @@ async fn download(
     Ok((room, file).into_response())
 }
 
-/// What a request wants of a file.
-enum Part {
-    Whole,
-    /// From one byte to another, both of them included.
-    Bytes(u64, u64),
-    /// Something that comes after its end.
-    Beyond,
-}
-
-/// Players ask for one part after the other. Of any other request for parts, as for several at
-/// once, they get the whole file, and so they do when they hold a part of another one.
-fn part(headers: &HeaderMap, etag: &str, size: u64) -> Part {
-    if headers.get(IF_RANGE).is_some_and(|known| known != etag) {
-        return Part::Whole;
-    }
-    let range = headers.get(RANGE).and_then(|range| range.to_str().ok());
-    let Some((unit, range)) = range.and_then(|range| range.split_once('=')) else {
-        return Part::Whole;
-    };
-    let Some((from, to)) = range.trim().split_once('-') else {
-        return Part::Whole;
-    };
-    let is_number = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
-    if !unit.trim().eq_ignore_ascii_case("bytes") || !is_number(from) || !is_number(to) {
-        return Part::Whole;
-    }
-    // One that is too large for a number is after the end too.
-    let number = |text: &str| (!text.is_empty()).then(|| text.parse().unwrap_or(u64::MAX));
-    let last = size.saturating_sub(1);
-    match (number(from), number(to)) {
-        (None, None) => Part::Whole,
-        (Some(from), Some(to)) if to < from => Part::Whole,
-        (Some(from), _) if from > last => Part::Beyond,
-        (Some(from), to) => Part::Bytes(from, to.unwrap_or(last).min(last)),
-        (None, Some(0)) => Part::Beyond,
-        (None, Some(count)) => Part::Bytes(size.saturating_sub(count), last),
-    }
-}
-
-/// The bytes of a file, or those that the client asks for, unless it has them already.
+/// The bytes of this file, or those that the client asks for.
 pub(crate) async fn serve(
     state: &AppState,
     media: Media,
@@ -528,58 +484,12 @@ pub(crate) async fn serve(
     headers: &HeaderMap,
     cache: &'static str,
 ) -> Result<Response, ApiError> {
-    let size = media.size_bytes;
-    let etag = format!("\"{}\"", media.sha256);
-    let kept = [
-        (ETAG, etag.clone()),
-        (CACHE_CONTROL, cache.to_string()),
-        (ACCEPT_RANGES, "bytes".to_string()),
-    ];
-    let known = headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok());
-    if known.is_some_and(|known| crate::policy::etag_matches(known, &etag)) {
-        return Ok((StatusCode::NOT_MODIFIED, kept).into_response());
-    }
-    // Whoever only asks what a file is asks about all of it.
-    let wanted = match *method {
-        Method::GET => part(headers, &etag, size),
-        _ => Part::Whole,
+    let open = state.media.read(&media.sha256, media.size_bytes);
+    let what = Served {
+        size_bytes: media.size_bytes,
+        content_type: media.content_type,
+        etag: format!("\"{}\"", media.sha256),
+        cache,
     };
-    let (status, from, count) = match wanted {
-        Part::Whole => (StatusCode::OK, 0, size),
-        Part::Bytes(from, to) => (StatusCode::PARTIAL_CONTENT, from, to - from + 1),
-        Part::Beyond => {
-            let refusal = ApiError::new(
-                StatusCode::RANGE_NOT_SATISFIABLE,
-                "range_not_satisfiable",
-                format!("the file has {size} bytes"),
-            );
-            let end = [
-                (CONTENT_RANGE, format!("bytes */{size}")),
-                (ACCEPT_RANGES, "bytes".to_string()),
-            ];
-            return Ok((end, refusal).into_response());
-        }
-    };
-
-    let failed =
-        |err: std::io::Error| ApiError::internal(format!("cannot read media {}: {err}", media.id));
-    let file = state.media.read(&media.sha256, size).await;
-    let mut file = file.map_err(failed)?;
-    file.seek(SeekFrom::Start(from)).await.map_err(failed)?;
-    let bytes = stream::try_unfold(file.take(count), |mut file| async move {
-        let mut chunk = Vec::with_capacity(READ_BYTES);
-        file.read_buf(&mut chunk).await?;
-        let more = (!chunk.is_empty()).then(|| (Bytes::from(chunk), file));
-        Ok::<_, std::io::Error>(more)
-    });
-    let described = [
-        (CONTENT_TYPE, media.content_type),
-        (CONTENT_LENGTH, count.to_string()),
-        (X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-    ];
-    let which = (status == StatusCode::PARTIAL_CONTENT).then(|| {
-        let to = from + count - 1;
-        [(CONTENT_RANGE, format!("bytes {from}-{to}/{size}"))]
-    });
-    Ok((status, kept, described, which, Body::from_stream(bytes)).into_response())
+    served::serve(what, open, method, headers).await
 }

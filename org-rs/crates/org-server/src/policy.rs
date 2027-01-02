@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-pub(crate) use effective::{etag_matches, resolve_modules, scope_applies_to_principal};
+pub(crate) use effective::{resolve_modules, scope_applies_to_principal};
 use org_core::devices::has_provider;
 use org_core::settings::DECIDE;
 use org_core::{

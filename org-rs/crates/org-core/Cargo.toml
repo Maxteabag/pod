@@ -13,6 +13,7 @@ pod-oauth = { path = "../pod-oauth" }
 aho-corasick = "1"
 axum.workspace = true
 base64.workspace = true
+futures-util.workspace = true
 http.workspace = true
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http2"] }
@@ -30,5 +31,4 @@ uuid.workspace = true
 webpki-roots = "1"
 
 [dev-dependencies]
-futures-util.workspace = true
 hyper = { version = "1", features = ["http1", "http2", "server"] }

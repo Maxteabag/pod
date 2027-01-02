@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use org_core::served::etag_matches;
 use org_core::{
     canonical_json_bytes, current_policy_revision_conn, get_meta_conn, governance_policy_rank,
     is_policy_locked, max_classification, now_ms, sha256_hex, ApiError, AppState, GroupPolicy,
@@ -158,19 +159,6 @@ async fn get_effective_catalog(
         "skills": skills,
         "mcp_servers": mcp_servers,
     })))
-}
-
-fn normalize_etag(s: &str) -> &str {
-    let s = s.trim();
-    let s = s.strip_prefix("W/").unwrap_or(s);
-    s.trim_matches('"')
-}
-
-pub(crate) fn etag_matches(if_none_match: &str, etag: &str) -> bool {
-    let target = normalize_etag(etag);
-    if_none_match
-        .split(',')
-        .any(|part| part.trim() == "*" || normalize_etag(part) == target)
 }
 
 struct BundleData {
