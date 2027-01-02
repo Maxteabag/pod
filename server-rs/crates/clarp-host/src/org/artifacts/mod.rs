@@ -12,6 +12,7 @@ mod by_hand;
 mod cards;
 mod changed;
 mod compared;
+mod holders;
 mod in_message;
 mod incoming;
 mod meant;
@@ -40,7 +41,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use clarp_kernel::artifacts::Artifact;
+use clarp_kernel::artifacts::{Artifact, ArtifactBook};
 use clarp_org::{LinkState, OrgLink};
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -57,7 +58,7 @@ pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};
 pub(super) use signed::told_as;
 use theirs::Theirs;
-pub(crate) use thrown_away::throws_away;
+pub(crate) use thrown_away::{goes_with, throws_away};
 
 use super::Orgs;
 use super::listener::News;
@@ -182,6 +183,11 @@ pub fn start(app: &App) {
         }
     }
     look(app, |_| true);
+    let late = app.clone();
+    tokio::spawn(async move {
+        holders::open(&late).await;
+        look(&late, |_| true);
+    });
     let app = app.clone();
     tokio::spawn(async move {
         while let Some(artifact_id) = told.recv().await {
@@ -193,20 +199,19 @@ pub fn start(app: &App) {
     });
 }
 
-/// Every artifact of this computer that is shared, with where. One that was thrown away is none.
+/// Every artifact of this computer that is shared, with where.
 pub(super) fn links(app: &App) -> Vec<(String, OrgLink)> {
-    let mut found = Vec::new();
-    for member in &app.fleet.directory().members {
-        let view = member.agent.view();
-        let links = view
-            .books
-            .artifacts
-            .artifacts()
-            .filter(|artifact| artifact.deleted_at.is_none())
-            .filter_map(|artifact| Some((artifact.artifact_id.clone(), link_of(artifact)?)));
-        found.extend(links);
-    }
-    found
+    let directory = app.fleet.directory();
+    let of = |member: &Arc<Member>| links_in(&member.agent.view().books.artifacts);
+    directory.members.iter().flat_map(of).collect()
+}
+
+/// Those of one agent. One that was thrown away is none.
+fn links_in(made: &ArtifactBook) -> Vec<(String, OrgLink)> {
+    made.artifacts()
+        .filter(|artifact| artifact.deleted_at.is_none())
+        .filter_map(|artifact| Some((artifact.artifact_id.clone(), link_of(artifact)?)))
+        .collect()
 }
 
 /// Looks at every artifact shared with an organization `which` names, and at what waits to go

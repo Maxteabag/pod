@@ -586,7 +586,7 @@ pub(super) async fn by_itself(
     };
     let known = found.theirs.get(&found.id);
     if let Some(ends) = known.ends {
-        return ends.is_done(app, &found.org, found.theirs, found.id).await;
+        return ends.finish(app, &found.org, found.theirs, found.id).await;
     }
     if let Some(edit) = known.waits {
         // Somebody has to choose, unless what the others have now goes together with it.

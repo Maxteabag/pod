@@ -678,7 +678,19 @@ pub(super) async fn create_agent(
 /// that it is done, or that there is no such agent, in a word for the reason and in words.
 pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<String>) -> Response {
     let agent = app.member(&session);
-    match app.fleet.remove(session.clone()).await {
+    // Nobody here knows afterwards what of its work was to be shared no more.
+    let left_there = match &agent {
+        Some(agent) => match crate::org::artifacts::goes_with(&app, agent).await {
+            Ok(left) => left,
+            Err(why) => return why.into_response(),
+        },
+        None => Vec::new(),
+    };
+    let removed = app.fleet.remove(session.clone()).await;
+    for left in left_there {
+        left.goes_on(&app);
+    }
+    match removed {
         Ok(true) => {
             crate::share_links::of_deleted_agents(&app);
             if let Some(agent) = agent

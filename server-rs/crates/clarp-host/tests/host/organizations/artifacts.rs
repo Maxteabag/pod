@@ -559,6 +559,36 @@ fn what_is_shared_no_more_is_gone_from_everybody_elses_computer() {
     assert_eq!(both.alice.text_of(&id), content("two"));
 }
 
+/// The books of an archived agent lie closed once its Host has started again. What its owner had
+/// ended goes on all the same, also where the agent is deleted before anybody has opened them.
+#[test]
+fn what_an_archived_agent_shared_ends_after_a_restart_too() {
+    let mut both = Together::new("artifacts-archived");
+    both.alice.agent("agent-second", Some(ALPHA));
+    let sessions = ["agent-alice", "agent-second"];
+    let there = sessions.map(|session| {
+        let id = both.alice.writes(session, &format!("By {session}."));
+        (both.alice.shares(session, &id), id)
+    });
+    both.alpha.away(true);
+    for (session, (_, id)) in sessions.iter().zip(&there) {
+        both.alice.org(&["artifact", "unshare", id]);
+        let archive = ["pod-admin", "agent", "archive", "--session", session];
+        both.alice.types(&archive).done();
+    }
+    both.alice.restarts();
+    let path = format!("/agents/{}", sessions[1]);
+    let gone = fetch(both.alice.host(), OWNER, "DELETE", &path, &[], b"");
+    assert_eq!(gone.status, 200, "{}", gone.text());
+    assert_eq!(both.alpha.artifacts().len(), 2);
+    both.alpha.away(false);
+    wait_for("both ends", || both.alpha.artifacts().is_empty());
+    wait_for("that it is known here", || {
+        both.alice.shown(&there[0].1)["org_sync"].is_null()
+    });
+    assert_eq!(both.alice.text_of(&there[0].1), "By agent-alice.");
+}
+
 #[test]
 fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
     let (alpha, beta) = (OrgServer::start(ALPHA), OrgServer::start(BETA));

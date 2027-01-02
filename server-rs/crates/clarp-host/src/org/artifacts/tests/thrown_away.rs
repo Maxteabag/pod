@@ -1,7 +1,10 @@
 //! What becomes of a shared artifact at its organization once it is thrown away here.
 
+use clarp_org::{Begun, LinkState as State, OrgLink};
+
 use super::*;
-use crate::org::artifacts::theirs::{local_id, waiting};
+use crate::org::artifacts::settle::Work;
+use crate::org::artifacts::theirs::{Theirs, local_id, waiting};
 
 impl Scene {
     /// The owner (`""`) or this agent throws it away, who saw it as it was at this time.
@@ -23,6 +26,25 @@ impl Scene {
     async fn is_gone_there(&self, there: &str) {
         until("its end there", async || self.org.artifact(there).is_none()).await;
         self.has_nothing_left().await;
+    }
+
+    /// The owner shares it, and ends that again. It is there by then, and nobody here knows, for
+    /// the answer was lost and its server cannot be reached since.
+    async fn is_there_unknown(&self, id: &str) {
+        self.org.loses_then_is_away("POST /v1/artifacts");
+        let (shared, _) = self.told("", &["share", "--org", "org-alpha"], id).await;
+        assert_eq!(shared.out["org_sync"]["state"], "sending", "{shared:?}");
+        self.told("", &["unshare"], id).await;
+    }
+
+    /// What is there of this member's, by what its text is.
+    fn texts_there(&self) -> Vec<String> {
+        let all = self.org.artifacts().into_iter();
+        let mut all: Vec<String> = all
+            .map(|one| one["content"].as_str().unwrap().to_owned())
+            .collect();
+        all.sort();
+        all
     }
 }
 
@@ -49,6 +71,97 @@ async fn one_whose_sharing_was_being_ended_is_removed_there_too() {
     assert_eq!(waits, [local_id("org-alpha", &there)]);
     scene.org.away(false);
     scene.is_gone_there(&there).await;
+}
+
+/// Nobody here knew that it is there when its owner ended that it is shared and threw it away.
+/// Another one that says the same is theirs as well, and stays.
+#[tokio::test]
+async fn one_that_nobody_knew_to_be_there_is_removed_there_too() {
+    let scene = Scene::new("thrown-unknown").await;
+    let twin = scene.writes(OWN, "One.").await;
+    let stays = scene.shares(&twin).await;
+    let id = scene.writes(OWN, "One.").await;
+    scene.is_there_unknown(&id).await;
+    scene.is_thrown_away("", &id).await;
+    assert_eq!(scene.texts_there(), ["One.", "One."]);
+    assert_eq!(waiting(&scene.host.app.org, "org-alpha").len(), 1);
+    scene.org.away(false);
+    until("its end there", async || scene.texts_there() == ["One."]).await;
+    scene.has_nothing_left().await;
+    assert_eq!(scene.org.shared(&stays)["scope"], "org");
+}
+
+/// While another one that says the same is on its way, nobody can tell which of the two it is that
+/// is there.
+#[tokio::test]
+async fn none_is_removed_that_may_be_another_one() {
+    let scene = Scene::new("thrown-twin").await;
+    let id = scene.writes(OWN, "One.").await;
+    scene.is_there_unknown(&id).await;
+    let link = |id: &str| Shared::find(&scene.host.app, id).unwrap().link();
+    let State::Beginning(begun) = link(&id).unwrap().state else {
+        panic!("{:?}", link(&id));
+    };
+    scene.is_thrown_away("", &id).await;
+    let twin = scene.writes(OWN, "One.").await;
+    scene
+        .told("", &["share", "--org", "org-alpha"], &twin)
+        .await;
+    let shared = Shared::find(&scene.host.app, &twin).unwrap();
+    let one = scene.host.app.org.desk().one(&twin).lock_owned().await;
+    let goes = move |work: &Work| {
+        work.relink(|now| {
+            let state = State::Beginning(Begun {
+                ends: false,
+                ..begun.clone()
+            });
+            Some(OrgLink {
+                state,
+                ..now.link.clone()
+            })
+        })
+    };
+    let work = shared.work(&scene.host.app);
+    work.on_its_own(one, goes).await.unwrap();
+
+    let (app, org) = (
+        &scene.host.app,
+        scene.host.app.org.reach("org-alpha").unwrap(),
+    );
+    let theirs = Theirs::of(&app.org, "org-alpha").unwrap();
+    let [noted] = &theirs.ids()[..] else {
+        panic!("{:?}", theirs.ids());
+    };
+    let ends = theirs.get(noted).ends.unwrap();
+    let done = ends.finish(app, &org, theirs.clone(), noted.clone()).await;
+    let why = done.unwrap_err();
+    assert!(why.passing() && why.code == "sharing_busy", "{why}");
+    assert!(theirs.get(noted).ends.is_some());
+}
+
+/// An agent is deleted, and everything it made is gone with it. What its owner had ended goes on,
+/// and what is shared stays with those who read it.
+#[tokio::test]
+async fn what_an_owner_ended_goes_on_without_the_agent_that_made_it() {
+    let scene = Scene::new("thrown-agent").await;
+    let mut there = Vec::new();
+    for text in ["One.", "Two."] {
+        let id = scene.writes(HERS, text).await;
+        there.push((scene.shares(&id).await, id));
+    }
+    let unknown = scene.writes(HERS, "Three.").await;
+    scene.is_there_unknown(&unknown).await;
+    scene.told("", &["unshare"], &there[0].1).await;
+    assert_eq!(scene.texts_there(), ["One.", "Three.", "Two."]);
+
+    let path = format!("/agents/{HERS}");
+    let gone = done(scene.host.asks(Method::DELETE, &path, Value::Null).await);
+    assert_eq!(gone["ok"], true, "{gone}");
+    assert_eq!(waiting(&scene.host.app.org, "org-alpha").len(), 2);
+    scene.org.away(false);
+    until("both ends there", async || scene.texts_there() == ["Two."]).await;
+    scene.has_nothing_left().await;
+    assert_eq!(scene.org.shared(&there[1].0)["scope"], "org");
 }
 
 /// This computer has not heard yet that its owner opened it again from another device.

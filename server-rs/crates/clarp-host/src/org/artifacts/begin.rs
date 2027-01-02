@@ -10,11 +10,14 @@ use clarp_org::{Begun, First, LinkState as State, OrgLink, sha256_hex};
 use serde_json::{Map, Value, json};
 
 use super::access::query;
+use super::links;
 use super::outgoing::Outgoing;
 use super::routes::for_whom;
 use super::settle::{Now, Step, There, Work};
 use super::signed::{by_agent, name_there};
-use crate::org::server::OrgRefusal;
+use crate::edge::App;
+use crate::org::members::Membership;
+use crate::org::server::{OrgRefusal, Server};
 
 impl Work {
     /// Has the organization make it, or finds what it made of an earlier try.
@@ -32,7 +35,7 @@ impl Work {
                     true => self.reaches(&now.link.org_id)?,
                     false => self.there(&now.link.org_id)?,
                 };
-                match self.found(&there, begun, sent)? {
+                match found(&self.app, &there.org, &there.server, (&begun.asked, sent))? {
                     Some(made) => {
                         // Somebody may have changed it before this computer knew of it.
                         self.app.org.desk().hears(&self.artifact_id, super::ANY);
@@ -106,7 +109,7 @@ impl Work {
                 .get("media_id")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            known: self.mine(&there, &begun)?.into_iter().collect(),
+            known: mine(&there.org, &there.server, &begun.asked)?,
         };
         // From here on it may be there, whatever happens to this computer. Where somebody wrote
         // something else meanwhile, that is what is sent.
@@ -171,57 +174,66 @@ impl Work {
             _ => Step::Sent,
         })
     }
+}
 
-    /// The artifacts this member has there, by their ids.
-    fn mine(&self, there: &There, begun: &Begun) -> Result<HashSet<String>, OrgRefusal> {
-        // What is a room's is told only to whoever asks for that room.
-        let scope = text(&begun.asked, "scope");
-        let asked = match scope.starts_with("room:") {
-            true => query(scope),
-            false => String::new(),
-        };
-        let said = there.server.artifacts(&asked)?;
-        let rows = said["artifacts"].as_array().into_iter().flatten();
-        let mine = rows.filter(|row| {
-            row["owner_user_id"]
-                .as_str()
-                .is_some_and(|who| there.is_me(who))
-        });
-        Ok(mine
-            .filter_map(|row| row["id"].as_str().map(str::to_owned))
-            .collect())
-    }
+/// The artifacts this member has there, by their ids, the one that was made first at the front.
+fn mine(
+    org: &Membership,
+    server: &Server,
+    asked: &Map<String, Value>,
+) -> Result<Vec<String>, OrgRefusal> {
+    // What is a room's is told only to whoever asks for that room.
+    let scope = text(asked, "scope");
+    let asked = match scope.starts_with("room:") {
+        true => query(scope),
+        false => String::new(),
+    };
+    let (said, me) = (server.artifacts(&asked)?, org.joined().user_id);
+    let rows = said["artifacts"].as_array().into_iter().flatten();
+    let mine = rows.filter(|row| row["owner_user_id"] == me.as_str());
+    let mut mine: Vec<(i64, String)> = mine
+        .filter_map(|row| {
+            let made_at = row["created_at"].as_i64().unwrap_or_default();
+            Some((made_at, row["id"].as_str()?.to_owned()))
+        })
+        .collect();
+    mine.sort();
+    Ok(mine.into_iter().map(|(_, id)| id).collect())
+}
 
-    /// The one that was made of what was sent, where it got there.
-    fn found(
-        &self,
-        there: &There,
-        begun: &Begun,
-        sent: &First,
-    ) -> Result<Option<Value>, OrgRefusal> {
-        let linked: HashSet<String> = super::links(&self.app)
-            .into_iter()
-            .map(|(_, link)| link.org_artifact_id)
-            .collect();
-        for id in self.mine(there, begun)? {
-            if sent.known.contains(&id) || linked.contains(&id) {
-                continue;
-            }
-            // Whatever somebody has made of it since, this is what it was at first.
-            let first = there
-                .server
-                .get(&format!("/v1/artifacts/{id}/revisions/1"))?;
-            let content = first["content"].as_str().unwrap_or_default();
-            let title = first["title"].as_str().unwrap_or_default();
-            if title.trim() == sent.title.trim()
-                && sha256_hex(content.as_bytes()) == sent.sha256
-                && first["media_id"].as_str() == sent.media_id.as_deref()
-            {
-                return Ok(Some(first));
-            }
+/// The one that was made of what was sent, where it got there: the first that says the same, was
+/// not there before, and belongs to no other artifact of this computer. `asked`: who was to read
+/// it.
+pub(super) fn found(
+    app: &App,
+    org: &Membership,
+    server: &Server,
+    (asked, sent): (&Map<String, Value>, &First),
+) -> Result<Option<Value>, OrgRefusal> {
+    let linked: HashSet<String> = links(app)
+        .into_iter()
+        .map(|(_, link)| link.org_artifact_id)
+        .collect();
+    for id in mine(org, server, asked)? {
+        if sent.known.contains(&id) || linked.contains(&id) {
+            continue;
         }
-        Ok(None)
+        // Whatever somebody has made of it since, this is what it was at first.
+        let first = match server.get(&format!("/v1/artifacts/{id}/revisions/1")) {
+            // It was removed after the list was read, or is older than what is kept of it.
+            Err(why) if why.no_access() || why.status == 404 => continue,
+            first => first?,
+        };
+        let content = first["content"].as_str().unwrap_or_default();
+        let title = first["title"].as_str().unwrap_or_default();
+        if title.trim() == sent.title.trim()
+            && sha256_hex(content.as_bytes()) == sent.sha256
+            && first["media_id"].as_str() == sent.media_id.as_deref()
+        {
+            return Ok(Some(first));
+        }
     }
+    Ok(None)
 }
 
 /// Whether this asks for something only a server knows that keeps who may read an artifact.

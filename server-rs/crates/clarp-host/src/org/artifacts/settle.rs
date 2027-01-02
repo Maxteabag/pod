@@ -31,7 +31,7 @@ use super::news::News;
 use super::outgoing::{self, Outgoing, Way};
 use super::signed::by_agent;
 use super::unshare::Missing;
-use super::{crosses, names, no_such_artifact};
+use super::{crosses, holders, names, no_such_artifact};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::library::sides;
@@ -272,6 +272,17 @@ impl Work {
         linked: Linked,
         texts: Vec<(Page, String)>,
     ) -> Result<bool, OrgRefusal> {
+        if let Some(org_id) = linked
+            .link
+            .as_ref()
+            .and_then(|link| link["org_id"].as_str())
+        {
+            let holder = [self.holder.record.agent_id.clone()].into();
+            holders::are(&self.app.org, org_id, holder).map_err(|why| {
+                let why = format!("This could not be written down: {why}");
+                OrgRefusal::new(503, "not_kept", why)
+            })?;
+        }
         let want = Want::Linked {
             artifact_id: self.artifact_id.clone(),
             linked: Box::new(linked),
