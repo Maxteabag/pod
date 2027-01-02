@@ -474,3 +474,215 @@ fn what_an_agent_is_asked_at_set_times_is_not_read_across_the_line() {
         );
     }
 }
+
+#[test]
+fn the_persons_settings_remain_theirs_when_they_also_work_in_an_organization() {
+    let (_alpha, _beta, computer) = three_agents("personal-settings");
+    let host = computer.host();
+    let (phone, _) = pair(host, "Personal", "full");
+    let tools = clarp_host::tool_token(OWNER);
+    let employee = computer.token_of("agent-alice");
+    let personal = computer.token_of("agent-own");
+    let settings = host.get("/send-settings");
+    for (method, path) in [
+        ("GET", "/backend-auth"),
+        ("POST", "/backend-auth/login"),
+        ("POST", "/backend-auth/login-code"),
+        ("POST", "/backend-auth/logout"),
+        ("GET", "/harness-providers"),
+        ("GET", "/harness-providers/models"),
+        ("POST", "/harness-providers/remove"),
+        ("POST", "/hotseat/switch"),
+        ("POST", "/hotseat/resume"),
+        ("POST", "/hotseat/switching"),
+        ("POST", "/transcription-models/install"),
+        ("POST", "/transcription-models/remove"),
+        ("PATCH", "/pulse-lab"),
+        ("POST", "/pulse-lab/dynamic/refresh"),
+        ("POST", "/personas/update"),
+        ("POST", "/personas/restore"),
+        ("DELETE", "/personas/sample"),
+        ("PUT", "/proactive-settings"),
+        ("GET", "/devices"),
+        ("GET", "/peers/snapshot"),
+        ("PATCH", "/janitors/defaults"),
+        ("POST", "/tts/providers"),
+        ("POST", "/transcription-settings"),
+        ("POST", "/transcription-providers"),
+        ("POST", "/transcription-guidance"),
+        ("POST", "/voice-humanness"),
+        ("POST", "/call-thinking/settings"),
+        ("POST", "/managed-skills"),
+        ("POST", "/heartbeat/settings"),
+        ("POST", "/agent-heartbeat"),
+        ("POST", "/send-settings"),
+        ("POST", "/lane-settings"),
+        ("POST", "/coordination-settings"),
+        ("POST", "/text-turn-ack/settings"),
+        ("POST", "/automation-settings"),
+        ("POST", "/avatar-settings"),
+        ("POST", "/herald/settings"),
+        ("POST", "/personalities/settings"),
+        ("POST", "/orchestrator/addressing"),
+        ("POST", "/orchestrator/settings"),
+        ("POST", "/diagnostics/settings"),
+        ("POST", "/notification-settings"),
+        ("POST", "/personas"),
+        ("POST", "/vocab/packs"),
+        ("POST", "/vocab/terms"),
+        ("POST", "/vocab/profiles"),
+        ("POST", "/vocab/packs/update"),
+        ("POST", "/vocab/packs/delete"),
+        ("POST", "/vocab/terms/update"),
+        ("POST", "/vocab/terms/delete"),
+        ("POST", "/vocab/profiles/delete"),
+        ("POST", "/vocab/profiles/workspace"),
+        ("POST", "/vocab/profiles/packs"),
+        ("POST", "/vocab/profiles/packs/remove"),
+        ("POST", "/vocab/assign"),
+        ("POST", "/vocab/unassign"),
+    ] {
+        let ask = |token: &str, turn: Option<&str>| {
+            let mut headers = vec![("Content-Type", "application/json")];
+            if let Some(turn) = turn {
+                headers.push(("X-Clarp-Turn", turn));
+            }
+            let body: &[u8] = if method == "GET" {
+                b""
+            } else if path == "/send-settings" {
+                br#"{"while_busy":"after_turn"}"#
+            } else {
+                b"{}"
+            };
+            let res = fetch(host, token, method, path, &headers, body);
+            (res.status, res.text())
+        };
+        for (turn, why) in [
+            (Some(employee.as_str()), OTHER),
+            (None, "verified_turn_required"),
+        ] {
+            let (status, said) = ask(&tools, turn);
+            assert_eq!(status, 403, "{method} {path}");
+            assert!(said.contains(why), "{method} {path}: expected {why}");
+        }
+        assert_eq!(host.get("/send-settings"), settings);
+        // Malformed or incomplete requests can be refused by the handler.
+        // Compare the access check, never perform sign-in or install a model.
+        if path != "/send-settings" {
+            let (status, said) = ask(&tools, Some(&personal));
+            assert!(
+                !said.contains(OTHER) && !said.contains("verified_turn_required"),
+                "{method} {path} {status}"
+            );
+        }
+    }
+    for (token, turn) in [
+        (OWNER, None),
+        (phone.as_str(), None),
+        (&tools, Some(personal.as_str())),
+    ] {
+        let mut headers = vec![("Content-Type", "application/json")];
+        if let Some(turn) = turn {
+            headers.push(("X-Clarp-Turn", turn));
+        }
+        let reply = fetch(
+            host,
+            token,
+            "POST",
+            "/send-settings",
+            &headers,
+            br#"{"while_busy":"after_turn"}"#,
+        );
+        assert_eq!(reply.status, 200);
+    }
+    assert_eq!(host.get("/send-settings")["while_busy"], "after_turn");
+    computer
+        .run("agent-alice", &["pod-admin", "org", "list"])
+        .done();
+}
+
+#[test]
+fn existing_local_settings_scripts_on_a_personal_host_still_work() {
+    let place = Place::new("personal-settings-only");
+    let host = place.start_in(OWNER, &[], &[]);
+    let tools = clarp_host::tool_token(OWNER);
+    let (status, answer) = host.ask_as(
+        &tools,
+        "POST",
+        "/send-settings",
+        Some(&json!({"while_busy":"after_turn"})),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(answer["while_busy"], "after_turn");
+}
+
+#[test]
+fn the_same_command_from_a_personal_turn_an_organization_and_the_terminal() {
+    let (_a, _b, mixed) = three_agents("settings-commands");
+    let alone = Computer::new("settings-commands-alone");
+    let tools = clarp_host::tool_token(OWNER);
+    let employee = mixed.token_of("agent-alice");
+    let personal = mixed.token_of("agent-own");
+    let run = |computer: &Computer, words: &[&str], turn: Option<&str>| {
+        let mut cmd = computer.typed(words);
+        cmd.env_remove("CLARP_HOST_TOKEN")
+            .env("CLARP_TOOL_TOKEN", &tools);
+        if let Some(turn) = turn {
+            cmd.env("CLARP_PROVIDER_TURN", turn);
+        }
+        Came::of_ended(&cmd.ended())
+    };
+    for command in [
+        &["pod-admin", "janitor", "inspect", "clarp-message-delegator"][..],
+        &["pod-admin", "call", "end"],
+        &["pod-admin", "oracle", "connect", "Missing"],
+        &["pod-admin", "controller-action", "list"],
+        &["pod-admin", "intention", "list"],
+        &["pod-app", "devices", "--json"],
+        &["pod-admin", "persona", "create", "Reader", "--no-picture"],
+        &["pod-admin", "voice", "migrate"],
+    ] {
+        assert!(
+            run(&mixed, command, Some(&employee)).refused(OTHER),
+            "{command:?}"
+        );
+        assert!(
+            run(&mixed, command, None).refused("verified_turn_required"),
+            "{command:?}"
+        );
+        for answer in [
+            run(&mixed, command, Some(&personal)),
+            run(&alone, command, None),
+        ] {
+            assert!(
+                !answer.refused(OTHER) && !answer.refused("verified_turn_required"),
+                "{command:?}"
+            );
+        }
+    }
+    let host = mixed.host();
+    let made=host.post("/janitors",json!({
+        "name":"Calendar","backend":"codex","cwd":mixed.place.root,"request_id":"calendar-test",
+        "template_id":"scheduled-prompt","options":{"instructions":"Read the calendar."},
+        "attachments":[{"attachment_id":"check","trigger_id":"schedule","config":{"cron":"15 3 * * *","timezone":"UTC"}}]
+    }));
+    let name = made["janitor"]["session"].as_str().unwrap();
+    let settings = format!("/janitors/{name}");
+    let on = host.post(
+        &format!("{settings}/enabled"),
+        json!({"enabled":true,"expected_revision":made["janitor"]["revision"]}),
+    );
+    assert_eq!(on["janitor"]["enabled"], true);
+    let pause = ["pod-admin", "janitor", "pause", name];
+    assert!(run(&mixed, &pause, None).refused("verified_turn_required"));
+    assert_eq!(host.get(&settings)["janitor"]["enabled"], true);
+    let (bind, port) = host.address.rsplit_once(':').unwrap();
+    let dir = mixed.place.root.join("terminal-config");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("config.toml"),format!("[server]\nkind = \"clarp-host\"\nbind_addr = \"{bind}\"\nport = {port}\nauth_token = \"{OWNER}\"\n")).unwrap();
+    // The installed tool finds the Host through config alone, without a turn.
+    let mut terminal = mixed.place.host_command();
+    terminal.arg("tool").args(pause).env("POD_CONFIG_DIR", dir);
+    Came::of_ended(&terminal.ended()).done();
+    assert_eq!(host.get(&settings)["janitor"]["enabled"], false);
+}

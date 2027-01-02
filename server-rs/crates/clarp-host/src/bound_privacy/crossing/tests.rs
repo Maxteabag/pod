@@ -120,7 +120,7 @@ fn a_job_is_found_by_its_id() {
 /// What only the owner does is refused to an organization's agent and to nobody else, and what an
 /// agent does for itself is left to it.
 #[test]
-fn the_owners_own_is_refused_to_an_organizations_agent_alone() {
+fn the_owners_own_requires_an_identified_caller_on_a_mixed_host() {
     let owners = [
         "pod-app chats open",
         "pod-admin backup create",
@@ -132,6 +132,8 @@ fn the_owners_own_is_refused_to_an_organizations_agent_alone() {
         "pod-admin janitor pause janitor-1",
         "pod-admin oracle connect Alice",
         "pod-admin pair phone",
+        "pod-admin persona create Reader",
+        "pod-admin voice migrate",
     ];
     let its_own = [
         "pod-app --help",
@@ -146,16 +148,30 @@ fn the_owners_own_is_refused_to_an_organizations_agent_alone() {
     ];
     let of_alpha = works_for(Some("org-alpha"));
     for line in owners {
-        let refused = owners_tool(&call(line), &of_alpha).expect(line);
+        let refused = owners_tool(&call(line), &of_alpha, true).expect(line);
         assert_eq!(refused.exit, super::super::TOOL_REFUSED, "{line}");
         assert!(refused.stderr.contains(super::super::OTHER_ORG), "{line}");
     }
     for line in its_own {
-        assert!(owners_tool(&call(line), &of_alpha).is_none(), "{line}");
+        assert!(
+            owners_tool(&call(line), &of_alpha, true).is_none(),
+            "{line}"
+        );
+    }
+    for line in owners {
+        assert!(
+            owners_tool(&call(line), &Reader::Unknown, true)
+                .expect(line)
+                .stderr
+                .contains("verified_turn_required")
+        );
+        for reader in [works_for(None), Reader::Owner] {
+            assert!(owners_tool(&call(line), &reader, true).is_none());
+        }
     }
     for reader in [works_for(None), Reader::Owner, Reader::Unknown] {
         for line in owners.iter().chain(&its_own) {
-            let refused = owners_tool(&call(line), &reader);
+            let refused = owners_tool(&call(line), &reader, false);
             assert!(refused.is_none(), "{reader:?}: {line}");
         }
     }

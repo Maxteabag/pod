@@ -81,7 +81,8 @@ picker for it yet. Change it only when the owner asks, and only to an engine
 its row marks available:
 
 ```bash
-curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H 'Content-Type: application/json' \
+pod_turn="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
+curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "X-Clarp-Turn: $pod_turn" -H 'Content-Type: application/json' \
   -d '{"live_streaming_engine":"elevenlabs:scribe_v3_live"}' \
   "$CLARP_SERVER_URL/transcription-settings"
 ```

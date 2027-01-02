@@ -232,7 +232,17 @@ mod tools;
 pub(crate) use crossing::{in_its_name, may_send, media as may_change_media, passed_on};
 pub use guard::{CLASSES, Class, Names, class_of, guard};
 pub(crate) use left_out::LeftOut;
-pub(crate) use owners::owners_tool;
+pub(crate) fn owners_tool(
+    app: &App,
+    call: &crate::tools::ToolCall,
+    reader: &Reader,
+) -> Option<crate::tools::ToolAnswer> {
+    owners::owners_tool(
+        call,
+        reader,
+        *reader == Reader::Unknown && crossing::drawn(&app.fleet.directory()),
+    )
+}
 pub use policy::{
     Asked, Avatar, Binding, Change, ReadersChange, answered, ask_binding, ask_org, asks,
     binding_of, change_readers, let_go, must_ask,
