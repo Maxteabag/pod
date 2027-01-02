@@ -133,9 +133,10 @@ impl Device {
 async fn state_row(
     app: &App,
     id: &str,
-    state: Value,
+    mut state: Value,
     sign_in: Option<String>,
 ) -> Result<(u64, Row, Option<String>)> {
+    screen::state_without_words(&mut state);
     if !names_a_device(id)
         || state["device_id"] != id
         || !state["platform"]

@@ -56,7 +56,7 @@ Use `do` with **any** advertised ID and a JSON object matching its `params_schem
 
 ### Use the page in front
 
-On Hosts advertising `client_control_page_words` (contract 400), use any page of an app that lists `ui.row_open` in
+On Hosts advertising `client_control_page_words` (contract 401), use any page of an app that lists `ui.row_open` in
 `commands` by what stands there. Prefer a command of its own where there is one: it does not depend on what is open.
 
 ```text
@@ -75,7 +75,9 @@ printed, or by how that begins. The list in front is meant; `--surface ID` names
 
 `failed: ambiguous` lists the rows that fit. `ask_user` means that your user's yes is missing: ask them first.
 `use_decision_command` means that the button answers a decision card, which only your user's own words do: see
-"Whose words reach the Host". A password or a code reads `hidden`, and what another person wrote is not shown. A chat
+"Whose words reach the Host". `use_composer_command` means the message field of a chat: write there with
+`pod-app composer set`. `expired` means that the app did not answer in time and will not do it later. Exit status 3 means that
+the app has not answered yet. A password or a code reads `hidden`, and what another person wrote is not shown. A chat
 that you may not read is `private chat, not shown`. Nobody else can read later what the page said or what you typed.
 
 ### Desktop Host workspaces

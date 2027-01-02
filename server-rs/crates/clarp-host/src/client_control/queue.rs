@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use tokio::time::{Duration, Instant, timeout_at};
 
 const DAY: i64 = 86_400_000;
+/// The longest that a caller waits for an app, and what an app has for a press nobody waits for.
+const WAIT_MS: u64 = 15_000;
 const MAX_PENDING: usize = 1024;
 const HISTORY: usize = 512;
 
@@ -33,6 +35,9 @@ struct Entry {
     draft: bool,
     #[serde(default)]
     agent_id: Option<String>,
+    /// It presses what is in front now. An app that comes back later has another page there.
+    #[serde(default)]
+    until: Option<i64>,
 }
 
 // Old pending entries lack an authenticated author. Never count them as
@@ -89,12 +94,27 @@ impl Index {
     async fn load(app: &App) -> Result<Self> {
         let mut index = read::<Self>(app, INDEX, "queue").await?.unwrap_or_default();
         let now = app.clock.now_ms();
-        if index
-            .0
-            .iter()
-            .any(|e| e.pending && now.saturating_sub(e.created) >= DAY)
+        // What nobody did in time is over, and with it what was to be typed.
+        let mut over = Vec::new();
+        for entry in &mut index.0 {
+            if entry.pending && entry.until.is_some_and(|until| until <= now) {
+                entry.pending = false;
+                let Some(mut command) = read::<Value>(app, COMMANDS, &entry.id).await? else {
+                    continue;
+                };
+                command["status"] = json!("failed");
+                command["error"] = json!("expired");
+                let kept = screen::without_words(public(command));
+                over.push(row(COMMANDS, &entry.id, &kept)?);
+            }
+        }
+        if !over.is_empty()
+            || index
+                .0
+                .iter()
+                .any(|e| e.pending && now.saturating_sub(e.created) >= DAY)
         {
-            index.commit(app, vec![]).await?;
+            index.commit(app, over).await?;
         }
         Ok(index)
     }
@@ -347,6 +367,7 @@ async fn enqueue(
     request: Dispatch,
     rollback: bool,
     asked_for: bool,
+    withheld: Option<Vec<String>>,
 ) -> Result<Vec<Pending>> {
     if request.action.trim().is_empty() || !request.params.is_object() {
         return Err(bad("invalid_command"));
@@ -372,6 +393,11 @@ async fn enqueue(
         ));
     }
     let now = app.clock.now_ms();
+    let window = match request.wait_ms {
+        0 => WAIT_MS,
+        wait => wait.min(WAIT_MS),
+    };
+    let until = screen::is_press(&request.action).then_some(now + window.cast_signed());
     let mut rows = Vec::new();
     let mut commands = Vec::new();
     for target in targets {
@@ -385,9 +411,16 @@ async fn enqueue(
             request.params.clone()
         };
         let id = format!("ccmd-{}", crate::ids::hex(16));
-        let command = json!({"command_id":id,"device_id":device,"action":request.action,
+        let mut command = json!({"command_id":id,"device_id":device,"action":request.action,
             "params":params,"actor":request.actor,"created_at_ms":now,"status":"pending",
             "result":null,"error":null,"applied_at_ms":null});
+        if let Some(until) = until {
+            command["expires_at_ms"] = json!(until);
+            // The app knows what is in front when it presses. The Host only hears of it later.
+            if let Some(chats) = &withheld {
+                command["withheld"] = json!(chats);
+            }
+        }
         let registration = super::device(&app, device).await?;
         let hold = waits_for_owner(&app, &registration, request.source.is_none(), &command);
         let sign_in = registration.sign_in;
@@ -424,6 +457,7 @@ async fn enqueue(
             narrowed: false,
             draft: draft && agent_id.is_some() && request.source.is_some(),
             agent_id,
+            until,
         };
         let command = entry.told(app.fleet.directory().names(), command);
         commands.push((id, command, recipient, legacy));
@@ -452,14 +486,42 @@ async fn enqueue(
         ] {
             event[k] = command[k].clone();
         }
+        for k in ["expires_at_ms", "withheld"] {
+            if let Some(said) = command.get(k) {
+                event[k] = said.clone();
+            }
+        }
         if let Some(key) = recipient {
             app.hub.app_command(event, now, key);
         } else if legacy {
             app.hub.ephemeral(event, now);
         }
-        pending.push((public(command), rx));
+        let mut command = public(command);
+        if let Some(command) = command.as_object_mut() {
+            command.shift_remove("withheld");
+        }
+        pending.push((command, rx));
+    }
+    if until.is_some() {
+        // Also where nobody waits for it, and where whoever did has gone.
+        drop(waiters);
+        let app = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(window + 50)).await;
+            let _guard = app.client_control.writer.lock().await;
+            let _ = Index::load(&app).await;
+        });
     }
     Ok(pending)
+}
+
+/// How a press ended that the app did not answer while the caller waited.
+async fn ended(app: &App, command: Value) -> Result<Value> {
+    if !command["action"].as_str().is_some_and(screen::is_press) {
+        return Ok(command);
+    }
+    let id = text(&command, "command_id")?;
+    self::command(app, id).await
 }
 
 pub(super) async fn dispatch(
@@ -481,22 +543,33 @@ pub(super) async fn dispatch(
     // whose turn this is, it is not the user's.
     let asked_for = crate::turn_identity::owners_turn(&app, turn).await;
     let asked_for = asked_for.unwrap_or(false);
-    let wait = Duration::from_millis(request.wait_ms.min(15_000));
-    let pending = tokio::spawn(enqueue(app, request, rollback, asked_for))
+    let wait = Duration::from_millis(request.wait_ms.min(WAIT_MS));
+    let waits = !wait.is_zero();
+    let withheld = readers.anything().then(|| {
+        let agents = readers.agents();
+        agents.iter().map(|m| m.record.session.clone()).collect()
+    });
+    let pending = tokio::spawn(enqueue(app.clone(), request, rollback, asked_for, withheld))
         .await
         .map_err(storage)??;
     let deadline = Instant::now() + wait;
+    let app = &app;
     let commands =
         futures_util::future::join_all(pending.into_iter().map(|(cmd, rx)| async move {
             if let Some(rx) = rx
                 && let Ok(Ok(mut receipt)) = timeout_at(deadline, rx).await
             {
                 screen::answer_for(readers, &mut receipt);
-                return receipt;
+                return Ok(receipt);
             }
-            cmd
+            if waits {
+                ended(app, cmd).await
+            } else {
+                Ok(cmd)
+            }
         }))
         .await;
+    let commands = commands.into_iter().collect::<Result<Vec<_>>>()?;
     Ok(json!({"ok":true,"commands":commands}))
 }
 
@@ -698,6 +771,7 @@ mod tests {
                     narrowed: false,
                     draft: false,
                     agent_id: None,
+                    until: None,
                 })
                 .collect(),
         );

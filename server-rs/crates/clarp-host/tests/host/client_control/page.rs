@@ -52,7 +52,7 @@ fn what_the_page_says_and_what_was_typed_reach_who_asked_and_are_not_kept() {
     let place = Place::new("app-page-words");
     let host = place.start_with_token(OWNER);
     let features = host.get("/server-info")["contract"]["features"].clone();
-    assert_eq!(features["client_control_page_words"], 400);
+    assert_eq!(features["client_control_page_words"], 401);
     let chat = host.new_agent("Ada");
     let key = phone(&host, &chat);
     let tools = clarp_host::tool_token(OWNER);
@@ -104,8 +104,53 @@ fn what_the_page_says_and_what_was_typed_reach_who_asked_and_are_not_kept() {
         }
         assert_eq!(one["params"], json!({"surface": "chat"}));
     }
-    assert_eq!(history[0]["result"], json!({"message": "say more"}));
+    assert_eq!(history[0]["result"], json!({}));
+    // An app that says the words of its page in its state too has them kept no more than these.
+    let mut said = state(APP, "android", "plain");
+    said["ui"] = json!({"route": "chats", "visible_tabs": ["chats"]});
+    said["ui"]["surfaces"] = page(&chat)["surfaces"].clone();
+    said["ui"]["surfaces"][0]["rows"] = json!(["send"]);
+    let (status, _) = host.ask_as(&key, "POST", "/client-control/state", Some(&said));
+    assert_eq!(status, 200);
+    let state = kept(format!("/client-control/devices/{APP}/state"));
+    assert_eq!(
+        state["ui"]["surfaces"],
+        json!([{"id": "chat", "session": chat, "rows": ["send"]}])
+    );
     // Nor are they on the disk.
+    host.kill();
+    for kind in ["client-control-commands", "client-control-devices"] {
+        let rows = format!("{:?}", kept_records(&place, kind));
+        assert!(!rows.contains(ON_PAGE) && !rows.contains(TYPED), "{rows}");
+    }
+}
+
+#[test]
+fn a_press_that_no_app_did_in_time_is_over() {
+    let place = Place::new("app-page-late");
+    let host = place.start_with_token(OWNER);
+    let chat = host.new_agent("Ada");
+    let key = phone(&host, &chat);
+    let tools = clarp_host::tool_token(OWNER);
+    let types = json!({"target": APP, "action": "ui.row_write", "wait_ms": 300,
+        "params": {"surface": "chat", "row": ON_PAGE, "text": TYPED}});
+    let (status, sent) = host.ask_as(&tools, "POST", COMMANDS, Some(&types));
+    assert_eq!(status, 200, "{sent}");
+    let ended = &sent["commands"][0];
+    assert_eq!(
+        (&ended["status"], &ended["error"]),
+        (&json!("failed"), &json!("expired"))
+    );
+    // The app that comes back has another page in front. It is told of nothing to press there.
+    let (_, waits) = host.ask_as(&key, "GET", PENDING, None);
+    assert_eq!(waits["commands"], json!([]));
+    let id = ended["command_id"].as_str().unwrap();
+    assert_eq!(super::attribution::receipt(&host, &key, id), 409);
+    // Anything else waits for it as before.
+    let looks = json!({"target": APP, "action": "state.refresh"});
+    assert_eq!(host.ask_as(&tools, "POST", COMMANDS, Some(&looks)).0, 200);
+    let (_, waits) = host.ask_as(&key, "GET", PENDING, None);
+    assert_eq!(waits["commands"][0]["action"], "state.refresh");
     host.kill();
     let rows = format!("{:?}", kept_records(&place, "client-control-commands"));
     assert!(!rows.contains(ON_PAGE) && !rows.contains(TYPED), "{rows}");
@@ -140,7 +185,7 @@ fn a_chat_that_an_agent_may_not_read_is_told_to_it_only_as_one() {
             assert_eq!(all.contains(ON_PAGE), reads, "{path}: {all}");
             assert_eq!(all.contains(PRIVATE), !reads, "{path}: {all}");
         }
-        let mut uses = |words: &[&str], told: &[(&str, Value)]| {
+        let mut uses = |words: &[&str], told: &[(&str, Value)], ends: i32| {
             std::thread::scope(|scope| {
                 let used = scope.spawn(|| tool_as(&host, &place.root, turn, words));
                 for (action, params) in told {
@@ -150,7 +195,11 @@ fn a_chat_that_an_agent_may_not_read_is_told_to_it_only_as_one() {
                     assert_eq!(command["params"], *params);
                 }
                 let (exit, out, err) = used.join().unwrap();
-                assert_eq!(exit, 0, "{out}{err}");
+                assert_eq!(exit, ends, "{out}{err}");
+                if ends != 0 {
+                    assert!(out.is_empty() && err.contains("private_chat"), "{out}{err}");
+                    return;
+                }
                 assert!(
                     out.starts_with(if reads { "Chats > " } else { PRIVATE }),
                     "{out}"
@@ -160,15 +209,107 @@ fn a_chat_that_an_agent_may_not_read_is_told_to_it_only_as_one() {
             });
         };
         let shows = ("state.refresh", json!({}));
-        uses(&["pod-app", "ui", "show"], std::slice::from_ref(&shows));
-        // Without a list it is the one in front, which the app is asked for first.
-        let press = ["pod-app", "ui", "press", "Send"];
+        uses(&["pod-app", "ui", "show"], std::slice::from_ref(&shows), 0);
+        // Without a list it is the one in front, which the app is asked for first. On a page that
+        // is not the agent's to see nothing is pressed.
+        let press = ("ui.row_open", json!({"surface": "chat", "row": "Send"}));
+        let told = [shows, press];
         uses(
-            &press,
-            &[
-                shows,
-                ("ui.row_open", json!({"surface": "chat", "row": "Send"})),
-            ],
+            &["pod-app", "ui", "press", "Send"],
+            if reads { &told } else { &told[..1] },
+            if reads { 0 } else { 2 },
         );
     }
+
+    // One that says which list it means gets there. The app is told whose chats to keep from it,
+    // and whatever the app says to it, it hears one and the same.
+    let presses = json!({"target": APP, "action": "ui.row_open", "wait_ms": 15000,
+        "params": {"surface": "chat", "row": "what"}});
+    let mut pressed = |turn: &str, answer: Value| {
+        std::thread::scope(|scope| {
+            let sent = scope.spawn(|| {
+                let as_it = [("X-Clarp-Turn", turn), ("Content-Type", "application/json")];
+                let body = presses.to_string();
+                let said = fetch(
+                    &host,
+                    &host.token,
+                    "POST",
+                    COMMANDS,
+                    &as_it,
+                    body.as_bytes(),
+                );
+                serde_json::from_slice::<Value>(&said.body).unwrap()["commands"][0].clone()
+            });
+            let told = answers(&host, &key, &mut events, answer);
+            (told["withheld"].clone(), sent.join().unwrap())
+        })
+    };
+    let failed =
+        |error: &str, result: Value| json!({"status": "failed", "error": error, "result": result});
+    let mut unsaid = page(&ada);
+    unsaid["surfaces"][0]["session"] = Value::Null;
+    for (error, result) in [
+        ("not_found", json!({"ui": page(&ada)})),
+        (
+            "ambiguous",
+            json!({"ui": page(&ada), "fits": [ON_PAGE], "message": ON_PAGE}),
+        ),
+        // Where the app does not say whose the page is, or tells of none, it may be any.
+        ("off", json!({"ui": unsaid, "message": ON_PAGE})),
+        ("ambiguous", json!({"fits": [ON_PAGE]})),
+    ] {
+        let (withheld, answer) = pressed(&ben_turn, failed(error, result));
+        assert_eq!(withheld, json!([ada]));
+        assert_eq!(answer["error"], "private_chat");
+        assert!(!answer.to_string().contains(ON_PAGE), "{answer}");
+        assert_eq!(answer["withheld"], Value::Null);
+    }
+    // A page that is of no chat is told, when the app says that it is of none.
+    let mut of_none = page("");
+    of_none["surfaces"][0]["page"] = json!(["Settings"]);
+    let (_, answer) = pressed(&ben_turn, failed("off", json!({"ui": of_none})));
+    assert_eq!(
+        (&answer["error"], &answer["result"]["ui"]),
+        (&json!("off"), &of_none)
+    );
+    // Who may read every chat is told of everything, and the app of nobody to keep it from.
+    let all = json!({"ui": page(&ada), "fits": [ON_PAGE]});
+    let (withheld, answer) = pressed(&ada_turn, failed("ambiguous", all.clone()));
+    assert!(!withheld.to_string().contains(&ada), "{withheld}");
+    assert_eq!(
+        (&answer["error"], &answer["result"]),
+        (&json!("ambiguous"), &all)
+    );
+}
+
+#[test]
+fn a_list_of_chats_with_a_private_one_is_not_told_while_nobody_says_whose_it_is() {
+    let place = Place::new("app-page-list");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let codex = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
+    let host = place.start_in(OWNER, &[], &codex);
+    let ada = bound_agent(&host, "Ada", &own_home(&place, "home-a"));
+    let ben = host.new_agent("Ben");
+    for (session, id) in [(&ada, "u-1"), (&ben, "u-2")] {
+        host.send(session, "hello", id);
+        wait_for("the first turn", || host.state(session) == "done");
+    }
+    let turn = first_turn_token(&place, &agent_id(&host, &ben));
+    let (key, _) = pair(&host, "Test phone", "full");
+    let mut app = state(APP, "android", "plain");
+    app["supported_actions"] = json!(["state.refresh"]);
+    app["ui"] = json!({"route": "chats", "visible_tabs": ["chats"]});
+    let (status, said) = host.ask_as(&key, "POST", "/client-control/state", Some(&app));
+    assert_eq!(status, 200, "{said}");
+    let mut events = stream(&host, &key);
+    std::thread::scope(|scope| {
+        let words = ["pod-app", "ui", "show"];
+        let used = scope.spawn(|| tool_as(&host, &place.root, &turn, &words));
+        let list = json!({"surfaces": [{"id": "chats", "rows": ["Ada", ON_PAGE]}]});
+        answers(&host, &key, &mut events, json!({"result": {"ui": list}}));
+        let (exit, out, err) = used.join().unwrap();
+        assert_eq!(exit, 0, "{out}{err}");
+        assert!(!out.contains(ON_PAGE) && out.contains(PRIVATE), "{out}");
+    });
 }

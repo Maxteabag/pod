@@ -7,7 +7,7 @@ use super::Feature;
 pub(super) const SERVED: &[Feature] = &[
     // The words of an app's page reach the one who asked for them. What is kept of a command has
     // none, and nothing that was typed. A chat its reader may not read is told only as one.
-    ("client_control_page_words", 400),
+    ("client_control_page_words", 401),
     // The user says once that a device which an agent paired is theirs.
     ("paired_device_confirm", 395),
     // `by_agent` and `turn` on every command to an app: who has it done, by name, and whether the

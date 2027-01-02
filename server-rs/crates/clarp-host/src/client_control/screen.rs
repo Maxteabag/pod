@@ -10,62 +10,134 @@ pub(super) const PRIVATE: &str = "private chat, not shown";
 /// What a command that presses something says of it without a word of the page or of the user's.
 const WORDLESS: &[&str] = &["surface", "on", "delta"];
 
+/// The `error` of a press on a page that the caller may not read. Every other one tells of the page.
+pub(super) const PRIVATE_CHAT: &str = "private_chat";
+
+/// What of a page is words. An app says them in an answer, never in its state.
+const WORDS: &[&str] = &["about", "page", "question"];
+
+/// It presses what is in front at that moment, whatever that is by then.
+pub(super) fn is_press(action: &str) -> bool {
+    action.starts_with("ui.")
+}
+
 /// A command as it is kept: what it did on which page and whether it worked, without what the page
 /// says and without what was typed there.
 pub(super) fn without_words(mut command: Value) -> Value {
+    let presses = command["action"].as_str().is_some_and(is_press);
+    if let Some(command) = command.as_object_mut() {
+        command.shift_remove("withheld");
+    }
     if let Some(result) = command.get_mut("result").and_then(Value::as_object_mut) {
+        if presses {
+            // An app's own words for what went wrong can name the row.
+            result.clear();
+        }
         for said in ["ui", "fits"] {
             result.shift_remove(said);
         }
     }
-    let presses = command["action"]
-        .as_str()
-        .is_some_and(|action| action.starts_with("ui."));
     if presses && let Some(params) = command.get_mut("params").and_then(Value::as_object_mut) {
         params.retain(|name, _| WORDLESS.contains(&name.as_str()));
     }
     command
 }
 
-/// What an app says of itself, as this reader is told of it.
-pub(super) fn state_for(readers: &LeftOut, state: &mut Value) {
-    if let Some(ui) = state.get_mut("ui") {
-        ui_for(readers, ui);
+/// A state as it is kept. Every agent of the user's can read it, and so it has no words of a page,
+/// whatever an app sends.
+pub(super) fn state_without_words(state: &mut Value) {
+    let surfaces = state["ui"].get_mut("surfaces");
+    let surfaces = surfaces.and_then(Value::as_array_mut);
+    for surface in surfaces.into_iter().flatten() {
+        if let Some(surface) = surface.as_object_mut() {
+            surface.retain(|name, _| !WORDS.contains(&name.as_str()));
+        }
     }
 }
 
-/// The answer to a command, as the one who gave it is told of it.
-pub(super) fn answer_for(readers: &LeftOut, command: &mut Value) {
-    let Some(result) = command.get_mut("result").and_then(Value::as_object_mut) else {
-        return;
+/// The chat that an app has in front, or under what is in front, as its state says it.
+pub(super) fn chat_in_front(state: &Value) -> Option<String> {
+    let of_route = |route: &Value| {
+        let chat = route.as_str()?.trim_start_matches('/');
+        Some(chat.strip_prefix("chats/")?.to_owned())
     };
-    if result.get_mut("ui").is_some_and(|ui| ui_for(readers, ui)) {
-        result.shift_remove("fits");
+    let named = |chat: &Value| chat.as_str().map(str::to_owned);
+    [
+        named(&state["ui"]["active_chat"]),
+        named(&state["active_chat"]),
+        of_route(&state["ui"]["route"]),
+        of_route(&state["active_route"]),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|chat| chat.trim().to_owned())
+    .find(|chat| !chat.is_empty())
+}
+
+/// What an app says of itself, as this reader is told of it. It has no words of a page; whose page
+/// it is may not be said.
+pub(super) fn state_for(readers: &LeftOut, state: &mut Value) {
+    let in_front = chat_in_front(state);
+    let reads = in_front.is_none_or(|chat| readers.reads(&chat));
+    if let Some(ui) = state.get_mut("ui") {
+        ui_for(readers, ui, reads);
     }
 }
 
-/// Whether something was left out.
-pub(super) fn ui_for(readers: &LeftOut, ui: &mut Value) -> bool {
+/// The answer to a command, as the one who gave it is told of it. It has words, and so a list of
+/// which the app does not say whose it is stays out: a list of chats stands beside an open one on
+/// a wide screen, with what was last said in each.
+pub(super) fn answer_for(readers: &LeftOut, command: &mut Value) {
+    if !readers.anything() {
+        return;
+    }
+    let presses = command["action"].as_str().is_some_and(is_press);
+    let result = command.get_mut("result").and_then(Value::as_object_mut);
+    let left_out = match result {
+        Some(result) => {
+            let ui = result.get_mut("ui").filter(|ui| ui.is_object());
+            let left_out = match ui {
+                Some(ui) => ui_for(readers, ui, false),
+                None => presses,
+            };
+            if left_out {
+                // They name what is on the page, or say how near the caller's guess came.
+                result.shift_remove("fits");
+                result.shift_remove("message");
+            }
+            left_out
+        }
+        None => presses,
+    };
+    if left_out && presses && command["error"].is_string() {
+        command["error"] = json!(PRIVATE_CHAT);
+    }
+}
+
+/// Whether something was left out. An app says of each list whose chat it is of, with an empty
+/// name where it is of none. `unsaid`: whether what it says nothing of is shown.
+fn ui_for(readers: &LeftOut, ui: &mut Value, unsaid: bool) -> bool {
     if !readers.anything() || !ui.is_object() {
         return false;
     }
-    let withheld = |chat: &Value| {
-        let chat = chat.as_str().map(str::trim).filter(|chat| !chat.is_empty());
-        chat.is_some_and(|chat| !readers.reads(chat))
-    };
-    let in_front = withheld(&ui["active_chat"]);
     let mut left_out = false;
-    if in_front && ui["composer_text"].as_str().is_some_and(|s| !s.is_empty()) {
+    if !unsaid && ui["composer_text"].as_str().is_some_and(|s| !s.is_empty()) {
         ui["composer_text"] = json!(PRIVATE);
         left_out = true;
     }
     let surfaces = ui.get_mut("surfaces").and_then(Value::as_array_mut);
     for surface in surfaces.into_iter().flatten() {
-        // A sheet over the chat can show what was said in it. An app says whose chat that is.
-        let chat = &surface["session"];
-        if withheld(chat) || chat.is_null() && in_front {
+        // A sheet over the chat can show what was said in it.
+        let chat = surface["session"].as_str().map(str::trim);
+        let reads = match chat {
+            Some("") => true,
+            Some(chat) => readers.reads(chat),
+            None => unsaid,
+        };
+        if !reads {
             *surface = json!({
-                "id": surface["id"], "session": chat, "page": [PRIVATE], "rows": [PRIVATE]
+                "id": surface["id"], "session": surface["session"],
+                "page": [PRIVATE], "rows": [PRIVATE]
             });
             left_out = true;
         }
@@ -89,11 +161,32 @@ mod tests {
             kept,
             json!({
                 "action": "ui.row_write", "status": "failed", "error": "ambiguous",
-                "params": {"surface": "settings", "on": true}, "result": {"message": "m"},
+                "params": {"surface": "settings", "on": true}, "result": {},
             })
         );
         // A command that presses nothing keeps what it was given, and an app may answer nothing.
         let other = json!({"action": "nav.open", "params": {"route": "chats"}, "result": null});
         assert_eq!(without_words(other.clone()), other);
+    }
+
+    #[test]
+    fn a_state_is_kept_without_what_the_page_says_and_names_the_chat_in_front() {
+        let mut state = json!({"active_route": "/chats/ada", "ui": {"route": "chats", "surfaces": [
+            {"id": "list", "rows": ["chat-ada"], "session": "ada", "page": ["Chats"],
+             "about": {"chat-ada": {"value": "hello"}}, "question": {"title": "Sure?"}},
+        ]}});
+        state_without_words(&mut state);
+        assert_eq!(
+            state["ui"]["surfaces"],
+            json!([{"id": "list", "rows": ["chat-ada"], "session": "ada"}])
+        );
+        assert_eq!(chat_in_front(&state).as_deref(), Some("ada"));
+        state["ui"]["active_chat"] = json!("ben");
+        assert_eq!(chat_in_front(&state).as_deref(), Some("ben"));
+        assert_eq!(chat_in_front(&json!({"ui": {"route": "settings"}})), None);
+        // An app may say nothing of its page.
+        let mut bare = json!({"ui": null});
+        state_without_words(&mut bare);
+        assert_eq!(bare, json!({"ui": null}));
     }
 }

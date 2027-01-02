@@ -449,7 +449,17 @@ pub(crate) async fn tool(app: &App, call: &ToolCall, reader: &Reader) -> ToolAns
             } else {
                 format!("{value:#}")
             };
-            ToolAnswer::printed(i32::from(failed), shown)
+            // A page that the app has not told of yet is no step done, for a caller that goes on.
+            let waits = matches!(args.words.as_slice(), ["ui", _, ..])
+                && value["commands"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item["status"] == "pending"));
+            let exit = match (failed, waits) {
+                (true, _) => 1,
+                (_, true) => page::NO_ANSWER,
+                _ => 0,
+            };
+            ToolAnswer::printed(exit, shown)
         }
     }
 }
