@@ -120,7 +120,6 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/artifact-catalogs/clarp.form/2", NoWords),
     ("/artifact-types", NoWords),
     ("/artifact-types/{type_id}", NoWords),
-    ("/artifact-sync", Rows),
     ("/artifacts", Words(Query)),
     ("/browser-handoffs/{id}", Words(Nobody)),
     ("/browser-handoffs/{id}/ws", OwnerOnly(Nobody)),
