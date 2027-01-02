@@ -241,19 +241,18 @@ pub(super) fn works_there(app: &App, agent_id: &str, org_id: &str) -> Option<Arc
     belongs_there(app, agent_id, org_id).filter(|agent| !is_away(agent))
 }
 
-/// The same, also where it was moved to another computer.
+/// The same, also where nothing wakes it now.
 fn belongs_there(app: &App, agent_id: &str, org_id: &str) -> Option<Arc<Member>> {
     let directory = app.fleet.directory();
     let agent = directory.member_by_id(agent_id)?;
     let record = &agent.record;
-    let stays = record.archived_at_ms.is_none() && record.deleted_at_ms.is_none();
     let works = app.org.works_for(record.org_id.as_deref(), org_id);
-    (stays && works).then(|| agent.clone())
+    (record.deleted_at_ms.is_none() && works).then(|| agent.clone())
 }
 
-/// Whether an agent was moved to another computer, and is not back.
+/// Whether an agent was put away, or moved to another computer, and is not back.
 fn is_away(agent: &Member) -> bool {
-    agent.agent.require_here().is_err()
+    agent.record.archived_at_ms.is_some() || agent.agent.require_here().is_err()
 }
 
 /// Changes a seat as it stands now. `None`: nobody sits there any more.
@@ -356,8 +355,8 @@ pub(crate) async fn deleted(app: &App, agent_id: &str) -> Result<(), Unavailable
 }
 
 /// These agents were put away, each at its time. What they had asked to come into by then they ask
-/// for no more, and their owner reads that in their chats. Where they sit they sit on, and hear
-/// that again once they are taken back.
+/// for no more, and their owner reads that in their chats. Where they sit they sit on, and answer
+/// again what is asked there once they are taken back.
 pub(crate) async fn put_away(app: &App, since: &HashMap<String, i64>) -> Result<(), Unavailable> {
     let by_then = |wish: &sit::Wish| {
         let since = since.get(&wish.agent_id);

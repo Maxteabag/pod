@@ -1665,8 +1665,10 @@ it that is open then is withdrawn (`cancelled`, `resolved_choice` `withdrawn`), 
 for later too, and so is each of its requests to come into a chat of its owner's. A quiet line in
 its chat says what that was, with `said.key` `agent.asked_no_more` for the decisions and
 `org.request_gone` for a request. The agent is told nothing of it, and taking it back brings none of
-them back. What it asks while it is away stands: its owner wrote to it there. What came meanwhile of
-what it follows in an organization is looked at as soon as it is taken back.
+them back. What it asks while it is away stands: its owner wrote to it there. In the rooms and chats
+of an organization it keeps its seats, and answers nobody. The seats go on with what is said there: a
+`/stop` holds also once it is taken back, and what it was asked meanwhile is not answered then. What
+came meanwhile of what it follows there is looked at as soon as it is taken back.
 
 #### Durable chat reads (feature `chat_read_cursor`, Rust Host contract 250)
 

@@ -455,9 +455,9 @@ impl Hearing {
     }
 
     async fn one_hears(&self, app: &App, user_id: &str, seat: &Seat, message: &Verified) -> bool {
-        // Who was put away, or works for somebody else by now, hears nothing. Who was moved to
-        // another computer goes on with the room, and is asked nothing here: not now, and not about
-        // this once it is back.
+        // Who works for somebody else by now hears nothing. Who was put away, or moved to another
+        // computer, goes on with the room, and is asked nothing here: not now, and not about this
+        // once it is back.
         let Some(agent) = belongs_there(app, &seat.agent_id, &seat.org_id) else {
             return true;
         };

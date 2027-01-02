@@ -234,7 +234,7 @@ pub enum Quiet {
     Stopped,
     /// Agents have answered each other as often as the room allows.
     HopLimit,
-    /// The agent is on another computer, and answers there.
+    /// The agent was put away, or is on another computer and answers there.
     Away,
 }
 
