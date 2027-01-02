@@ -42,8 +42,11 @@ pub(crate) async fn respond(
     headers: http::HeaderMap,
     action: Action,
 ) -> Response {
-    if !who.is_some_and(|Extension(who)| owner(app, &who, &headers)) {
-        return ApiError::new(StatusCode::FORBIDDEN, "owner_required").into_response();
+    let Some(Extension(who)) = who else {
+        return ApiError::new(StatusCode::FORBIDDEN, "personal_access_required").into_response();
+    };
+    if let Err(why) = personal(app, &who, &headers).await {
+        return why.into_response();
     }
     apply(app, row, action).await.into_response()
 }

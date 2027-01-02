@@ -105,7 +105,7 @@ print(json.dumps(dict(type='turn.completed',usage=dict(input_tokens=1,output_tok
 }
 
 #[test]
-fn legacy_reader_edits_preserve_private_settings_and_require_a_current_owner() {
+fn legacy_reader_edits_preserve_private_settings_and_require_a_current_revision() {
     let place = Place::new("reviewer-options");
     let host = place.start_with_token(OWNER);
     let (full, _) = pair(&host, "Phone", "full");
@@ -141,7 +141,8 @@ fn legacy_reader_edits_preserve_private_settings_and_require_a_current_owner() {
     );
     let configure = format!("{url}/configure");
     let mut body = json!({"expected_revision":item["revision"],"template_id":"plugin","scope":{"agent_ids":[],"exclude_agent_ids":[]},"attachments":[attachment],"backend":"codex","model":"test-reader","effort":"high"});
-    for token in [limited, clarp_host::tool_token(OWNER)] {
+    {
+        let token = limited;
         for (method, path, payload) in [
             ("GET", format!("{url}/runs"), None),
             ("POST", configure.clone(), Some(body.clone())),
@@ -167,9 +168,9 @@ fn legacy_reader_edits_preserve_private_settings_and_require_a_current_owner() {
             .extend(extra.as_object().unwrap().clone());
         assert_eq!(host.ask("POST", &configure, Some(&invalid)).0, 400);
     }
-    for effort in ["high", "medium"] {
+    for (token, effort) in [(full, "high"), (clarp_host::tool_token(OWNER), "medium")] {
         body["effort"] = json!(effort);
-        let (code, saved) = host.ask_as(&full, "POST", &configure, Some(&body));
+        let (code, saved) = host.ask_as(&token, "POST", &configure, Some(&body));
         assert_eq!(code, 200, "{saved}");
         assert_eq!(host.ask("POST", &configure, Some(&body)).0, 409);
         let state = host.get("/functions/pod.follow-up");
@@ -189,4 +190,72 @@ fn legacy_reader_edits_preserve_private_settings_and_require_a_current_owner() {
             .unwrap()
             .remove("next_run_at");
     }
+}
+
+#[test]
+fn personal_agent_commands_control_the_same_installed_reviewer() {
+    let place = Place::new("reviewer-command");
+    let host = place.start_with_token(OWNER);
+    let agent = clarp_host::tool_token(OWNER);
+    let run = |args: &[&str]| {
+        let output = place
+            .host_command()
+            .args(["tool", "pod-admin"])
+            .args(args)
+            .env("CLARP_HOST_ADDR", &host.address)
+            .env("CLARP_TOOL_TOKEN", &agent)
+            .env_remove("CLARP_HOST_TOKEN")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let id = "pod.follow-up";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/follow-up");
+    let v = run(&["plugin", "preview", path.to_str().unwrap()]);
+    let digest = v["digest"].as_str().unwrap();
+    assert_eq!(run(&["plugin", "source", digest])["digest"], digest);
+    let item = run(&["plugin", "install", digest, "0"]);
+    let session = item["janitors"][0]["contact_session"].as_str().unwrap();
+    let rev = || run(&["plugin", "show", id])["revision"].to_string();
+    assert!(run(&["plugin", "list"])["functions"].is_array());
+    run(&[
+        "plugin",
+        "settings",
+        id,
+        &rev(),
+        r#"{"interval_seconds":555,"backend":"codex"}"#,
+    ]);
+    assert_eq!(run(&["plugin", "enable", id, &rev()])["enabled"], true);
+    run(&["janitor", "pause", session]);
+    assert_eq!(host.get("/functions/pod.follow-up")["enabled"], false);
+    let path = format!("/janitors/{session}");
+    assert_eq!(
+        host.ask_as(
+            &agent,
+            "POST",
+            &format!("{path}/enabled"),
+            Some(&json!({"expected_revision":rev().parse::<u64>().unwrap(),"enabled":true}))
+        )
+        .0,
+        200
+    );
+    assert_eq!(
+        host.ask_as(&agent, "GET", &format!("{path}/runs"), None).0,
+        200
+    );
+    run(&["plugin", "disable", id, &rev()]);
+    let next = host.post("/plugins/preview", folder("1.1.0", "Leave notes."));
+    assert_eq!(
+        run(&[
+            "plugin",
+            "update",
+            id,
+            next["digest"].as_str().unwrap(),
+            &rev()
+        ])["version"],
+        "1.1.0"
+    );
+    run(&["plugin", "remove", id, &rev(), "--keep-data"]);
+    assert_eq!(host.ask("GET", "/functions/pod.follow-up", None).0, 404);
 }

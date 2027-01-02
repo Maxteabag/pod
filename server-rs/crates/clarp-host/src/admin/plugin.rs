@@ -1,5 +1,5 @@
 //! Client-side packaging. No path in these commands is interpreted by the server.
-use super::{ToolOutcome, marked_request};
+use super::{ToolOutcome, turn_request};
 use crate::features::plugins::package;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -16,9 +16,15 @@ const HELP: &str = "pod-admin plugin pack FOLDER OUTPUT.podplugin
   export ID | release-notes ID REVISION INDEX APPROVED_FILE
   import ID REVISION NOTEBOOK STATE --paused --allowed-only
   remove ID REVISION --keep-data|--delete-data";
-pub(super) fn run(address: &str, token: &str, owner: bool, args: &[String]) -> ToolOutcome {
+pub(super) fn run(
+    address: &str,
+    token: &str,
+    owner: bool,
+    turn: Option<&str>,
+    args: &[String],
+) -> ToolOutcome {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    match command(address, token, owner, &args) {
+    match command(address, token, owner, turn, &args) {
         Ok(stdout) => ToolOutcome {
             exit: 0,
             stdout: format!("{stdout}\n"),
@@ -49,7 +55,13 @@ fn segment(s: &str) -> Result<&str, String> {
         Err("Invalid identifier".into())
     }
 }
-fn command(address: &str, token: &str, owner: bool, args: &[&str]) -> Result<String, String> {
+fn command(
+    address: &str,
+    token: &str,
+    owner: bool,
+    turn: Option<&str>,
+    args: &[&str],
+) -> Result<String, String> {
     if matches!(args, [] | ["--help" | "help" | "-h"]) {
         return Ok(HELP.into());
     }
@@ -64,11 +76,9 @@ fn command(address: &str, token: &str, owner: bool, args: &[&str]) -> Result<Str
             .map_err(|e| e.to_string())?;
         return Ok(json!({"digest":digest,"path":out}).to_string());
     }
-    if !owner {
-        return Err("Requires explicit owner credentials".into());
-    }
     let call = |method: &str, path: String, body: Option<Value>| {
-        let (status, value) = marked_request(method, address, &path, token, true, body.as_ref())?;
+        let (status, value) =
+            turn_request(method, address, &path, token, owner, turn, body.as_ref())?;
         if status != 200 {
             return Err(format!("HTTP {status} {value}"));
         }

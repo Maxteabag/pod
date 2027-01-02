@@ -478,9 +478,11 @@ On earlier Hosts only the user can take them.
 
 On a Host advertising `function_plugins`, owners can review local janitor packages
 with `pod-admin plugin preview PATH`, inspect all files with `source DIGEST`, and
-install the exact reviewed digest and revision. This requires explicit owner
-credentials. An agent can prepare a folder or run `pod-admin plugin pack FOLDER OUT.podplugin`
-locally. Never install with a turn credential or read private notes to prepare a package.
+install the exact reviewed digest and revision. On a Host with `plugin_janitor_controls`,
+do this when your user asks, using your own ordinary turn. Use `pod-admin plugin`
+to list, preview, install, enable, disable, configure, update, roll back or remove.
+Use `pod-admin janitor runs SESSION` to see what ran. Older Hosts require owner
+credentials. Never read private notes to prepare a package.
 The Host exposes /functions and /plugins. Native app support is separate.
 Follow-up asks to search and read the web. Explain that queries and page addresses
 leave Pod. Only the installed manifest can grant web access. A janitor uses its own

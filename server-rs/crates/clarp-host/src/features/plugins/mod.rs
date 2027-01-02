@@ -41,13 +41,34 @@ pub(crate) fn owner(app: &App, who: &Principal, headers: &http::HeaderMap) -> bo
         && (*who != Principal::Administrator || !app.config.auth_token.is_empty())
 }
 
+// Release notices in Updates still belong to the person alone. The controls
+// also serve their local tools, with the same organization boundary as Janitors.
+pub(crate) async fn personal(app: &App, who: &Principal, headers: &http::HeaderMap) -> Result<()> {
+    if owner(app, who, headers) {
+        return Ok(());
+    }
+    if !crate::coordination::from_a_peer(headers)
+        && (who == &Principal::Tools
+            || (who == &Principal::Administrator && !app.config.auth_token.is_empty()))
+        && crate::bound_privacy::reader_of(app, Some(who), headers)
+            .await?
+            .org_id()
+            .is_none()
+    {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "personal_access_required",
+    ))
+}
+
 struct Owner(App, Principal);
 impl FromRequestParts<App> for Owner {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        if let Some(who) = parts.extensions.get::<Principal>()
-            && owner(app, who, &parts.headers)
-        {
+        if let Some(who) = parts.extensions.get::<Principal>() {
+            personal(app, who, &parts.headers).await?;
             return Ok(Self(app.clone(), who.clone()));
         }
         Err(ApiError::new(StatusCode::FORBIDDEN, "owner_required"))
@@ -98,7 +119,12 @@ fn function(mut data: Value, origin: FunctionOrigin) -> Value {
     })
 }
 async fn list(Owner(app, who): Owner) -> Reply {
-    let out = crate::bound_privacy::LeftOut::of(&app, crate::bound_privacy::Reader::Owner);
+    let reader = if who == Principal::Tools {
+        crate::bound_privacy::Reader::Unknown
+    } else {
+        crate::bound_privacy::Reader::Owner
+    };
+    let out = crate::bound_privacy::LeftOut::of(&app, reader);
     let Json(modules) =
         package_control::list(State(app.clone()), Extension(who), Extension(out)).await?;
     let mut rows = Vec::new();

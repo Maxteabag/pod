@@ -84,7 +84,12 @@ pub(crate) async fn asked(
     body: Option<&Value>,
 ) -> (u16, Value) {
     let said = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
-    let Ok(request) = Request::builder().method(method).uri(path).body(said) else {
+    let Ok(request) = Request::builder()
+        .method(method)
+        .uri(path)
+        .extension(Principal::Tools)
+        .body(said)
+    else {
         return (400, json!({ "error": "Janitor route not found" }));
     };
     let response = match routes().with_state(app.clone()).oneshot(request).await {

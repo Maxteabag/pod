@@ -2,7 +2,7 @@
 
 The owner can preview a local folder or zipped .podplugin with
 `pod-admin plugin preview PATH`. `pack FOLDER OUT.podplugin` makes the file.
-Use explicit administrator credentials outside a turn. Review the digest,
+Use these commands at the user's request. With `plugin_janitor_controls`, local agents use their ordinary tool tokens. Review the digest,
 all files and instructions, added access and differences. The digest covers
 sorted file paths and original bytes, each prefixed by a big-endian u64 length.
 The same files in a folder or ZIP have the same digest. Only the manifest,
@@ -186,5 +186,5 @@ revision. Resume observes the usual fresh start boundary.
 These controls use the plugin's revision, scheduler and run history.
 An older editor can echo the unchanged interval and an empty scope. It cannot
 replace the actual exclusions, schedule or instructions. Use the function
-settings for those. A stale edit needs a fresh inspection. Agent tokens and
-limited devices cannot use the controls or read the history.
+settings for those. A stale edit needs a fresh inspection. Personal agents use these same controls and history.
+Limited devices and peers have no access.

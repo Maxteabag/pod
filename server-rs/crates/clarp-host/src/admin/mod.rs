@@ -90,6 +90,18 @@ fn marked_request(
     owner_mode: bool,
     body: Option<&Value>,
 ) -> Result<(u16, Value), String> {
+    turn_request(method, address, path, token, owner_mode, None, body)
+}
+
+fn turn_request(
+    method: &str,
+    address: &str,
+    path: &str,
+    token: &str,
+    owner_mode: bool,
+    turn: Option<&str>,
+    body: Option<&Value>,
+) -> Result<(u16, Value), String> {
     let address = address.trim_start_matches("http://").trim_end_matches('/');
     let mut stream = TcpStream::connect(address)
         .map_err(|error| format!("no Host answers at {address}: {error}"))?;
@@ -106,6 +118,16 @@ fn marked_request(
     };
     let authorization = if owner_mode && !token.is_empty() {
         format!("{authorization}{}: 1\r\n", crate::OWNER_MODE_HEADER)
+    } else {
+        authorization
+    };
+    let authorization = if let Some(turn) = turn.filter(|v| !v.is_empty()) {
+        let turn = http::HeaderValue::from_str(turn).map_err(|_| "Invalid turn")?;
+        format!(
+            "{authorization}{}: {}\r\n",
+            crate::turn_identity::HEADER,
+            turn.to_str().map_err(|_| "Invalid turn")?
+        )
     } else {
         authorization
     };
