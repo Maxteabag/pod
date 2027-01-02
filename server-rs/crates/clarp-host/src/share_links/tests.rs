@@ -4,6 +4,9 @@
 use std::io;
 use std::sync::Arc;
 
+#[path = "received_memberships.rs"]
+mod received_memberships;
+
 use axum::body::Bytes;
 use axum::http::Method;
 use clarp_kernel::conversation::Message;

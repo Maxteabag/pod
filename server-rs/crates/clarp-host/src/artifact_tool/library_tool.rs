@@ -111,6 +111,11 @@ pub(super) async fn run(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
+#[path = "cli_memberships.rs"]
+mod cli_memberships;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
