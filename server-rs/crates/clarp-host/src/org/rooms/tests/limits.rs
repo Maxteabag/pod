@@ -146,3 +146,75 @@ async fn a_search_in_a_turn_finds_what_the_room_has_among_much_else() {
     let left_out = "\n(11 more were found. Other words may find fewer.)";
     assert!(found.contains(left_out), "{found}");
 }
+
+/// How often the model was told at last that it is asked no more, among what it was given to read.
+fn told_it_is_the_last(read: &[Reading]) -> Vec<usize> {
+    let all = read.iter().enumerate();
+    let last = all.filter(|(_, one)| one.asked.contains("This is the last time you are asked"));
+    last.map(|(at, _)| at).collect()
+}
+
+#[tokio::test]
+async fn a_turn_goes_on_one_thing_after_the_other_until_it_has_had_fifty() {
+    let scene = Scene::new("rooms-fifty").await;
+    scene.answers(|_, _| {
+        let mut wants = wants("search_org_artifacts", "plan", "", "");
+        wants.reply = "I have not found it yet.".to_owned();
+        wants
+    });
+    scene.bob("@agent-alice go through everything there is.");
+    let said = scene.answered(1).await;
+    assert_eq!(said["body"], "I have not found it yet.");
+    let read = scene.read();
+    assert_eq!(read.len(), 51);
+    assert_eq!(told_it_is_the_last(&read), [50]);
+    let did = |one: &Reading| one.asked.matches("[search_org_artifacts]").count();
+    assert_eq!((did(&read[49]), did(&read[50])), (49, 50));
+    assert!(
+        read[0]
+            .instructions
+            .contains("In one turn the Host does 50 things for you at most."),
+        "{}",
+        read[0].instructions
+    );
+}
+
+#[tokio::test]
+async fn what_is_asked_for_beyond_that_is_told_and_not_dropped_in_silence() {
+    let scene = Scene::new("rooms-sixty").await;
+    let many = |words: std::ops::Range<usize>| {
+        let all = words.map(|at| wants("search_org_artifacts", &format!("word-{at}"), "", ""));
+        RoomAnswer {
+            reply: String::new(),
+            actions: all.flat_map(|one| one.actions).collect(),
+        }
+    };
+    scene.answers(move |_, before| match before {
+        0 => many(0..20),
+        1 => many(20..60),
+        _ => says("That is what I found."),
+    });
+    scene.bob("@agent-alice go through everything there is.");
+    scene.answered(1).await;
+    let read = scene.read();
+    assert_eq!(read.len(), 3);
+    assert!(!read[1].asked.contains("Not done"), "{}", read[1].asked);
+    assert!(
+        read[2]
+            .asked
+            .contains("Not done: the last 10 of what you asked for."),
+        "{}",
+        read[2].asked
+    );
+    assert_eq!(told_it_is_the_last(&read), [2]);
+    // They are done in their order.
+    let received = scene.org.received();
+    let looked_for = |at: usize| {
+        let word = format!("word-{at}");
+        let is_it = |path: &str| path.split(['=', '&']).any(|part| part == word);
+        received.iter().any(|one| is_it(&one.path))
+    };
+    let (did, did_not): (Vec<usize>, Vec<usize>) = (0..60).partition(|at| looked_for(*at));
+    assert_eq!(did, (0..50).collect::<Vec<_>>());
+    assert_eq!(did_not, (50..60).collect::<Vec<_>>());
+}

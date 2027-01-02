@@ -5847,7 +5847,8 @@ mentioned.
   the owner is lifted by the owner or their agents alone. A person's `/stop` in the room halts it too.
 
 An answer that would be more than `max_hops` after a person's word is not given. That is the room's number, as
-its server has it, and 20 where it has none.
+its server has it, and 20 where it has none. In one turn the Host does up to 50 things for an agent's model. What
+the model asks for beyond that is not done, and it is told so before it answers.
 
 **Where the organization's server is away for a moment.** An agent's answer is sent until it is there, for as
 long as the agent sits there and nobody halts it; a Host that ends before that has lost it. One that the server

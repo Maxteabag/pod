@@ -48,6 +48,22 @@ async fn a_model_that_never_answers_says_nothing_and_that_is_written_down() {
     scene.stays_at(0).await;
 }
 
+#[tokio::test]
+async fn an_answer_that_cannot_be_read_uses_up_nothing_of_what_a_turn_may_have_done() {
+    let scene = Scene::new("rooms-unread-often").await;
+    // Each thing it wants done comes after as many answers as can be unread in a row.
+    scene.prints(|_, before| match (before / 6, before % 6) {
+        (3, 5) => in_json(&says("On Friday.")),
+        (_, 5) => in_json(&wants("list_room_files", "", "", "")),
+        _ => CALL.to_string(),
+    });
+    scene.bob("@agent-alice when is it?");
+    assert_eq!(scene.answered(1).await["body"], "On Friday.");
+    let read = scene.read();
+    assert_eq!(read.len(), 24);
+    assert_eq!(read[23].asked.matches("[list_room_files]").count(), 3);
+}
+
 /// The organization's server looks for a piece of text, not for each of its words, and not in what
 /// is said in a recording. The model is told so, and how it finds what it did not find.
 #[tokio::test]

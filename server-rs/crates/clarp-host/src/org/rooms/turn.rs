@@ -31,10 +31,10 @@ use crate::org::audit::{self, Entry};
 use crate::org::follow::{self, Shown};
 use crate::org::members::Membership;
 
-/// How often the model is asked in one turn. The last time it can only answer.
-const ROUNDS: usize = 6;
-/// How many things it may ask for at once.
-const ACTIONS_MOST: usize = 8;
+/// So many things the Host does for the model in one turn. After that it can only answer.
+const ACTIONS_MOST: usize = 50;
+/// So often in a row its answer may be one that cannot be read.
+const UNREAD_MOST: usize = 6;
 /// How much of the room the model is shown before the message it answers.
 const SHOWN_CHARS: usize = 60_000;
 /// What the model is told whose answer could not be read. It remembers none of its answers.
@@ -300,23 +300,26 @@ pub(in crate::org) async fn talk(
             "with what you tell your owner in `reply`",
         ),
     };
-    for round in 1..=ROUNDS {
-        let last = round == ROUNDS;
-        if last {
-            asked.push_str("\n\nThis is the last time you are asked: ask for nothing more, and say in `reply` what you can say now.");
-        }
+    let (mut left, mut unread) = (ACTIONS_MOST, 0);
+    loop {
         let Some(answer) = mind.ask(app, &instructions, &asked).await? else {
+            unread += 1;
+            if unread == UNREAD_MOST {
+                return Err("its answer could not be read".to_string());
+            }
             asked.push_str(UNREAD);
             continue;
         };
-        if last || answer.actions.is_empty() {
+        if left == 0 || answer.actions.is_empty() {
             return Ok(answer.reply);
         }
+        unread = 0;
         let _ = write!(
             asked,
             "\n\nYou asked the Host for something, {nothing_yet}What came of it:"
         );
-        for action in answer.actions.iter().take(ACTIONS_MOST) {
+        let wanted = answer.actions.len();
+        for action in answer.actions.iter().take(left) {
             let came = match profile.judge(action) {
                 Verdict::Do(action) => behind.carry_out(action).await,
                 Verdict::Owner(request) => behind.ask_owner(&request).await,
@@ -324,12 +327,28 @@ pub(in crate::org) async fn talk(
             };
             let _ = write!(asked, "\n\n{came}");
         }
-        let _ = write!(
-            asked,
-            "\n\nAnswer again: {again}, or with what else you need in `actions`."
-        );
+        if wanted > left {
+            let _ = write!(
+                asked,
+                "\n\nNot done: the last {} of what you asked for.",
+                wanted - left
+            );
+        }
+        left = left.saturating_sub(wanted);
+        if left == 0 {
+            let _ = write!(
+                asked,
+                "\n\nThe Host has done {ACTIONS_MOST} things for you now, which is as many as it \
+                 does in one turn. This is the last time you are asked: ask for nothing more, and \
+                 say in `reply` what you can say now."
+            );
+        } else {
+            let _ = write!(
+                asked,
+                "\n\nAnswer again: {again}, or with what else you need in `actions`."
+            );
+        }
     }
-    Err("its answer could not be read".to_string())
 }
 
 /// Who the agent is in a turn, and where that is.
@@ -426,9 +445,11 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
         At::Room(room) => in_a_room(part, &owner, room),
         At::Change { follows, room } => at_a_change(part, &owner, follows, *room),
     };
-    text.push_str(
+    let _ = write!(
+        text,
         " `actions` is what you ask the Host for before you say anything; leave it empty when you \
-         need nothing. The Host does these for you:",
+         need nothing. In one turn the Host does {ACTIONS_MOST} things for you at most. It does \
+         these:"
     );
     // What belongs to a room is found by those who are in it.
     let there = match &part.at {
