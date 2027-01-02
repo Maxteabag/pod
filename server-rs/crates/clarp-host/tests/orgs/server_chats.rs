@@ -299,6 +299,27 @@ impl State {
         }))
     }
 
+    /// The Host of an agent that sits there says that it is at work, or has ended.
+    pub(super) fn signs_work(
+        &mut self,
+        by: By<'_>,
+        room_id: &str,
+        (seat_id, sign): (&str, Value),
+    ) -> Result<(), Refused> {
+        self.since(by, room_id)?;
+        if !by.host || self.before_signs {
+            return Err(refused(403, "host_required"));
+        }
+        if self
+            .seats_of(by.person, room_id)
+            .all(|seat| seat.id != seat_id)
+        {
+            return Err(refused(404, "seat_not_found"));
+        }
+        self.signs.push((seat_id.to_owned(), sign));
+        Ok(())
+    }
+
     pub(super) fn chat_changed(&mut self, room_id: &str, change: &str) {
         let data = json!({ "org_id": self.org_id, "room_id": room_id, "change": change });
         let people = self.in_room(room_id);

@@ -23,6 +23,7 @@ use super::acts::{Among, Hands};
 use super::approval::{self, Cause};
 use super::mind::Mind;
 use super::rehearsal::Rehearsal;
+use super::working::AtWork;
 use super::{AGAIN_LATEST, AGAIN_SOONEST, Post, SEATS, Seat, ToAnswer, change, held_seat, present};
 use crate::agent::Unavailable;
 use crate::edge::App;
@@ -137,6 +138,8 @@ pub(super) async fn answer(app: &App, key: &str, turn: &ToAnswer) {
     else {
         return;
     };
+    // For as long as this goes on, and no longer where it is halted.
+    let _at_work = AtWork::begins(app, &now.seat, &now.member);
     let from = from_whom(turn);
     let (seat, room_id) = (now.seat.clone(), now.seat.room_id.clone());
     let record = Record {

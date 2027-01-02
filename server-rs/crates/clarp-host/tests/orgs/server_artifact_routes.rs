@@ -59,6 +59,9 @@ async fn card(In(world): In<Arc<World>>) -> Answer {
         if !state.before_answers {
             capabilities.push("seat_requests");
         }
+        if !state.before_signs {
+            capabilities.push("agent_working");
+        }
     }
     card["capabilities"] = json!(capabilities);
     done(200, card)

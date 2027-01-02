@@ -5888,6 +5888,10 @@ chat shows it under the name it was let in by, it speaks under that one, and it 
 request. Where it asks to come in itself it is `409 agent_name_taken`, and nobody is asked: it needs another name
 first. The seat of an agent that is deleted, or that works for the organization no more, is given back.
 
+While an agent works on an answer there, the Host tells the chat's server so, where its card says
+`agent_working`: again every 15 seconds, and once more when the answer is there, was halted or failed. The
+server tells both people, whose apps hear it there and not from this Host.
+
 A message there that names an artifact of its sender's lets the other person read it. That is for the owner
 to do, so an agent names what the other one can read already. For one of its owner's that they cannot it is
 `409 artifact_not_shared`: nothing was sent, and the owner is asked with `PUT …/sharing`. What is made in

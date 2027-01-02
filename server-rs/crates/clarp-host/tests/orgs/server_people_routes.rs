@@ -17,6 +17,7 @@ pub(super) fn routes() -> Router<Arc<World>> {
         .route("/v1/members/{id}", get(member))
         .route("/v1/dms", get(chats).post(open_chat))
         .route("/v1/rooms/{id}/agents/request", post(ask_in))
+        .route("/v1/rooms/{id}/agents/{seat}/working", post(works))
         .route("/v1/rooms/{id}/calls", get(calls))
         .route("/v1/calls/{id}", get(call))
         .route("/v1/calls/{id}/transcript", get(transcript))
@@ -380,6 +381,18 @@ async fn ask_in(
     done(if is_asked { 201 } else { 200 }, seat)
 }
 
+/// An agent of this Host's is at work on an answer, or has ended.
+async fn works(
+    In(world): In<Arc<World>>,
+    Path((id, seat)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(sign): Json<Value>,
+) -> Answer {
+    let who = asks(&world, &headers)?;
+    world.state().signs_work(who.by(), &id, (&seat, sign))?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 // ---- calls ---------------------------------------------------------------------------------------
 
 async fn calls(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
@@ -433,6 +446,18 @@ impl OrgServer {
         let state = self.state();
         let picture = state.people[person].picture.as_ref();
         picture.map(|(_, bytes)| bytes.clone())
+    }
+
+    /// Has it be a server from before it told anybody that an agent is at work.
+    pub fn before_signs(&self) {
+        self.state().before_signs = true;
+    }
+
+    /// What the Hosts said of this seat's agent being at work, the oldest first.
+    pub fn signs(&self, seat_id: &str) -> Vec<Value> {
+        let state = self.state();
+        let of_it = state.signs.iter().filter(|(seat, _)| seat == seat_id);
+        of_it.map(|(_, sign)| sign.clone()).collect()
     }
 
     /// Has it be a server from before anybody could look for the people there.

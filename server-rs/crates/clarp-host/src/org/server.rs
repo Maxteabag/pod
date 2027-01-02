@@ -49,6 +49,8 @@ pub(crate) struct Card {
     pub seat_requests: bool,
     /// Who is there can be looked up, and everybody says of themselves what they like.
     pub people: bool,
+    /// It tells the two people of a chat that an agent is at work on an answer.
+    pub agent_working: bool,
     /// Two people call each other there, and what was said can be read where both wanted it.
     pub calls: bool,
     /// The largest file it takes.
@@ -68,6 +70,7 @@ impl Card {
             dms: can("direct_messages"),
             seat_requests: can("seat_requests"),
             people: can("member_profiles"),
+            agent_working: can("agent_working"),
             calls: can("calls"),
             media_bytes: most("media_bytes").unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
             bio_chars: bio.unwrap_or(BIO_UNTOLD),

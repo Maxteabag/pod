@@ -156,6 +156,10 @@ struct State {
     before_chats: bool,
     /// It is from before anybody could look for the people there.
     before_people: bool,
+    /// It is from before it told anybody that an agent is at work.
+    before_signs: bool,
+    /// That an agent is at work, or has ended, as its Host said it: by the seat.
+    signs: Vec<(String, Value)>,
     /// Whoever is asked for an agent says yes at once.
     yes_at_once: bool,
     /// It is from before a Host was told of a no.
@@ -286,6 +290,8 @@ impl OrgServer {
             before_refs: false,
             before_chats: false,
             before_people: false,
+            before_signs: false,
+            signs: Vec::new(),
             yes_at_once: false,
             before_answers: false,
             cut: 0,
