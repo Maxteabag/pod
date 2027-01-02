@@ -4,6 +4,21 @@ use super::*;
 use tokio::io::AsyncReadExt as _;
 
 impl Desk {
+    pub(crate) async fn codex_for_waiters(&self, answer: impl FnOnce(Option<&Value>)) {
+        // A reading must not take the switch slot: the very switch that
+        // will release the waiters would see another switch as pending.
+        // Serialize the reading and its delivery with the credential change.
+        let _command = self.credential_command.lock().await;
+        if !self.selected() || !self.supports("codex") || !self.available() {
+            return answer(None);
+        }
+        let body = self
+            .run_command(&["codex", "--json"], reading_seconds(), None, false)
+            .await
+            .ok();
+        answer(body.as_ref());
+    }
+
     /// One asking of the tool: run without a shell, in a group of its own, given nothing,
     /// and read for at most its time; then it is ended, with what it started. The Host's
     /// own secrets stay with the Host.

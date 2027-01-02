@@ -367,9 +367,27 @@ impl Actor {
                                     }
                                     recovery::Next::Pool { plan } => {
                                         let pool = self.pool.as_ref();
-                                        let waits = pool.is_some_and(|pool| {
-                                            pool.failed(turn, plan, resets_at_ms, t)
-                                        });
+                                        // A concurrent Codex refresh can be accepted before
+                                        // its replacement reaches disk. Park just this turn
+                                        // and check once more without blocking its actor.
+                                        let recheck = kind == failures::AUTH
+                                            && live.backend == "codex"
+                                            && reason.contains("refresh token was already used")
+                                            && pool.is_some()
+                                            && self.login_check.is_some()
+                                            && self
+                                                .login_retry
+                                                .is_none_or(|(prior, _)| prior != turn)
+                                            && (nothing_done
+                                                || batch.agent().backend_session().is_some());
+                                        if recheck {
+                                            self.login_recheck =
+                                                Some((turn, live.attempt, now_ms + 3_000));
+                                        }
+                                        let waits = recheck
+                                            || pool.is_some_and(|pool| {
+                                                pool.failed(turn, plan, resets_at_ms, t)
+                                            });
                                         let until_ms = recovery::pool_wait_until(resets_at_ms, t)
                                             + POOL_MARGIN_MS;
                                         // The reset the wait shows is the pool's: none while

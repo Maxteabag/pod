@@ -51,21 +51,26 @@ prove the recovery mechanism, not a particular provider-side root cause.
 When a user switches Codex accounts during a turn, the old attempt can fail after the new
 login is in place. For an unbound chat the Host compares the workspace and user at dispatch
 with the current login. On a sign-in refusal or the specific Codex refresh and network policy
-errors observed across a switch, a changed membership and a different, unexpired access token
-allow that turn to continue on its original thread. Other agents keep running. Without evidence
+errors observed across a switch, a changed membership and a different access token
+allow that turn to continue on its original thread. An expired incoming token must have a
+renewal token so Codex can renew it. Other agents keep running. Without evidence
 of the change, including after reattaching to an attempt across a Host restart, the ordinary
 failure rules apply.
 
 On a Host managing its accounts, an actual usage limit can stop the other Codex turns and
 release their shared login locks. A pending switch can then acquire the exclusive lock if no
-other holder remains and its wait has not ended. The switch prompts another selector check.
-The pool resumes the turns whose models the selector confirms. A switch by itself does not
-confirm that an account serves a model. Without a configured selector, or without an answer
-qualifying the model, a turn can remain parked until its normal retry or reset.
+other holder remains and its wait has not ended. With an owner selector the switch prompts another selector
+check. Otherwise the Host asks Hotseat for fresh quota on the newly active login. A turn
+resumes when that reading confirms the selected account has room for its model. Without
+a free account the Host checks again when the exhausted account-wide windows reset.
+Another model’s separate limit cannot extend a reset Codex gave the turn. A failed
+switch or an unreadable quota cannot by itself release waiting turns.
 
 Two Codex processes can also try to renew the same login at once. If one gets a sign-in
 refusal after the other has saved a newer generation, Pod first retries the affected turn
 once on that generation. This requires the same workspace and user, a later refresh time,
 a changed renewal token and a different access token that has not expired. Only fingerprints
 and times are compared in memory. A quota limit still requires a different membership.
-If the new generation is not yet on disk, normal account recovery still applies.
+If Codex reports an already-used refresh token and the replacement is missing, a Host
+managing accounts waits three seconds for the winning process to save it. Only the affected
+turn waits. If no replacement appears, ordinary account recovery applies.
