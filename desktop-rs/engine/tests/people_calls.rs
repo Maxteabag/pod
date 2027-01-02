@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use clarp_calls::fake::Stage as Media;
 use clarp_calls::{Ask, Heard, Out, Picture, Them, Trouble, Whose};
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{CallState, DirectSetting, Standing, TranscriptState};
+use clarp_core::org_client::{Call, CallState, DirectSetting, Standing, TranscriptState};
 use clarp_core::people::Note;
 use clarp_engine::people::{CallOver, CallStage, OnTheLine, People, PeopleChange, Remote};
 use common::Host;
@@ -1228,19 +1228,51 @@ fn the_calls_of_a_chat_are_there_without_the_organization() {
     desk.until("and what came since", |people| people.calls_in(&bob).len() == 3);
 }
 
+/// A call of which everything was recorded, and that is over.
+fn recorded(org: &Host, desk: &mut Desk, media: &Media) {
+    talk(org, desk, media, false);
+    desk.people.sign_seen(true);
+    desk.until("the sign is there", |_| sign(org));
+    call(org, "bob", "sign");
+    desk.until("it is written down", |_| kept(org)["transcript_state"] == "recording");
+    desk.people.hang_up();
+    desk.until("it is over", |_| kept(org)["state"] == "ended");
+}
+
+#[test]
+fn what_was_recorded_can_be_deleted_while_its_text_is_waited_for() {
+    let org = org("call-recording", &[]);
+    rules(&org, json!({"standing": {"alice": "always", "bob": "always"}}));
+    let (mut desk, media, _) = caller(&org);
+    let bob = desk.open("bob");
+    recorded(&org, &mut desk, &media);
+    desk.until("its text is waited for", |people| people.calls_in(&bob).last().is_some_and(Call::waits_for_text));
+    let id = desk.people.calls_in(&bob).last().unwrap().id.clone();
+    // The first time nobody hears it.
+    org.control("/__control/fail", json!({"method": "DELETE", "path": "/transcript", "status": 503, "error": "away"}));
+    desk.changes.clear();
+    desk.people.delete_transcript(&bob, &id);
+    desk.until("it is still there", |people| !people.deletes_transcript(&id));
+    assert!(desk.changes.iter().any(|change| matches!(change, PeopleChange::NotDone(why) if !why.is_empty())), "and the person is told");
+    let drawn = desk.changes.iter().filter(|change| **change == PeopleChange::Conversation(bob.clone())).count();
+    assert!(drawn >= 2, "the line changes when it is asked for, and again when it did not work: {drawn}");
+
+    desk.people.delete_transcript(&bob, &id);
+    desk.until("it is gone", |people| people.calls_in(&bob).last().is_some_and(|call| call.transcript.state == TranscriptState::Deleted));
+    // No text comes of it any more.
+    org.control("/__control/call", json!({"by": "bob", "does": "written", "said": [["bob", 3_000, "Shall we ship on Friday?"]]}));
+    desk.settle(Duration::from_millis(300));
+    assert_eq!((kept(&org)["transcript_state"].as_str(), &kept(&org)["transcript_artifact_id"]), (Some("deleted"), &Value::Null));
+    assert!(desk.people.calls_in(&bob).last().unwrap().transcript.artifact.is_none());
+}
+
 #[test]
 fn a_transcript_can_be_deleted_for_both() {
     let org = org("call-transcript", &[]);
     rules(&org, json!({"standing": {"alice": "always", "bob": "always"}}));
     let (mut desk, media, _) = caller(&org);
     let bob = desk.open("bob");
-    talk(&org, &mut desk, &media, false);
-    desk.people.sign_seen(true);
-    desk.until("the sign is there", |_| sign(&org));
-    call(&org, "bob", "sign");
-    desk.until("it is written down", |_| kept(&org)["transcript_state"] == "recording");
-    desk.people.hang_up();
-    desk.until("it is over", |_| kept(&org)["state"] == "ended");
+    recorded(&org, &mut desk, &media);
     org.control("/__control/call", json!({"by": "bob", "does": "written", "said": [["bob", 3_000, "Shall we ship on Friday?"]]}));
     desk.until("there is a transcript", |people| people.calls_in(&bob).last().is_some_and(|call| call.transcript.state == TranscriptState::Ready));
     let call = desk.people.calls_in(&bob).last().unwrap().clone();

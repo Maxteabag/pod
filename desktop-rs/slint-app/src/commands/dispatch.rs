@@ -537,7 +537,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             let enabled = app.engine.borrow().narrator_enabled();
             app.engine.borrow_mut().set_narrator_enabled(!enabled);
         }
-        "call-person" | "video-call-person" | "answer-call" | "end-call" | "mute-call" | "call-camera" => {
+        "call-person" | "video-call-person" | "answer-call" | "end-call" | "mute-call" | "call-camera" | "delete-recording" => {
             return crate::call_view::run(app, window, action);
         }
         "talk" => {

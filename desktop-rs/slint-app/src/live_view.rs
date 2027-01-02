@@ -142,6 +142,7 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         failed: false,
         failure: SharedString::new(),
         can_resend: false,
+        recorded: false,
         stopped: false,
         activity_label: SharedString::new(),
         group_id: SharedString::new(),

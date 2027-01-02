@@ -205,6 +205,9 @@ export struct MessageRow {
     failure: string,
     // The person can send it again, or take it away.
     can-resend: bool,
+    // A call that is over: what was recorded of it waits to become text, and
+    // can be deleted until then.
+    recorded: bool,
     // A saved send the user's Stop withdrew before handoff (F4).
     stopped: bool,
     // Tool activity: the toggle's label, whether the cards show, the cards.
@@ -307,6 +310,8 @@ export global BlockBridge {
     // The pane and the row of a message that was refused.
     callback resend-message(string, string);
     callback remove-unsent(string, string);
+    // The pane and the row of a call. It asks first.
+    callback delete-recording(string, string);
     // The message the Host has just saved as an artifact, while it is said.
     in property <string> saved-answer;
     // Bumped when extracted citations change for any pane.

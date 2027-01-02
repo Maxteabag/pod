@@ -1,0 +1,54 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { KeyButton } from "../kit/focus.slint";
+import { BlockBridge } from "models.slint";
+
+// i18n-screen: chat
+
+// Under a message that was refused.
+export component UnsentButtons inherits HorizontalLayout {
+    in property <string> pane-id;
+    in property <string> row-id;
+    in property <bool> measuring;
+    alignment: end;
+    spacing: Space.tight;
+    KeyButton {
+        // i18n: chat with a teammate, button under a message that was refused: takes it away (imperative)
+        text: @tr("message" => "Remove");
+        plain: true;
+        enabled: !root.measuring;
+        button-id: root.measuring ? "" : "remove-unsent:" + root.row-id;
+        clicked => { BlockBridge.remove-unsent(root.pane-id, root.row-id); }
+    }
+    KeyButton {
+        // i18n: chat with a teammate, button under a message that was refused: sends it once more (imperative)
+        text: @tr("Send again");
+        enabled: !root.measuring;
+        button-id: root.measuring ? "" : "resend:" + root.row-id;
+        clicked => { BlockBridge.resend-message(root.pane-id, root.row-id); }
+    }
+}
+
+// Under a call, while what was recorded of it waits to become text.
+export component RecordingButton inherits Rectangle {
+    in property <string> pane-id;
+    in property <string> row-id;
+    in property <bool> measuring;
+    // The line above is in the middle.
+    in property <bool> centred;
+    min-width: 0px;
+    height: line.preferred-height;
+    line := HorizontalLayout {
+        // The words of the button begin where those of the line do.
+        x: root.centred ? 0px : -Grid.u6;
+        width: parent.width - self.x;
+        alignment: root.centred ? center : start;
+        KeyButton {
+            // i18n: chat with a teammate, button under a call that is over and has no transcript yet: deletes what was recorded, after a question (verb phrase)
+            text: @tr("Delete recording…");
+            plain: true;
+            enabled: !root.measuring;
+            button-id: root.measuring ? "" : "delete-recording:" + root.row-id;
+            clicked => { BlockBridge.delete-recording(root.pane-id, root.row-id); }
+        }
+    }
+}

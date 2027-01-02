@@ -91,6 +91,12 @@ impl Call {
         read_call(saved.as_object()?).filter(|call| call.state.is_over())
     }
 
+    /// It is over, and what was recorded of it has not become text yet. Until
+    /// then either of the two can delete it, whatever it waits for.
+    pub fn waits_for_text(&self) -> bool {
+        self.state.is_over() && self.transcript.state == TranscriptState::Processing
+    }
+
     /// The agent of the caller that asked their app to call, where it was not
     /// the caller's own idea.
     pub fn asked_by(&self) -> Option<&str> {

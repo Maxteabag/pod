@@ -108,6 +108,8 @@ pub struct Toggles {
     pub preview_versions: bool,
     /// The open chat is with a person.
     pub teammate: bool,
+    /// What was recorded in a call there waits to become text.
+    pub recorded: bool,
     /// The queue strip shows: its command says Hide queue, else Show queue.
     pub queue_shown: bool,
     /// Commands owned by currently inactive optional features (from [`DesktopFeatureRegistry`]).
@@ -124,6 +126,7 @@ impl Toggles {
             preview_versions,
             queue_shown,
             teammate: false,
+            recorded: false,
             inactive_commands: registry.inactive_command_ids(),
         }
     }
@@ -211,12 +214,14 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("release-agent", "Ctrl+Shift+R"),
         ("stop-agent", "Ctrl+."),
         ("talk", "Ctrl+Shift+Space"),
+        ("delete-recording", ""),
     ]
     .into_iter()
     .map(|(action, key)| command(action, key))
     .collect();
     rows.retain(|c| {
         (c.target != "preview-versions" || toggles.preview_versions)
+            && (c.target != "delete-recording" || toggles.recorded)
             && !toggles.inactive_commands.contains(c.target.as_str())
             && !(toggles.teammate && OF_AGENTS.contains(&c.target.as_str()))
     });
@@ -682,7 +687,10 @@ mod tests {
         // A person has no queue, terminal or processes, and a profile of their own.
         let with_a_person = commands(Toggles { teammate: true, ..Toggles::default() });
         assert!(OF_AGENTS.iter().all(|gone| rows.iter().any(|c| c.target == *gone) && with_a_person.iter().all(|c| c.target != *gone)));
+        assert!(with_a_person.iter().all(|c| c.target != "delete-recording"), "only while something waits to become text");
         assert_eq!(rank(with_a_person, "person")[0].label, "Profile");
+        let recorded = commands(Toggles { teammate: true, recorded: true, ..Toggles::default() });
+        assert_eq!(rank(recorded, "delete recording")[0].target, "delete-recording");
     }
 
     #[test]
@@ -734,7 +742,7 @@ mod tests {
 
     #[test]
     fn every_command_is_described_with_aliases() {
-        for item in commands(Toggles { preview_versions: true, ..Toggles::default() }) {
+        for item in commands(Toggles { preview_versions: true, recorded: true, ..Toggles::default() }) {
             let entry = crate::catalogue::find(&item.target);
             assert!(entry.is_some_and(|e| !e.description.is_empty() && e.aliases.len() >= 2), "{} ({}) needs a catalogue entry", item.label, item.target);
             assert_eq!(item.description, entry.map(|e| e.description).unwrap_or_default());

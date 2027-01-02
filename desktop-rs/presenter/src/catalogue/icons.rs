@@ -71,7 +71,7 @@ pub fn icon(id: &str) -> &'static str {
         "updates" => "updates",
         "artifacts-library" => "artifacts",
         "uploads" => "uploads",
-        "calls" | "call-person" | "video-call-person" | "answer-call" | "end-call" | "mute-call" | "call-camera" => "calls",
+        "calls" | "call-person" | "video-call-person" | "answer-call" | "end-call" | "mute-call" | "call-camera" | "delete-recording" => "calls",
         "oracle" => "oracle",
         "meetings" => "meetings",
         "intentions" => "intentions",

@@ -361,6 +361,8 @@ pub(crate) fn message_row(
         failed: m.delivery_failed,
         failure: m.delivery_error.as_str().into(),
         can_resend: written && m.role == "user" && m.delivery_failed,
+        // The pane of a teammate knows the calls.
+        recorded: false,
         // A Stop withdrew this send before handoff (F4); never shown on a
         // send this client still has pending or failed.
         stopped: m.send_state == "stopped" && !m.pending && !m.delivery_failed,

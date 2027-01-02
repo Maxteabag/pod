@@ -832,4 +832,13 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Turns your camera on in a call with a person, or off again."),
         &["video", "picture", "webcam", "show me"],
     ),
+    e(
+        "delete-recording",
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Deletes what was recorded in the last call of the open chat while there is no transcript of it yet.
+        en::tr!("Delete call recording"),
+        "audio",
+        // i18n: Ctrl+K command palette, the line under the command “Delete call recording” saying what it does
+        en::tr!("Deletes what was recorded in the last call, before it becomes a transcript. Asks first."),
+        &["transcript", "forget", "remove", "phone"],
+    ),
 ];

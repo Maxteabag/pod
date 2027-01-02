@@ -4,6 +4,7 @@
 
 mod carrier;
 mod pictures;
+pub(crate) mod recording;
 mod rings;
 mod sign;
 mod sound;
@@ -133,6 +134,7 @@ pub(crate) fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         ("end-call", None) if is_shown(app) => end(app, window),
         ("mute-call", _) if is_talking() => change(app, window, "mute"),
         ("call-camera", _) if is_talking() => change(app, window, "camera"),
+        ("delete-recording", _) => return recording::ask_for_last(app, window),
         _ => return false,
     }
     true

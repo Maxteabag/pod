@@ -318,6 +318,26 @@ fn a_call_says_whether_it_is_written_down() {
     assert!(!without.transcript.available);
 }
 
+/// Once the call is over, and for as long as there is no text of it, whatever
+/// that waits for.
+#[test]
+fn what_was_recorded_waits_from_the_end_of_the_call_until_there_is_a_text() {
+    let waits = |name: &str, state: &str, why: Value| {
+        let call = changed(name, |call| {
+            call.insert("transcript_state".into(), json!(state));
+            call.insert("transcript_detail".into(), why.clone());
+        });
+        call.unwrap().waits_for_text()
+    };
+    for why in [Value::Null, json!("waiting_for_transcriber"), json!("transcriber_unavailable"), json!("a later word")] {
+        assert!(waits("call-ended", "processing", why.clone()), "{why}");
+        assert!(!waits("call-active", "processing", why.clone()), "{why}: the two still talk");
+    }
+    for state in ["off", "waiting", "recording", "ready", "partial", "failed", "deleted"] {
+        assert!(!waits("call-ended", state, Value::Null), "{state}");
+    }
+}
+
 /// A chat is read without its organization too, and its calls with it. One
 /// that went on is over by then, and how is not known here.
 #[test]

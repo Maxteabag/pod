@@ -78,8 +78,9 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
 
 The person at this computer writes to a teammate, calls one or takes their
 call, opens the microphone or the camera in a call, agrees to a call being turned
-into text, deletes what was written down of one (`ui.artifactpanel.delete_transcript`),
-starts a dictation to a teammate, keeps a teammate's message as an artifact, invites an agent or lets it
+into text, deletes what was written down of one (`ui.artifactpanel.delete_transcript`)
+or what was recorded of it while there is no text yet (`ui.block.delete_recording`
+asks, `ui.prefeditor.confirmed` answers), starts a dictation to a teammate, keeps a teammate's message as an artifact, invites an agent or lets it
 answer again, answers an agent that asks to join, allows a new device, leaves an
 organization and decides what their own computer does in one, and whether keys
 and paths are taken out of what they share there (`ui.computers.choose`). The

@@ -3,6 +3,7 @@ import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Field } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
+import { KeyButton } from "kit/focus.slint";
 import { Palette } from "theme.slint";
 import { Modal } from "dialogs.slint";
 
@@ -144,10 +145,12 @@ export component PrefEditorDialog inherits Modal {
 }
 
 // Asks before an action that cannot be taken back (Settings → Confirm stop
-// and release). Destructive confirmations never auto-trigger on Return.
+// and release). Destructive confirmations never auto-trigger on Return: the
+// keyboard goes to their buttons with Tab first.
 export component PrefConfirmDialog inherits Modal {
     card-width: Grid.u220;
-    card-height: Grid.u88;
+    // A longer question needs more than most of them.
+    card-height: Math.max(Grid.u88, words.preferred-height);
     dismissed => { PrefEditor.cancel(); }
     keys := FocusScope {
         property <int> request: PrefEditor.confirm-request;
@@ -160,25 +163,27 @@ export component PrefConfirmDialog inherits Modal {
             }
             reject
         }
-        VerticalLayout {
+        words := VerticalLayout {
             padding: Space.section;
             spacing: Space.room;
-            Text { font-family: Palette.chrome-family; text: PrefEditor.confirm-title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; }
+            Text { font-family: Palette.chrome-family; text: PrefEditor.confirm-title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; wrap: word-wrap; }
             Text { text: PrefEditor.confirm-message; color: Palette.muted; font-size: ChromeText.hint; wrap: word-wrap; }
             Rectangle { vertical-stretch: 1; }
             HorizontalLayout {
                 spacing: Space.normal;
                 alignment: end;
                 // i18n: settings confirmation dialog (before an action that cannot be undone), button: answer no; "Esc" is the key that does the same, a key name left as is
-                TextButton {
+                KeyButton {
                     // i18n: Preferences confirmation dialog, button cancelling the change, optionally followed by the Escape key
                     text: @tr("Cancel");
+                    button-id: "confirm-no";
                     primary: PrefEditor.confirm-danger;
                     clicked => { PrefEditor.cancel(); }
                 }
                 // i18n: settings confirmation dialog (before an action that cannot be undone), action button
-                TextButton {
+                KeyButton {
                     text: PrefEditor.confirm-verb;
+                    button-id: "confirm-yes";
                     primary: !PrefEditor.confirm-danger;
                     danger: PrefEditor.confirm-danger;
                     clicked => { PrefEditor.confirmed(); }

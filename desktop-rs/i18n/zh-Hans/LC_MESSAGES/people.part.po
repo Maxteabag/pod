@@ -273,9 +273,26 @@ msgstr "拒绝"
 msgid "Declines the call that rings, or hangs up the one you are in."
 msgstr "拒绝正在响铃的来电，或挂断当前通话。"
 
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Deletes what was recorded in the last call of the open chat while there is no transcript of it yet.
+#. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It deletes what was recorded in the last call of the open chat while there is no transcript of it yet, after a question.
+msgid "Delete call recording"
+msgstr "删除通话录音"
+
 #. confirms that an artifact is deleted which others can read too: they keep it (verb phrase)
 msgid "Delete only here"
 msgstr "仅在此处删除"
+
+#. chat with a teammate, button that answers “Delete the recording of this call?” (verb phrase)
+msgid "Delete recording"
+msgstr "删除录音"
+
+#. chat with a teammate, button under a call that is over and has no transcript yet: deletes what was recorded, after a question (verb phrase)
+msgid "Delete recording…"
+msgstr "删除录音…"
+
+#. chat with a teammate, title of the question before what was recorded in a call is deleted. There is no transcript of it yet
+msgid "Delete the recording of this call?"
+msgstr "要删除这次通话的录音吗？"
 
 #. side panel with what was said in a call with a colleague, question before it is deleted
 msgid ""
@@ -289,6 +306,11 @@ msgstr "删除转写文本"
 #. artifact menu, what was said in a call with a colleague: asks before it is deleted for both (verb phrase)
 msgid "Delete transcript…"
 msgstr "删除转写文本…"
+
+#. Ctrl+K command palette, the line under the command “Delete call recording” saying what it does
+msgid ""
+"Deletes what was recorded in the last call, before it becomes a transcript. Asks first."
+msgstr "在生成转写文本之前，删除上次通话中录下的内容。会先询问。"
 
 #. sharing an artifact, button that takes it back before its organization was reached and anybody could read it (verb phrase)
 msgid "Don’t share"
@@ -404,6 +426,11 @@ msgstr "以你的名义发送。每条消息都会注明由哪个智能体撰写
 #. colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
 msgid "Invite one of your agents"
 msgstr "邀请你的一个智能体"
+
+#. chat with a teammate, under “Delete the recording of this call?”. “It” is the recording, and both of you are the two who talked
+msgid ""
+"It goes for both of you, and there will be no transcript. Backups made earlier are not deleted."
+msgstr "录音会为双方一并删除，也不会再有转写文本。之前的备份不会被删除。"
 
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."

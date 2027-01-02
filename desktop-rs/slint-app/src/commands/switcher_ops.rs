@@ -13,8 +13,10 @@ use super::{overrides, run, show_hints};
 fn toggles(app: &App) -> switcher::Toggles {
     let queue_shown = crate::queue_strip::shown(&app.engine.borrow());
     let chats = app.window.upgrade().is_some_and(|window| window.get_surface() == "chats");
+    let teammate = app.active_teammate().filter(|_| chats);
     switcher::Toggles {
-        teammate: chats && app.active_teammate().is_some(),
+        teammate: teammate.is_some(),
+        recorded: teammate.is_some_and(|chat| crate::call_view::recording::last(app, &chat).is_some()),
         ..switcher::Toggles::from_registry(&app.features.borrow(), crate::preview_view::enabled(), queue_shown)
     }
 }

@@ -143,10 +143,11 @@ impl People {
         })
     }
 
-    /// For both people, and for good.
+    /// For both people, and for good. While there is no text of the call yet,
+    /// it is what was recorded that goes, and no text comes of it.
     pub fn delete_transcript(&mut self, chat: &ChatKey, call: &CallId) {
         let Some((at, user)) = self.find(chat) else { return };
-        let (asked, kept) = (call.clone(), call.clone());
+        let (asked, kept, of) = (call.clone(), call.clone(), chat.clone());
         let begun = self.ask(at, move |client| async move { client.delete_transcript(&asked).await }, move |people, at, answer| match answer {
             Ok(call) => {
                 let chat = people.orgs[at].chat_with(&user);
@@ -156,11 +157,13 @@ impl People {
             }
             Err(failure) => {
                 people.calls.deleting.remove(&kept);
+                people.tell(PeopleChange::Conversation(of));
                 people.tell(PeopleChange::NotDone(failure.sentence()));
             }
         });
         if begun {
             self.calls.deleting.insert(call.clone());
+            self.tell(PeopleChange::Conversation(chat.clone()));
         }
     }
 

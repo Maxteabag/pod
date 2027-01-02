@@ -149,6 +149,7 @@ ArtifactsLibraryBridge select_library void string
 ArtifactsLibraryBridge set_filter void string
 ArtifactsLibraryBridge set_query void string
 BlockBridge copy void string
+BlockBridge delete_recording void string,string
 BlockBridge open void MessageBlock
 BlockBridge open_citation void string,string
 BlockBridge open_message void string,string

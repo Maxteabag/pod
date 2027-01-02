@@ -308,6 +308,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("call-person", &["Ctrl+Alt+C"], tr!("Call this person"), false, Callable, false),
             // i18n: Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with picture and sound.
             b("video-call-person", &["Ctrl+Alt+Shift+C"], tr!("Video call this person"), false, Callable, false),
+            // i18n: Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It deletes what was recorded in the last call of the open chat while there is no transcript of it yet, after a question.
+            b("delete-recording", &[], tr!("Delete call recording"), false, Chat, false),
             // Link hints, from the composer too.
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It numbers the links on screen; type a number to open one.
             b("link-hints", &["Ctrl+L"], tr!("Open a link"), false, Always, false),

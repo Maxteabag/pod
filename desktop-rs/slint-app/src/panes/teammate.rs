@@ -15,6 +15,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString};
 
 use super::{PaneState, PresentationKey, open_days, row_signature};
 use crate::artifacts_view;
+use crate::call_view::recording;
 use crate::view::{self, Shown, sync_rows};
 use crate::{App, AppWindow, Attachment, MessageRow, PaneView, people_view};
 
@@ -159,6 +160,7 @@ impl App {
         let engine = self.engine.borrow();
         let make_cards = artifacts_view::plain_cards(self, &engine, Some(&cursor));
         let keeps_copies = people.keeps_copies(chat);
+        let recorded: HashSet<String> = people.calls_in(chat).iter().filter(|call| recording::can_go(&people, call)).map(call_row).collect();
         // A chat opened again: cards that changed while it was away have
         // another height than the one kept with them.
         let returned = pane.shown.is_empty();
@@ -170,6 +172,7 @@ impl App {
                 shown.stamp = SharedString::new();
             }
             shown.no_saving = !keeps_copies;
+            shown.recorded = recorded.contains(&id);
             if shown.pending {
                 let since = pane.unsent.get(&id).copied();
                 let first = since.unwrap_or(now);

@@ -105,7 +105,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     })];
     steps.extend(agents(out, 1));
     steps.extend(go("bob", "org-alpha", || Side::Person.chat()));
-    for part in [makes(out), agrees(out), elsewhere(out), shows(out), ends(out), takes(out), instead(), misses(out), reads(out), is_asked(out), beside()] {
+    for part in [makes(out), agrees(out), elsewhere(out), shows(out), ends(out), takes(out), forgets(out), instead(), misses(out), reads(out), is_asked(out), beside()] {
         steps.extend(part);
     }
     steps.extend(go("Rachel", "", || Side::Agent.chat()));
@@ -361,9 +361,13 @@ fn shows(out: &str) -> Vec<Stage> {
     ]
 }
 
-/// The organization was asked to delete what was said.
+/// How often the organization was asked to delete what was said.
+fn deletions() -> usize {
+    asked("alpha").iter().filter(|told| told["method"] == "DELETE" && told["path"].as_str().is_some_and(|path| path.ends_with("/transcript"))).count()
+}
+
 fn gone() -> bool {
-    asked("alpha").iter().any(|told| told["method"] == "DELETE" && told["path"].as_str().is_some_and(|path| path.ends_with("/transcript")))
+    deletions() > 0
 }
 
 /// The call is a line in the chat, with what was said in it below.
@@ -459,6 +463,74 @@ fn takes(out: &str) -> Vec<Stage> {
         when("the page goes by itself", |_, window| window.get_surface() == "chats" && bridge(window).get_mode().is_empty(), |_, _| {
             check(view().draft == "half a thought", &format!("the message waits: {:?}", view().draft));
         }),
+    ]
+}
+
+/// The button under a call whose text is waited for.
+fn bin(window: &AppWindow) -> Option<String> {
+    rows(window).iter().find(|row| row.recorded).map(|row| format!("delete-recording:{}", row.id))
+}
+
+/// Whether the person is asked about it.
+fn asks_to_delete(window: &AppWindow) -> bool {
+    window.get_overlay() == crate::look::CONFIRM && drawn("confirm-yes").is_some()
+}
+
+/// What was recorded in the call goes before there is a text of it, and never
+/// without a question.
+fn forgets(out: &str) -> Vec<Stage> {
+    const COMMAND: &str = "Delete call recording";
+    let (out, question) = (out.to_owned(), out.to_owned());
+    let offered = |window: &AppWindow| window.get_switcher_rows().iter().any(|row| row.label == COMMAND);
+    let forgotten = |window: &AppWindow| rows(window).iter().any(|row| words(row).starts_with("Video call, ") && words(row).contains("Transcript deleted"));
+    vec![
+        when("what was recorded can go", |_, window| bin(window).is_some_and(|bin| drawn(&bin).is_some()), move |_, window| {
+            let recorded: Vec<MessageRow> = rows(window).into_iter().filter(|row| row.recorded).collect();
+            check(recorded.len() == 1 && words(&recorded[0]).starts_with("Video call, ") && words(&recorded[0]).ends_with("Writing the transcript…"), "under the call without a text alone");
+            let bin = bin(window).unwrap_or_default();
+            can_be_reached(window, &[&bin]);
+            shot(&out, "call-recorded");
+            let done = commanded("ui.block.delete_recording", json!({"arg0": view().id.as_str(), "arg1": recorded[0].id.as_str()}));
+            check(is_refused(&done) && !asks_to_delete(window), &format!("no agent asks for it: {done:?}"));
+            check(click(&bin), "the button takes the click");
+        }),
+        when("it is asked first", |_, window| asks_to_delete(window), move |_, window| {
+            let asked = window.global::<crate::PrefEditor>();
+            check(asked.get_confirm_title() == "Delete the recording of this call?" && asked.get_confirm_message().contains("for both of you"), &format!("{:?} {:?}", asked.get_confirm_title(), asked.get_confirm_message()));
+            can_be_reached(window, &["confirm-no", "confirm-yes"]);
+            shot(&question, "call-recording-question");
+            press(Key::Return);
+            check(asks_to_delete(window) && deletions() == 1, "Return alone answers nothing");
+            press(Key::Escape);
+        }),
+        when("Escape keeps it", |_, window| window.get_overlay().is_empty(), |_, window| {
+            check(deletions() == 1 && bin(window).is_some_and(|bin| click(&bin)), "it is still there, and can be asked about again");
+        }),
+        when("it is asked again", |_, window| asks_to_delete(window), |_, _| {
+            let done = commanded("ui.prefeditor.confirmed", json!({}));
+            check(is_refused(&done) && deletions() == 1, &format!("no agent answers it: {done:?}"));
+        }),
+        when("nothing was deleted", |_, window| window.get_overlay().is_empty() && bin(window).is_some(), |_, _| ctrl("k")),
+        when("by keyboard it is a command", |_, window| window.get_switcher_open(), |_, _| type_text("delete call rec")),
+        when("which is found", move |_, window| offered(window), |_, window| {
+            check(window.get_switcher_rows().row_data(0).is_some_and(|row| row.label == COMMAND), "first of all");
+            press(Key::Return);
+        }),
+        when("it asks as well", |_, window| asks_to_delete(window) && !window.get_switcher_open(), |_, _| {}),
+        when("Tab reaches the answer", tab_to(has_keyboard("confirm-yes")), |_, window| {
+            check(focused(window).2 > 0.0, "it can be seen where the keyboard is");
+            press(Key::Return);
+        }),
+        when("and the recording is gone for both", move |_, window| window.get_overlay().is_empty() && forgotten(window), |_, window| {
+            check(deletions() == 2 && kept()["transcript_state"] == "deleted", &format!("the organization has nothing of it: {} {}", deletions(), kept()["transcript_state"]));
+            check(bin(window).is_none() && window.get_error().is_empty(), &format!("nothing waits any more: {:?}", window.get_error()));
+            ctrl("k");
+        }),
+        when("the palette is open again", |_, window| window.get_switcher_open(), |_, _| type_text("delete call rec")),
+        when("the command is not offered any more", move |_, window| window.get_switcher_query() == "delete call rec" && !offered(window), |_, _| {
+            press(Key::Escape);
+        }),
+        when("the palette is closed", |_, window| !window.get_switcher_open(), |app, _| app.focus_composer()),
     ]
 }
 

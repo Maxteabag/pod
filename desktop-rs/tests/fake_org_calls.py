@@ -233,7 +233,9 @@ class Calls:
             self.transcribe(call, ("off", "sign_not_shown"))
 
     def write_down(self, call, said, state="ready", gaps=(), detail=None):
-        """What was recorded has become text, or could not."""
+        """What was recorded has become text, or could not. Nothing comes of what was deleted meanwhile."""
+        if call["transcript"][0] == "deleted":
+            return
         if state in ("ready", "partial"):
             names = [self.members[user]["display_name"] for user in call["people"]]
             lines = [(at, f"**{self.members[user]['display_name']}** {clock(at)}  {words}") for user, at, words in said]

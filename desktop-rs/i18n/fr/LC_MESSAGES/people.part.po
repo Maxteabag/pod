@@ -280,9 +280,26 @@ msgstr "Refuser"
 msgid "Declines the call that rings, or hangs up the one you are in."
 msgstr "Refuse l’appel qui sonne ou raccroche celui en cours."
 
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Deletes what was recorded in the last call of the open chat while there is no transcript of it yet.
+#. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It deletes what was recorded in the last call of the open chat while there is no transcript of it yet, after a question.
+msgid "Delete call recording"
+msgstr "Supprimer l’enregistrement de l’appel"
+
 #. confirms that an artifact is deleted which others can read too: they keep it (verb phrase)
 msgid "Delete only here"
 msgstr "Supprimer seulement ici"
+
+#. chat with a teammate, button that answers “Delete the recording of this call?” (verb phrase)
+msgid "Delete recording"
+msgstr "Supprimer l’enregistrement"
+
+#. chat with a teammate, button under a call that is over and has no transcript yet: deletes what was recorded, after a question (verb phrase)
+msgid "Delete recording…"
+msgstr "Supprimer l’enregistrement…"
+
+#. chat with a teammate, title of the question before what was recorded in a call is deleted. There is no transcript of it yet
+msgid "Delete the recording of this call?"
+msgstr "Supprimer l’enregistrement de cet appel ?"
 
 #. side panel with what was said in a call with a colleague, question before it is deleted
 msgid ""
@@ -297,6 +314,12 @@ msgstr "Supprimer la transcription"
 #. artifact menu, what was said in a call with a colleague: asks before it is deleted for both (verb phrase)
 msgid "Delete transcript…"
 msgstr "Supprimer la transcription…"
+
+#. Ctrl+K command palette, the line under the command “Delete call recording” saying what it does
+msgid ""
+"Deletes what was recorded in the last call, before it becomes a transcript. Asks first."
+msgstr ""
+"Supprime ce qui a été enregistré lors du dernier appel, avant qu’il n’en soit fait une transcription. Demande d’abord confirmation."
 
 #. sharing an artifact, button that takes it back before its organization was reached and anybody could read it (verb phrase)
 msgid "Don’t share"
@@ -415,6 +438,12 @@ msgstr "En votre nom. Chaque message indique quel agent l’a écrit."
 #. colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
 msgid "Invite one of your agents"
 msgstr "Inviter l’un de vos agents"
+
+#. chat with a teammate, under “Delete the recording of this call?”. “It” is the recording, and both of you are the two who talked
+msgid ""
+"It goes for both of you, and there will be no transcript. Backups made earlier are not deleted."
+msgstr ""
+"Il disparaît pour vous deux, et il n’y aura pas de transcription. Les sauvegardes faites auparavant ne sont pas supprimées."
 
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."
