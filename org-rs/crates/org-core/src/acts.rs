@@ -4,7 +4,7 @@
 //! to their agents, and writes down who it was.
 use crate::devices::DeviceKind;
 use crate::people::agent_name;
-use crate::settings::Setting;
+use crate::settings::{Setting, DECIDE};
 use crate::{hosts, ApiError, Principal};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use rusqlite::Connection;
@@ -154,12 +154,7 @@ pub fn owner(
         in_app(conn, who, act)?;
         return Ok(None);
     }
-    let from = hosts::serves_from(conn, who)?.ok_or_else(|| {
-        ApiError::forbidden(
-            "host_may_not",
-            "this Host does not work for its owner in person",
-        )
-    })?;
+    let from = hosts::serves_from(conn, who)?.ok_or_else(host_may_not)?;
     allow(conn, who, act)?;
     Ok(Some(Principal {
         host_id: None,
@@ -167,6 +162,30 @@ pub fn owner(
         private_from_ms: Some(from),
         ..who.clone()
     }))
+}
+
+/// Whoever changes what takes a person: they themselves, on a device that is signed in as them, or an
+/// agent of a Host that works for them, as far as they leave it to that. `None`: it is neither.
+pub fn in_person(conn: &Connection, who: Principal) -> Result<Option<Principal>, ApiError> {
+    Ok(match owner(conn, &who, &DECIDE)? {
+        Some(owner) => Some(owner),
+        None => who.is_human().then_some(who),
+    })
+}
+
+/// Whoever reads what only a person is shown. Nobody is asked about it, as in an app.
+pub fn reads_in_person(conn: &Connection, who: Principal) -> Result<Principal, ApiError> {
+    if who.is_human() || hosts::serves_from(conn, &who)?.is_some() {
+        return Ok(who);
+    }
+    Err(host_may_not())
+}
+
+fn host_may_not() -> ApiError {
+    ApiError::forbidden(
+        "host_may_not",
+        "this Host does not work for its owner in person",
+    )
 }
 
 /// Whether an agent of this Host does this for its owner, who leaves it to their agents. Otherwise

@@ -73,7 +73,7 @@ async fn list_managed_hosts(
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     let hosts = state.db.with_conn(|conn| {
-        session.admin(conn)?;
+        session.admin_reads(conn)?;
         let mut stmt = conn.prepare(
             "SELECT id, org_id, user_id, group_slug, host_name, host_url, host_token_enc != '',
                     host_mode, created_at_ms, updated_at_ms

@@ -29,7 +29,7 @@ An exchange:
   is another Host of hers, `alice-host-old` one that an administrator has signed out, and
   `alice-host-managed` one that the organization runs. `alice-iphone` is a device that she let in
   herself. `bob-host` is the Host of bob. `carol` owns the organization and
-  is in none of these conversations. `dave` is a member in `calls-v1`, and an external guest
+  is in none of these conversations, and `carol-host` is her Host, which works for her. `dave` is a member in `calls-v1`, and an external guest
   elsewhere. `erin` administers the organization and does not own it (in `calls-v1` she is a member
   who has just joined), and `carol-host-session` is a Host with a sign-in of its owner. `nobody` sends
   no token.

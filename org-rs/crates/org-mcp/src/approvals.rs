@@ -31,13 +31,14 @@ pub(super) async fn list_approvals(
         )?;
         let mut rows = stmt.query([now_ms()])?;
         let mut out = desk_cards::inbox(conn, &principal)?;
+        let in_person = acts::reads_in_person(conn, principal.clone()).is_ok();
         while let Some(r) = rows.next()? {
             let scope: String = r.get(10)?;
             let req_uid: String = r.get(4)?;
             let approval_id: String = r.get(0)?;
             if req_uid != principal.user_id {
                 if !principal.can_manage_scope(&scope)
-                    || (approval_id.starts_with("oauth_") && !principal.is_human())
+                    || (approval_id.starts_with("oauth_") && !in_person)
                 {
                     continue;
                 }
@@ -124,26 +125,21 @@ pub(super) async fn resolve_approval(
     let (server_id, tool_name, resolved_by, now) = state
         .db
         .write(|conn| {
+            session.principal(conn)?;
             let connector = id.starts_with("oauth_");
-            let (principal, card) = if connector {
-                (session.admin(conn)?, Card::connector(conn, &id)?)
-            } else {
-                (session.human(conn)?, Card::load(conn, &id)?)
+            let card = match connector {
+                true => Card::connector(conn, &id)?,
+                false => Card::load(conn, &id)?,
             };
-            if normalized == "approved" {
-                acts::only_if_asked(conn, &principal, &DECIDE)?;
-            }
             let Some(card) = card else {
                 return Err(ApiError::not_found(
                     "approval_not_found",
                     "approval card not found",
                 ));
             };
-            if !principal.can_manage_scope(&card.scope) {
-                return Err(ApiError::forbidden(
-                    "forbidden",
-                    "only org_admin or group_admin for this server scope can resolve approvals",
-                ));
+            let principal = session.runs(conn, |who| who.can_manage_scope(&card.scope))?;
+            if normalized == "approved" {
+                acts::only_if_asked(conn, &principal, &DECIDE)?;
             }
             if card.status != "pending" {
                 return Err(ApiError::conflict(

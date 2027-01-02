@@ -134,13 +134,7 @@ async fn add_group_member(
     Json(req): Json<AddGroupMemberRequest>,
 ) -> Result<Json<Value>, ApiError> {
     state.db.write(|conn| {
-        let principal = session.human(conn)?;
-        if !principal.is_admin_of_group(&slug) {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "only org_owner, org_admin, or group_admin of this group can add members",
-            ));
-        }
+        let principal = session.runs(conn, |who| who.is_admin_of_group(&slug))?;
         let group_id: Option<String> = conn
             .query_row(
                 "SELECT id FROM groups WHERE slug = ?1",
@@ -273,7 +267,7 @@ async fn get_org_policy(
     session: Session,
 ) -> Result<Response, ApiError> {
     let (policy, revision, tag) = session.read(&state.db, |conn, _| {
-        session.admin(conn)?;
+        session.admin_reads(conn)?;
         let policy = OrgPolicy::stored(conn)?;
         let (_, tag) = org_core::control::revision(conn)?;
         Ok((policy, current_policy_revision_conn(conn)?, tag))
@@ -292,12 +286,7 @@ async fn get_group_policy(
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
     let (classification, policy, revision, tag) = session.read(&state.db, |conn, _| {
-        if !session.human(conn)?.is_admin_of_group(&slug) {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "only org_owner, org_admin, or group_admin of this group can read group policy",
-            ));
-        }
+        session.reads(conn, |who| who.is_admin_of_group(&slug))?;
         let row: Option<(String, String)> = conn
             .query_row(
                 "SELECT data_classification, policy_json FROM groups WHERE slug = ?1",
@@ -330,17 +319,11 @@ async fn get_group_policy(
 
 async fn put_org_policy(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     headers: HeaderMap,
     Json(mut policy): Json<OrgPolicy>,
 ) -> Result<Json<Value>, ApiError> {
-    let principal = Session::require_device(principal)?;
-    if !principal.is_org_admin() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner or org_admin can update org policy",
-        ));
-    }
+    state.db.with_conn(|conn| session.admin(conn))?;
     if classification_rank(&policy.data_classification).is_none() {
         return Err(ApiError::bad_request(
             "invalid_classification",
@@ -373,7 +356,8 @@ async fn put_org_policy(
     }
 
     let rev = state.db.write(|conn| {
-        org_core::control::recheck(conn, &headers, &principal)?;
+        let principal = session.admin(conn)?;
+        org_core::control::check(conn, &headers)?;
         let previous = OrgPolicy::stored(conn)?;
         let has_provider = has_provider(conn)?;
         let left = |policy: &OrgPolicy| {
@@ -392,7 +376,7 @@ async fn put_org_policy(
         let kept = policy.device_codes.take();
         policy.device_codes = kept.or(previous.device_codes);
         if left(&policy) != left_before {
-            // Neither an administrator nor an agent opens the organization's own words to more.
+            // Neither an administrator nor a computer opens the organization's own words to more.
             Session::require_app(principal.clone())?;
             if !principal.is_org_owner() {
                 return Err(ApiError::forbidden(
@@ -413,21 +397,14 @@ async fn put_org_policy(
 
 async fn put_group_policy(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     headers: HeaderMap,
     Path(slug): Path<String>,
     Json(mut policy): Json<GroupPolicy>,
 ) -> Result<Json<Value>, ApiError> {
-    let principal = Session::require_device(principal)?;
-    if !principal.is_admin_of_group(&slug) {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner, org_admin, or group_admin of this group can update group policy",
-        ));
-    }
-
     let rev = state.db.write(|conn| {
-        org_core::control::recheck(conn, &headers, &principal)?;
+        let principal = session.runs(conn, |who| who.is_admin_of_group(&slug))?;
+        org_core::control::check(conn, &headers)?;
         let group_row: Option<(String, String, String)> = conn
             .query_row(
                 "SELECT id, data_classification, policy_json FROM groups WHERE slug = ?1",
@@ -494,7 +471,7 @@ async fn put_group_policy(
 async fn groups(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
     state.db.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        session.admin(&tx)?;
+        session.admin_reads(&tx)?;
         let (revision, tag) = org_core::control::revision(&tx)?;
         let mut stmt =
             tx.prepare("SELECT slug,name,data_classification FROM groups ORDER BY slug")?;

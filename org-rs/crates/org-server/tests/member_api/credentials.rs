@@ -186,10 +186,11 @@ async fn a_revoked_runner_is_out_whether_it_enrolled_or_not() {
     ));
 
     let path = |id: &str| format!("/v1/runners/{id}");
-    for token in [&member, &host, &access[0]] {
+    // The Host of the owner works for them, so it reads the list. By itself it ends nothing.
+    for (token, reads) in [(&member, 403), (&host, 200), (&access[0], 403)] {
         s.expect(Method::DELETE, &path(&id), token, Value::Null, 403)
             .await;
-        s.expect(Method::GET, "/v1/runners", token, Value::Null, 403)
+        s.expect(Method::GET, "/v1/runners", token, Value::Null, reads)
             .await;
     }
     s.expect(Method::GET, "/v1/bundle", &access[0], Value::Null, 200)

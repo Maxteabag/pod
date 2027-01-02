@@ -1,4 +1,4 @@
-use crate::acts::ByAgent;
+use crate::acts::{self, ByAgent};
 use crate::artifacts;
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
 use crate::devices::DeviceKind;
@@ -463,10 +463,7 @@ impl Session {
 
     pub fn require_device(p: Principal) -> Result<Principal, ApiError> {
         if !p.is_human() {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "a signed-in user is required",
-            ));
+            return Err(not_in_person());
         }
         Ok(p)
     }
@@ -497,16 +494,51 @@ impl Session {
         }
     }
 
+    /// Whoever runs the organization, for a change: in an app, or an agent of theirs on a Host that
+    /// works for them.
     pub fn admin(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        let p = self.human(conn)?;
-        if !p.is_org_admin() {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "organization administrator required",
-            ));
-        }
-        Ok(p)
+        self.runs(conn, Principal::is_org_admin)
     }
+
+    /// The same for reading.
+    pub fn admin_reads(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        self.reads(conn, Principal::is_org_admin)
+    }
+
+    /// Whoever runs this, for a change.
+    pub fn runs(
+        &self,
+        conn: &Connection,
+        this: impl FnOnce(&Principal) -> bool,
+    ) -> Result<Principal, ApiError> {
+        let who = self.administrator(conn, this)?;
+        acts::in_person(conn, who)?.ok_or_else(not_in_person)
+    }
+
+    /// Whoever runs this, for reading.
+    pub fn reads(
+        &self,
+        conn: &Connection,
+        this: impl FnOnce(&Principal) -> bool,
+    ) -> Result<Principal, ApiError> {
+        let who = self.administrator(conn, this)?;
+        acts::reads_in_person(conn, who)
+    }
+
+    /// An agent does not ask its owner about what they may not do themselves.
+    fn administrator(
+        &self,
+        conn: &Connection,
+        of: impl FnOnce(&Principal) -> bool,
+    ) -> Result<Principal, ApiError> {
+        Some(self.principal(conn)?)
+            .filter(of)
+            .ok_or_else(|| ApiError::forbidden("forbidden", "only an administrator can do this"))
+    }
+}
+
+fn not_in_person() -> ApiError {
+    ApiError::forbidden("forbidden", "a signed-in user is required")
 }
 
 /// The member is not wrong about who they are. The device has to say what it is, or somebody has to

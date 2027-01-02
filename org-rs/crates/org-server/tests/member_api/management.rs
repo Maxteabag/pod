@@ -59,8 +59,6 @@ async fn only_signed_in_admins_manage_invites_and_see_the_full_directory() {
     let runner = enrolled["host_token"].as_str().unwrap();
     for token in [&member[..], &group, &guest, &host, runner, ""] {
         let status = if token.is_empty() { 401 } else { 403 };
-        s.expect(Method::GET, "/v1/invites", token, Value::Null, status)
-            .await;
         s.expect(
             Method::POST,
             "/v1/invites",
@@ -78,6 +76,15 @@ async fn only_signed_in_admins_manage_invites_and_see_the_full_directory() {
         )
         .await;
         s.patch(token, &id, json!({"role":"org_admin"}), status)
+            .await;
+        // The Host of the owner works for them, so it reads what they read.
+        if token == host {
+            for list in ["invites", "users"] {
+                assert_eq!(s.list(list, token).await, s.list(list, &owner).await);
+            }
+            continue;
+        }
+        s.expect(Method::GET, "/v1/invites", token, Value::Null, status)
             .await;
         if token == guest || token.is_empty() {
             s.expect(Method::GET, "/v1/users", token, Value::Null, status)
@@ -408,8 +415,6 @@ async fn owner_devices_and_admin_enrollment_are_protected() {
     )
     .await;
     let (host, _) = authorize_host(&s, token).await;
-    s.expect(Method::GET, "/v1/managed-hosts", &host, Value::Null, 403)
-        .await;
     s.expect(Method::POST, "/v1/auth/scim/token", &host, Value::Null, 403)
         .await;
     s.expect(Method::DELETE, &device, &host, Value::Null, 403)

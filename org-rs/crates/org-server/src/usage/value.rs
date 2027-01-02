@@ -1,4 +1,4 @@
-use super::{money::Amount, signed_admin, transaction, Bearer};
+use super::{money::Amount, reading_admin, transaction, Bearer};
 use axum::{extract::State, Json};
 use org_core::{ApiError, AppState};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
@@ -90,7 +90,7 @@ pub(super) async fn roi(
     bearer: Bearer,
 ) -> Result<Json<Report>, ApiError> {
     transaction(&state, TransactionBehavior::Deferred, |conn, now| {
-        signed_admin(conn, &bearer)?;
+        reading_admin(conn, &bearer)?;
         let mut stmt=conn.prepare("SELECT service,cost_usd_micros,cost_nok_micros,minutes_saved FROM usage_ledger LEFT JOIN usage_feedback USING(event_id) WHERE ts_ms<=?1")?;
         let mut rows = stmt.query([now])?;
         let mut totals = BTreeMap::new();

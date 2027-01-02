@@ -7,7 +7,7 @@ mod observations;
 mod profile;
 mod settings;
 
-use super::{evidence, signed_admin, wall_transaction, Bearer};
+use super::{evidence, reading_admin, signed_admin, wall_transaction, Bearer};
 use axum::{
     extract::State,
     http::{header, HeaderMap, StatusCode},
@@ -46,11 +46,11 @@ async fn snapshot(state: AppState, bearer: Bearer) -> Result<(Value, String), Ap
     blocking(move || {
         // File I/O can block. Only read for an authorized caller and recheck
         // the same credential in the actual configuration snapshot.
-        state.db.with_conn(|conn| signed_admin(conn,&bearer))?;
+        state.db.with_conn(|conn| reading_admin(conn,&bearer))?;
         let keys = evidence::credentials();
         let observed = Observations::load(&state.org_id, org_core::now_ms());
         wall_transaction(&state, TransactionBehavior::Deferred, |conn, now| {
-            signed_admin(conn, &bearer)?;
+            reading_admin(conn, &bearer)?;
             let profile = Profile::read(conn)?;
             // A policy form needs the stored flag even when no selected rule
             // checks it. A member's effective bundle may include stricter

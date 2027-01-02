@@ -1,0 +1,24 @@
+{
+  "as": "carol-host",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/users/usr_bob",
+    "headers": {
+      "Pod-By-Agent": "agent-carol",
+      "Pod-Turn": "other"
+    },
+    "body": {
+      "role": "group_admin"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "agents_may_not",
+      "message": "its owner has to say yes to this, whatever they leave to their agents",
+      "act": "decide",
+      "setting": "always",
+      "ask_owner": true
+    }
+  }
+}

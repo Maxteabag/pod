@@ -210,7 +210,7 @@ async fn list_invites(
 ) -> Result<Json<Value>, ApiError> {
     state.db.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        session.admin(&tx)?;
+        session.admin_reads(&tx)?;
         let mut stmt = tx.prepare(
             "SELECT id, email, display_name, role, groups_json, expires_at,
                     CASE WHEN used != 0 THEN 'accepted' WHEN revoked != 0 THEN 'revoked'

@@ -3,9 +3,10 @@
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use org_core::auth::Session;
 use org_core::{
-    bump_policy_revision_conn, current_policy_revision_conn, record_audit, ApiError, AppState,
-    Principal,
+    acts, bump_policy_revision_conn, current_policy_revision_conn, record_audit, ApiError,
+    AppState, Principal,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -23,23 +24,21 @@ struct Replacement {
     user_ids: Vec<String>,
 }
 
-fn group_id(conn: &Connection, who: &Principal, slug: &str) -> Result<String, ApiError> {
-    let denied = || ApiError::forbidden("owner_required", "Use an organization owner's device");
-    if who.is_runner || who.host_id.is_some() || !who.is_org_owner() {
-        return Err(denied());
-    }
-    let device = who.device_id.as_deref().ok_or_else(denied)?;
-    // Recheck inside the transaction. An owner may have been disabled or
-    // demoted while the request was waiting for its body.
-    let authorized: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM users u JOIN devices d ON d.user_id=u.id
-         WHERE u.id=?1 AND u.active=1 AND u.role='org_owner' AND d.id=?2 AND d.revoked=0)",
-        params![who.user_id, device],
-        |r| r.get(0),
-    )?;
-    if !authorized {
-        return Err(denied());
-    }
+fn denied() -> ApiError {
+    ApiError::forbidden(
+        "owner_required",
+        "only an owner of the organization can do this",
+    )
+}
+
+/// Asked inside the transaction. An owner may have been disabled or demoted while the request was
+/// waiting for its body.
+fn owner(conn: &Connection, session: &Session) -> Result<Principal, ApiError> {
+    let who = session.principal(conn)?;
+    Some(who).filter(Principal::is_org_owner).ok_or_else(denied)
+}
+
+fn group_id(conn: &Connection, slug: &str) -> Result<String, ApiError> {
     conn.query_row("SELECT id FROM groups WHERE slug=?1", [slug], |row| {
         row.get(0)
     })
@@ -67,12 +66,13 @@ fn reply(slug: &str, ids: &BTreeSet<String>, rev: u64) -> Json<Value> {
 
 async fn list(
     State(state): State<AppState>,
-    who: Principal,
+    session: Session,
     Path(slug): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     state.db.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let group = group_id(&tx, &who, &slug)?;
+        acts::reads_in_person(&tx, owner(&tx, &session)?)?;
+        let group = group_id(&tx, &slug)?;
         let ids = members(&tx, &group)?;
         let rev = current_policy_revision_conn(&tx)?;
         tx.commit()?;
@@ -82,14 +82,15 @@ async fn list(
 
 async fn replace(
     State(state): State<AppState>,
-    who: Principal,
+    session: Session,
     Path(slug): Path<String>,
     Json(req): Json<Replacement>,
 ) -> Result<Json<Value>, ApiError> {
     state.db.with_conn(|conn| {
         let tx =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
-        let group = group_id(&tx, &who, &slug)?;
+        let who = acts::in_person(&tx, owner(&tx, &session)?)?.ok_or_else(denied)?;
+        let group = group_id(&tx, &slug)?;
         let requested = validate(&tx, &group, req)?;
         let existing = members(&tx, &group)?;
         let revision = if existing == requested {

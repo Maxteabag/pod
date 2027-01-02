@@ -1,0 +1,27 @@
+{
+  "as": "carol-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "headers": {
+      "Pod-By-Agent": "agent-carol",
+      "Pod-Turn": "other"
+    },
+    "body": {
+      "email": "frank@example.test",
+      "display_name": "frank",
+      "groups": [
+        "engineering"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "invite_id": "inv_frank",
+      "code": "code_frank",
+      "join_url": "pod://org-join?org_id=org_alpha&code=code_frank&url=https%3A%2F%2Forg-alpha.example.test",
+      "join_page_url": "https://org-alpha.example.test/join#org_id=org_alpha&code=code_frank"
+    }
+  }
+}

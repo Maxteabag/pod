@@ -117,7 +117,7 @@ Two rules say what a member may choose on their own Host. The strict value holds
 | `personal_agent_read` | `never`: agents that work for the member alone read nothing of the organization | The owner may let them read what has the scope `org` or `group:<slug>`. Rooms, direct messages, calls and transcripts always need a seat |
 | `device_codes` | `never`: a member needs an invitation, or the identity provider, for each device | They let in [the next one](#the-next-device) on a device that they use |
 
-- Only an `org_owner` changes them, in an app of their own: `403 owner_required` for an administrator, `403 person_required` for a Host, `400 invalid_contact_details`, `invalid_personal_agent_read` or `invalid_device_codes` for another word. Whoever else saves the policy with them unchanged, or without them, changes none.
+- Only an `org_owner` changes them, in an app of their own or by [an agent of theirs](#what-an-administrators-agent-does): `403 owner_required` for an administrator, `403 person_required` for a computer that is signed in as a device, `400 invalid_contact_details`, `invalid_personal_agent_read` or `invalid_device_codes` for another word. Whoever else saves the policy with them unchanged, or without them, changes none.
 - Where nobody has decided about `device_codes`, it is `never` if an identity provider signs the members in, for then the organization counts on that one seeing each sign-in, and otherwise `owner_decides`. The server goes by it itself, and the bundle does not have it.
 - The signed bundle always has the other two, so nobody on the way can loosen them. A change is in the audit log.
 - A Host refuses its owner the choice while the rule is strict (`409 org_policy_forbids`), and goes back to strict as soon as the organization does.
@@ -451,7 +451,7 @@ The server can see neither. It takes the word of the Host or the app, and writes
 | `write` | `asked` | To write a [message in the owner's name](#messages-reading-and-settings) |
 | `share` | `always` | To share [a copy of something from a direct message](#a-copy-for-others), and in the owner's app to open an artifact to anybody, when it is [published](#publish-find-and-change) or [later](#who-may-read-and-change-it) |
 | `call` | `always` | To ring somebody. Where a Host does that, it goes by this one itself. In the owner's app it is whatever is done with a [call](#call-answer-hang-up), its [recording](#the-recording) and its [text](#the-transcript), but for the yes to being recorded |
-| `decide` | `always` | To use the owner's app and change anything else there: about themselves, their devices, Hosts, settings and consent, in an artifact, how a conversation is set, and, where they are an administrator, about the organization. What an administrator changes for everybody from a Host as well, that is a skill, a tool server or an artifact type, goes by it there too. Some of it [waits for their own word](#what-waits-for-the-owners-own-word) |
+| `decide` | `always` | To use the owner's app and change anything else there: about themselves, their devices, Hosts, settings and consent, in an artifact, how a conversation is set, and, where they are an administrator, about the organization. What [an administrator's agent does from a Host](#what-an-administrators-agent-does) goes by it too. Some of it [waits for their own word](#what-waits-for-the-owners-own-word) |
 
 The same holds in the owner's app as on a Host: the server refuses there too what the owner does not leave to their agents, whatever the request changes. A computer that is signed in as a device counts as such an app. Nobody is asked about five things: to send a file, which nobody sees before a message or an artifact names it; to write in a group room as the agent itself, with `from_agent`; to stop the agents in a room; to say that the app [shows the sign](#consent-to-being-recorded); and to stay signed in. What an agent only reads in the app, it reads as its owner does. An app sends the two headers with what an agent does, and not with what it does by itself, such as to say how far its owner has read.
 
@@ -472,6 +472,18 @@ What lets somebody get at what is the member's, and their yes to something, no s
 - **What an agent asks for:** `yes` to one that wants [into a direct message](#agents), `approved` on a card (`POST /v1/approvals/:id/resolve`), also on one of a front desk, and the yes to a [proposed skill](#opt-in-skill-proposals).
 
 To say no, or to take one of these back, an agent needs no more than the setting: to refuse a device or sign it out, to sign a Host out, `"for_owner":false`, a lower role, `no` and `withdrawn` in a call, `ask`, `off` and `never` beside it, and `rejected` on a card.
+
+#### What an administrator's agent does
+
+A [Host that works for its owner](#hosts) does for an administrator what they do for the organization in their app, by the same rules: `decide`, the two headers, and [their own word](#what-waits-for-the-owners-own-word) where that is needed.
+
+- **It changes** members, their roles, devices and Hosts, invitations, groups, the policy and the routing of the organization and of its groups, the Hosts and runners that the organization runs, how people sign in, skills, tool servers, artifact types, budgets and compliance. It also answers a card that waits for an administrator, and a proposed skill. What only an owner does in an app, only an owner's agent does here (`403 owner_required`).
+- **It reads** all of that, and of what everybody reads as much as an administrator gets, such as in `GET /v1/users`. Nobody is asked about it, and the two headers are not needed.
+- The role counts as it is at that moment. Whoever administers only a group has a Host that does so for that group alone. Everybody else gets `403 forbidden`, and nobody is asked about it.
+- Without the headers a change is the Host's own. It may change a skill, a tool server or an artifact type, and nothing else (`403 forbidden`, and `device_required` for budgets and compliance).
+- A Host that the organization runs counts as a plain member's, whatever its member is and has said of it, for others may have a hand in it: `403 forbidden`.
+- To administer the connectors takes an app, and so does a card of a front desk.
+- A server that does this names `admin_by_agent` among the capabilities of its peer card. One without the word lets a Host do only what it may do without the headers.
 
 ### `me_updated`
 

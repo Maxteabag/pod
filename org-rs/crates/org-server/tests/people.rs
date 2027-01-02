@@ -18,6 +18,8 @@ mod idp;
 mod join_page;
 #[path = "people/org.rs"]
 mod org;
+#[path = "people/own_host.rs"]
+mod own_host;
 #[path = "people/pictures.rs"]
 mod pictures;
 #[path = "people/profile.rs"]

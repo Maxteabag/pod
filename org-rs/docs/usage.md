@@ -42,7 +42,7 @@ Each charge contributes once to its original user, optional group and service. N
 
 ## Manage budgets
 
-Only an organization owner or administrator can read or update budgets. An update needs a signed-in device; a Host token gets 403 `device_required`. Responses use `Cache-Control: no-store`. Clients should clear old rows and discard in-flight responses when the account or privileges change.
+Only an organization owner or administrator can read or update budgets. An update needs a signed-in device, or an agent that [does it for them on a Host of their own](../../contract/org/SPEC.md#what-an-administrators-agent-does); any other Host token gets 403 `device_required`. Responses use `Cache-Control: no-store`. Clients should clear old rows and discard in-flight responses when the account or privileges change.
 
 `PUT /v1/usage/budgets` takes one existing user ID or group slug, a monthly USD amount and `soft` or `hard` enforcement. Example requests
 

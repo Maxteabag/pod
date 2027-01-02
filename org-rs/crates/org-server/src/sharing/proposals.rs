@@ -68,9 +68,14 @@ impl Proposal {
             .ok_or_else(|| ApiError::not_found("proposal_not_found", "proposal not found"))
     }
 
+    /// Whoever proposed it, in an app of theirs.
+    fn is_own(&self, p: &Principal) -> bool {
+        self.proposer_id == p.user_id && p.is_human()
+    }
+
     fn reviewer(&self, p: &Principal) -> bool {
         if self.scope == "personal" {
-            return self.proposer_id == p.user_id;
+            return self.is_own(p);
         }
         p.can_manage_scope(&self.scope) && (self.proposer_id != p.user_id || p.is_org_owner())
     }
@@ -165,7 +170,7 @@ async fn propose(
 async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
     state.db.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let p = member(session.human(&tx)?)?;
+        let p = member(acts::reads_in_person(&tx, session.principal(&tx)?)?)?;
         let mut stmt = tx.prepare(&format!(
             "{SELECT} WHERE proposer_id=?1 OR (scope!='personal' AND (?2 OR scope IN (
                 SELECT 'group:'||g.slug FROM group_members m JOIN groups g ON m.group_id=g.id
@@ -235,15 +240,12 @@ fn review(
 ) -> Result<Json<Value>, ApiError> {
     empty(&body)?;
     state.db.write(|conn| {
-        let p = member(session.human(conn)?)?;
+        member(session.principal(conn)?)?;
         let proposal = Proposal::by_id(conn, &id)?;
-        let permitted = match decision {
-            Review::Withdraw => proposal.proposer_id == p.user_id,
-            Review::Approve | Review::Reject => proposal.reviewer(&p),
-        };
-        if !permitted {
-            return Err(forbidden());
-        }
+        let p = session.runs(conn, |p| match decision {
+            Review::Withdraw => proposal.is_own(p),
+            Review::Approve | Review::Reject => proposal.reviewer(p),
+        })?;
         if proposal.status != "pending" {
             return Err(ApiError::conflict(
                 "already_reviewed",

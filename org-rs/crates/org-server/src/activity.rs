@@ -188,9 +188,13 @@ fn authorize_wake(
     session: &Session,
     id: &str,
 ) -> Result<(Target, Principal), ApiError> {
-    let actor = session.human(conn)?;
+    let who = session.principal(conn)?;
     let host = target(conn, state, id, None)?;
-    if actor.is_external_guest() || (actor.user_id != host.user && !actor.is_org_admin()) {
+    let actor = match who.user_id == host.user {
+        true => Session::require_device(who)?,
+        false => session.admin(conn)?,
+    };
+    if actor.is_external_guest() {
         return Err(denied());
     }
     protect_owner(&actor, &host.role)?;

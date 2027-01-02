@@ -2,7 +2,7 @@ mod overnight;
 
 use super::*;
 use axum::body::{to_bytes, Body};
-use axum::http::{HeaderMap, Request};
+use axum::http::{request::Builder, HeaderMap, Request};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use org_core::create_test_user_and_token;
@@ -36,7 +36,11 @@ impl Drop for Fixture {
 }
 
 async fn post(app: Router, route: &str, bearer: &str, body: Value) -> (StatusCode, Value) {
-    let mut request = Request::post(route).header("Content-Type", "application/json");
+    ask(app, Request::post(route), bearer, body).await
+}
+
+async fn ask(app: Router, ask: Builder, bearer: &str, body: Value) -> (StatusCode, Value) {
+    let mut request = ask.header("Content-Type", "application/json");
     if !bearer.is_empty() {
         request = request.header("Authorization", format!("Bearer {bearer}"));
     }
@@ -331,6 +335,26 @@ async fn only_bound_host_may_report_and_only_assignee_or_admin_may_wake() {
         assert_eq!(wake.await.unwrap(), (StatusCode::OK, work(false)));
         assert_eq!(f.due(), None);
     }
+    // So does an agent of the administrator's, from a Host that works for them.
+    f.exec(&format!(
+        "INSERT INTO tokens(token_hash,kind,user_id,host_id,expires_at,created_at)
+             SELECT '{}','host',id,'theirs',{},1 FROM users WHERE role='org_admin';
+         INSERT INTO member_hosts(host_id,user_id,for_owner,said_at,from_ms)
+             SELECT 'theirs',id,1,1,0 FROM users WHERE role='org_admin'",
+        sha256_hex(b"host-of-admin"),
+        now_ms() + 3_600_000
+    ));
+    let app = f.app.clone();
+    let wake = tokio::spawn(async move {
+        let agent = Request::post(WAKE).header("Pod-By-Agent", "agent-admin");
+        let agent = agent.header("Pod-Turn", "other");
+        ask(app, agent, "host-of-admin", Value::Null).await
+    });
+    let answer = Json(work(false)).into_response();
+    f.incoming().await.send(answer).unwrap();
+    assert_eq!(wake.await.unwrap(), (StatusCode::OK, work(false)));
+    let alone = post(f.app.clone(), WAKE, "host-of-admin", Value::Null).await;
+    assert_eq!(alone.0, 403);
     f.exec("UPDATE users SET role='org_owner' WHERE id=(SELECT user_id FROM managed_hosts)");
     assert_eq!(post(f.app.clone(), WAKE, &admin, Value::Null).await.0, 403);
     f.exec(

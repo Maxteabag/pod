@@ -208,18 +208,11 @@ async fn get_org_routing(
 
 async fn put_org_routing(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     headers: axum::http::HeaderMap,
     Json(mut policy): Json<RoutingPolicy>,
 ) -> Result<Json<Value>, ApiError> {
-    let principal = Session::require_device(principal)?;
-    if !principal.is_org_admin() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner or org_admin can update org routing policy",
-        ));
-    }
-
+    state.db.with_conn(|conn| session.admin(conn))?;
     policy.gateway_url = policy.gateway_url.trim().to_string();
     validate_gateway_url_syntax(&policy.gateway_url)?;
     if policy.profiles.iter().filter(|p| p.default).count() > 1 {
@@ -234,7 +227,8 @@ async fn put_org_routing(
     let now = now_ms();
 
     let rev = state.db.write(|conn| {
-        org_core::control::recheck(conn, &headers, &principal)?;
+        let principal = session.admin(conn)?;
+        org_core::control::check(conn, &headers)?;
         conn.execute(
             "INSERT INTO routing_policies (scope, policy_json, updated_by, updated_at_ms)
              VALUES ('org', ?1, ?2, ?3)
@@ -315,19 +309,13 @@ async fn get_group_routing(
 
 async fn put_group_routing(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     headers: axum::http::HeaderMap,
     Path(slug): Path<String>,
     Json(mut policy): Json<GroupRoutingPolicy>,
 ) -> Result<Json<Value>, ApiError> {
-    let principal = Session::require_device(principal)?;
-    if !principal.is_admin_of_group(&slug) {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner, org_admin, or group_admin of this group can update group routing policy",
-        ));
-    }
-
+    let runs = |conn: &Connection| session.runs(conn, |who| who.is_admin_of_group(&slug));
+    state.db.with_conn(runs)?;
     if let Some(ref mut gw) = policy.gateway_url {
         *gw = gw.trim().to_string();
         validate_gateway_url_syntax(gw)?;
@@ -338,7 +326,8 @@ async fn put_group_routing(
     let scope = format!("group:{slug}");
 
     let (effective, rev) = state.db.write(|conn| {
-        org_core::control::recheck(conn, &headers, &principal)?;
+        let principal = runs(conn)?;
+        org_core::control::check(conn, &headers)?;
         let group_id: Option<String> = conn
             .query_row(
                 "SELECT id FROM groups WHERE slug = ?1",

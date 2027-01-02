@@ -4,9 +4,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
+use org_core::settings::DECIDE;
 use org_core::{
-    bump_policy_revision_conn, is_policy_locked, is_valid_governance_policy, now_ms, record_audit,
-    sha256_hex, ApiError, AppState, Principal, SkillSummary,
+    acts, bump_policy_revision_conn, is_policy_locked, is_valid_governance_policy, now_ms,
+    record_audit, sha256_hex, ApiError, AppState, Principal, SkillSummary,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -318,7 +319,7 @@ async fn update_skill(
             ));
         }
 
-        if !principal.is_human() || req.name.is_some() || req.version.is_some() || req.scope.is_some()
+        if !is_in_person(conn, &principal)? || req.name.is_some() || req.version.is_some() || req.scope.is_some()
             || req.description.is_some() || req.policy.is_some() || req.content.is_some()
             || req.tags.is_some()
         {
@@ -520,7 +521,7 @@ async fn delete_skill(
             ));
         }
 
-        if !principal.is_human() {
+        if !is_in_person(conn, &principal)? {
             check_promoted(conn, &skill_id)?;
         }
         conn.execute("DELETE FROM skills WHERE id = ?1", params![skill_id])?;
@@ -545,6 +546,12 @@ async fn delete_skill(
     })))
 }
 
+/// A person, or an agent that does it for them on a Host of theirs.
+fn is_in_person(conn: &Connection, who: &Principal) -> Result<bool, ApiError> {
+    Ok(who.is_human() || acts::is_for_owner(conn, who, &DECIDE)?)
+}
+
+/// What came of a proposal stays as it was approved.
 fn check_promoted(conn: &Connection, id: &str) -> Result<(), ApiError> {
     let promoted: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM skill_proposals WHERE skill_id=?1)",

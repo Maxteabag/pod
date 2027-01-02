@@ -47,7 +47,9 @@ async fn list_users(
                 "external guests cannot list the organization directory",
             ));
         }
-        let users = directory(conn, &state.org_id, None, p.is_human() && p.is_org_admin())?;
+        // To an administrator it says more.
+        let whole = p.is_org_admin() && acts::reads_in_person(conn, p).is_ok();
+        let users = directory(conn, &state.org_id, None, whole)?;
         Ok(Json(json!({"users": users})))
     })
 }

@@ -2,6 +2,7 @@
 use super::*;
 
 const CONSENT: &str = "/v1/me/transcription-consent";
+const FRAMEWORKS: &str = "/v1/org/compliance/frameworks";
 
 /// What goes by another word than `decide`.
 const BY: [(&str, &str); 16] = [
@@ -93,27 +94,39 @@ async fn whatever_an_agent_changes_in_an_app_its_owner_is_asked_about() {
 
 /// What an app asks for, and whether it waits for the member's own word: it lets somebody get at
 /// what is theirs, or is their yes to something.
-struct Change {
+pub struct Change {
     opens: bool,
-    by: Person,
+    pub by: Person,
     method: &'static str,
-    path: String,
+    pub path: String,
     body: Value,
 }
 
 impl Change {
     /// The same request, made by an agent because of this. `None`: it does not say of what.
-    async fn because_of(&self, org: &Org, turn: Option<&str>) -> Reply {
-        let mut ask = org.ask(self.method, &self.path, &self.by);
-        ask = ask.header("pod-by-agent", "agent-alice");
+    pub async fn because_of(&self, org: &Org, turn: Option<&str>) -> Reply {
+        let mut ask = self.ask(org).await.header("pod-by-agent", "agent-alice");
         if let Some(turn) = turn {
             ask = ask.header("pod-turn", turn);
         }
-        if self.path == ME {
-            let tag = org.read(ME, &self.by).await.header("etag").to_string();
-            ask = ask.header("if-match", &tag);
-        }
         ask.json(self.body.clone()).await
+    }
+
+    /// The same request, and nobody says that it was an agent.
+    pub async fn unsaid(&self, org: &Org) -> Reply {
+        self.ask(org).await.json(self.body.clone()).await
+    }
+
+    async fn ask(&self, org: &Org) -> Ask {
+        let ask = org.ask(self.method, &self.path, &self.by);
+        // Some of it changes only as it was read.
+        let read = match self.path.as_str() {
+            ME => ME,
+            FRAMEWORKS => "/v1/org/compliance/posture",
+            _ => return ask,
+        };
+        let tag = org.read(read, &self.by).await.header("etag").to_string();
+        ask.header("if-match", &tag)
     }
 
     /// Whether the owner is asked about it, after this refusal.
@@ -167,6 +180,11 @@ fn cards(org: &Org, carol: &Person) {
     ));
 }
 
+fn managed(id: &str, of: Value) -> Value {
+    let url = format!("https://{id}.example.test");
+    json!({"id":id,"user_id":of,"host_name":id,"host_url":url})
+}
+
 /// Everything that only a person changes, each with an example. They go in this order.
 async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec<Change> {
     let desktop = org.second(carol, alice, "alice").await;
@@ -180,10 +198,6 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
     let chat = json!({"user_id":bob.id});
     let chat = org.post("/v1/dms", alice, chat).await.is(201);
     let chat = format!("/v1/rooms/{}", text(&chat["room_id"]));
-    let managed = |id: &str, of: Value| {
-        let url = format!("https://{id}.example.test");
-        json!({"id":id,"user_id":of,"host_name":id,"host_url":url})
-    };
     let hers = managed("managed-hers", json!(alice.id));
     org.post("/v1/managed-hosts", carol, hers).await.is(201);
     let settings = settings::SETTINGS.to_string();
@@ -279,8 +293,29 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
         by: desktop,
         ..change(false, "POST", no, json!({"let_in":false}))
     });
-    // And what somebody decides for the organization. Some of it gives somebody a way in, or more
-    // to say there.
+    changes.extend(of_the_organization(org, carol, bob, carol).await);
+    // Whoever wrote to her front desk is answered in an app of hers.
+    changes.push(Change {
+        by: carol.clone(),
+        ..change(
+            true,
+            "POST",
+            "/v1/approvals/desk_apr_1/resolve".to_string(),
+            json!({"decision":"approved"}),
+        )
+    });
+    changes.extend(for_everybody(org, carol).await);
+    changes
+}
+
+/// What carol decides for the organization, each with an example, on the device or the Host that is
+/// `by`. Some of it gives somebody a way in, or more to say there. They go in this order.
+pub async fn of_the_organization(
+    org: &Org,
+    carol: &Person,
+    bob: &Person,
+    by: &Person,
+) -> Vec<Change> {
     cards(org, carol);
     let team = json!({"slug":"team","name":"Team"});
     org.post("/v1/groups", carol, team).await.is(201);
@@ -289,6 +324,11 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
     for left in [&dave, &frank] {
         org.offboard(carol, left).await;
     }
+    let old = org.again(carol, "bob", "bob old phone", "app").await;
+    let computer = org.host(bob).await;
+    let runner = org.runner(carol, "old machine", &[]).await;
+    let invite = json!({"email":"ivan@example.test","display_name":"ivan"});
+    let invite = org.post("/v1/invites", carol, invite).await.is(201);
     let in_team = "/v1/groups/team/members";
     let user = |who: &Person| format!("/v1/users/{}", who.id);
     let card = |id: &str| format!("/v1/approvals/{id}/resolve");
@@ -300,12 +340,37 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
     };
     let login = json!({"enabled":false,"issuer_url":"","client_id":"","jwks_uri":"",
         "authorization_endpoint":"","token_endpoint":""});
-    let skill = json!({"consent":true,"scope":"org","name":"release-check","version":"1.0.0",
-        "content":"Check the release log."});
-    let skill = org.post("/v1/skills/proposals", bob, skill).await.is(201);
-    let skill = format!("/v1/skills/proposals/{}/approve", text(&skill["id"]));
+    let mut skills = Vec::new();
+    for (name, answer) in [("release-check", "approve"), ("log-check", "reject")] {
+        let skill = json!({"consent":true,"scope":"org","name":name,"version":"1.0.0",
+            "content":"Check the release log."});
+        let skill = org.post("/v1/skills/proposals", bob, skill).await.is(201);
+        skills.push(format!(
+            "/v1/skills/proposals/{}/{answer}",
+            text(&skill["id"])
+        ));
+    }
     let policy = json!({"rules":[],"data_classification":"internal"});
-    for (opens, method, path, body) in [
+    let budget = json!({"group_slug":"team","monthly_usd":5,"enforcement":"hard"});
+    let changes = [
+        (
+            false,
+            "DELETE",
+            &*format!("/v1/devices/{}", old.device),
+            json!(null),
+        ),
+        (
+            false,
+            "DELETE",
+            &format!("{}/hosts/{}", user(bob), computer.device),
+            json!(null),
+        ),
+        (
+            false,
+            "DELETE",
+            &format!("/v1/invites/{}", text(&invite["invite_id"])),
+            json!(null),
+        ),
         (false, "POST", "/v1/invites", named("erin")),
         (true, "POST", "/v1/invites", named("bob")),
         (true, "POST", "/v1/invites", admin("grace", "org_admin")),
@@ -327,6 +392,18 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
             "/v1/managed-hosts",
             managed("managed-shared", json!(null)),
         ),
+        (
+            false,
+            "DELETE",
+            "/v1/managed-hosts/managed-his",
+            json!(null),
+        ),
+        (
+            false,
+            "POST",
+            "/v1/groups",
+            json!({"slug":"crew","name":"Crew"}),
+        ),
         (false, "POST", in_team, json!({"user_id":bob.id})),
         (
             true,
@@ -335,6 +412,17 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
             json!({"user_id":bob.id,"is_group_admin":true}),
         ),
         (false, "PUT", "/v1/policies/org", policy),
+        (false, "PUT", "/v1/groups/team/policy", json!({})),
+        (false, "PUT", "/v1/routing/org", json!({})),
+        (false, "PUT", "/v1/groups/team/routing", json!({})),
+        (
+            false,
+            "PUT",
+            "/v1/groups/team/raw-models",
+            json!({"allow_raw_models":true,"user_ids":[bob.id]}),
+        ),
+        (false, "PUT", "/v1/usage/budgets", budget),
+        (false, "PUT", FRAMEWORKS, json!({"frameworks":["gdpr"]})),
         (true, "POST", "/v1/auth/scim/token", json!({})),
         (true, "PUT", "/v1/auth/oidc/config", login),
         (
@@ -343,7 +431,14 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
             "/v1/runners",
             json!({"name":"machine","groups":[]}),
         ),
-        (true, "POST", &skill, json!({})),
+        (
+            false,
+            "DELETE",
+            &format!("/v1/runners/{}", runner.device),
+            json!(null),
+        ),
+        (true, "POST", &skills[0], json!({})),
+        (false, "POST", &skills[1], json!({})),
         (
             true,
             "POST",
@@ -357,25 +452,21 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
             json!({"decision":"approved"}),
         ),
         (
-            true,
-            "POST",
-            &card("desk_apr_1"),
-            json!({"decision":"approved"}),
-        ),
-        (
             false,
             "POST",
             &card("apr_no"),
             json!({"decision":"rejected"}),
         ),
-    ] {
-        changes.push(Change {
-            by: carol.clone(),
-            ..change(opens, method, path.to_string(), body)
-        });
-    }
-    changes.extend(for_everybody(org, carol).await);
-    changes
+        (false, "POST", &format!("{}/offboard", user(bob)), json!({})),
+    ]
+    .map(|(opens, method, path, body)| Change {
+        opens,
+        by: by.clone(),
+        method,
+        path: path.to_string(),
+        body,
+    });
+    changes.into()
 }
 
 /// What an administrator changes for everybody from a Host of theirs as well.
@@ -384,6 +475,15 @@ async fn for_everybody(org: &Org, carol: &Person) -> Vec<Change> {
     let skill = |name: &str| json!({"name":name,"scope":"org","content":"Check the log."});
     let old = org.post("/v1/skills", carol, skill("old")).await.is(201);
     let old = format!("/v1/skills/{}", text(&old["id"]));
+    let proposed = json!({"consent":true,"scope":"org","name":"proposed","version":"1.0.0",
+        "content":"Check the log."});
+    let proposed = org
+        .post("/v1/skills/proposals", carol, proposed)
+        .await
+        .is(201);
+    let approve = format!("/v1/skills/proposals/{}/approve", text(&proposed["id"]));
+    let proposed = org.post(&approve, carol, json!({})).await.is(200);
+    let proposed = format!("/v1/skills/{}", text(&proposed["skill_id"]));
     let server =
         json!({"id":"notes","name":"Notes","scope":"org","url":"https://notes.example.test"});
     let report = include_str!("../member_api/fixtures/team-report.json");
@@ -393,6 +493,8 @@ async fn for_everybody(org: &Org, carol: &Person) -> Vec<Change> {
         ("POST", "/v1/skills".to_string(), skill("new")),
         ("PUT", old.clone(), json!({"enabled":false})),
         ("DELETE", old, json!(null)),
+        ("PUT", proposed.clone(), json!({"enabled":false})),
+        ("DELETE", proposed, json!(null)),
         ("POST", servers.to_string(), server),
         ("PUT", format!("{servers}/notes"), json!({"enabled":false})),
         ("DELETE", format!("{servers}/notes"), json!(null)),
@@ -422,15 +524,20 @@ async fn an_agent_changes_what_only_its_owner_decides_as_far_as_they_let_it() {
     let alice = org.join(&carol, "alice", json!({})).await;
     let bob = org.join(&carol, "bob", json!({})).await;
     let changes = changes(&org, &carol, &alice, &bob).await;
+    goes_by_what_they_leave_to_it(&org, &[&alice, &carol], &changes).await;
+}
+
+/// An agent does all of this as far as these owners leave it to their agents.
+pub async fn goes_by_what_they_leave_to_it(org: &Org, owners: &[&Person], changes: &[Change]) {
     let before = org.rows();
-    for change in &changes {
+    for change in changes {
         // Somebody else's words led to it, or nobody says what did.
         for turn in [Some("person"), None] {
-            let refused = change.because_of(&org, turn).await;
+            let refused = change.because_of(org, turn).await;
             assert!(change.refused(&refused, "always"));
         }
         if change.opens {
-            let refused = change.because_of(&org, Some("other")).await;
+            let refused = change.because_of(org, Some("other")).await;
             assert!(change.refused(&refused, "always"));
         }
     }
@@ -438,23 +545,23 @@ async fn an_agent_changes_what_only_its_owner_decides_as_far_as_they_let_it() {
     let changed: Vec<_> = after.symmetric_difference(&before).collect();
     assert!(changed.is_empty(), "{changed:#?}");
 
-    for who in [&alice, &carol] {
+    for who in owners {
         let never = json!({"agents_may":{"decide":"never"}});
-        settings::decide(&org, who, never).await.is(200);
+        settings::decide(org, who, never).await.is(200);
     }
-    for change in &changes {
-        let refused = change.because_of(&org, Some("owner")).await;
+    for change in changes {
+        let refused = change.because_of(org, Some("owner")).await;
         assert!(!change.refused(&refused, "never"));
     }
 
-    for who in [&alice, &carol] {
+    for who in owners {
         let always = json!({"agents_may":{"decide":"always"}});
-        settings::decide(&org, who, always).await.is(200);
+        settings::decide(org, who, always).await.is(200);
     }
     let last = org.look("SELECT max(seq) FROM audit_log");
-    for change in &changes {
+    for change in changes {
         let turn = if change.opens { "owner" } else { "other" };
-        let done = change.because_of(&org, Some(turn)).await;
+        let done = change.because_of(org, Some(turn)).await;
         let (path, said) = (&change.path, done.json());
         assert!(done.status < 300, "{} {path}: {said}", change.method);
     }

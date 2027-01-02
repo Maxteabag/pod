@@ -1,0 +1,21 @@
+{
+  "as": "carol-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "body": {
+      "email": "frank@example.test",
+      "display_name": "frank",
+      "groups": [
+        "engineering"
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "forbidden",
+      "message": "a signed-in user is required"
+    }
+  }
+}

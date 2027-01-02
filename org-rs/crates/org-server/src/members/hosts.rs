@@ -101,12 +101,10 @@ fn end(
     Ok(())
 }
 
-/// Whoever manages this member. An owner is managed by owners alone.
-fn manager(conn: &Connection, session: &Session, user_id: &str) -> Result<Principal, ApiError> {
-    let person = session.admin(conn)?;
+/// Whether this administrator manages this member. An owner is managed by owners alone.
+fn manages(conn: &Connection, person: &Principal, user_id: &str) -> Result<(), ApiError> {
     let (role, _) = account(conn, user_id)?;
-    protect_owner(&person, &role)?;
-    Ok(person)
+    protect_owner(person, &role)
 }
 
 async fn list_of_member(
@@ -115,7 +113,7 @@ async fn list_of_member(
     Path(user_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let hosts = state.db.with_conn(|conn| {
-        manager(conn, &session, &user_id)?;
+        manages(conn, &session.admin_reads(conn)?, &user_id)?;
         hosts::list_for_administrator(conn, &user_id)
     })?;
     Ok(Json(json!({ "hosts": hosts })))
@@ -127,7 +125,8 @@ async fn sign_out_of_member(
     Path((user_id, id)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     state.db.write(|conn| {
-        let person = manager(conn, &session, &user_id)?;
+        let person = session.admin(conn)?;
+        manages(conn, &person, &user_id)?;
         end(conn, &state.org_id, &person, &user_id, &id)
     })?;
     state.org_events.send_replace(());

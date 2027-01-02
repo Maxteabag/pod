@@ -18,7 +18,7 @@ pub(crate) use ledger::Event;
 use ledger::{Outcome, Source};
 pub(crate) use org_core::remote::Remote;
 use org_core::{
-    auth::Session, constant_time_eq, now_ms, sha256_hex, ApiError, AppState, Principal,
+    acts, auth::Session, constant_time_eq, now_ms, sha256_hex, ApiError, AppState, Principal,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -194,14 +194,12 @@ fn admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
 }
 
 fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
-    let principal = admin(conn, bearer)?;
-    if principal.is_runner || principal.host_id.is_some() || principal.device_id.is_none() {
-        return Err(ApiError::forbidden(
-            "device_required",
-            "sign in as an administrator",
-        ));
-    }
-    Ok(principal)
+    let principal = acts::in_person(conn, admin(conn, bearer)?)?;
+    principal.ok_or_else(|| ApiError::forbidden("device_required", "sign in as an administrator"))
+}
+
+fn reading_admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
+    acts::reads_in_person(conn, admin(conn, bearer)?)
 }
 
 async fn budgets(

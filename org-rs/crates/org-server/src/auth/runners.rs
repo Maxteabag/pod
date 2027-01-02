@@ -97,7 +97,7 @@ async fn list_runners(
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     let runners = session.read(&state.db, |conn, _| {
-        session.admin(conn)?;
+        session.admin_reads(conn)?;
         let now = now_ms();
         let mut stmt = conn.prepare(
             "SELECT id, name, groups_json, enrolled, revoked, enrollment_expires_at, created_at

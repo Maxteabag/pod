@@ -260,16 +260,14 @@ async fn revoke_device(
     Query(SignOut { stolen, also }): Query<SignOut>,
 ) -> Result<Json<Value>, ApiError> {
     let out = state.db.write(|conn| {
-        let principal = session.human(conn)?;
+        let who = session.principal(conn)?;
         let owner_user_id = owner_of(conn, &device_id)?;
+        let principal = match owner_user_id == who.user_id {
+            true => Session::require_device(who)?,
+            false => session.admin(conn)?,
+        };
         let (target_role, _) = crate::members::account(conn, &owner_user_id)?;
         crate::members::protect_owner(&principal, &target_role)?;
-        if owner_user_id != principal.user_id && !principal.is_org_admin() {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "cannot revoke another user's device",
-            ));
-        }
 
         // The one on which it is said is in the member's own hand.
         let said_on = principal.device_id.as_deref();
