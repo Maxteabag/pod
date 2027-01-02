@@ -60,7 +60,7 @@ pair		usage: pod-admin pair [-h] {create,list,revoke} ...
 pair create	--url --name --scope --ttl	usage: pod-admin pair create [-h] [--url URL] [--relay] [--name NAME] [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]
 pair list		usage: pod-admin pair list [-h] [--all]
 pair revoke		usage: pod-admin pair revoke [-h] device_id
-voice		usage: pod-admin voice [-h] {migrate} ...
+voice		usage: pod-admin voice [-h] {migrate,list,providers,set,preview} ...
 voice migrate	--apply	usage: pod-admin voice migrate [-h] [--apply DIGEST] [--json]
 backup		usage: pod-admin backup [-h] {create,verify,restore} ...
 backup create	--out	usage: pod-admin backup create [-h] [--db-only] [path]
@@ -68,7 +68,7 @@ backup verify		usage: pod-admin backup verify [-h] path
 backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
 update		usage: pod-admin update [-h]
 rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
-agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit,warm} ...
+agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit,warm,profile,personality,voice} ...
 agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
 agent create	--org --parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: pod-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--org ORG] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
 agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]
@@ -275,3 +275,10 @@ jobs show		usage: pod-admin jobs show [-h] ID
 jobs timeline		usage: pod-admin jobs timeline [-h] ID
 jobs log		usage: pod-admin jobs log [-h] ID
 agent warm		usage: pod-admin agent warm [-h] SESSION
+agent profile		usage: pod-admin agent profile [-h] SESSION
+agent personality		usage: pod-admin agent personality [-h] SESSION TEXT
+agent voice		usage: pod-admin agent voice [-h] SESSION PROVIDER VOICE_ID
+voice list		usage: pod-admin voice list [-h] [SESSION]
+voice providers		usage: pod-admin voice providers [-h]
+voice set		usage: pod-admin voice set [-h] PROVIDER FALLBACK
+voice preview		usage: pod-admin voice preview [-h] PROVIDER VOICE_ID

@@ -163,6 +163,18 @@ voice, and personality tables in `lib/config.py`, or an avatar in
 `static/avatars/`. That path is for built-ins only, and none of it takes
 effect until the server restarts.
 
+## One existing agent (contract 387)
+
+Read `pod-admin agent profile SESSION`. Change this agent alone with
+`pod-admin agent personality SESSION "TEXT"` or
+`pod-admin agent voice SESSION PROVIDER VOICE_ID`. Re-read the profile.
+Use `pod-admin voice list SESSION` for current and occupied voices.
+`pod-admin voice preview PROVIDER VOICE_ID` returns `content_type` and
+`audio_base64`. Pipe the latter through a base64 decoder to play the sample.
+Previewing may use the configured service. Use `pod-admin voice providers` to
+check availability. `pod-admin voice set PROVIDER FALLBACK` affects the
+whole Host. Pass `none` for no fallback.
+
 ## Choosing a voice
 
 On Rust Hosts advertising `agent_token_api` (contract 216), use the local

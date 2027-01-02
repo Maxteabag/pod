@@ -17,6 +17,7 @@ use crate::tools::{ToolAnswer, ToolCall};
 mod host;
 mod jobs;
 mod org;
+mod personal;
 mod queue;
 
 /// The commands of this file, as they are typed.
@@ -78,6 +79,7 @@ fn commands() -> impl Iterator<Item = &'static str> {
         .into_iter()
         .chain(host::COMMANDS)
         .chain(queue::COMMANDS)
+        .chain(personal::COMMANDS)
         .chain(jobs::COMMANDS)
         .chain(org::COMMANDS)
 }
@@ -157,6 +159,9 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
         return Some(not_of(group, asked.map(String::as_str)));
     };
     let rest = &argv[command.split(' ').count()..];
+    if personal::COMMANDS.contains(&command) {
+        return Some(personal::run(app, call, owner_token, command, rest).await);
+    }
     let own = call.env.get(SESSION_ENV).map_or("", String::as_str).trim();
     let asked = if command == "persona edit" {
         persona_edit(app, call, owner_token, rest).await

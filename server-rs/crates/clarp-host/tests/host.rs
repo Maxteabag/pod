@@ -22967,6 +22967,16 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
         hear("c-voice-three", "cartesia").text(),
         "made-up sound of a voice"
     );
+    let (code, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &["pod-admin", "voice", "preview", "cartesia", "c-voice-three"],
+    );
+    assert_eq!(code, 0, "{err}");
+    let audio: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(audio["content_type"], "audio/mpeg");
+    assert_eq!(audio["audio_base64"], "bWFkZS11cCBzb3VuZCBvZiBhIHZvaWNl");
     assert_eq!(
         asked.lock().unwrap().len(),
         2,

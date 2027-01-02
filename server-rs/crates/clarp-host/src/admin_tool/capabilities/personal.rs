@@ -1,0 +1,106 @@
+//! A named app operation in its caller's own turn. Keep the scope of the
+//! target even on a route that does not return a session in its reply.
+use super::{
+    App, Ask, Method, ToolAnswer, ToolCall, json, misread, own_ask, parse, queried,
+    refused_by_host, shown,
+};
+use crate::bound_privacy::{self, Reader};
+
+pub(super) const COMMANDS: [&str; 7] = [
+    "agent profile",
+    "agent personality",
+    "agent voice",
+    "voice list",
+    "voice providers",
+    "voice set",
+    "voice preview",
+];
+
+struct Operation {
+    ask: Ask,
+    session: Option<String>,
+}
+
+fn profile(command: &str, rest: &[String]) -> Result<Operation, String> {
+    let fields: &[&str] = match command {
+        "agent profile" => &["session"],
+        "agent personality" => &["session", "text"],
+        "agent voice" => &["session", "provider", "voice_id"],
+        "voice preview" => &["provider", "voice_id"],
+        "voice set" => &["provider", "fallback"],
+        "voice list" => &["[session]"],
+        "voice providers" => &[],
+        _ => return Err("Unknown voice command".into()),
+    };
+    let args = parse(rest, &[], &[], fields)?.positional;
+    let session = match command {
+        "voice list" | "agent profile" | "agent voice" | "agent personality" => {
+            args.first().cloned()
+        }
+        _ => None,
+    };
+    let ask = match command {
+        "agent profile" => Ask::get(queried(
+            "/agent-profile",
+            &[("session", session.as_deref())],
+        )),
+        "agent personality" => Ask::post(
+            "/agent-profile",
+            json!({"session":args[0],"personality":args[1]}),
+        ),
+        "agent voice" => Ask::post(
+            "/agent-voice",
+            json!({"session":args[0],"provider":args[1],"voice_id":args[2]}),
+        ),
+        "voice list" => Ask::get(queried("/voice-catalog", &[("for", session.as_deref())])),
+        "voice providers" => Ask::get("/tts/providers"),
+        "voice set" => Ask::post(
+            "/tts/providers",
+            json!({"provider":args[0],"fallback":args[1]}),
+        ),
+        "voice preview" => Ask::get(queried(
+            "/voice-preview",
+            &[("provider", Some(&args[0])), ("id", Some(&args[1]))],
+        )),
+        _ => unreachable!(),
+    };
+    Ok(Operation { ask, session })
+}
+
+pub(super) async fn run(
+    app: &App,
+    call: &ToolCall,
+    owner_token: bool,
+    command: &'static str,
+    rest: &[String],
+) -> ToolAnswer {
+    let by = match bound_privacy::reader_of_call(app, call, owner_token).await {
+        Ok(reader @ (Reader::Owner | Reader::Agent { org_id: None, .. })) => reader,
+        _ => return ToolAnswer::said(4, "A verified personal turn or owner is required"),
+    };
+    let Operation { ask, session } = match profile(command, rest) {
+        Ok(op) => op,
+        Err(why) => return misread(command, &why),
+    };
+    let target = if let Some(name) = session {
+        let directory = app.fleet.directory();
+        let Some(member) = directory.by_session(name.trim()).filter(|m| {
+            by == Reader::Owner
+                || (m.record.org_id.is_none() && bound_privacy::may_read(&by, &m.record))
+        }) else {
+            return ToolAnswer::said(4, "Agent not found");
+        };
+        Some(member.record.agent_id.clone())
+    } else {
+        None
+    };
+    let mutation = ask.method != Method::GET;
+    let (status, answer) = own_ask(app, call, owner_token, ask.method, &ask.path, ask.body).await;
+    if !(200..300).contains(&status) {
+        return refused_by_host(status, &answer);
+    }
+    if mutation {
+        crate::admin_tool::activity::note(app, &by, command, target.as_deref()).await;
+    }
+    shown(&answer)
+}

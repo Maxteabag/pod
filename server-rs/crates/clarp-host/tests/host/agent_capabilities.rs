@@ -689,3 +689,31 @@ fn a_verified_personal_turn_can_warm_only_a_readable_chat() {
         0
     );
 }
+
+#[test]
+fn the_profile_commands_edit_one_agent_and_leave_a_private_agent_alone() {
+    let place = Place::new("profile-commands");
+    let at = scene(&place);
+    let target = at.host.new_agent("Guide");
+    let say = |args: &[&str]| at.said(&place, &[&["pod-admin"][..], args].concat());
+    say(&["agent", "personality", &target, "Use short sentences."]);
+    assert_eq!(
+        say(&["agent", "profile", &target])["personality"],
+        "Use short sentences."
+    );
+    assert_eq!(say(&["voice", "providers"]), at.host.get("/tts/providers"));
+    assert_eq!(
+        say(&["agent", "voice", &target, "cartesia", "example-voice"])["ok"],
+        true
+    );
+    assert_eq!(say(&["actions"])["actions"][0]["action"], "agent voice");
+    let (private, _) = at.private(&place);
+    assert_ne!(
+        at.tool(
+            &place,
+            &["pod-admin", "agent", "personality", &private, "Other"]
+        )
+        .0,
+        0
+    );
+}
