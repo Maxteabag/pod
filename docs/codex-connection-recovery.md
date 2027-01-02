@@ -66,6 +66,14 @@ a free account the Host checks again when the exhausted account-wide windows res
 Another model’s separate limit cannot extend a reset Codex gave the turn. A failed
 switch or an unreadable quota cannot by itself release waiting turns.
 
+On a Host without a selector, a confirmed reset of the active account prompts a
+fresh quota check even if no login changed. Pod also checks saved confirmations
+after a restart. It still waits for room on the active account for the requested model.
+For a manual refill without a receipt, Pod must have observed the same account’s
+weekly window full and then seen its deadline advance by at least an hour. That
+comparison is in memory. After a restart without either piece of evidence a chat
+can still wait for its original deadline.
+
 Two Codex processes can also try to renew the same login at once. If one gets a sign-in
 refusal after the other has saved a newer generation, Pod first retries the affected turn
 once on that generation. This requires the same workspace and user, a later refresh time,
