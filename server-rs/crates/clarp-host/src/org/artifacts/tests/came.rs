@@ -104,7 +104,7 @@ async fn what_came_by_a_link_is_kept_together_with_what_others_there_make_of_it(
 async fn what_the_host_says_to_an_agent_about_it_is_the_hosts_own_word() {
     let scene = Scene::new("came-words").await;
     let id = scene.receives("One.").await;
-    scene.host.turns_run();
+    scene.host.turns_run().await;
     scene.org.away(true);
     let (waits, _) = scene.told(OWN, &SHARE, &id).await;
     assert_eq!(
@@ -177,7 +177,7 @@ async fn an_agent_hands_on_what_came_by_a_link_where_its_owner_wrote_to_it() {
     let scene = Scene::new("came-told").await;
     let id = scene.receives("One.").await;
     let later = scene.receives("Two.").await;
-    scene.host.turns_run();
+    scene.host.turns_run().await;
     let (shared, _) = scene.told(OWN, &SHARE, &id).await;
     assert_eq!(
         (shared.exit, &shared.out["org_sync"]["state"]),
@@ -198,7 +198,7 @@ async fn an_agent_hands_on_what_came_by_a_link_where_its_owner_wrote_to_it() {
 async fn in_a_turn_that_something_else_began_an_agent_asks_first_whether_it_may_hand_it_on() {
     let scene = Scene::new("came-asked").await;
     let id = scene.receives("One.").await;
-    scene.host.turns_run();
+    scene.host.turns_run().await;
     scene.is_woken(OWN).await;
     let (asked, note) = scene.told(OWN, &SHARE, &id).await;
     assert!(

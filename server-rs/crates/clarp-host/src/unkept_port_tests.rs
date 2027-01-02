@@ -20,9 +20,6 @@ use crate::telling::Telling;
 
 type Refused = Arc<Mutex<Option<String>>>;
 
-/// What the launcher starts for a turn, in the folder of its place.
-const SHIM: &str = "unused-shim";
-
 /// The agents' logs, none of which takes an item while a test holds them.
 struct Holding {
     inner: Arc<MemEngine>,
@@ -156,29 +153,6 @@ pub(crate) struct Place {
 }
 
 impl Place {
-    /// The turns that begin from now on run until [`Self::turns_end`]. In the place of the shim,
-    /// which is not there otherwise, is a program that takes its time and never says that it is up.
-    pub(crate) fn turns_run(&self) {
-        let (shim, new) = (self.dir.join(SHIM), self.dir.join("new-shim"));
-        // Written by a process of its own: what this one has open to write, a child that another
-        // test starts just then has open too, and then it cannot be run.
-        let writes = "printf '#!/bin/sh\\nwhile [ -e \"$0\" ]; do sleep 0.1; done\\n' > \"$1\" && \
-                      chmod 755 \"$1\" && mv \"$1\" \"$2\"";
-        let mut writer = crate::child::command("/bin/sh");
-        writer.args(["-c", writes, "sh"]).args([&new, &shim]);
-        assert!(writer.status().unwrap().success());
-    }
-
-    /// The turns that run are over soon, and each that begins is over at once.
-    pub(crate) fn turns_end(&self) {
-        std::fs::remove_file(self.dir.join(SHIM)).unwrap();
-    }
-
-    /// Whether a turn that begins now runs.
-    pub(crate) fn do_turns_run(&self) -> bool {
-        self.dir.join(SHIM).exists()
-    }
-
     pub(crate) fn refuse_writes(&self, kind: Option<&str>) {
         *self.refused.lock().unwrap() = kind.map(fleet::shelf);
     }
@@ -377,7 +351,7 @@ fn works(
         config: config.clone(),
         engine: Arc::new(logs),
         codecs: clarp_codec::standard_set("zstd").unwrap(),
-        launcher: Arc::new(Launcher::by_name("direct", dir.join(SHIM)).unwrap()),
+        launcher: Arc::new(Launcher::by_name("direct", dir.join("unused-shim")).unwrap()),
         clock: clock.clone(),
         hub: Arc::new(Hub::new(0)),
         revisions: revisions.clone(),
