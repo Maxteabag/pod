@@ -217,6 +217,9 @@ fn an_owner_can_pair_an_installation_again_and_take_its_delivered_work_with_it()
         assert_eq!(report(&previous), 200);
         let session = host.new_agent("Aster");
         let route = card(&host, &session);
+        // Establish the replacement pairing while the owner still controls
+        // Desktop. Register it only after the old app takes the command.
+        let (new, _) = pair(&host, "New pairing", "full");
         let command = dispatch(
             &host,
             &clarp_host::tool_token(OWNER),
@@ -225,7 +228,20 @@ fn an_owner_can_pair_an_installation_again_and_take_its_delivered_work_with_it()
         );
         fetch_pending(&host, &previous);
         assert_eq!(answer(&host, &previous, &route), 403);
-        let (new, _) = pair(&host, "New pairing", "full");
+        // Issuing a code from the controlled app cannot create another
+        // owner pairing, even when Desktop uses the computer’s sign-in.
+        let (status,issued)=host.ask_as(&previous,"POST","/pairing/issue",
+            Some(&json!({"device_name":"During command","scope":"full","url":"https://host.example:7690"})));
+        assert_eq!(status, 200);
+        assert!(issued["issued_by"].is_string());
+        let (status, paired) = host.ask_as(
+            "",
+            "POST",
+            "/pairing/exchange",
+            Some(&json!({"code":issued["code"],"device_name":""})),
+        );
+        assert_eq!(status, 201);
+        assert_eq!(report(paired["device"]["token"].as_str().unwrap()), 403);
         assert_eq!(report(&new), 200);
         // Authority must already be restricted before the new app wakes.
         assert_eq!(answer(&host, &new, &route), 403);

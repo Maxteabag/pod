@@ -22826,7 +22826,9 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
         ("ELEVEN_API_KEY", ""),
         ("GOOGLE_APPLICATION_CREDENTIALS", ""),
     ];
-    let host = place.start_in("", &args, &world);
+    // Preview is also requested by the owner's authenticated command.
+    let owner = "voice-picker-test-owner";
+    let host = place.start_in(owner, &args, &world);
     let (maximus, echo) = (host.new_agent("Maximus"), host.new_agent("Echo"));
     let provider = |catalogue: &Value, id: &str| -> Value {
         let rows = catalogue["providers"].as_array().unwrap().iter();
@@ -22987,7 +22989,7 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
     // A preview of a voice is made once and kept: the second asking costs nothing.
     let hear = |voice: &str, engine: &str| {
         let path = format!("/voice-preview?provider={engine}&id={voice}");
-        fetch(&host, "", "GET", &path, &[], b"")
+        fetch(&host, &host.token, "GET", &path, &[], b"")
     };
     let first = hear("c-voice-three", "cartesia");
     assert_eq!(
@@ -23078,7 +23080,7 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
 
     // The Host is killed and started again: both agents have the voice they were given.
     host.kill();
-    let host = place.start_in("", &args, &world);
+    let host = place.start_in(owner, &args, &world);
     let catalogue = host.get(&format!("/voice-catalog?for={maximus}"));
     let rows = catalogue["providers"].as_array().unwrap().iter();
     let speaks = rows.clone().find(|row| row["id"] == "cartesia").unwrap();

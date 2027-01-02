@@ -458,10 +458,10 @@ fn dynamic_registry_survives_restart_and_receipt_replaces_it() {
     let ack = format!("{send}/{}/receipt", e["command_id"].as_str().unwrap());
     snapshot["commands"] = json!([]);
     snapshot["ui"]["composer_text"] = json!("new draft");
-    host.post(
-        &ack,
-        json!({"status":"applied","device_id":"d","state":snapshot}),
-    );
+    let receipt = json!({"status":"applied","device_id":"d","state":snapshot});
+    assert_eq!(host.ask("POST", &ack, Some(&receipt)).0, 403);
+    let (status, said) = host.ask_as(&token, "POST", &ack, Some(&receipt));
+    assert_eq!(status, 200, "{said}");
     assert_eq!(host.get(ui)["ui"], snapshot["ui"]);
     assert_eq!(host.get(catalog)["commands"], json!([]));
     assert_eq!(

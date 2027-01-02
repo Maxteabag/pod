@@ -542,6 +542,41 @@ fn an_agent_command_on_a_paired_app_cannot_supply_the_users_own_answer() {
                 .iter()
                 .any(|r| r["id"] == format!("u-{message_id}"))
         });
+        if action == "agent.prompt" {
+            // A later run can only send to this chat. It still cannot supply
+            // evidence, but the phone may answer a separate card here.
+            let (status, card) = at.host.ask(
+                "POST",
+                "/decisions",
+                Some(&json!({"session":at.open,"question":"Use the second option?"})),
+            );
+            assert_eq!(status, 201, "{card}");
+            let second = card["artifact"]["decision"]["decision_id"]
+                .as_str()
+                .unwrap();
+            assert_eq!(fetch_commands()[0]["command_id"], cmd);
+            send(&words, "prompt-after-wake");
+            wait_for("the repeated prompt reaches the same chat", || {
+                at.host
+                    .turns(&at.open)
+                    .iter()
+                    .any(|row| row["id"] == "u-prompt-after-wake")
+            });
+            let (status, refused) = command(
+                "decision.resolve",
+                json!({"id":second,"option_id":"accepted","reason":words}),
+            );
+            assert_eq!(status, 403, "{refused}");
+            assert!(refused.to_string().contains("card stays open"), "{refused}");
+            let (status, answered) = at.host.ask_as(
+                &phone,
+                "POST",
+                &format!("/decisions/{second}/resolve"),
+                Some(&json!({"choice":"accepted","expected_revision":1})),
+            );
+            assert_eq!(status, 200, "{answered}");
+            assert_eq!(answered["artifact"]["decision"]["resolved_by"], "user");
+        }
         let receipt = format!("/client-control/commands/{cmd}/receipt");
         assert_eq!(
             at.host
