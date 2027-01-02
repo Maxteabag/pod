@@ -138,6 +138,9 @@ pub(super) async fn hear(
             }
         }
     }
+    // The plan for this clip is frozen. A warm-up can benefit the next
+    // sentence, but must never hold the current one behind a model load.
+    let mut cold = steps.iter().find(|s| s.skip == Some("local_not_ready"));
     let mut contacted = engine_order::Contacts::default();
     let (audit, run_id) = if let Some(selected) = steps.iter().find(|step| step.skip.is_none()) {
         crate::vocabulary::compile(app, session, &selected.engine, Some(trace))
@@ -197,9 +200,17 @@ pub(super) async fn hear(
                     recovery.heard(app, session, &step.engine, &said).await;
                 }
                 report.heard(&step.engine, handed, elapsed, step.adapted == Some(true));
-                return Ok((said, report.finish(), run_id));
+                let mut receipt = report.finish();
+                if i > 0 && heard::inventory::is_local_model(&step.engine) {
+                    receipt["local_fallback"] = json!(true);
+                    receipt["backup_for"] = json!(steps.first().map(|s| &s.engine));
+                }
+                return Ok((said, receipt, run_id));
             }
             Err(error) => {
+                if let Some(backup) = cold.take() {
+                    app.ears.warm_backup(&backup.engine);
+                }
                 recovery.failed(&step.engine, &error);
                 let reason = error.word();
                 report.failed(&step.engine, handed, elapsed, reason);

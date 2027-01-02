@@ -320,16 +320,19 @@ fn only_a_chosen_english_setting_allows_an_english_only_backup() {
 }
 
 #[test]
-fn a_later_payment_refusal_does_not_hide_an_outage_and_a_call_never_starts_a_cold_backup() {
+fn a_later_payment_refusal_preserves_retry_and_a_call_warms_a_backup_without_waiting() {
     use super::{WHISPER_STAND_IN, pair, speech_reply_stand_in};
     let place = Place::new("transient-before-credit");
     let worker = place.root.join("worker.sh");
     let marker = place.root.join("started");
-    std::fs::write(
-        &worker,
-        format!("touch '{}'\n{WHISPER_STAND_IN}", marker.display()),
-    )
-    .unwrap();
+    let allow = place.root.join("allow-load");
+    let expired = place.root.join("expired");
+    // The simulated engine waits until the first call request has returned.
+    // No elapsed-time assertion. A safety exit keeps a regression from hanging.
+    std::fs::write(&worker,format!(
+        "touch '{}'\nn=0\nwhile [ ! -e '{}' ]; do n=$((n+1)); if [ $n -gt 150 ]; then touch '{}'; exit 1; fi; sleep 0.05; done\n{WHISPER_STAND_IN}",
+        marker.display(),allow.display(),expired.display()
+    )).unwrap();
     let (scribe, first) = speech_reply_stand_in("502 Bad Gateway", "{}");
     let (router, second) = speech_reply_stand_in("402 Payment Required", "{}");
     let host = place.start_in(
@@ -368,7 +371,19 @@ fn a_later_payment_refusal_does_not_hide_an_outage_and_a_call_never_starts_a_col
     assert_eq!(result.status, 500, "{body}");
     assert_eq!(body["error_code"], "provider_unavailable");
     assert_eq!(body["stt"]["attempts"][2]["reason"], "local_not_ready");
-    assert!(!marker.exists());
+    super::wait_for("the local worker to start", || marker.exists());
+    assert!(!expired.exists());
     assert_eq!(first.lock().unwrap().len(), 1);
     assert_eq!(second.lock().unwrap().len(), 1);
+
+    std::fs::write(&allow, b"ready").unwrap();
+    super::wait_for("the worker to finish loading", || {
+        host.get("/diagnostics/health")["checks"]["stt_ready"] == true
+    });
+    let next = fetch(&host, &phone, "POST", "/transcribe", &headers, b"abc");
+    let reply: Value = serde_json::from_slice(&next.body).unwrap();
+    assert_eq!(next.status, 200, "{reply}");
+    assert_eq!(reply["text"], "Open the log of 3 bytes.");
+    assert_eq!(reply["stt"]["local_fallback"], true);
+    assert_eq!(reply["stt"]["backup_for"], "elevenlabs:scribe_v3");
 }
