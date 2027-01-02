@@ -89,8 +89,8 @@ fn not_here(what: &str) -> ToolAnswer {
              Speech and voice, or ~/.config/clarp-host/config.toml."
             .to_owned(),
         "transcription" => "pod-admin transcription: use `pod-admin transcription discover` to inspect \
-             available engines, `pod-admin transcription agent` for per-agent settings, or configure \
-             engines in Pod Settings, Speech and voice."
+             available engines, `pod-admin transcription settings` for the computer, \
+             or `pod-admin transcription agent` for one agent."
             .to_owned(),
         "push" => "pod-admin push: push registrations are managed per paired device (`pod-admin pair list`)."
             .to_owned(),
@@ -427,6 +427,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         },
         Some((command, rest)) if command == "model" => {
             messaging::model(app, call, rest, owner_token).await
+        }
+        Some((command, [what, rest @ ..])) if command == "transcription" && what == "settings" => {
+            crate::heard::hearing::settings(app, rest).await
         }
         Some((command, [what, rest @ ..])) if command == "transcription" && what == "agent" => {
             crate::heard::hearing::agent(app, call, rest).await

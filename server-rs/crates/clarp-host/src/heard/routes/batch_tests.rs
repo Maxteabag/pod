@@ -39,6 +39,8 @@ async fn a_silent_scribe_releases_the_clip_to_the_next_engine() {
     ears.nova =
         Arc::new(Nova::new("nova-3", Box::new(|| Some("test".into()))).at(format!("{url}/next")));
     let plan = ChatPlan {
+        explicit_model: false,
+        language_chosen: true,
         order: heard::Plan {
             model: SCRIBE_V3.into(),
             fallbacks: vec![NOVA.into()],

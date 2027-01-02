@@ -156,3 +156,161 @@ fn openrouter_and_scribe_v3_hear_a_clip_with_keys_from_the_owners_file() {
     assert_ne!(status, 200, "{said}");
     assert_eq!(routed.lock().unwrap().len(), 3);
 }
+
+#[test]
+fn dictation_and_call_try_a_ready_local_worker_only_if_it_knows_the_languages() {
+    use super::{WHISPER_STAND_IN, pair, speech_reply_stand_in};
+    const TWO: &str = "elevenlabs:scribe_v3,openrouter:microsoft/mai-transcribe-2.5";
+    for model in ["small", "small.en"] {
+        let (scribe, first) = speech_reply_stand_in("502 Bad Gateway", "{}");
+        let (router, second) = speech_reply_stand_in("402 Payment Required", "{}");
+        let place = Place::new("local-last");
+        let worker = place.root.join("worker.sh");
+        std::fs::write(&worker, WHISPER_STAND_IN).unwrap();
+        let host = place.start_in(
+            "admin",
+            &[
+                "--whisper-python",
+                "sh",
+                "--whisper-worker",
+                worker.to_str().unwrap(),
+                "--whisper-model",
+                model,
+            ],
+            &[
+                ("HOME", place.root.to_str().unwrap()),
+                ("CLARP_SCRIBE_ENDPOINT", &scribe),
+                ("CLARP_OPENROUTER_STT_ENDPOINT", &router),
+                ("ELEVEN_API_KEY", "test-key"),
+                ("OPENROUTER_API_KEY", "test-key"),
+            ],
+        );
+        super::wait_for("worker ready", || {
+            fetch(
+                &host,
+                "admin",
+                "POST",
+                "/transcribe",
+                &[("X-Transcription-Model", "local")],
+                b"warm",
+            )
+            .status
+                == 200
+        });
+        let session = host.new_agent("Listener");
+        host.post("/transcription-providers", json!({"agent_engines":{(&session):TWO},"agent_languages":{(&session):"no,en"},"call_engines":TWO}));
+        let (phone, _) = pair(&host, "Phone", "full");
+        let (_, opened) = host.ask_as(&phone, "POST", "/calls", Some(&json!({"agents":[session]})));
+        let call = opened["call"]["call_id"].as_str().unwrap();
+        for in_call in [false, true] {
+            let mut headers = vec![("X-Transcription-Session", session.as_str())];
+            if in_call {
+                headers.push(("X-Clarp-Call-Id", call));
+            }
+            let result = fetch(&host, &phone, "POST", "/transcribe", &headers, b"abc");
+            let body: Value = serde_json::from_slice(&result.body).unwrap();
+            if model == "small" {
+                assert_eq!(result.status, 200, "{body}");
+                assert_eq!(body["text"], "Open the log of 3 bytes.");
+                assert_eq!(body["stt"]["local_fallback"], true);
+                assert_eq!(body["stt"]["effective_engine"], "faster-whisper:small");
+            } else {
+                assert_eq!(result.status, 402, "{body}");
+                let trace = result.header("x-retained-clip-trace");
+                assert!(
+                    place
+                        .root
+                        .join("data/heard")
+                        .join(format!("{trace}.clip"))
+                        .is_file()
+                );
+            }
+        }
+        // The call's configured language policy skips Scribe for a set.
+        assert_eq!(first.lock().unwrap().len(), 1);
+        assert_eq!(second.lock().unwrap().len(), 2);
+    }
+}
+
+#[test]
+fn only_a_chosen_english_setting_allows_an_english_only_backup() {
+    use super::{WHISPER_STAND_IN, speech_reply_stand_in};
+    let place = Place::new("implicit-language");
+    let worker = place.root.join("worker.sh");
+    std::fs::write(&worker, WHISPER_STAND_IN).unwrap();
+    let (router, _) = speech_reply_stand_in("402 Payment Required", "{}");
+    let host = place.start_in(
+        "admin",
+        &[
+            "--whisper-python",
+            "sh",
+            "--whisper-worker",
+            worker.to_str().unwrap(),
+            "--whisper-model",
+            "small.en",
+        ],
+        &[
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_OPENROUTER_STT_ENDPOINT", &router),
+            ("OPENROUTER_API_KEY", "test"),
+        ],
+    );
+    super::wait_for("worker ready", || {
+        fetch(
+            &host,
+            "admin",
+            "POST",
+            "/transcribe",
+            &[("X-Transcription-Model", "local")],
+            b"warm",
+        )
+        .status
+            == 200
+    });
+    let session = host.new_agent("Listener");
+    let upload = || {
+        fetch(
+            &host,
+            "admin",
+            "POST",
+            "/transcribe",
+            &[("X-Transcription-Session", &session), ("X-Hands-Free", "1")],
+            b"abc",
+        )
+    };
+    host.post(
+        "/transcription-settings",
+        json!({"engines":"openrouter:microsoft/mai-transcribe-2.5"}),
+    );
+    assert_eq!(upload().status, 402);
+    host.post("/transcription-settings", json!({"language":"en"}));
+    for _ in 0..2 {
+        let res = upload();
+        assert_eq!(res.status, 200, "{}", res.text());
+    }
+    let log = host.get(&format!("/log?session={session}&limit=100"));
+    let turns = log["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), 1, "{log}");
+    assert_eq!(turns[0]["origin"], "system");
+    assert_eq!(
+        turns[0]["text"],
+        "OpenRouter is out of credits. A model on your computer wrote this down, so it may be less exact."
+    );
+    let saved = host.post(
+        "/transcription-settings",
+        json!({"engines":"faster-whisper:small.en,local,openrouter:microsoft/mai-transcribe-2.5"}),
+    );
+    assert_eq!(
+        saved["engines"],
+        "local,openrouter:microsoft/mai-transcribe-2.5"
+    );
+    let failed = fetch(
+        &host,
+        "admin",
+        "POST",
+        "/transcribe",
+        &[("X-Transcription-Session", &session)],
+        b"xx",
+    );
+    assert_eq!(failed.status, 402);
+}

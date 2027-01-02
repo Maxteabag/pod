@@ -39,6 +39,25 @@ ElevenLabs Scribe or an OpenRouter engine. It holds from the next clip. The
 Python Host has no such command: there the owner sets it in the app's
 transcription settings.
 
+## Default and call engine lists
+
+On Hosts with `transcription_fallbacks`, read the current choices and the
+last observed problem for each engine before changing any route. Only send
+audio to engines chosen by the owner. Keep the order they specify.
+
+```bash
+pod-admin transcription settings
+pod-admin transcription settings --add google:gemini-transcribe-1
+pod-admin transcription settings --move google:gemini-transcribe-1 --to 2
+pod-admin transcription settings --problem google:gemini-transcribe-1
+pod-admin transcription settings --remove google:gemini-transcribe-1
+pod-admin transcription settings --engines elevenlabs:scribe_v3,google:gemini-transcribe-1
+pod-admin transcription settings --call-engines google:chirp_3 --call-languages no,en
+```
+
+An empty call list removes its override. `--language` sets the Host language.
+A local backup is identified by `stt.local_fallback` and `stt.effective_engine`.
+
 ## Hosted engines
 
 A Rust Host at contract 302 or later (features `transcription_scribe_v3` and

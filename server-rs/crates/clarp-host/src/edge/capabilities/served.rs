@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("transcription_fallbacks", 389),
     ("agent_folders", 388),
     // A signed personal turn on a Host not managed by an organization.
     ("personal_agent_commands", 387),

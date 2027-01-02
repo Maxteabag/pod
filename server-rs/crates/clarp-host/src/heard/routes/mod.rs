@@ -8,6 +8,7 @@ pub(crate) use recording::{
 };
 mod upload;
 use attempt::{chat_attempt, hear_chat, local_language_support};
+pub(super) use attempt::{compatible, ready_local};
 
 pub(super) fn refuse(status: StatusCode, why: impl Into<String>) -> Told {
     (status, json!({ "error": why.into() }))
@@ -364,9 +365,11 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         )
         .await
         .map_err(failed)?;
-        let report = (recorded_for.is_some_and(|m| m.record.is_janitor)
-            || result.fallback.is_some())
-        .then(|| {
+        let local_backup = result.backup_for.is_some()
+            && !heard::is_cloud(&result.engine)
+            && !written_down
+            && result.fallback.is_none();
+        let report = (written_down || result.fallback.is_some() || local_backup).then(|| {
             json!({
                 "effective_engine":result.engine,
                 "backup_for":result.backup_for,
@@ -374,6 +377,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
                 "timed_segments":result.times
             })
         });
+        let mut report = report;
+        if local_backup && let Some(r) = &mut report {
+            r["local_fallback"] = json!(true);
+        }
         (result.said, report, id, result.fallback)
     };
     let model_used = engine_fallback
@@ -555,6 +562,25 @@ async fn hear_session(
         ""
     };
     let mut plan = ears.order(requested, &own, directory, long);
+    plan.language_chosen =
+        app.config.speech_language_chosen || !spoken_to(directory, member, "").1.is_empty();
+    if own.is_empty() {
+        // Of the Host's list only those stand in that can take this agent's languages. Another
+        // would turn a short outage of the first into a refusal for good.
+        let own_id = ears.own_id();
+        plan.order.fallbacks.retain(|id| {
+            if clarp_kernel::voice_profile::local_input(id) {
+                let actual = if id == "local" {
+                    own_id.as_deref().unwrap_or("")
+                } else {
+                    id
+                };
+                return compatible(actual, plan.language_chosen.then_some(&language));
+            }
+            heard::cloud_model(id)
+                .is_none_or(|(provider, _)| languages::handed(&language, provider.id).is_ok())
+        });
+    }
     if saved.is_some_and(|s| s.primary_only) {
         // A second hearing may use only the owner's current choice. Running
         // the same backup again cannot independently verify its own words.

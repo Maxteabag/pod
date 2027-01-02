@@ -117,7 +117,7 @@ fn what_this_host_does_not_have_of_clarp_admin_says_so() {
     }
     let stt_help = help(&["transcription".to_string(), "--help".to_string()]).unwrap();
     assert!(
-        stt_help.stdout.contains("{agent,discover}"),
+        stt_help.stdout.contains("{agent,discover,settings}"),
         "{}",
         stt_help.stdout
     );

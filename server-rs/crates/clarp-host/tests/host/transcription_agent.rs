@@ -97,3 +97,142 @@ fn an_agent_shows_and_sets_how_an_agent_is_heard_and_default_takes_it_away() {
     assert_eq!(code, 0);
     assert!(out.contains("[--language LANGUAGE]"), "{out}");
 }
+
+#[test]
+fn ordered_host_engines_survive_legacy_saves_and_report_the_last_refusal() {
+    const FIRST: &str = "openrouter:microsoft/mai-transcribe-2.5";
+    const SECOND: &str = "elevenlabs:scribe_v3";
+    let place = Place::new("speech-defaults");
+    let (router, seen) =
+        speech_reply_stand_in("402 Payment Required", r#"{"error":"do not echo this"}"#);
+    let (scribe, sent) = scribe_stand_in(r#"{"text":"A second hearing.","words":[]}"#);
+    let keys = place.root.join("owner.toml");
+    std::fs::write(&keys, "").unwrap();
+    let host = place.start_in(
+        "admin",
+        &["--speech-keys", keys.to_str().unwrap()],
+        &[
+            ("OPENROUTER_API_KEY", "test-router"),
+            ("CLARP_OPENROUTER_STT_ENDPOINT", &router),
+            ("ELEVEN_API_KEY", "test-scribe"),
+            ("CLARP_SCRIBE_ENDPOINT", &scribe),
+        ],
+    );
+    let listener = host.new_agent("Listener");
+    let order = format!("{FIRST},{SECOND}");
+    let (code, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "clarp-admin",
+            "transcription",
+            "settings",
+            "--engines",
+            &order,
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    let summary: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(summary["engines"], order);
+    let settings = host.post("/transcription-providers", json!({"engine":FIRST}));
+    assert_eq!(settings["engine"], FIRST);
+    assert_eq!(settings["engines"], order);
+    let (phone, _) = pair(&host, "Phone", "full");
+    let (_, opened) = host.ask_as(
+        &phone,
+        "POST",
+        "/calls",
+        Some(&json!({"agents":[listener]})),
+    );
+    let call = opened["call"]["call_id"].as_str().unwrap();
+    for in_call in [false, true] {
+        let mut headers = vec![("X-Transcription-Session", listener.as_str())];
+        if in_call {
+            headers.push(("X-Clarp-Call-Id", call));
+        }
+        let result = fetch(&host, &phone, "POST", "/transcribe", &headers, b"example");
+        let body: Value = serde_json::from_slice(&result.body).unwrap();
+        assert_eq!(body["text"], "A second hearing.", "{body}");
+    }
+    let status = host.get("/transcription-providers");
+    let row = status["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == FIRST)
+        .unwrap();
+    assert_eq!(row["last_problem"], "provider_quota_exceeded");
+    assert_eq!(row["problem_url"], "https://openrouter.ai/settings/credits");
+    let command = |args: &[&str]| {
+        let mut cmd = vec!["clarp-admin", "transcription", "settings"];
+        cmd.extend_from_slice(args);
+        let (code, out, err) = tool(&host, &place.root, None, &cmd);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    assert_eq!(
+        command(&["--problem", FIRST])["last_problem"],
+        "provider_quota_exceeded"
+    );
+    std::fs::write(&keys, "[openrouter]\napi_key='different-test-key'\n").unwrap();
+    assert!(command(&["--problem", FIRST])["last_problem"].is_null());
+    let third = "google:gemini-transcribe-1";
+    assert_eq!(
+        command(&["--add", third])["engines"],
+        format!("{order},{third}")
+    );
+    assert_eq!(
+        command(&["--move", third, "--to", "1"])["engines"],
+        format!("{third},{order}")
+    );
+    let stale = host.ask_as(
+        "admin",
+        "POST",
+        "/transcription-settings",
+        Some(&json!({"engines":SECOND,"expected_engines":order})),
+    );
+    assert_eq!(stale.0, 409);
+    assert_eq!(command(&["--remove", third])["engines"], order);
+    assert!(!status.to_string().contains("do not echo"));
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    assert_eq!(sent.lock().unwrap().len(), 2);
+    let settings = host.post("/transcription-settings", json!({"engine":SECOND}));
+    assert_eq!(settings["engines"], SECOND);
+    let (status, _) = host.ask_as(
+        "admin",
+        "POST",
+        "/transcription-settings",
+        Some(&json!({"engines":format!("{FIRST},not-an-engine")})),
+    );
+    assert_eq!(status, 400);
+    assert_eq!(host.get("/transcription-providers")["engines"], SECOND);
+}
+
+#[test]
+fn an_outage_stays_one_where_the_next_engine_cannot_take_the_languages() {
+    const ORDER: &str = "elevenlabs:scribe_v3,deepgram:nova-3";
+    let place = Place::new("speech-defaults-languages");
+    let (scribe, asked) = speech_reply_stand_in("502 Bad Gateway", "{}");
+    let host = place.start_in(
+        "admin",
+        &[],
+        &[
+            ("ELEVEN_API_KEY", "test-scribe"),
+            ("CLARP_SCRIBE_ENDPOINT", &scribe),
+            ("DEEPGRAM_API_KEY", "test-nova"),
+        ],
+    );
+    let listener = host.new_agent("Listener");
+    let settings = host.post(
+        "/transcription-providers",
+        json!({"engines":ORDER,"agent_languages":{(&listener):"no,en"}}),
+    );
+    assert_eq!(settings["engines"], ORDER);
+    let headers = [("X-Transcription-Session", listener.as_str())];
+    let result = fetch(&host, "admin", "POST", "/transcribe", &headers, b"example");
+    let said = String::from_utf8_lossy(&result.body);
+    // The phone sends this clip again by itself. After a refusal (422) it would not.
+    assert_eq!(result.status, 500, "{said}");
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}
