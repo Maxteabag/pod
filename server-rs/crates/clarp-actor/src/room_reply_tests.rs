@@ -654,6 +654,9 @@ fn parked_org_room_turn_with_steered_owner_message_requeues_only_owner_on_withdr
     assert!(launches(&retry_out).is_empty());
 }
 
+#[path = "room_reply_cut_short_tests.rs"]
+mod cut_short;
+
 #[test]
 fn reopening_parked_org_room_turn_with_steered_owner_message_requeues_only_owner() {
     let engine = clarp_store_mem::MemEngine::new();

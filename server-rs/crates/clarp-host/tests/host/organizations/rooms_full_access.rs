@@ -65,7 +65,9 @@ prompt = open(args[args.index("--prompt-file") + 1]).read() if "--prompt-file" i
 def emit(**event):
     print(json.dumps(event), flush=True)
 emit(type="turn_started", sessionId=sid)
-if "room-preempt-probe" in prompt and not (root / "bob-working").exists():
+if "room-preempt-probe" in prompt:
+    with open(root / "bob-probes", "a") as fh:
+        fh.write("probe\n")
     (root / "bob-working").touch()
     time.sleep(120)
     raise SystemExit(0)
@@ -219,15 +221,26 @@ fn full_access_non_steerable_turn_makes_way_for_owner_and_notes_unanswered_room(
     wait_for("owner told room turn stopped without posting", || {
         has_not_posted_line(&host, "agent-alice", "interrupted")
     });
+    wait_for("agent idle with no made-way continuation queued", || {
+        host.get("/agents/agent-alice")["busy"] == false
+            && host.get("/turn-queue?session=agent-alice")["items"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+    });
+    assert_eq!(
+        std::fs::read_to_string(place_tmp.root.join("bob-probes"))
+            .unwrap_or_default()
+            .lines()
+            .count(),
+        1,
+        "room-preempt-probe must run only once and never resume via made-way"
+    );
     assert!(
         alpha.said_by(&room_id, "agent-alice").is_empty(),
         "room must receive nothing when turn made way for owner: {:?}",
         alpha.messages(&room_id)
     );
-    host.post("/stop", json!({ "session": "agent-alice" }));
-    wait_for("stopped agent idle before teardown", || {
-        host.get("/agents/agent-alice")["busy"] == false
-    });
 }
 
 #[test]

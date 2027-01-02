@@ -18,7 +18,7 @@ enum RestartedState {
     Running,
 }
 
-fn is_org_room_message(message: &Message) -> bool {
+pub(crate) fn is_org_room_message(message: &Message) -> bool {
     matches!(&message.origin, Origin::Trigger { name } if name == "automation")
         && (message.id.starts_with(ROOM_PREFIX)
             || message.id.starts_with(FOLLOW_ROOM_PREFIX)
