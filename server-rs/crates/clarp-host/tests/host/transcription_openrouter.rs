@@ -443,5 +443,25 @@ fn the_first_call_clip_loads_the_only_allowed_engine_when_cloud_speech_is_off() 
     assert_eq!(body["text"], "Open the log of 3 bytes.");
     assert_eq!(body["stt"]["attempts"][0]["reason"], "cloud_speech_off");
     assert_eq!(body["stt"]["effective_engine"], "faster-whisper:small");
+    // Two bytes make the local worker refuse. A cloud entry after
+    // the local one cannot mask its retryable error as a policy refusal.
+    host.post(
+        "/transcription-providers",
+        json!({"engines":"local,elevenlabs:scribe_v3"}),
+    );
+    let failed = fetch(
+        &host,
+        &phone,
+        "POST",
+        "/transcribe",
+        &[
+            ("X-Transcription-Session", session),
+            ("X-Clarp-Call-Id", id),
+        ],
+        b"ab",
+    );
+    assert_eq!(failed.status, 500, "{}", failed.text());
+    let body: Value = serde_json::from_slice(&failed.body).unwrap();
+    assert_eq!(body["stt"]["attempts"][1]["reason"], "cloud_speech_off");
     assert!(requests.lock().unwrap().is_empty());
 }
