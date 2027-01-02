@@ -342,7 +342,7 @@ async fn patch_scim_user(
             if active {
                 conn.execute("UPDATE users SET active=1 WHERE id=?1", [&user_id])?;
             } else {
-                crate::members::offboard::disable(conn, &state, "scim", &user_id)?;
+                crate::members::offboard::disable(conn, &state, None, &user_id)?;
             }
             if active != was_active {
                 bump_policy_revision_conn(conn)?;

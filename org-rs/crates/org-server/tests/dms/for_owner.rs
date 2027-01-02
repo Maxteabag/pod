@@ -94,7 +94,7 @@ async fn an_agent_lets_agents_in_where_its_owner_leaves_that_to_it() {
 
     let log =
         "SELECT json_group_array(json_array(action, json_extract(metadata_json, '$.by_agent'),
-                   json_extract(metadata_json, '$.turn'), json_extract(metadata_json, '$.host_id')))
+                   json_extract(metadata_json, '$.turn'), json_extract(metadata_json, '$.by_host_id')))
                FROM audit_log WHERE action LIKE 'room.agent%'";
     let written = org.look(log);
     let by = |action: &str, turn: &str| json!([action, "agent-alice", turn, host.device]);
@@ -474,7 +474,7 @@ async fn an_agent_shares_from_a_chat_where_its_owner_leaves_that_to_it() {
     );
     let said: Value = serde_json::from_str(&text(&log[0])).unwrap();
     assert_eq!(
-        (&said["by_agent"], &said["turn"], &said["host_id"]),
+        (&said["by_agent"], &said["turn"], &said["by_host_id"]),
         (&json!("agent-alice"), &json!(UNASKED), &json!(host.device))
     );
     assert_eq!(log[1], copy["id"]);

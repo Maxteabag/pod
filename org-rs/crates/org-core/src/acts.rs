@@ -185,7 +185,7 @@ impl Principal {
         if let Some(by) = &self.by {
             said["by_agent"] = json!(by.name);
             said["turn"] = json!(by.turn.as_str());
-            said["host_id"] = json!(by.host_id);
+            said["by_host_id"] = json!(by.host_id);
         }
         said
     }

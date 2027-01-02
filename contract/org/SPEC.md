@@ -282,7 +282,7 @@ After `none` every read is `403 forbidden`, and after a deletion `404 artifact_n
 ## 8. Immutable Audit Log & Compliance Export
 
 - `GET /v1/audit?since_ms=0&limit=100` (Org Owner / Org Admin only; `403` for members/guests):
-  - Returns append-only, hash-chained audit records (`seq`, `ts_ms`, `actor_user_id`, `action`, `resource`, `outcome`, `prev_hash`, `entry_hash`) covering auth/bootstrap/join/OIDC/SCIM, device revocation, policy/skill updates, MCP gateway calls, approvals, room stops, and agent transfers (metadata only — never raw secrets!).
+  - Returns append-only, hash-chained audit records (`seq`, `ts_ms`, `actor_user_id`, `action`, `resource`, `outcome`, `prev_hash`, `entry_hash`) covering auth/bootstrap/join/OIDC/SCIM, device revocation, policy/skill updates, MCP gateway calls, approvals, room stops, and agent transfers (metadata only — never raw secrets!). Where [an agent](#what-an-agent-does-for-its-owner) did it, `metadata` has its name in `by_agent`, what made it do so in `turn`, and in `by_host_id` the Host from which it did, or `null` for an app.
   - `GET /v1/audit/verify` -> verifies unbroken SHA-256 hash chain (`200 {"ok":true,"checked":N}`).
 
 ---

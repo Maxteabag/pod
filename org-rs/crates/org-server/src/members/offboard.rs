@@ -2,14 +2,15 @@
 //! changes before the legacy backstop triggers run, so the counts are exact.
 use crate::managed_hosts::retire;
 use org_core::artifacts::sharing;
-use org_core::{get_meta_conn, now_ms, record_audit, ApiError, AppState, Role};
+use org_core::{get_meta_conn, now_ms, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+/// `who` does it. `None`: the directory that the members come from.
 pub(crate) fn disable(
     conn: &Connection,
     state: &AppState,
-    actor: &str,
+    who: Option<&Principal>,
     id: &str,
 ) -> Result<Value, ApiError> {
     let (role, active) = super::account(conn, id)?;
@@ -55,10 +56,9 @@ pub(crate) fn disable(
          AND (requested_by_user_id=?1 OR resolved_by_user_id=?1)",
         [id],
     )?;
-    let issuer = if actor == "scim" {
-        get_meta_conn(conn, "scim_issuer")?
-    } else {
-        None
+    let issuer = match who {
+        Some(_) => None,
+        None => get_meta_conn(conn, "scim_issuer")?,
     };
     let scim = conn.execute(
         "DELETE FROM org_meta WHERE key='scim_token_hash'
@@ -74,9 +74,13 @@ pub(crate) fn disable(
         "groups":groups,"rooms":rooms,"artifact_grants":artifacts,
         "mcp_approvals":mcp,"scim_tokens":scim,
     });
+    let actor = who.map_or("scim", |who| who.user_id.as_str());
     let mut evidence = json!({"actor":actor,"target":id,"counts":counts,"was_active":active});
     if let Some(issuer) = issuer {
         evidence["scim_issuer"] = json!(issuer);
+    }
+    if let Some(who) = who {
+        evidence = who.noting(evidence);
     }
     record_audit(
         conn,
