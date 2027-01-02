@@ -192,10 +192,16 @@ pub(crate) async fn enable(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
     if !principal.connector_owner(&app) || principal.is_agent_request(&headers) {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "Only the owner can turn on switching.",
-        ));
+        let Some(reader) = crate::controls::personal_turn(&app, &principal, &headers).await? else {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "A verified personal turn or owner is required.",
+            ));
+        };
+        eprintln!(
+            "clarp-host: agent {} requested account switching",
+            reader.agent_id().unwrap_or_default()
+        );
     }
     if turned_off(&app) {
         return Err(ApiError::plain(StatusCode::NOT_FOUND, "not found"));

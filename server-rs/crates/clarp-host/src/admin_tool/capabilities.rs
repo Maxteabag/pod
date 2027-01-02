@@ -52,7 +52,8 @@ const COMMANDS: [&str; 30] = [
 ];
 
 /// The commands that have commands of their own and none beside those of this file.
-const GROUPS: [&str; 11] = [
+const GROUPS: [&str; 12] = [
+    "accounts",
     "audio-central",
     "bridge",
     "chats",
@@ -169,6 +170,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
         return Some(refused_by_host(status, &answer));
     }
     Some(match command {
+        "accounts status" => shown(&host::sign_ins(&answer)),
         "persona list" => shown(&answer["personas"]),
         "coordination show" => shown(&coordination_of(&answer)),
         _ if org::fell_short(command, &answer) => ToolAnswer {

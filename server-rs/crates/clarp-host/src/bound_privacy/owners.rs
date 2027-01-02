@@ -135,7 +135,7 @@ pub(crate) fn owners_tool(call: &ToolCall, reader: &Reader, mixed: bool) -> Opti
         ["persona", "create", ..] | ["voice", "migrate", ..] => true,
         ["janitor", verb, ..] => !help(verb) && !["list", "templates"].contains(verb),
         [
-            "backup" | "controller-action" | "intention" | "oracle" | "pair",
+            "accounts" | "backup" | "controller-action" | "intention" | "oracle" | "pair",
             verb,
             ..,
         ] => !help(verb),

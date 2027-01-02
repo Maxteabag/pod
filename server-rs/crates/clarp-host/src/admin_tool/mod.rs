@@ -290,6 +290,7 @@ The Host:
   peers              the other Hosts this one knows: list, add, remove, see their agents
   audio-central      the shared voice service: status, claim, disconnect
   bridge             the user's own computer, where they let this Host use it
+  accounts           show tool sign-ins, usage and saved seats, or switch accounts
   host-activity      whether anything runs that keeps the machine awake
   artifact-export    a form with its answer, for a move to another Host
   version            print this Host's version";
