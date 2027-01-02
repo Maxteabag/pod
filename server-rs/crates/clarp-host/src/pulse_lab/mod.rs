@@ -294,7 +294,8 @@ fn extract_usage(usage: &Value) -> (Option<u64>, Option<u64>, Option<u64>, Optio
             "thoughtTokens",
         ],
     );
-    let total = first_u64(usage, &["total_tokens", "totalTokens"]);
+    let total = first_u64(usage, &["total_tokens", "totalTokens"])
+        .or_else(|| input.zip(output).map(|(i, o)| i.saturating_add(o)));
     (input, output, thinking, total)
 }
 

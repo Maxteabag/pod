@@ -144,14 +144,23 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// ACP includes cache reads in input and reasoning in output. Its total
-    /// can supply one missing side. An inconsistent or unknown split is not
-    /// usable by a ledger that needs distinct input and output amounts.
+    /// Reasoning is part of output. Some agents break cached reads out
+    /// of input. Count them once when the reported total confirms that split.
     pub fn tokens(&self) -> Option<(u64, u64)> {
+        let cache = self.cached_read_tokens.unwrap_or_default();
         match (self.input_tokens, self.output_tokens, self.total_tokens) {
-            (Some(i), Some(o), Some(t)) if i.checked_add(o) != Some(t) => None,
+            (Some(i), Some(o), Some(t)) if i.checked_add(o) != Some(t) => {
+                if let Some(input) = i.checked_add(cache)
+                    && input.checked_add(o) == Some(t)
+                {
+                    return Some((input, o));
+                }
+                static UNKNOWN: std::sync::Once = std::sync::Once::new();
+                UNKNOWN.call_once(||eprintln!("ACP usage total disagrees with both input formats. Keeping the reported input and output."));
+                Some((i, o))
+            }
             (Some(i), Some(o), _) => Some((i, o)),
-            (Some(i), None, Some(t)) => Some((i, t.checked_sub(i)?)),
+            (Some(i), None, Some(t)) if cache == 0 => Some((i, t.checked_sub(i)?)),
             (None, Some(o), Some(t)) => Some((t.checked_sub(o)?, o)),
             _ => None,
         }
@@ -419,11 +428,44 @@ mod tests {
         assert_eq!(counted(json!({"outputTokens":5,"totalTokens":4})), None);
         assert_eq!(
             counted(json!({"inputTokens":9,"outputTokens":2,"totalTokens":1})),
-            None
+            Some((9, 2))
         );
         assert_eq!(
             counted(json!({"inputTokens":9,"outputTokens":2,"thoughtTokens":1})),
             Some((9, 2))
+        );
+    }
+
+    #[test]
+    fn a_resumed_turn_counts_the_cache_only_if_the_total_confirms_it() {
+        let read = |v: Value| serde_json::from_value::<Usage>(v).unwrap().tokens();
+        assert_eq!(
+            read(
+                json!({"inputTokens":20,"cachedReadTokens":90,"cachedWriteTokens":0,"outputTokens":5,"thoughtTokens":4,"totalTokens":115})
+            ),
+            Some((110, 5))
+        );
+        assert_eq!(
+            read(
+                json!({"inputTokens":110,"cachedReadTokens":90,"outputTokens":5,"totalTokens":115})
+            ),
+            Some((110, 5))
+        );
+        assert_eq!(
+            read(
+                json!({"inputTokens":20,"cachedReadTokens":90,"outputTokens":5,"totalTokens":130})
+            ),
+            Some((20, 5))
+        );
+        assert_eq!(
+            read(json!({"inputTokens":20,"cachedReadTokens":90,"totalTokens":115})),
+            None
+        );
+        assert_eq!(
+            read(
+                json!({"inputTokens":u64::MAX,"cachedReadTokens":1,"outputTokens":2,"totalTokens":2})
+            ),
+            Some((u64::MAX, 2))
         );
     }
 
