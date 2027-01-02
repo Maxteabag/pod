@@ -620,3 +620,55 @@ fn a_key_has_the_chats_that_its_agent_may_not_read_and_another_command_has_not()
     let (asks, _) = told(&ben_turn, "state.refresh", json!({}));
     assert_eq!(asks["withheld"], Value::Null);
 }
+
+#[test]
+fn an_expired_delivered_press_keeps_marking_its_phone_until_its_receipt() {
+    let (_place, host, [ada, _], [_, ben_turn]) = private_and_plain("app-page-expired-tail");
+    let key = phone(&host, &ada);
+    let mut events = stream(&host, &key);
+    let (status, asked) = host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({"session": ada, "question": "Proceed?"})),
+    );
+    assert_eq!(status, 201, "{asked}");
+    let decision_id = asked["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    let resolve = format!("/decisions/{decision_id}/resolve");
+
+    let asks = json!({
+        "target": APP,
+        "action": "ui.row_open",
+        "params": {"row": "Accept"},
+        "wait_ms": 300,
+    });
+    let answer = has_it_do(&host, &ben_turn, &asks);
+    let delivered = event(&mut events);
+    let id = delivered["command_id"].as_str().unwrap();
+    assert_eq!(answer["command_id"], id);
+    assert_eq!(answer["status"], "failed", "{answer}");
+    assert_eq!(answer["error"], "expired", "{answer}");
+
+    // Past the short wait (400 ms+) with no receipt, an unmarked card answer is still treated as
+    // coming during the command and refused.
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let (status, refused) = host.ask_as(
+        &key,
+        "POST",
+        &resolve,
+        Some(&json!({"expected_revision": 1, "choice": "accepted"})),
+    );
+    assert_eq!(status, 403, "{refused}");
+
+    // The late receipt still answers 409, and clears the expired mark so the owner's own answer
+    // succeeds afterwards.
+    assert_eq!(super::attribution::receipt(&host, &key, id), 409);
+    let (status, ok) = host.ask_as(
+        &key,
+        "POST",
+        &resolve,
+        Some(&json!({"expected_revision": 1, "choice": "accepted"})),
+    );
+    assert_eq!(status, 200, "{ok}");
+}

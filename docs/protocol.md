@@ -7176,8 +7176,12 @@ published to a connected device or fetched by the device. Each command
 keeps its own delivery state through restarts. On a later fetch only a
 command naming the target chat or decision can narrow to that target.
 Controls without a target stay in effect until the app acknowledges that
-command or its normal one-day lifetime ends. A new pairing made by the user can register the same installation again.
-Its open commands move with it and still need their receipts. An app paired
+command or its normal one-day lifetime ends; a delivered `ui.*` press that
+expires without a receipt keeps the app marked for 60 seconds after
+`expires_at_ms`, or until its receipt arrives (which still answers `409`).
+A new pairing made by the user can register the same installation again.
+Its open commands (and any expired `ui.*` press still inside that 60-second
+window) move with it and still need their receipts. An app paired
 by an agent can report state, fetch commands and send receipts for its own
 installation. Pairing through an agent alone does not mark ordinary messages
 and card answers as app commands. Operations requiring the user's own

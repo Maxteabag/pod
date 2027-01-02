@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use tokio::time::{Duration, Instant, timeout_at};
 
 const DAY: i64 = 86_400_000;
+/// How long an expired delivered press keeps its app marked when no receipt has arrived yet.
+const EXPIRED_TAIL_MS: i64 = 60_000;
 /// The longest that a caller waits for an app, and what an app has for a press nobody waits for.
 const WAIT_MS: u64 = 15_000;
 const MAX_PENDING: usize = 1024;
@@ -38,6 +40,10 @@ struct Entry {
     /// It presses what is in front now. An app that comes back later has another page there.
     #[serde(default)]
     until: Option<i64>,
+    /// Timed out before a receipt arrived; kept marked for [`EXPIRED_TAIL_MS`] or until its
+    /// receipt clears it.
+    #[serde(default)]
+    expired: bool,
 }
 
 // Old pending entries lack an authenticated author. Never count them as
@@ -65,6 +71,15 @@ impl Entry {
         command
     }
 
+    /// Whether a delivered press that timed out still keeps its receiving app marked.
+    fn expired_tail(&self, now: i64) -> bool {
+        self.expired
+            && self.delivered
+            && self
+                .until
+                .is_some_and(|until| now.saturating_sub(until) < EXPIRED_TAIL_MS)
+    }
+
     /// A kept command as this reader is told of it.
     fn told_to(&self, readers: &LeftOut, agents: &HashSet<String>, command: Value) -> Value {
         let sender = self.source.as_ref().map(|source| source.agent_id.as_str());
@@ -82,12 +97,12 @@ impl Index {
         let mut excess = self
             .0
             .iter()
-            .filter(|e| !e.pending)
+            .filter(|e| !e.pending && !e.expired_tail(now))
             .count()
             .saturating_sub(HISTORY);
         let mut deletes = Vec::new();
         self.0.retain(|e| {
-            if e.pending && now.saturating_sub(e.created) < DAY {
+            if (e.pending && now.saturating_sub(e.created) < DAY) || e.expired_tail(now) {
                 return true;
             }
             if !e.pending {
@@ -110,6 +125,7 @@ impl Index {
         for entry in &mut index.0 {
             if entry.pending && entry.until.is_some_and(|until| until <= now) {
                 entry.pending = false;
+                entry.expired = true;
                 let Some(mut command) = read::<Value>(app, COMMANDS, &entry.id).await? else {
                     continue;
                 };
@@ -144,8 +160,9 @@ impl Index {
 /// together. Preserve delivery, wake narrowing and the original deadlines.
 pub(super) async fn move_app(app: &App, device: &str, key: String, state: Row) -> Result<()> {
     let mut index = Index::load(app).await?;
+    let now = app.clock.now_ms();
     for entry in &mut index.0 {
-        if entry.device == device && (entry.pending || entry.draft) {
+        if entry.device == device && (entry.pending || entry.draft || entry.expired_tail(now)) {
             entry.sign_in = Some(key.clone());
         }
     }
@@ -286,7 +303,21 @@ pub(super) async fn receipt(
         // Only the public view is returned or saved as the terminal row.
         let mut cmd = record(&app, &id).await?;
         if !entry.pending {
-            // One that ended by itself has no receipt, whatever the app says that it did.
+            // One that ended by itself has no receipt, whatever the app says that it did; a late
+            // receipt from the receiving device still clears its expired attribution tail.
+            if entry.expired {
+                let registration = device(&app, &entry.device).await?;
+                let bound = entry.sign_in.clone().or(registration.sign_in);
+                if sign_in.is_none() || bound.is_some() && bound != sign_in {
+                    return Err(ApiError::new(
+                        StatusCode::FORBIDDEN,
+                        "receipt requires the receiving device",
+                    ));
+                }
+                entry.expired = false;
+                index.commit(&app, vec![]).await?;
+                return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
+            }
             if cmd["status"] != body["status"] || cmd["error"] == "expired" {
                 return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
             }
@@ -482,6 +513,7 @@ async fn enqueue(
             draft: draft && agent_id.is_some() && request.source.is_some(),
             agent_id,
             until,
+            expired: false,
         };
         let command = entry.told(app.fleet.directory().names(), command);
         commands.push((id, command, recipient, legacy));
@@ -662,11 +694,15 @@ pub(super) async fn controls(app: &App, key: &str, path: &str) -> Result<attribu
     {
         result.key = Some(key.to_owned());
     }
+    let now = app.clock.now_ms();
     for entry in index.0.iter().rev() {
         let Some(sender) = &entry.source else {
             continue;
         };
-        if !entry.pending || !entry.delivered || entry.sign_in.as_deref() != Some(key) {
+        if (!entry.pending && !entry.expired_tail(now))
+            || !entry.delivered
+            || entry.sign_in.as_deref() != Some(key)
+        {
             continue;
         }
         let cmd = record(app, &entry.id).await?;
@@ -792,6 +828,7 @@ mod tests {
                     draft: false,
                     agent_id: None,
                     until: None,
+                    expired: false,
                 })
                 .collect(),
         );
@@ -805,5 +842,67 @@ mod tests {
         );
         assert_eq!(index.0.len(), HISTORY + 1);
         assert_eq!(index.0[0].id, "1");
+    }
+
+    #[test]
+    fn prune_keeps_delivered_expired_tail_out_of_history_cap_until_tail_ends() {
+        let mut entries: Vec<Entry> = (0..HISTORY + 4)
+            .map(|i| Entry {
+                id: format!("done-{i}"),
+                device: "d".into(),
+                created: i as i64,
+                pending: false,
+                source: None,
+                asked_for: false,
+                sign_in: None,
+                delivered: false,
+                narrowed: false,
+                draft: false,
+                agent_id: None,
+                until: None,
+                expired: false,
+            })
+            .collect();
+        entries.insert(
+            0,
+            Entry {
+                id: "tail".into(),
+                device: "d".into(),
+                created: 1_000,
+                pending: false,
+                source: unknown_source(),
+                asked_for: false,
+                sign_in: Some("k".into()),
+                delivered: true,
+                narrowed: false,
+                draft: false,
+                agent_id: None,
+                until: Some(1_300),
+                expired: true,
+            },
+        );
+        let mut index = Index(entries);
+        let kept_deletes = index.prune(1_300 + EXPIRED_TAIL_MS - 1);
+        assert!(!kept_deletes.iter().any(|(_, id)| id == "tail"));
+        assert!(index.0.iter().any(|e| e.id == "tail"));
+        // Once the tail elapses, the next overflow evicts it normally.
+        index.0.push(Entry {
+            id: "extra".into(),
+            device: "d".into(),
+            created: 2_000,
+            pending: false,
+            source: None,
+            asked_for: false,
+            sign_in: None,
+            delivered: false,
+            narrowed: false,
+            draft: false,
+            agent_id: None,
+            until: None,
+            expired: false,
+        });
+        let dropped = index.prune(1_300 + EXPIRED_TAIL_MS);
+        assert!(dropped.iter().any(|(_, id)| id == "tail"));
+        assert!(!index.0.iter().any(|e| e.id == "tail"));
     }
 }
