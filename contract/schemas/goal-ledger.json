@@ -166,7 +166,7 @@
                   },
                   "by": {
                     "type": "string",
-                    "description": "user or agent:ID. Older waivers without an actor were made by the user."
+                    "description": "user, script or agent:ID. Older waivers without an actor were made by the user."
                   },
                   "by_name": {
                     "type": "string",

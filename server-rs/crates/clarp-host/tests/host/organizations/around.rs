@@ -714,6 +714,24 @@ fn each_organization_agent_still_controls_its_own_chat_and_a_script_cannot_claim
             "{route}"
         );
     }
+    let plan = goal(
+        host,
+        &mixed.place.root,
+        &[
+            "create",
+            "agent-own",
+            "pack",
+            "Pack",
+            "[]",
+            r#"{"outcome":"Pack","limits":"Local","criteria":["File"]}"#,
+        ],
+    );
+    let change = json!({"plan_id":plan["plan_id"],"revision":0,"action":"waive","data":{"criterion_id":"criterion-1","reason":"No need"}});
+    assert_eq!(
+        host.ask_as(&token, "POST", "/task-plan/action", Some(&change))
+            .0,
+        403
+    );
     for (method, path) in [
         ("POST", "/turn-queue/resume"),
         ("DELETE", "/turn-queue/q"),

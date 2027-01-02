@@ -260,3 +260,55 @@ fn a_command_and_the_same_http_change_are_recorded_once_per_action() {
             .all(|e| e["session"] == at.open && e["action"] == "settings send")
     );
 }
+
+#[test]
+fn a_legacy_http_waiver_keeps_the_script_identity_and_does_not_enable_the_cli() {
+    let place = Place::new("script-waiver");
+    let at = scene(&place);
+    let plan = goal(
+        &at.host,
+        &place.root,
+        &[
+            "create",
+            &at.open,
+            "ship",
+            "Ship",
+            "[]",
+            r#"{"outcome":"Ship","limits":"Local","criteria":["File"]}"#,
+        ],
+    );
+    let id = plan["plan_id"].as_str().unwrap();
+    let data = json!({"criterion_id":"criterion-1","reason":"Out of scope","by":"user"});
+    assert_ne!(
+        tool(
+            &at.host,
+            &place.root,
+            None,
+            &["pod-goal", "act", id, "0", "waive", &data.to_string()]
+        )
+        .0,
+        0
+    );
+    let (code, saved) = at.from(
+        "",
+        "POST",
+        "/task-plan/action",
+        &json!({
+            "plan_id":id,"revision":0,"action":"waive","data":data
+        }),
+    );
+    assert_eq!(code, 200, "{saved}");
+    let waiver = &saved["plan"]["goal"]["criteria"][0]["waived"];
+    assert_eq!(waiver["by"], "script");
+    assert_eq!(waiver["by_name"], "a script or tool without a turn");
+    let actions = at.said(&place, &["pod-admin", "actions"]);
+    assert_eq!(actions["actions"][0]["session"], waiver["by_name"]);
+    let closed = goal(&at.host, &place.root, &["complete", id, "1"]);
+    assert_eq!(closed["completion_verified"], false);
+    assert!(
+        closed["goal"]["continuation"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("waived by a script or tool without a turn: Out of scope")
+    );
+}

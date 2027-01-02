@@ -168,6 +168,8 @@ pub enum GoalCaller {
     Verified(String),
     /// A verified personal turn acting on a readable personal goal.
     Personal(String, String),
+    /// An existing local HTTP tool request, never an owner's own action.
+    Script,
     Peer(String, bool),
     System,
 }

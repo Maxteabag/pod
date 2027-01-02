@@ -55,6 +55,25 @@ impl GoalBook {
         )
     }
 
+    /// The existing HTTP action for local scripts on personal Hosts.
+    pub fn act_for_script(
+        &self,
+        plan_id: &str,
+        revision: i64,
+        action: &str,
+        data: &Value,
+        world: &mut World<'_>,
+    ) -> Result<Change, Refused> {
+        self.act_by(
+            Some(("script", crate::conversation::SCRIPT_AUTHOR)),
+            plan_id,
+            revision,
+            action,
+            data,
+            world,
+        )
+    }
+
     fn act_by(
         &self,
         waiver_actor: Option<(&str, &str)>,

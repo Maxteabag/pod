@@ -182,47 +182,74 @@ impl PlansPort for App {
                     return Err(crate::bound_privacy::words_refused(&member.record.persona));
                 }
             }
-            if matches!(action.as_str(), "waive" | "unwaive")
+            use crate::agent::GoalCaller;
+            let change = matches!(action.as_str(), "waive" | "unwaive");
+            let script = change && principal == Principal::Tools && caller.is_none();
+            let who = match &caller {
+                Some(who) => verified_caller(self, who, member.as_deref()),
+                None if script
+                    && crate::bound_privacy::local_script(self)
+                    && !crate::features::package_control::managed(self) =>
+                {
+                    GoalCaller::Script
+                }
+                None => GoalCaller::Default,
+            };
+            if change
                 && (principal == Principal::Tools || caller.is_some())
                 && (principal.device_id().is_some()
-                    || !caller.as_ref().is_some_and(|who| {
-                        matches!(
-                            verified_caller(self, who, member.as_deref()),
-                            crate::agent::GoalCaller::Personal(..)
-                        )
-                    }))
+                    || !matches!(who, GoalCaller::Personal(..) | GoalCaller::Script))
             {
                 return Err(ApiError::new(
                     StatusCode::FORBIDDEN,
                     crate::turn_identity::UNVERIFIED,
                 ));
             }
-            let (ask, attribution) = match caller {
-                Some(who) => (
-                    Ask::Act {
-                        plan_id: plan_id.clone(),
-                        revision,
-                        action,
-                        data,
-                    },
-                    verified_caller(self, &who, member.as_deref()),
-                ),
-                None => (
-                    Ask::UserAct {
-                        plan_id: plan_id.clone(),
-                        revision,
-                        action,
-                        data,
-                    },
-                    crate::agent::GoalCaller::Default,
-                ),
+            let script_note = if script {
+                member.as_ref().map(|m| {
+                    (
+                        m.record.agent_id.clone(),
+                        if action == "waive" {
+                            "goal waive"
+                        } else {
+                            "goal unwaive"
+                        },
+                    )
+                })
+            } else {
+                None
+            };
+            let ask = if caller.is_some() || script {
+                Ask::Act {
+                    plan_id: plan_id.clone(),
+                    revision,
+                    action,
+                    data,
+                }
+            } else {
+                Ask::UserAct {
+                    plan_id: plan_id.clone(),
+                    revision,
+                    action,
+                    data,
+                }
             };
             let answered = match member {
-                Some(member) => member.agent.goal_as(ask, attribution).await?,
+                Some(member) => member.agent.goal_as(ask, who).await?,
                 None => goaltool::nobody(&ask, self.clock.now_ms()),
             };
             if answered.exit != 0 {
                 return Err(conflict(goaltool::refusal(&answered)));
+            }
+            if let Some((agent, verb)) = script_note {
+                crate::admin_tool::activity::item(
+                    self,
+                    &crate::bound_privacy::Reader::Unknown,
+                    verb,
+                    Some(&agent),
+                    Some(&plan_id),
+                )
+                .await;
             }
             let mut plan: Value =
                 serde_json::from_str(answered.stdout.trim()).unwrap_or(Value::Null);

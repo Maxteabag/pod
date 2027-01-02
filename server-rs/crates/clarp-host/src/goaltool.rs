@@ -61,7 +61,7 @@ pub fn answer(
     ask: &Ask,
     world: &mut World<'_>,
 ) -> (ToolAnswer, Option<Change>) {
-    answer_as(book, owner, ask, world, None)
+    answer_as(book, owner, ask, world, &crate::agent::GoalCaller::Default)
 }
 
 pub(crate) fn answer_as(
@@ -69,7 +69,7 @@ pub(crate) fn answer_as(
     owner: Owner<'_>,
     ask: &Ask,
     world: &mut World<'_>,
-    personal: Option<(&str, &str)>,
+    caller: &crate::agent::GoalCaller,
 ) -> (ToolAnswer, Option<Change>) {
     let now = world.now_ms;
     let changed = match ask {
@@ -176,9 +176,14 @@ pub(crate) fn answer_as(
             revision,
             action,
             data,
-        } => match personal {
-            Some(id) => book.act_for_personal_agent(id, plan_id, *revision, action, data, world),
-            None => book.act(plan_id, *revision, action, data, world),
+        } => match caller {
+            crate::agent::GoalCaller::Personal(id, name) => {
+                book.act_for_personal_agent((id, name), plan_id, *revision, action, data, world)
+            }
+            crate::agent::GoalCaller::Script => {
+                book.act_for_script(plan_id, *revision, action, data, world)
+            }
+            _ => book.act(plan_id, *revision, action, data, world),
         },
         Ask::UserAct {
             plan_id,

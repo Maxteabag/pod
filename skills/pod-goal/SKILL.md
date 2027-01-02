@@ -52,7 +52,9 @@ pod-goal act PLAN_ID REVISION waive '{"criterion_id":"criterion-2","reason":"The
 pod-goal act PLAN_ID NEW_REVISION unwaive '{"criterion_id":"criterion-2"}'
 ```
 
-A waiver retains the original actor, display name and reason. Restore a
+A waiver retains the original actor, display name and reason. The existing
+local HTTP path on a personal-only Host records a script without a turn
+as `script`. The goal command still needs a verified turn to waive. Restore a
 condition before changing its waiver. A goal finished with waivers reports
 `completion_verified: false`. Read its continuation reason for the exceptions.
 
