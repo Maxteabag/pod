@@ -106,15 +106,8 @@ impl MutationCaller {
 /// conversation on an organization-managed Host gets no extra authority.
 pub(crate) fn personal(app: &App, by: &Reader) -> bool {
     matches!(by, Reader::Owner)
-        || matches!(
-            by,
-            Reader::Agent { org_id: None, .. }
-                | Reader::Agent {
-                    org_id: Some(_),
-                    reaches_owner: true,
-                    ..
-                }
-        ) && !crate::features::package_control::managed(app)
+        || matches!(by, Reader::Agent { org_id: None, .. })
+            && !crate::features::package_control::managed(app)
 }
 
 pub(crate) async fn personal_call(

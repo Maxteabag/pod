@@ -455,7 +455,7 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
             json!({ "label": "rogue", "scope": "full" }),
         ),
         (Method::GET, "/functions", Value::Null),
-        (Method::GET, "/plugins", Value::Null),
+        (Method::GET, "/plugins/x/scheduled", Value::Null),
         (Method::GET, "/dashboards/owner-board", Value::Null),
     ] {
         let (status, said) = host.agent_asks("agent-alice", method, path, body).await;
@@ -465,6 +465,15 @@ async fn org_agents_reach_owner_gates_all_owner_resources_in_both_directions_wit
             "ON still refused {path}: {said}"
         );
     }
+    let (af_status, af_said) = host
+        .agent_asks(
+            "agent-alice",
+            Method::POST,
+            "/agent-folders/preview",
+            json!({}),
+        )
+        .await;
+    assert_eq!(af_status, 403, "ON agent-folders refused: {af_said}");
     let boards = done(
         host.agent_asks("agent-alice", Method::GET, "/dashboards", Value::Null)
             .await,
@@ -647,8 +656,7 @@ async fn create_owner_recording(host: &Host) -> String {
 }
 
 #[tokio::test]
-async fn org_agents_reach_owner_in_single_org_still_refuses_app_pairing_backup_while_personal_works()
- {
+async fn org_agents_reach_owner_single_org_closes_non_card_surfaces_while_card_ones_work() {
     let alpha = OrgServer::start("org-alpha");
     alpha.person("alice", "member");
     let host = Host::new("settings-single-org-scope").await;
@@ -656,6 +664,25 @@ async fn org_agents_reach_owner_in_single_org_still_refuses_app_pairing_backup_w
     host.joins(&alpha, "usr-alice").await;
     host.agent("agent-alice", Some("org-alpha")).await;
     host.agent("agent-own", None).await;
+    host.tells("agent-own", "single-org-own-note").await;
+    let plan_out = host
+        .tool(
+            "agent-own",
+            "pod-goal",
+            &[
+                "goal",
+                "agent-own",
+                "ship",
+                "Ship",
+                "[]",
+                r#"{"outcome":"Ship","limits":"Local","criteria":["Verified"]}"#,
+            ],
+        )
+        .await;
+    assert_eq!(plan_out.exit, 0, "{plan_out:?}");
+    let plan: Value = serde_json::from_str(plan_out.said.trim()).unwrap();
+    let plan_id = plan["plan_id"].as_str().unwrap().to_string();
+    let rev = plan["revision"].as_i64().unwrap();
     done(
         host.asks(
             Method::POST,
@@ -664,17 +691,7 @@ async fn org_agents_reach_owner_in_single_org_still_refuses_app_pairing_backup_w
         )
         .await,
     );
-    done(
-        host.asks(
-            Method::POST,
-            "/client-control/state",
-            json!({
-                "device_id": "phone-1", "platform": "ios", "settings": {},
-                "ui": { "route": "chat", "visible_tabs": [], "composer_text": "draft-note" },
-            }),
-        )
-        .await,
-    );
+    done(host.asks(Method::POST, "/client-control/state", json!({ "device_id": "phone-1", "platform": "ios", "settings": {}, "ui": { "route": "chat", "visible_tabs": [], "composer_text": "draft-note" } })).await);
     done(
         host.asks(
             Method::PATCH,
@@ -683,6 +700,7 @@ async fn org_agents_reach_owner_in_single_org_still_refuses_app_pairing_backup_w
         )
         .await,
     );
+
     for (method, path, body) in [
         (Method::GET, "/client-control/devices", Value::Null),
         (
@@ -696,6 +714,7 @@ async fn org_agents_reach_owner_in_single_org_still_refuses_app_pairing_backup_w
             "/pairing/issue",
             json!({ "label": "rogue", "scope": "full" }),
         ),
+        (Method::GET, "/plugins/x/scheduled", Value::Null),
     ] {
         let (status, said) = host.agent_asks("agent-alice", method, path, body).await;
         assert_eq!(
@@ -704,16 +723,33 @@ async fn org_agents_reach_owner_in_single_org_still_refuses_app_pairing_backup_w
             "{path}: {said}"
         );
     }
+    let (af_s, af_b) = host
+        .agent_asks(
+            "agent-alice",
+            Method::POST,
+            "/agent-folders/preview",
+            json!({}),
+        )
+        .await;
+    assert_eq!(af_s, 403, "{af_b}");
+    let (w_s, w_b) = host.agent_asks("agent-alice", Method::POST, "/task-plan/action", json!({ "plan_id": plan_id, "revision": rev, "action": "waive", "data": { "criterion_id": "criterion-1", "reason": "skip" } })).await;
+    assert_eq!(w_s, 403, "org agent cannot waive personal goal: {w_b}");
+    let after_plan = done(
+        host.asks(Method::GET, "/task-plan?session=agent-own", Value::Null)
+            .await,
+    );
+    assert!(
+        after_plan["plan"]["goal"]["criteria"][0]["waived"].is_null(),
+        "{after_plan}"
+    );
     for (tool, argv) in [
         ("pod-app", &["ui"][..]),
         ("pod-admin", &["pair", "issue"][..]),
         ("pod-admin", &["backup", "status"][..]),
+        ("pod-admin", &["actions"][..]),
     ] {
         let out = host.tool("agent-alice", tool, argv).await;
-        assert!(
-            out.exit != 0 && out.said.contains("other_organization"),
-            "{tool} {argv:?}: {out:?}"
-        );
+        assert_ne!(out.exit, 0, "{tool} {argv:?} must be refused: {out:?}");
     }
     let loc = done(
         host.agent_asks(
@@ -725,16 +761,25 @@ async fn org_agents_reach_owner_in_single_org_still_refuses_app_pairing_backup_w
         .await,
     );
     assert_eq!(loc["lat"], 59.91, "{loc}");
-    let cal = done(
+    let cal = done(host.agent_asks("agent-alice", Method::POST, "/calendar/request", json!({ "session": "agent-alice", "title": "Check-in", "start": "2027-01-03T11:00:00Z", "end": "2027-01-03T11:30:00Z" })).await);
+    assert_eq!(cal["ok"], true, "{cal}");
+    let log = done(
         host.agent_asks(
             "agent-alice",
-            Method::POST,
-            "/calendar/request",
-            json!({ "session": "agent-alice", "title": "Check-in", "start": "2027-01-03T11:00:00Z", "end": "2027-01-03T11:30:00Z" }),
+            Method::GET,
+            "/log?session=agent-own",
+            Value::Null,
         )
         .await,
     );
-    assert_eq!(cal["ok"], true, "{cal}");
+    assert!(log.to_string().contains("single-org-own-note"), "{log}");
+    let prompted = host
+        .admin(
+            "agent-alice",
+            &["prompt", "--to", "agent-own", "--text", "hi-own"],
+        )
+        .await;
+    assert_eq!(prompted.exit, 0, "{prompted:?}");
     let devices = done(
         host.agent_asks(
             "agent-own",
