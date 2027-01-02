@@ -719,3 +719,20 @@ fn a_note_keeps_every_attachment_and_tells_long_ids_apart() {
     let note = desk.create_note(now, "", sent).unwrap();
     assert_eq!(note.attachments, wanted);
 }
+
+#[test]
+fn the_reader_skips_a_completed_lock_even_across_restarts() {
+    let path = temp_db("review-lock");
+    let now = 1_700_000_000_000i64;
+    let end = now + 3_600_000;
+    let desk = Desk::open(path.clone()).unwrap();
+    desk.start(now, end, None, None, None, None, None, None)
+        .unwrap();
+    desk.tick(end + 1);
+    drop(desk);
+    let reopened = Desk::open(path.clone()).unwrap();
+    let periods = reopened.review_periods(now - 1).unwrap();
+    assert!(periods.iter().any(|w| w.blocks("chat", now + 1)));
+    assert!(!periods.iter().any(|w| w.blocks("chat", end + 1)));
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}

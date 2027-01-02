@@ -327,6 +327,8 @@ mod persona_edit;
 mod pictures;
 #[path = "host/plan_closed.rs"]
 mod plan_closed;
+#[path = "host/plugins.rs"]
+mod plugins;
 #[path = "host/polling_and_payloads.rs"]
 mod polling_and_payloads;
 #[path = "host/pre_upgrade.rs"]

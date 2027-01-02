@@ -285,6 +285,7 @@ The Host:
   update, rollback   install a newer Pod, or go back to the one before
   backup             back the Host's data up, check or restore a backup
   paths              print where the Host keeps its data
+  plugin             review and manage owner-installed functions
   modules            the Host's optional modules: list, turn on or off, set their janitors
   peers              the other Hosts this one knows: list, add, remove, see their agents
   audio-central      the shared voice service: status, claim, disconnect

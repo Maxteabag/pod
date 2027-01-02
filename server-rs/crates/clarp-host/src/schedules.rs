@@ -49,6 +49,8 @@ pub struct Desk {
     /// When the next message is to be sent again (`crate::turn_retry`).
     pub(crate) retries: crate::turn_retry::Next,
     /// One-shot prompts can involve peer I/O and must not stall cron or retries.
+    pub(crate) plugin_wake: tokio::sync::Notify,
+    pub(crate) plugin_gate: tokio::sync::Mutex<()>,
     pub(crate) prompt_wake: tokio::sync::Notify,
     /// The one running delivery, serialized with cancellation but never
     /// holding the gate while contacting a peer.
@@ -295,6 +297,7 @@ pub async fn at_start(app: &App) {
 /// answer it looks every so often whether that answer can still come.
 pub fn run(app: &App) {
     crate::admin_tool::delayed::start(app);
+    crate::features::plugins::worker::start(app);
     let app = app.clone();
     let every = Duration::from_millis(request::clamp_poll_interval_ms(
         app.config.schedules_checked_every_ms,

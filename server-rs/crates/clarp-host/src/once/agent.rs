@@ -18,6 +18,7 @@ pub(crate) async fn read_for_agent(
         within,
         false,
         Some(tool),
+        super::ReadPolicy::Standard,
     )
     .await
     .map(|(text, _)| text)

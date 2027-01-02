@@ -117,6 +117,16 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             };
         }
     };
+    // Local packaging and help work even before the first Host is running.
+    if matches!(name.as_str(), "pod-admin" | "clarp-admin")
+        && argv.first().is_some_and(|a| a == "plugin")
+        && matches!(
+            argv.get(1).map(String::as_str),
+            None | Some("pack" | "--help" | "-h" | "help")
+        )
+    {
+        return super::plugin::run("", "", false, &argv[1..]);
+    }
     // Offline backup restore must run while clarp-host is stopped, so handle it locally
     // before attempting any HTTP connection to a running Host.
     if matches!(name.as_str(), "pod-admin" | "clarp-admin")
@@ -170,6 +180,12 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             .and_then(|path| turn_from_file(std::path::Path::new(&path)))
     {
         env.insert(crate::turn_identity::TURN_ENV.to_string(), token);
+    }
+    if matches!(name.as_str(), "pod-admin" | "clarp-admin")
+        && argv.first().is_some_and(|s| s == "plugin")
+    {
+        let owner = owner_mode && !env.contains_key(crate::turn_identity::TURN_ENV);
+        return super::plugin::run(&address, token, owner, &argv[1..]);
     }
     let cwd = std::env::current_dir()
         .map(|dir| dir.display().to_string())

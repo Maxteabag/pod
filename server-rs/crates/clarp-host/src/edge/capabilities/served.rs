@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("function_plugins", 382),
     ("recording_janitor", 381),
     ("recording_upload_options", 381),
     // `/artifacts/{id}/links` and `/received`: an artifact is sent to anybody with a link that

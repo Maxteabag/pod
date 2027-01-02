@@ -260,6 +260,16 @@ impl Fleet {
         if record.backend != before.backend {
             record.backend_set_at_ms = Some(self.now_ms());
         }
+        if (before.kept_apart() || !before.speaks_to_cloud())
+            && !record.kept_apart()
+            && record.speaks_to_cloud()
+        {
+            record.plugin_read_from_ms = Some(self.now_ms());
+            record.plugin_read_after = Some((
+                record.conversation_id.clone(),
+                self.members[at].agent.view().status.head_revision,
+            ));
+        }
         let (took, taken) = oneshot::channel();
         if record == *before {
             let _ = took.send(());

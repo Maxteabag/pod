@@ -257,9 +257,23 @@ pub async fn read(
     reading: &Reading,
     within: Duration,
 ) -> Result<String, Unanswered> {
-    read_answer(shim, backend, reading, within, false, None)
-        .await
-        .map(|(answer, _)| answer)
+    read_answer(
+        shim,
+        backend,
+        reading,
+        within,
+        false,
+        None,
+        ReadPolicy::Standard,
+    )
+    .await
+    .map(|(answer, _)| answer)
+}
+
+#[derive(Clone, Copy)]
+enum ReadPolicy {
+    Standard,
+    Plugin { web: bool },
 }
 
 async fn read_answer(
@@ -269,6 +283,7 @@ async fn read_answer(
     within: Duration,
     measure: bool,
     bound: Option<std::sync::Arc<dyn clarp_backend::Backend>>,
+    policy: ReadPolicy,
 ) -> Result<(String, Option<(u64, u64)>), Unanswered> {
     let none = || Unanswered::NoSuchTool(backend.to_string());
     let tool = bound
@@ -290,7 +305,32 @@ async fn read_answer(
          exact schema: {}",
         reading.instructions, reading.asked, reading.schema
     );
-    let printed = match tool.reads(reading) {
+    // A plugin must never fall through to the unrestricted one-question path.
+    let isolated = match policy {
+        ReadPolicy::Standard => tool.reads(reading),
+        ReadPolicy::Plugin { web } => {
+            if !tool.reads_bare() || reading.read_dir.is_some() {
+                return Err(none());
+            }
+            let mut apart = if web {
+                tool.reads_web(reading)
+            } else {
+                tool.reads(reading)
+            }
+            .ok_or_else(none)?;
+            apart.keeps.retain(|k| {
+                !matches!(
+                    *k,
+                    "OPENAI_API_KEY"
+                        | "ANTHROPIC_API_KEY"
+                        | "ANTHROPIC_AUTH_TOKEN"
+                        | "ANTHROPIC_BASE_URL"
+                )
+            });
+            Some(apart)
+        }
+    };
+    let printed = match isolated {
         Some(apart) => {
             let (launch, own) = set_apart(place, tool.as_ref(), &apart)?;
             clarp_kernel::janitors::routing_input::check(backend, &launch.args)

@@ -1,0 +1,22 @@
+schema = 1
+id = "pod.follow-up"
+name = "Follow-up"
+version = "1.0.0"
+description = "Keeps track of promises and loose ends."
+icon = "chat-clock"
+[access]
+web = true
+read = ["personal_chat_messages"]
+wake = ["source_agent"]
+[[janitors]]
+id = "review"
+hook = "interval"
+interval_seconds = 1800
+default_tier = "deep"
+prompt_file = "review.md"
+[[janitors.options]]
+key = "excluded_chats"
+label = "Excluded chats"
+description = "Keep these chats out of this janitor’s reviews."
+type = "chat_exclusions"
+default = []

@@ -123,8 +123,22 @@ pub struct Config {
     pub updated_at: i64,
 }
 
-fn instruction_version(job: &Value) -> Option<(&str, String)> {
+/// Built-in and installed janitors use the same default revision and restore rules.
+pub fn instruction_revision(original: &str) -> String {
     use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(original.as_bytes()))
+}
+
+pub fn set_instructions(base: &mut Option<String>, original: &str, given: &str) -> Option<String> {
+    if given == original {
+        *base = None;
+        None
+    } else {
+        base.get_or_insert_with(|| instruction_revision(original));
+        Some(given.to_string())
+    }
+}
+pub fn instruction_version(job: &Value) -> Option<(&str, String)> {
     if job["versioned_instructions"] != true {
         return None;
     }
@@ -133,10 +147,7 @@ fn instruction_version(job: &Value) -> Option<(&str, String)> {
         .iter()
         .find(|o| o["key"] == "instructions")?["default"]
         .as_str()?;
-    Some((
-        original,
-        format!("{:x}", Sha256::digest(original.as_bytes())),
-    ))
+    Some((original, instruction_revision(original)))
 }
 
 /// One trigger of a janitor, as it is kept: also after it was taken away, so that its id is
@@ -542,15 +553,11 @@ impl Book {
         };
         if let Some(given) = asked.get("options") {
             options = option_patch(&template_id, given, Some(&options))?;
-            if given.get("instructions").is_some()
-                && let Some((original, version)) = instruction_version(template(&template_id)?)
+            if let Some(text) = given["instructions"].as_str()
+                && let Some((original, _)) = instruction_version(template(&template_id)?)
+                && set_instructions(&mut config.instructions_base, original, text).is_none()
             {
-                if given["instructions"] == original {
-                    options.remove("instructions");
-                    config.instructions_base = None;
-                } else if config.instructions_base.is_none() {
-                    config.instructions_base = Some(version);
-                }
+                options.remove("instructions");
             }
         }
         let taken = match said(asked, "attachments") {

@@ -109,6 +109,8 @@ pub(crate) fn collect_databases(data_dir: &Path) -> Vec<PathBuf> {
     let mut rels = Vec::new();
     for top in [
         "fleet.db",
+        "plugins.db",
+        "modules.db",
         "gallery.db",
         "client-events.sqlite",
         "listening.sqlite",

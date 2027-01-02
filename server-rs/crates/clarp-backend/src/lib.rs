@@ -390,6 +390,17 @@ pub trait Backend: Send + Sync {
         None
     }
 
+    /// Isolated one-shot reading with provider web search and page reading only.
+    /// Each supporting adapter must opt in. A general turn is never a substitute.
+    fn reads_web(&self, _reading: &Reading) -> Option<Apart> {
+        None
+    }
+
+    /// Whether a web reader requests pages via Pod in its JSON response.
+    fn host_reads_pages(&self) -> bool {
+        false
+    }
+
     /// Whether the tool has none of its own tools left when it is held to reading
     /// ([`Backend::reads`], with no directory named): it answers, and can do nothing else. One
     /// that keeps any, if only a search of the web, is not shown what a stranger wrote to it.

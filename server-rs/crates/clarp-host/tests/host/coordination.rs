@@ -2176,6 +2176,19 @@ fn temporarily_refused(place: &Place) -> (Host, rusqlite::Connection, String) {
         .join("data/agents")
         .join(&ids_of(&host)["oak"])
         .join("log.db");
+    // Agent creation can return before the new journal has its schema.
+    // Don't create an empty file ahead of the Host or install a trigger on it.
+    wait_for("Oak's journal to be ready", || {
+        rusqlite::Connection::open_with_flags(&log, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .and_then(|db| {
+                db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='item')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )
+            })
+            .unwrap_or(false)
+    });
     let log = rusqlite::Connection::open(log).unwrap();
     log.busy_timeout(Duration::from_secs(10)).unwrap();
     log.execute_batch(

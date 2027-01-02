@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "notebook",
+    "schedule",
+    "cancel"
+  ],
+  "properties": {
+    "notebook": {
+      "type": "string"
+    },
+    "schedule": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "reference",
+          "at",
+          "note",
+          "requested"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "requested": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "cancel": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

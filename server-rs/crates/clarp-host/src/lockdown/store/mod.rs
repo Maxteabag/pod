@@ -279,6 +279,14 @@ impl Store {
             params![BUILTIN_FULL_PRESET_ID],
         )?;
 
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS review_periods(
+            started INTEGER PRIMARY KEY, ended INTEGER NOT NULL, allowed TEXT NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS review_period_close AFTER UPDATE ON lockdown_state
+            WHEN OLD.until_ms>0 AND (NEW.until_ms=0 OR NEW.started_at_ms!=OLD.started_at_ms)
+            BEGIN
+                INSERT OR REPLACE INTO review_periods VALUES(
+                    OLD.started_at_ms,min(OLD.until_ms,NEW.updated_at_ms),OLD.allowed_sessions_json);
+            END;")?;
         Ok(Self { conn })
     }
 
@@ -639,3 +647,38 @@ impl Store {
 mod presets;
 
 mod items;
+
+/// Time boundaries only, with the same exceptions as the live gate. The
+/// transition to inactive and its history must survive a restart together.
+pub(crate) struct ReviewPeriod {
+    start: i64,
+    end: i64,
+    allowed: Vec<String>,
+}
+impl ReviewPeriod {
+    pub(crate) fn blocks(&self, session: &str, at: i64) -> bool {
+        (self.start..self.end).contains(&at)
+            && !self
+                .allowed
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(session.trim()))
+    }
+}
+impl super::Desk {
+    pub(crate) fn review_periods(&self, since: i64) -> Result<Vec<ReviewPeriod>, StoreError> {
+        let store = self
+            .store
+            .lock()
+            .map_err(|_| StoreError::Db("Lockdown unavailable".into()))?;
+        let mut q=store.conn.prepare("SELECT started,ended,allowed FROM review_periods WHERE ended>? UNION ALL SELECT started_at_ms,until_ms,allowed_sessions_json FROM lockdown_state WHERE until_ms>?")?;
+        let rows = q.query_map(params![since, since], |row| {
+            let allowed: String = row.get(2)?;
+            Ok(ReviewPeriod {
+                start: row.get(0)?,
+                end: row.get(1)?,
+                allowed: serde_json::from_str(&allowed).unwrap_or_default(),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+}

@@ -157,6 +157,7 @@ type Asking<'a> = (
 pub(super) fn select_inbox_page(
     fleet: &Fleet,
     side: Side,
+    plugin_notices: bool,
     limit: i64,
     cursor: &str,
     now_ms: i64,
@@ -169,11 +170,15 @@ pub(super) fn select_inbox_page(
     let mut shown: Vec<Asking<'_>> = fleet
         .0
         .iter()
-        .filter(|(member, _)| !member.record.is_janitor)
         .flat_map(|(member, view)| {
             let book = &view.books.artifacts;
             let asked = book.forms_asked(now_ms);
             book.artifacts().filter_map(move |artifact| {
+                if member.record.is_janitor
+                    && !(plugin_notices && super::is_plugin_notice(member, artifact))
+                {
+                    return None;
+                }
                 let asked = asked.contains(artifact.artifact_id.as_str());
                 let bucket = updates::bucket(artifact, asked, now_ms)?;
                 Some((member, view, artifact.for_side(side), bucket))
@@ -181,7 +186,7 @@ pub(super) fn select_inbox_page(
         })
         .collect();
     // The ordinary artifact feed deliberately excludes decisions. A janitor
-    // contributes only its open cards, never its other artifacts or forms.
+    // also contributes its open cards independently of the owner's release notices.
     for (member, view) in &fleet.0 {
         if !member.record.is_janitor {
             continue;

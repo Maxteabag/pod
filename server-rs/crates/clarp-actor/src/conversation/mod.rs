@@ -55,6 +55,8 @@ pub enum Which {
     WithoutAutomated,
     WithoutCoordination,
     WithoutAutomatedOrCoordination,
+    /// As above, with the immutable prompt boundary for privacy checks.
+    Review,
     /// The app's /log read. Its submitted answers are shown on their form cards.
     Chat {
         include_automated: bool,
@@ -155,6 +157,7 @@ impl Which {
             self,
             Self::WithoutCoordination
                 | Self::WithoutAutomatedOrCoordination
+                | Self::Review
                 | Self::Chat {
                     hide_coordination: true,
                     ..
@@ -171,6 +174,7 @@ impl Which {
             self,
             Self::WithoutAutomated
                 | Self::WithoutAutomatedOrCoordination
+                | Self::Review
                 | Self::Chat {
                     include_automated: false,
                     ..
@@ -261,6 +265,13 @@ pub(crate) fn conversation_in(entry: &Entry, session_rows: Option<usize>, helper
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Versioned {
     pub entry: Entry,
+    /// On review reads only. Original prompt revision and send time, independent
+    /// of when the reply finished or this row was edited.
+    #[serde(skip)]
+    pub prompt: Option<(u64, i64)>,
+    /// Prompts read into the turn before this reply, with original send times.
+    #[serde(skip)]
+    pub joined_prompts: Vec<(u64, i64)>,
     pub revision: u64,
     pub ts_ms: i64,
     /// Still being written: it will change again, and what stores it will have the same id.
@@ -329,6 +340,8 @@ impl Versioned {
     /// A thing by itself: no part of it is known, and no turn's end.
     pub fn of(entry: Entry, revision: u64, ts_ms: i64) -> Self {
         Self {
+            prompt: None,
+            joined_prompts: Vec::new(),
             turn_number: entry.turn(),
             entry,
             revision,

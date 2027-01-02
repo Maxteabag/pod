@@ -52,6 +52,7 @@ mod module_store;
 pub mod oracle;
 pub mod package_control;
 mod packages;
+pub(crate) mod plugins;
 pub mod recordings;
 pub mod speech;
 pub mod stories;

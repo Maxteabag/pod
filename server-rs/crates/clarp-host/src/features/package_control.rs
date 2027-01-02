@@ -383,7 +383,7 @@ fn without_reasons(manifest: &mut Value, out: &LeftOut) {
     }
 }
 
-async fn list(
+pub(super) async fn list(
     State(app): State<App>,
     Extension(by): Extension<Principal>,
     Extension(out): Extension<LeftOut>,

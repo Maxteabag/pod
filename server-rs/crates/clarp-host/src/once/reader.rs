@@ -77,6 +77,10 @@ impl Reader {
         self.tool.reads_bare()
     }
 
+    pub(crate) fn host_reads_pages(&self) -> bool {
+        self.tool.host_reads_pages()
+    }
+
     /// Whether the tool was no longer there to be asked, or ended without a word.
     pub fn is_gone(why: &Unanswered) -> bool {
         matches!(why, Unanswered::NoAnswer(why) if why.starts_with(super::open::GONE))
@@ -105,8 +109,42 @@ impl Reader {
     ) -> Result<String, Unanswered> {
         let _login = held(app, self.login()).await?;
         let tool = Some(self.tool.clone());
-        read_answer(&app.config.shim, &self.name, reading, within, false, tool)
-            .await
-            .map(|(answer, _)| answer)
+        read_answer(
+            &app.config.shim,
+            &self.name,
+            reading,
+            within,
+            false,
+            tool,
+            super::ReadPolicy::Standard,
+        )
+        .await
+        .map(|(answer, _)| answer)
+    }
+
+    /// Only a personal, isolated reader may see a plugin review. The verified
+    /// manifest chooses the scope, never the prompt or its response.
+    pub async fn ask_plugin(
+        &self,
+        app: &App,
+        reading: &Reading,
+        web: bool,
+        within: Duration,
+    ) -> Result<String, Unanswered> {
+        if self.bound {
+            return Err(Unanswered::NoSuchTool(self.name.clone()));
+        }
+        let _login = held(app, self.login()).await?;
+        read_answer(
+            &app.config.shim,
+            &self.name,
+            reading,
+            within,
+            false,
+            Some(self.tool.clone()),
+            super::ReadPolicy::Plugin { web },
+        )
+        .await
+        .map(|(answer, _)| answer)
     }
 }

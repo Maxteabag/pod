@@ -207,6 +207,12 @@ pub(crate) async fn publish_story(
     Ok(())
 }
 
+fn is_plugin_notice(member: &Member, artifact: &Artifact) -> bool {
+    member.record.session.starts_with("plugin-")
+        && artifact.kind == "release"
+        && artifact.reference_id.starts_with("plugin-install:")
+}
+
 /// The agents with what they publish, read once for one request.
 struct Fleet(Vec<(Arc<Member>, Arc<View>)>);
 
@@ -257,7 +263,7 @@ impl Fleet {
                     .books
                     .artifacts
                     .artifacts()
-                    .any(|a| a.decision.is_some())
+                    .any(|a| a.decision.is_some() || is_plugin_notice(member, a))
             {
                 non_empty.push((member.clone(), view));
             }
@@ -514,6 +520,48 @@ pub(crate) async fn publish_widget(
     )
     .await?;
     Ok(json!({"artifact": saved.artifact}))
+}
+
+/// Owner-visible lifecycle notices use the ordinary release artifact and
+/// the janitor's journal. Replaying an outbox row after a crash is harmless.
+pub(crate) async fn plugin_notice(
+    member: &Member,
+    reference: &str,
+    title: String,
+    id: &str,
+    version: &str,
+    digest: &str,
+) -> Result<(), ApiError> {
+    if member
+        .agent
+        .view()
+        .books
+        .artifacts
+        .artifacts()
+        .any(|a| a.reference_id == reference)
+    {
+        return Ok(());
+    }
+    let new = New {
+        kind: "release".into(),
+        status: "ready".into(),
+        title,
+        summary: format!("Version {version} · {id}"),
+        reference_id: reference.to_owned(),
+        payload: Some(json!({"version":version,"plugin_id":id,"digest":digest})),
+        ..New::default()
+    };
+    ask_agent(
+        member,
+        Want::Create {
+            new,
+            by: Author::Unknown,
+            taken_elsewhere: false,
+            live_elsewhere: false,
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// What waits for the user, as `GET /attention` answers it. `side`: for whom it is read.

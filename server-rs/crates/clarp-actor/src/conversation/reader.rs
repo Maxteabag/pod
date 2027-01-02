@@ -392,11 +392,20 @@ impl<'a> Reader<'a> {
     }
 
     /// The row this item is, as it is now.
-    fn row(&mut self, item: &Item, entry: Entry) -> Result<Versioned, ActorError> {
+    fn row(&mut self, item: &Item, entry: Entry, which: Which) -> Result<Versioned, ActorError> {
         let mut row = Versioned {
             turn_number: item.turn.or(entry.turn()),
             ..Versioned::of(entry, item.seq * REVISION_STEP, item.ts_ms)
         };
+        if which == Which::Review {
+            match &row.entry {
+                Entry::Message(message) => {
+                    row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)))
+                }
+                Entry::Reply(_) => self.review_answer(&mut row, item)?,
+                _ => {}
+            }
+        }
         let mut newest = item.seq;
         row.coordination = self.hidden(item, &row.entry)?;
         // A message read into another turn names that turn: written with the read, so it is
@@ -521,7 +530,7 @@ impl<'a> Reader<'a> {
         if let Some(entry) = entry
             && self.allows(&stored, &entry, which)?
         {
-            let mut row = self.row(&stored, entry)?;
+            let mut row = self.row(&stored, entry, which)?;
             self.chat_row(&mut row, which)?;
             return Ok(Some(row));
         }
@@ -619,7 +628,7 @@ pub(super) fn rows_with(
         if !reader.allows(item, &entry, which)? {
             continue;
         }
-        let mut row = reader.row(item, entry)?;
+        let mut row = reader.row(item, entry, which)?;
         reader.chat_row(&mut row, which)?;
         let id = row.entry.id().to_owned();
         match by_id.get(&id).copied() {
@@ -690,7 +699,7 @@ pub(crate) fn visible_previews(
             }
             let hidden = reader.hidden(&item, &entry)?.is_some();
             if !hidden {
-                let completed = reader.row(&item, entry)?;
+                let completed = reader.row(&item, entry, Which::All)?;
                 if head.is_none() && head_left > 0 {
                     head = Some(completed.clone());
                 }
@@ -714,3 +723,6 @@ pub(crate) fn visible_previews(
 pub(crate) fn one(log: &dyn AgentLog, id: &str) -> Result<Option<Versioned>, ActorError> {
     Reader::new(log).stored(id, Which::All)
 }
+
+#[path = "review.rs"]
+mod review;
