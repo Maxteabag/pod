@@ -309,6 +309,9 @@ fn nothing_an_organization_says_reaches_an_agents_own_conversation() {
             speaks.push(path.strip_prefix(&here).unwrap().to_str().unwrap());
         }
     }
-    // That what the owner said yes to could not be done, in words of this computer's own.
-    assert_eq!(speaks, ["ask.rs"]);
+    speaks.sort_unstable();
+    // ask.rs: that what the owner said yes to could not be done, in words of this computer's own.
+    // rooms/full_access.rs: a teammate's turn in the agent's own conversation, and only where the
+    // owner turned room_full_access on.
+    assert_eq!(speaks, ["ask.rs", "rooms/full_access.rs"]);
 }
