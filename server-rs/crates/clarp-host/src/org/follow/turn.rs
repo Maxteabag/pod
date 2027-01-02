@@ -609,12 +609,8 @@ impl Now {
             cause: self.cause(&news),
             shown,
         };
-        let scope = self.seat.as_ref().map(Seat::key);
-        let ids = (
-            self.of.org_id.as_str(),
-            scope.as_deref().unwrap_or(&self.of.id),
-            self.of.id.as_str(),
-        );
+        let (id, scope) = (self.of.id.as_str(), self.seat.as_ref().map(Seat::key));
+        let ids = (self.of.org_id.as_str(), scope.as_deref().unwrap_or(id), id);
         let said = rooms::full_access::at_a_change(
             app,
             &self.agent,
