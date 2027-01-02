@@ -13,7 +13,10 @@ use axum::extract::{FromRequest, Path, Request, State};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use directory::directory;
-use org_core::{bump_policy_revision_conn, record_audit, ApiError, AppState, Principal, Role};
+use org_core::settings::DECIDE;
+use org_core::{
+    acts, bump_policy_revision_conn, record_audit, ApiError, AppState, Principal, Role,
+};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -152,6 +155,11 @@ async fn patch_user(
         };
         protect_owner(&actor, &role)?;
         let active = req.active.unwrap_or(was_active);
+        // Somebody who had left comes in again like somebody new.
+        let is_new_admin = active && !was_active && role.is_above(&Role::Member);
+        if role.is_above(&old_role) || is_new_admin {
+            acts::only_if_asked(conn, &actor, &DECIDE)?;
+        }
         if was_active && old_role == Role::OrgOwner && (!active || role != Role::OrgOwner) {
             require_other_owner(conn, &id)?;
         }

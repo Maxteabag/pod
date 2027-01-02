@@ -11,9 +11,11 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 pub(crate) use effective::{etag_matches, resolve_modules, scope_applies_to_principal};
 use org_core::devices::has_provider;
+use org_core::settings::DECIDE;
 use org_core::{
-    bump_policy_revision_conn, classification_rank, current_policy_revision_conn, get_meta_conn,
-    now_ms, record_audit, set_meta_conn, ApiError, AppState, GroupPolicy, OrgPolicy, Principal,
+    acts, bump_policy_revision_conn, classification_rank, current_policy_revision_conn,
+    get_meta_conn, now_ms, record_audit, set_meta_conn, ApiError, AppState, GroupPolicy, OrgPolicy,
+    Principal,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -163,6 +165,9 @@ async fn add_group_member(
                 "invalid_member_role",
                 "external_guest users cannot be added to internal groups",
             ));
+        }
+        if req.is_group_admin {
+            acts::only_if_asked(conn, &principal, &DECIDE)?;
         }
 
         conn.execute(

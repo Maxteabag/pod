@@ -135,9 +135,11 @@ async fn create_invite(
         }
         let existing = target(conn, email, false)?;
         validate_groups(&role, &req.groups)?;
-        if let Some(user) = &existing {
-            // Whoever has the code is signed in as somebody who is here already.
+        // Whoever has the code is signed in as somebody who is here already, or is an administrator.
+        if existing.is_some() || role.is_above(&Role::Member) {
             acts::only_if_asked(conn, &principal, &DECIDE)?;
+        }
+        if let Some(user) = &existing {
             validate_groups(&user.role, &req.groups)?;
             if user.role == Role::OrgAdmin && !principal.is_org_owner() {
                 return Err(ApiError::forbidden(

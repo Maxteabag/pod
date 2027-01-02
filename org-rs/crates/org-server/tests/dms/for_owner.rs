@@ -156,18 +156,24 @@ async fn an_agent_begins_a_chat_for_its_owner_and_answers_for_them() {
 }
 
 /// One that never asked is let in by the setting. One that did waits for its owner, also after
-/// their no, and where its Host took back what it asked for.
+/// their no, and where its Host took back what it asked for. It does not come from another computer
+/// either, where it did not ask, and its question does not go there.
 #[tokio::test]
 async fn an_agent_that_asked_gets_in_by_nobody_but_its_owner() {
     let two = Two::new().await;
     let Two {
         org, alice, bob, ..
     } = &two;
-    let host = org.host(alice).await;
+    let (host, second) = (org.host(alice).await, org.host(alice).await);
     for (agent, ends) in [("agent-alice-2", "no"), ("agent-alice-3", "taken back")] {
         let asks = json!({ "agent_name": agent });
         let asked = org.post(&two.path("/agents/request"), &host, asks).await;
         let seat = two.path(&format!("/agents/{}", text(&asked.is(201)["seat_id"])));
+        let there = json!({"host_id":second.device});
+        for from in [&host, alice] {
+            let goes = two.for_alice("POST", &format!("{seat}/move"), from, UNASKED);
+            may_not(&goes.json(there.clone()).await, "seat", "always");
+        }
         let ended = match ends {
             "no" => {
                 let no = two.for_alice("POST", &format!("{seat}/answer"), &host, UNASKED);
@@ -178,23 +184,39 @@ async fn an_agent_that_asked_gets_in_by_nobody_but_its_owner() {
         ended.is(200);
         let invited = json!({"host_id":host.device,"agent_name":agent});
         let opened = json!({"user_id":bob.id,"agent_name":agent});
+        let elsewhere = json!({"host_id":second.device,"agent_name":agent});
+        let elsewhere = two
+            .for_alice("POST", &two.path("/agents"), &second, UNASKED)
+            .json(elsewhere);
+        let elsewhere = elsewhere.await.is(201);
+        let moves = two.path(&format!("/agents/{}/move", text(&elsewhere["seat_id"])));
+        let here = json!({"host_id":host.device});
         let ways = [
             (&host, two.path("/agents"), &invited),
             (alice, two.path("/agents"), &invited),
             (&host, DMS.to_string(), &opened),
+            (&second, moves.clone(), &here),
+            (alice, moves, &here),
         ];
         for (from, path, body) in &ways {
             let refused = two.for_alice("POST", path, from, UNASKED);
             may_not(&refused.json((*body).clone()).await, "seat", "always");
         }
-        let (from, path, body) = &ways[0];
+        // alice lets one in where it is, and the other from elsewhere.
+        let (from, path, body) = &ways[if ends == "no" { 0 } else { 3 }];
         let let_in = two.for_alice("POST", path, from, ASKED);
-        let let_in = let_in.json((*body).clone()).await.is(201);
-        assert_eq!(let_in["state"], "active");
+        let let_in = let_in.json((*body).clone()).await;
+        assert!(let_in.status < 300, "{}", let_in.json());
+        let let_in = let_in.json();
+        assert_eq!(
+            (&let_in["state"], &let_in["host_id"]),
+            (&json!("active"), &json!(host.device))
+        );
         // Once it was there, it goes by the setting again.
         let seat = two.path(&format!("/agents/{}", text(&let_in["seat_id"])));
         let gone = two.for_alice("DELETE", &seat, &host, UNASKED);
         gone.send("").await.is(200);
+        let (from, path, body) = &ways[0];
         let again = two.for_alice("POST", path, from, UNASKED);
         again.json((*body).clone()).await.is(201);
     }

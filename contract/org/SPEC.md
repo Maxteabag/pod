@@ -456,18 +456,21 @@ The same holds in the owner's app as on a Host: the server refuses there too wha
 
 From a Host that does not work for its owner in person each of them is `403 host_may_not`. One that does gets as far as the device on which its owner approved it: an agent that it lets in reads no more than that. A request without the headers is the Host's own, as it always was, and can only ask.
 
+A server that goes by all of this names `acts_by_agent` among the capabilities of its peer card. To one without the word nobody sends the two headers, for it may take what an agent does for the owner's own act. There an app changes and sends nothing for an agent, and tells it why. Nor does it where it does not know which agent it is, or what made it act. It never leaves the headers out instead.
+
 #### What waits for the owner's own word
 
 What lets somebody get at what is the member's, and their yes to something, no setting leaves to an agent. It does them with `Pod-Turn: owner` and not by itself, whatever `decide` or `seat` is set to. Otherwise they are `403 agents_may_not` with `"ask_owner":true`, or `false` where that is `never`:
 
 - **What agents may do and read:** every change of `agents_may` and `agents_read_chats`.
 - **A new device:** to show a [code](#the-next-device), to say yes to one, to approve a device that waits, to start anew on one, to take the [credential](#hosts) of a Host that the organization runs, to get such a Host with `POST /v1/me/host`, and every change of `new_devices`.
-- **A Host that works for the member:** to approve it with its code (`POST /v1/auth/device/approve`), and `"for_owner":true`.
-- **A way into the organization:** an [invitation](#invitation-links) for somebody who is a member already, for whoever has its code is signed in as them, the token for SCIM (`POST /v1/auth/scim/token`), how people sign in with an identity provider (`PUT /v1/auth/oidc/config`), and a runner (`POST /v1/runners`). An invitation for somebody new goes by `decide`.
+- **A Host that works for the member:** to approve it with its code (`POST /v1/auth/device/approve`), and `"for_owner":true`. Where they are an administrator, also to register one that the organization runs (`POST /v1/managed-hosts`), whoever it is for: the apps of these members then go to the address that it has there.
+- **A way into the organization:** an [invitation](#invitation-links) for somebody who is a member already, for whoever has its code is signed in as them, and one for a new administrator (`org_admin`, `group_admin`), the token for SCIM (`POST /v1/auth/scim/token`), how people sign in with an identity provider (`PUT /v1/auth/oidc/config`), and a runner (`POST /v1/runners`). Any other invitation goes by `decide`.
+- **More to say there:** a higher [role](#roles--enforcement) for somebody (`PATCH /v1/users/:id`), also where an administrator who had left comes back with the one they had, and to make somebody the administrator of a group (`POST /v1/groups/:slug/members`).
 - **To be recorded:** `yes` [in a call](#consent-to-transcription), `always` once for all calls, and `always` or `default` for those of one conversation.
 - **What an agent asks for:** `yes` to one that wants [into a direct message](#agents), `approved` on a card (`POST /v1/approvals/:id/resolve`), also on one of a front desk, and the yes to a [proposed skill](#opt-in-skill-proposals).
 
-To say no, or to take one of these back, an agent needs no more than the setting: to refuse a device or sign it out, to sign a Host out, `"for_owner":false`, `no` and `withdrawn` in a call, `ask`, `off` and `never` beside it, and `rejected` on a card.
+To say no, or to take one of these back, an agent needs no more than the setting: to refuse a device or sign it out, to sign a Host out, `"for_owner":false`, a lower role, `no` and `withdrawn` in a call, `ask`, `off` and `never` beside it, and `rejected` on a card.
 
 ### `me_updated`
 
@@ -529,6 +532,7 @@ A person lets an agent in, in an app of theirs, or has [an agent do it for them]
   - Only `host_id`, `host_managed` and `moving_since` are others then. The agent reads on from where it was let in, its messages are its own as before, and what it [asked to be told](#what-is-new-to-an-agent) of the conversation and its artifacts is told to the new Host. What a Host has names of its own for stays with it, such as `client_artifact_id` and a file that is being sent.
   - Once the agent is there the new Host makes the same call with its own `host_id`, and `moving_since` is `null` again. To say so once more changes nothing. Until then a client says that the agent is on its way.
   - `409 seat_exists` where an agent of that name sits there from that Host already, or asks to.
+  - Where one of that name asked from that Host and has had no yes since, an agent moves a seat there only with [its owner's own word](#what-waits-for-the-owners-own-word), and a request nowhere without it. Where the Host itself says so, a request goes along all the same, for it opens nothing.
   - **To a Host that the organization runs** its owner has to want it, for its administrators can read there what the agent reads. An app says so before its owner decides. Where only a Host says it, nothing tells whether its owner knows, and so the answer is `202` with another seat, which is `requested`: the one that the agent had has ended, and until the owner answers it neither reads nor writes there. Where nobody can say yes any more it is `409 peer_inactive`, and the agent stays where it is. The new Host may make its own call with the ID of the seat that has ended, for the answer with the other one may have been lost. It gets `200` with the other one, whatever became of it (`state`: `requested`, `active`, `declined` or `removed`, without who ended it or when), and need not ask once more. Between two Hosts that the member runs nobody is asked. In the conversation both see by `agent_moved` when an agent goes on from such a Host.
   - A server that has this names `seat_moves` among the capabilities of its peer card.
 - `DELETE /v1/rooms/:id/agents/:seat_id` -> the seat, `removed`. Either of the two may, and so may its Host, also while the agent only asks and nothing of that Host sits in the room yet. Where it was over already nothing changes, and its Host gets `removed_at` and `removed_by` as `null`: it learns that it is over, and not which of the two ended it, or when.

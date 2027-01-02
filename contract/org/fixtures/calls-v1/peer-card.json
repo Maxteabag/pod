@@ -37,6 +37,7 @@
         "room_scope",
         "seat_requests",
         "seat_moves",
+        "acts_by_agent",
         "device_codes",
         "org_push",
         "calls",

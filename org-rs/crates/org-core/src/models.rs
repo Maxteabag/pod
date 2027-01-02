@@ -34,6 +34,18 @@ impl Role {
             _ => None,
         }
     }
+
+    /// Whether whoever has this role may do more in the organization than with the other one.
+    pub fn is_above(&self, other: &Self) -> bool {
+        let rank = |role: &Self| match role {
+            Role::ExternalGuest => 0,
+            Role::Member => 1,
+            Role::GroupAdmin => 2,
+            Role::OrgAdmin => 3,
+            Role::OrgOwner => 4,
+        };
+        rank(self) > rank(other)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

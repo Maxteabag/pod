@@ -178,10 +178,12 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
     let chat = json!({"user_id":bob.id});
     let chat = org.post("/v1/dms", alice, chat).await.is(201);
     let chat = format!("/v1/rooms/{}", text(&chat["room_id"]));
-    let managed = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
-        "host_url":"https://host.example.test"});
-    let managed = org.post("/v1/managed-hosts", carol, managed).await;
-    managed.is(201);
+    let managed = |id: &str, of: Value| {
+        let url = format!("https://{id}.example.test");
+        json!({"id":id,"user_id":of,"host_name":id,"host_url":url})
+    };
+    let hers = managed("managed-hers", json!(alice.id));
+    org.post("/v1/managed-hosts", carol, hers).await.is(201);
     let settings = settings::SETTINGS.to_string();
     let text_version = org.get(CONSENT, alice).await["current_text_version"].clone();
     let change = |opens, method, path: String, body| Change {
@@ -275,10 +277,25 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
         by: desktop,
         ..change(false, "POST", no, json!({"let_in":false}))
     });
-    // And what somebody decides for the organization. Some of it gives somebody a way in.
+    // And what somebody decides for the organization. Some of it gives somebody a way in, or more
+    // to say there.
     cards(org, carol);
+    let team = json!({"slug":"team","name":"Team"});
+    org.post("/v1/groups", carol, team).await.is(201);
+    let dave = org.join(carol, "dave", json!({"role":"group_admin"}));
+    let (dave, frank) = (dave.await, org.join(carol, "frank", json!({})).await);
+    for left in [&dave, &frank] {
+        org.offboard(carol, left).await;
+    }
+    let in_team = "/v1/groups/team/members";
+    let user = |who: &Person| format!("/v1/users/{}", who.id);
     let card = |id: &str| format!("/v1/approvals/{id}/resolve");
     let named = |name: &str| json!({"email":format!("{name}@example.test"),"display_name":name});
+    let admin = |name: &str, role: &str| {
+        let mut body = named(name);
+        body["role"] = json!(role);
+        body
+    };
     let login = json!({"enabled":false,"issuer_url":"","client_id":"","jwks_uri":"",
         "authorization_endpoint":"","token_endpoint":""});
     let skill = json!({"consent":true,"scope":"org","name":"release-check","version":"1.0.0",
@@ -289,6 +306,32 @@ async fn changes(org: &Org, carol: &Person, alice: &Person, bob: &Person) -> Vec
     for (opens, method, path, body) in [
         (false, "POST", "/v1/invites", named("erin")),
         (true, "POST", "/v1/invites", named("bob")),
+        (true, "POST", "/v1/invites", admin("grace", "org_admin")),
+        (true, "POST", "/v1/invites", admin("heidi", "group_admin")),
+        (true, "PATCH", &user(bob), json!({"role":"group_admin"})),
+        (true, "PATCH", &user(bob), json!({"role":"org_admin"})),
+        (false, "PATCH", &user(bob), json!({"role":"member"})),
+        (true, "PATCH", &user(&dave), json!({"active":true})),
+        (false, "PATCH", &user(&frank), json!({"active":true})),
+        (
+            true,
+            "POST",
+            "/v1/managed-hosts",
+            managed("managed-his", json!(bob.id)),
+        ),
+        (
+            true,
+            "POST",
+            "/v1/managed-hosts",
+            managed("managed-shared", json!(null)),
+        ),
+        (false, "POST", in_team, json!({"user_id":bob.id})),
+        (
+            true,
+            "POST",
+            in_team,
+            json!({"user_id":bob.id,"is_group_admin":true}),
+        ),
         (false, "PUT", "/v1/policies/org", policy),
         (true, "POST", "/v1/auth/scim/token", json!({})),
         (true, "PUT", "/v1/auth/oidc/config", login),

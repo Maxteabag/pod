@@ -9,9 +9,10 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::auth::device_not_approved;
+use org_core::settings::DECIDE;
 use org_core::{
-    devices, hosts, now_ms, random_token_hex, record_audit, sha256_hex, validate_outbound_url,
-    ApiError, AppState, ManagedHostPublic, Principal, HOST_TOKEN_TTL_MS,
+    acts, devices, hosts, now_ms, random_token_hex, record_audit, sha256_hex,
+    validate_outbound_url, ApiError, AppState, ManagedHostPublic, Principal, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -183,6 +184,8 @@ async fn create_managed_host(
 
     let created_at_ms = state.db.write(|conn| {
         let principal = session.admin(conn)?;
+        // From then on the apps of those it is for go to this address, and their agents work there.
+        acts::only_if_asked(conn, &principal, &DECIDE)?;
         check_owner_assignment(conn, &principal, &id, user_id.as_deref())?;
         if let Some(uid) = &user_id {
             let (role, active) = crate::members::account(conn, uid)?;

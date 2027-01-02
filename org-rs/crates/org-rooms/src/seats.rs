@@ -787,6 +787,11 @@ fn hand_over(
         )?;
         id
     } else {
+        // Only its owner lets an agent in that asked. So it does not take an open question away
+        // from where it asked, and does not come to where it had no yes.
+        if !seat.is_active() || Seat::asked_in_vain(conn, room_id, host_id, &seat.agent_name)? {
+            acts::only_if_asked(conn, who, &SEAT)?;
+        }
         if changes_readers {
             let said = json!({
                 "seat_id": seat.id,
