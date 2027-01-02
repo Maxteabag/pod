@@ -309,6 +309,53 @@
      "description": "One run updates up to this many goals in parallel; each is one model call."
     }
    ]
+  },
+  {
+   "id": "recording-review",
+   "function_id": "recordings",
+   "host_worker": true,
+   "default_tier": "deep",
+   "versioned_instructions": true,
+   "name": "Recordings",
+   "description": "Find requests in new recordings and save both versions of the text.",
+   "recommended_backend": null,
+   "recommended_model": null,
+   "recommended_effort": null,
+   "allowed_effects": [
+    "recording_review"
+   ],
+   "creatable": false,
+   "supported_trigger_ids": [
+    "recording-saved"
+   ],
+   "default_trigger_id": "recording-saved",
+   "options": [
+    {
+     "key": "handoff",
+     "label": "Send to my agents",
+     "type": "choice",
+     "default": "send_clear",
+     "description": "Pod asks before contacting other people, spending money or deleting anything.",
+     "choices": [
+      {
+       "value": "send_clear",
+       "label": "Send clear requests, ask when unsure"
+      },
+      {
+       "value": "always_ask",
+       "label": "Always ask"
+      }
+     ]
+    },
+    {
+     "key": "instructions",
+     "type": "text",
+     "label": "Instructions",
+     "description": "How Pod corrects text and identifies requests for your agents.",
+     "default": "Make a faithful, readable version of the recording. Preserve the language, meaning, uncertainty and relative dates as spoken. Mend transcription mistakes where the evidence supports it. Keep distinct voices separate when labels are available, without inventing identities.\n\nRead the whole recording, including any speaker evidence, corrections and changes of mind. A personal note to oneself or Pod on this device normally expresses the owner's wishes, even without speaker labels. Set owner_certain true for an ordinary request like that. This is a judgment about intent, not voice identification.\n\nDoes the owner actually want this work to start? Someone addressing an agent may be relaying another person's idea or still deciding. Keep a real request addressed to a listed agent even when it comes from another person. Set owner_certain false so the owner can decide whether to adopt it. Do the same whenever the speaker or commitment is uncertain. Copy one continuous excerpt from raw. Leave out later context if including it would join separate passages. A quotation or broadcast alone is not a request.\n\nFor each genuine request choose one suitable listed agent and give it just enough context. Group repetitions once. Return no request where none remains or no agent fits. Set clear true if a sensible colleague could start useful, reversible work with just the information supplied here. A fragment can be enough, and a generic first draft may be useful. When the subject of the task depends on missing information, set clear false. Do not assume the agent knows details you were never given or leave it to the agent to ask. Judge each request separately. Contacting people, spending money and deleting always require approval.\n",
+     "max_length": 16384
+    }
+   ]
   }
  ],
  "triggers": [
@@ -382,6 +429,13 @@
     "timezone": "UTC",
     "max_targets": 3
    }
+  },
+  {
+   "trigger_id": "recording-saved",
+   "version": 1,
+   "name": "After a recording is saved",
+   "kind": "event",
+   "defaults": {}
   }
  ],
  "turn_templates": [
@@ -450,7 +504,8 @@
  "own_ids": {
   "audio-bookkeeper": "64ec70b5-eab5-5d21-b961-4997e204d74e",
   "goal-keeper": "e24442f7-0e1e-57fb-9fce-ff579e87a2cf",
-  "message-delegator": "6e6bf19b-68ea-5f3e-8ac4-07c7acd78f5c"
+  "message-delegator": "6e6bf19b-68ea-5f3e-8ac4-07c7acd78f5c",
+  "recording-review": "daa7fb73-d07c-49b7-86df-1258efd062a5"
  },
  "portraits": {
   "task-labels": "rivet-task-label-keeper.jpg",

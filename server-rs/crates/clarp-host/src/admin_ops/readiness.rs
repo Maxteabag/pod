@@ -8,6 +8,23 @@ use std::time::{Duration, Instant};
 use clarp_kernel::tool_setup;
 use serde_json::{Value, json};
 
+pub(super) fn disk_status(path: &Path) -> Value {
+    let mut value = json!({});
+    if let Ok(stat) = nix::sys::statvfs::statvfs(path) {
+        #[allow(clippy::useless_conversion)]
+        let size = u64::from(stat.fragment_size());
+        #[allow(clippy::useless_conversion)]
+        if let (Some(available), Some(total)) = (
+            u64::from(stat.blocks_available()).checked_mul(size),
+            u64::from(stat.blocks()).checked_mul(size),
+        ) {
+            value["available_bytes"] = json!(available);
+            value["total_bytes"] = json!(total);
+        }
+    }
+    value
+}
+
 /// The CLIs `doctor` reports on, in the order it lists them.
 const BACKENDS: [&str; 7] = [
     "claude", "codex", "opencode", "agy-acp", "grok", "deepseek", "muse",
@@ -198,10 +215,18 @@ pub(crate) fn local_login(id: &str, program: &Path, home: &Path) -> Option<bool>
         });
     if let Some(file) = crate::logins::files(home).get(id) {
         let (present, expires) = crate::logins::credential(id, file);
-        if present && (expires == 0 || expires > now_ms) {
+        if (present && (expires == 0 || expires > now_ms))
+            || (id == "claude" && crate::logins::renewable_claude(file, now_ms))
+        {
             return Some(true);
         }
     }
+    cli_login(id, program)
+}
+
+/// A failed read may be the first sign that a renewable login was revoked.
+/// Ask the tool itself without consulting the credential file again.
+pub(crate) fn cli_login(id: &str, program: &Path) -> Option<bool> {
     let args: &[&str] = if id == "claude" {
         &["auth", "status"]
     } else {

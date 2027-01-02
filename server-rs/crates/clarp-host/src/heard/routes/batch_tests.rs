@@ -53,7 +53,7 @@ async fn a_silent_scribe_releases_the_clip_to_the_next_engine() {
         hear_chat(
             &app,
             &ears,
-            (&plan, false),
+            (&plan, false, false, None),
             "session",
             "en",
             "",
@@ -62,7 +62,7 @@ async fn a_silent_scribe_releases_the_clip_to_the_next_engine() {
     )
     .await;
     server.abort();
-    let (said, _) = answer.unwrap().unwrap();
+    let said = answer.unwrap().unwrap().said;
     assert_eq!(heard::joined(&said.segments), "Heard.");
     assert_eq!(*seen.lock().unwrap(), ["/silent", "/next"]);
 }

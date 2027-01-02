@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("recording_janitor", 381),
+    ("recording_upload_options", 381),
     // `/artifacts/{id}/links` and `/received`: an artifact is sent to anybody with a link that
     // carries its key, and what such a link leads to is filed in the library `received`.
     ("share_links", 380),

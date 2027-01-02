@@ -75,6 +75,9 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/recordings", Rows),
     ("/recordings/{id}", Rows),
     ("/recordings/{id}/audio", Rows),
+    ("/recordings/{id}/review", Rows),
+    ("/recordings/review-settings", NoWords),
+    ("/recordings/upload-options", NoWords),
     ("/recordings/sessions", Rows),
     ("/recordings/sessions/{id}", Rows),
     // A call has no Live Agent.

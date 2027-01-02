@@ -38,7 +38,9 @@ pub(crate) enum Tier {
 impl Tier {
     /// The tier of a janitor the Host installs, by its role.
     pub(crate) fn of_role(role: &str) -> Self {
-        if role == keeper::ROLE {
+        if role == keeper::ROLE
+            || clarp_kernel::janitors::template(role).is_ok_and(|t| t["default_tier"] == "deep")
+        {
             Self::Deep
         } else {
             Self::Fast
@@ -330,9 +332,7 @@ pub(crate) fn instead(app: &App, record: &AgentRecord) -> Option<(Tier, JanitorD
     if there(&record.backend) {
         return None;
     }
-    let role = BY_AGENT
-        .into_iter()
-        .find(|role| own_id(role) == Some(record.agent_id.as_str()))?;
+    let role = followed_role(record)?;
     let own = own_choice(&app.fleet.directory(), record, || {
         read_fast(&app.config.data_dir)
     })?;
@@ -350,20 +350,25 @@ pub(crate) fn instead(app: &App, record: &AgentRecord) -> Option<(Tier, JanitorD
 // model and effort, and the Goal Keeper's agent also has to be given what its tier says before each
 // run. What was put there by the Host is remembered, so that it is never taken for a choice.
 
-/// Whose own choice is read from their agent.
-const BY_AGENT: [&str; 2] = [keeper::ROLE, "message-delegator"];
 /// What is remembered of an agent somebody chose a tool or a model for.
 const CHOSEN: &str = "chosen";
 
 /// Whether the janitor with this role reads its default at every run.
 pub(crate) fn follows_at_run(role: &str) -> bool {
-    BY_AGENT.contains(&role)
+    matches!(role, keeper::ROLE | "message-delegator")
+        || clarp_kernel::janitors::template(role)
+            .is_ok_and(|t| matches!(t["default_tier"].as_str(), Some("fast" | "deep")))
 }
 
 fn by_agent(record: &AgentRecord) -> bool {
-    BY_AGENT
+    followed_role(record).is_some()
+}
+
+fn followed_role(record: &AgentRecord) -> Option<&'static str> {
+    clarp_kernel::janitors::templates()
         .iter()
-        .any(|role| own_id(role) == Some(record.agent_id.as_str()))
+        .filter_map(|t| t["id"].as_str())
+        .find(|role| own_id(role) == Some(record.agent_id.as_str()) && follows_at_run(role))
 }
 
 fn memory_key(agent_id: &str) -> String {

@@ -9,6 +9,7 @@
 //! stop work first.
 
 mod book;
+mod revision;
 mod said;
 
 pub use book::{
@@ -89,6 +90,10 @@ pub struct Decision {
     /// What it says where it is told elsewhere, for a card that says itself how people are reached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_name: Option<ByName>,
+    /// Only the owner can answer. A Host worker consumes the durable answer
+    /// after the undo window without starting a conversation turn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub host_managed_answer: bool,
 }
 
 /// How a request ended, on its way to the agent that asked.
@@ -158,6 +163,8 @@ pub struct Ask {
     pub for_agent: Option<ForAgent>,
     /// The same ([`Decision::by_name`]).
     pub by_name: Option<ByName>,
+    /// Internal only, never accepted from the network.
+    pub host_managed_answer: bool,
 }
 
 impl Default for Ask {
@@ -186,6 +193,7 @@ impl Default for Ask {
             said: None,
             for_agent: None,
             by_name: None,
+            host_managed_answer: false,
         }
     }
 }
@@ -401,10 +409,11 @@ fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
         delivery: None,
         undone: 0,
         from_room: ask.from_room,
-        by_host: ask.by_host,
         said: ask.said.as_ref().map(CardSaid::checked).transpose()?,
         for_agent: ask.for_agent.clone(),
         by_name: ask.by_name.clone(),
+        by_host: ask.by_host || ask.host_managed_answer,
+        host_managed_answer: ask.host_managed_answer,
     };
     Ok((decision, payload))
 }

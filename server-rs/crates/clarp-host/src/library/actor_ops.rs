@@ -37,6 +37,16 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
         ) else {
             continue;
         };
+        // A worker that consumes the committed answer owns its effects. Starting
+        // an agent turn as well would give the same request two owners.
+        if artifact
+            .decision
+            .as_ref()
+            .is_some_and(|d| d.host_managed_answer)
+        {
+            outs.push(actor.keep(&kept(&[told]), now)?);
+            continue;
+        }
         // An approval that was given or refused is said to the agent like anything said to
         // it. Every other end waits its turn, and is held with what a Stop holds.
         let approval = artifact.decision.as_ref().is_some_and(|decision| {
@@ -247,6 +257,11 @@ pub fn carry_out(
                 let read = sides::ground(book, new.artifact_id.trim(), by);
                 made(read.create(maker, new, &mut ctx))
             }
+            Want::ReviseQuestion {
+                decision_id,
+                expected_revision,
+                ask,
+            } => changed(book.revise_managed_question(decision_id, *expected_revision, ask, now)),
             Want::Request(ask, _) | Want::GoalQuestion(ask) => {
                 // Close the gap between the observer's last read and this actor command.
                 let source_changed = match want {
@@ -261,7 +276,13 @@ pub fn carry_out(
                     Want::GoalQuestion(_) => !question::can_ask(actor, record, ask, now),
                     _ => false,
                 };
-                if source_changed {
+                let duplicate = ask.host_managed_answer
+                    && !ask.reference_id.is_empty()
+                    && book.artifacts().any(|a| {
+                        a.reference_id == ask.reference_id
+                            && a.decision.as_ref().is_some_and(|d| d.host_managed_answer)
+                    });
+                if source_changed || duplicate {
                     return Ok(Carried {
                         said: Err(Refused {
                             why: Why::Value,

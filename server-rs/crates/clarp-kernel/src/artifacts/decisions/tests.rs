@@ -387,3 +387,40 @@ fn what_a_room_asked_for_reaches_the_agent_by_the_users_yes_alone() {
     assert!(told.contains("This is not approval"));
     assert!(!told.contains(FROM_THE_ROOM), "{told}");
 }
+
+#[test]
+fn replaying_a_managed_revision_keeps_the_answer_to_the_new_words() {
+    let mut ask = Ask {
+        title: "A question".into(),
+        question: json!("Which day?"),
+        context: json!("Monday"),
+        response_type: json!("text_input"),
+        host_managed_answer: true,
+        reference_id: "q-1".into(),
+        ..Ask::default()
+    };
+    let (_, before) = ended(&ask, Some(json!({"text":"First answer"})));
+    let mut book = ArtifactBook::new();
+    book.apply(&ArtifactBook::record(&before, 2000));
+    let id = &before.decision.as_ref().unwrap().decision_id;
+    ask.context = json!("Tuesday");
+    assert!(book.revise_managed_question(id, 1, &ask, 3000).is_err());
+    let (card, changed) = book.revise_managed_question(id, 2, &ask, 3000).unwrap();
+    assert!(changed);
+    book.apply(&ArtifactBook::record(&card, 3000));
+    let answer = json!({"text":"Second answer"});
+    let given = Given {
+        expected_revision: 3,
+        choice: None,
+        answer: Some(&answer),
+        synthesize_audio: false,
+        hold_ms: 0,
+    };
+    let (seen, _) = book
+        .resolve(id, &given, &OnBehalf::default(), &|_| true, 4000)
+        .unwrap();
+    book.apply(&ArtifactBook::record(&seen, 4000));
+    let (again, changed) = book.revise_managed_question(id, 4, &ask, 5000).unwrap();
+    assert!(!changed);
+    assert_eq!(again.decision.unwrap().answer, answer);
+}

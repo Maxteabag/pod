@@ -85,6 +85,12 @@ pub enum Want {
     /// A request to the user.
     Request(Box<Ask>, Option<DecisionGuard>),
     GoalQuestion(Box<Ask>),
+    /// Internal only. The actor rejects a concurrent answer or replacement.
+    ReviseQuestion {
+        decision_id: String,
+        expected_revision: i64,
+        ask: Box<Ask>,
+    },
     Resolve {
         decision_id: String,
         expected_revision: i64,

@@ -32,53 +32,8 @@ pub(crate) async fn request(app: &App, data: &Map<String, Value>) -> Result<Valu
     asked_of(app, &member, data).await
 }
 
-pub(crate) struct DecisionRequest<'a> {
-    pub fields: &'a Map<String, Value>,
-    pub guard: Option<DecisionGuard>,
-}
-
-impl<'a> From<&'a Map<String, Value>> for DecisionRequest<'a> {
-    fn from(fields: &'a Map<String, Value>) -> Self {
-        Self {
-            fields,
-            guard: None,
-        }
-    }
-}
-
-/// Asks the user something for this agent or janitor, from what a request says: the
-/// artifact the request is, as it is shown. The Quota keeper asks its owner so.
-pub(crate) async fn asked_of<'a>(
-    app: &App,
-    member: &Member,
-    data: impl Into<DecisionRequest<'a>>,
-) -> Result<Value, ApiError> {
-    let DecisionRequest { fields, guard } = data.into();
-    publish_request(app, member, Want::Request(Box::new(ask_of(fields)), guard)).await
-}
-
-pub(crate) async fn publish_request(
-    app: &App,
-    member: &Member,
-    request: Want,
-) -> Result<Value, ApiError> {
-    let by_name = match &request {
-        Want::Request(ask, _) => ask.by_name.clone(),
-        _ => None,
-    };
-    let asked = ask_agent(member, request).await?.artifact;
-    if let Some(id) = asked["decision"]["decision_id"].as_str()
-        && asked["decision"]["status"] == "pending"
-        && let Err(why) = app
-            .fleet
-            .decision_step(&member.record.agent_id, id, Step::Asked)
-            .await
-    {
-        app.fleet.unkept(DECISION_OWNER, &why.0);
-    }
-    push_request(app, &asked, by_name.as_ref()).await;
-    Ok(asked)
-}
+mod publish;
+pub(crate) use publish::{DecisionRequest, asked_of, publish_request};
 
 /// What a request for a decision asks, from its fields.
 pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
@@ -114,6 +69,7 @@ pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
         said: None,
         for_agent: None,
         by_name: None,
+        host_managed_answer: false,
     }
 }
 
@@ -498,6 +454,17 @@ pub(crate) async fn decide(
     };
     let (owner, view) = decision_holder(app, &decision_id, reader.as_ref()).await?;
     let member = &owner;
+    if view
+        .books
+        .artifacts
+        .of_decision(&decision_id)
+        .and_then(|card| card.decision.as_ref())
+        .is_some_and(|decision| decision.host_managed_answer)
+        && matches!(want, Want::Resolve { .. })
+        && (!by_user || on_behalf.is_some())
+    {
+        return Err(refused(StatusCode::FORBIDDEN, "owner_only"));
+    }
     // Connector decisions take effect immediately, like other Host actions.
     // Resolve by exact ID even after newer cards push this one off the first page.
     let connector = view
@@ -672,6 +639,9 @@ async fn finish_action(
         .await;
     let done = result?;
     let (changed, delivery_pending) = (done.changed, done.delivery_pending);
+    if changed && member.record.is_janitor {
+        app.features.janitor_changed(agent_id);
+    }
     if !resolving && !undo && !snooze {
         // A card withdrawn or dismissed asks nothing any more: what the Host kept of it goes.
         crate::bound_privacy::let_go(app, &decision_id, changed).await;

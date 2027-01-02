@@ -49,6 +49,22 @@ pub(super) async fn plan(
         .await
         .map_err(|why| refuse(why.status(), why.message()))?;
 
+    destination(app, directory, member, route, requested, in_call)
+}
+
+/// Resolve policy only after the HTTP caller was admitted or a Host worker
+/// resolved its own Janitor. Both use the same managed speech destination.
+pub(super) fn destination(
+    app: &App,
+    directory: &Directory,
+    member: Option<&Arc<crate::fleet::Member>>,
+    route: Route,
+    requested: &str,
+    in_call: bool,
+) -> Result<Option<Upload>, Told> {
+    if matches!(route, Route::Personal) {
+        return Ok(None);
+    }
     let (own, language) = spoken_to(directory, member, &app.ears.language);
     let call = in_call.then(|| call::policy(app, directory));
     if call.as_ref().is_some_and(|policy| !policy.error.is_empty()) {
@@ -103,8 +119,16 @@ impl Upload {
                 (said, organization::ENGINE.to_owned())
             }
             Self::Local { model, language } => {
-                let (result, _) =
-                    chat_attempt(app, &app.ears, &model, &language, "", (audio, kind), false).await;
+                let (result, _) = chat_attempt(
+                    app,
+                    &app.ears,
+                    &model,
+                    &language,
+                    "",
+                    (audio, kind),
+                    (false, None),
+                )
+                .await;
                 (result.map_err(AttemptError::told)?, model)
             }
         };

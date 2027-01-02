@@ -6,6 +6,11 @@ use std::{fs, sync::Mutex};
 
 pub(super) struct Library {
     db: Mutex<Option<Connection>>,
+    // Deletion and the final admission of a handoff share one ordering.
+    pub(super) delivery: tokio::sync::Mutex<()>,
+    pub(super) review: tokio::sync::Notify,
+    pub(super) decisions: tokio::sync::Notify,
+    pub(super) speech: tokio::sync::Notify,
     pub(super) turns: live_agent::turns::Turns,
 }
 
@@ -23,6 +28,10 @@ impl Library {
             });
         Self {
             db: Mutex::new(db),
+            delivery: Default::default(),
+            review: Default::default(),
+            decisions: Default::default(),
+            speech: Default::default(),
             turns: live_agent::turns::Turns::default(),
         }
     }
@@ -88,6 +97,7 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
     calls::add_columns(&mut db)?;
     db.execute_batch(live_agent::book::TABLES)?;
     live_agent::book::after_a_stop(&db)?;
+    review::install(&db)?;
     // Contract 277 cached extra words in searchable. Decode through Recording to
     // discard obsolete keys and rebuild the index without changing edit times.
     let legacy: bool = db.query_row(
@@ -217,6 +227,7 @@ pub(super) async fn publish(
     app: &App,
     r: Recording,
     tmp: audio::Stage,
+    review_allowed: bool,
     upload: Option<String>,
     client: Option<String>,
     out: LeftOut,
@@ -245,6 +256,7 @@ pub(super) async fn publish(
                  VALUES(?,?,?,?,?,?,?)",
                 params![r.id, upload, client, r.recorded_at_ms, body, words, tags],
             )?;
+            review::enqueue(app, &tx, &r, review_allowed)?;
             tx.execute("DELETE FROM unlink_audio WHERE path=?", [path])?;
             tx.commit()?;
             Ok(())
@@ -258,6 +270,7 @@ pub(super) async fn publish(
     })
     .await?;
     if saved.0 == StatusCode::CREATED {
+        review::wake(app);
         crate::janitors::capture_ready(app).await;
     }
     Ok(saved)
@@ -338,10 +351,13 @@ pub(super) async fn edit(app: &App, id: String, edit: Edit, out: LeftOut) -> Ans
     .await
 }
 pub(super) async fn remove(app: &App, id: String, out: LeftOut) -> Answer<Value> {
-    access(app, move |app, db| {
+    let library = app.features.service::<Library>().ok_or_else(missing)?;
+    let delivery = library.delivery.lock().await;
+    let removed = access(app, move |app, db| {
         let r = readable(db, &id, &out)?;
         let tx = db.unchecked_transaction()?;
         tx.execute("DELETE FROM recordings WHERE id=?", [&id])?;
+        review::erase(&tx, &id)?;
         live_agent::book::forget(&tx, &id)?;
         let path = r
             .file_path
@@ -360,5 +376,8 @@ pub(super) async fn remove(app: &App, id: String, out: LeftOut) -> Answer<Value>
         }
         Ok(json!({"ok":true,"id":id}))
     })
-    .await
+    .await?;
+    drop(delivery);
+    review::cards::withdraw_orphans(app).await;
+    Ok(removed)
 }

@@ -71,7 +71,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     };
     let as_json = parsed.flags.contains("--json");
     let data_dir = app.config.data_dir.clone();
-    let mut disk = disk_status(&data_dir);
+    let mut disk = readiness::disk_status(&data_dir);
     let history = history::status(app).await;
     disk["artifact_history"] = json!(history);
     let open_fds = crate::process::open_fd_count();
@@ -98,6 +98,11 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     let busy_lanes: usize = holding.tools.iter().map(|tool| tool.busy).sum();
     let lane_bytes: u64 = holding.tools.iter().map(|tool| tool.bytes).sum();
 
+    let recording_upload = if app.features.has("recordings") {
+        Some(crate::features::recordings::upload_options::check().await)
+    } else {
+        None
+    };
     let backends = readiness::backends(&crate::config::home()).await;
     let ready_backends = backends.iter().filter(|backend| backend.usable()).count();
     let launcher = app.config.launcher.clone();
@@ -207,6 +212,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         },
         "backends": backends.iter().map(readiness::Backend::json).collect::<Vec<_>>(),
         "backends_ready": ready_backends,
+        "recording_upload": recording_upload,
         "linger": match lingers {
             Some(on) => json!({ "on": on, "fix": if on { "" } else { readiness::LINGER_FIX } }),
             None => Value::Null,
@@ -238,6 +244,9 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         lines.push(format!("OK    Data: {}", data_dir.display()));
     }
     lines.push(history.line());
+    if let Some(options) = recording_upload {
+        lines.push(options.line());
+    }
     match (open_fds, soft_nofile) {
         (Some(open), Some(limit)) => {
             let level = if fd_high { "WARN " } else { "OK   " };
@@ -326,23 +335,6 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         "Not ready: fix the lines marked FAIL above.".to_string()
     });
     ToolAnswer::printed(if ok { 0 } else { 1 }, lines.join("\n"))
-}
-
-fn disk_status(path: &Path) -> Value {
-    let mut value = json!({});
-    if let Ok(stat) = nix::sys::statvfs::statvfs(path) {
-        #[allow(clippy::useless_conversion)]
-        let size = u64::from(stat.fragment_size());
-        #[allow(clippy::useless_conversion)]
-        if let (Some(available), Some(total)) = (
-            u64::from(stat.blocks_available()).checked_mul(size),
-            u64::from(stat.blocks()).checked_mul(size),
-        ) {
-            value["available_bytes"] = json!(available);
-            value["total_bytes"] = json!(total);
-        }
-    }
-    value
 }
 
 fn apns_doctor(app: &App) -> Value {

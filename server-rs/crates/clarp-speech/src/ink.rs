@@ -55,17 +55,16 @@ impl Listener for Ink {
         } else {
             self.base.trim_end_matches('/')
         };
-        let request = shared_http_agent()
-            .post(format!("{base}/stt"))
-            .config()
-            .timeout_global(Some(Duration::from_secs(60)))
-            .build()
-            .header("Authorization", format!("Bearer {key}"))
-            .header("Cartesia-Version", VERSION)
-            .header(
-                "Content-Type",
-                format!("multipart/form-data; boundary={boundary}"),
-            );
+        let request = crate::listen::batch_request(
+            shared_http_agent().post(format!("{base}/stt")),
+            crate::listen::response_wait(clip.audio.len()),
+        )
+        .header("Authorization", format!("Bearer {key}"))
+        .header("Cartesia-Version", VERSION)
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={boundary}"),
+        );
         let mut res = observed
             .send_http(|| request.send(body.as_slice()))
             .map_err(|e| Deaf::Failed(format!("Cartesia request failed: {e}")))?;

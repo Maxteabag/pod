@@ -16,6 +16,7 @@ const PROBES_AT_ONCE: usize = 8;
 
 #[derive(Default, Deserialize)]
 pub(super) struct FinalizeRequest {
+    auto_transcribe: Option<bool>,
     total_chunks: Option<u32>,
     title: Option<String>,
     duration_ms: Option<u64>,
@@ -139,14 +140,6 @@ fn staged_path(root: &FsPath, id: &str, ext: &str) -> PathBuf {
     root.join(format!(".{id}.{}.part.{ext}", crate::ids::hex(8)))
 }
 
-fn no_ffmpeg(e: std::io::Error) -> Error {
-    if e.kind() == std::io::ErrorKind::NotFound {
-        disk("ffmpeg is not installed; cannot stitch multi-chunk recording")
-    } else {
-        disk(format!("failed to start ffmpeg: {e}"))
-    }
-}
-
 async fn concat(
     root: &FsPath,
     staging: &FsPath,
@@ -174,7 +167,10 @@ async fn concat(
         cmd.args(["-movflags", "+faststart"]);
     }
     cmd.arg(&out);
-    let output = cmd.output().await.map_err(no_ffmpeg)?;
+    let output = cmd
+        .output()
+        .await
+        .map_err(|_| upload_options::unavailable("ffmpeg"))?;
     Ok(Concat {
         stage,
         succeeded: output.status.success(),
@@ -187,7 +183,10 @@ async fn readable(chunk: PathBuf) -> Answer<bool> {
     cmd.args(["-v", "error", "-select_streams", "a:0"])
         .args(["-show_entries", "stream=codec_type", "-of", "csv=p=0"])
         .arg(&chunk);
-    let output = cmd.output().await.map_err(no_ffmpeg)?;
+    let output = cmd
+        .output()
+        .await
+        .map_err(|_| upload_options::unavailable("ffprobe"))?;
     Ok(output.status.success() && !output.stdout.is_empty())
 }
 
@@ -205,6 +204,8 @@ async fn stitch(root: &FsPath, staging: &FsPath, plan: &Plan) -> Answer<Stitched
     } else {
         let mut done = concat(root, staging, id, ext, &plan.chunks).await?;
         if !done.succeeded || !done.stderr.is_empty() {
+            // Failure of the probe itself must never be filed as bad audio.
+            upload_options::require_probe().await?;
             let paths: Vec<PathBuf> = plan.chunks.iter().map(|c| c.path.clone()).collect();
             let checks: Vec<Answer<bool>> = stream::iter(paths)
                 .map(readable)
@@ -274,6 +275,7 @@ fn commit(
     plan: &Plan,
     audio: &Stitched,
     mut r: Recording,
+    review_allowed: bool,
 ) -> Answer<Option<(Recording, bool)>> {
     let id = &plan.session.id;
     let current = load_session(db, id)?.ok_or_else(missing_session)?;
@@ -324,6 +326,7 @@ fn commit(
              WHERE id=?",
             params![r.id, now, id],
         )?;
+        review::enqueue(app, &tx, &r, review_allowed)?;
         tx.execute("DELETE FROM unlink_audio WHERE path=?", [path])?;
         tx.commit()?;
         Ok(())
@@ -404,12 +407,22 @@ async fn save(app: &App, id: String, req: FinalizeRequest) -> Answer<Recording> 
             kind: plan.session.kind,
             call: plan.session.call.clone(),
         };
-        let saved = store::access(app, move |app, db| commit(app, db, &plan, &audio, draft));
+        let saved = store::access(app, move |app, db| {
+            commit(
+                app,
+                db,
+                &plan,
+                &audio,
+                draft,
+                req.auto_transcribe != Some(false),
+            )
+        });
         let Some((recording, created)) = saved.await? else {
             continue;
         };
 
         if created && recording.kind == calls::Kind::Recording {
+            review::wake(app);
             crate::janitors::capture_ready(app).await;
         }
         // Only remove the chunks AFTER the recording and its row are in place.
