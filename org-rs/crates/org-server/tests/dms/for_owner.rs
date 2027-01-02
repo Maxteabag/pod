@@ -155,6 +155,51 @@ async fn an_agent_begins_a_chat_for_its_owner_and_answers_for_them() {
     assert_eq!(yes(&host, ASKED).await.is(200)["state"], "active");
 }
 
+/// One that never asked is let in by the setting. One that did waits for its owner, also after
+/// their no, and where its Host took back what it asked for.
+#[tokio::test]
+async fn an_agent_that_asked_gets_in_by_nobody_but_its_owner() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    for (agent, ends) in [("agent-alice-2", "no"), ("agent-alice-3", "taken back")] {
+        let asks = json!({ "agent_name": agent });
+        let asked = org.post(&two.path("/agents/request"), &host, asks).await;
+        let seat = two.path(&format!("/agents/{}", text(&asked.is(201)["seat_id"])));
+        let ended = match ends {
+            "no" => {
+                let no = two.for_alice("POST", &format!("{seat}/answer"), &host, UNASKED);
+                no.json(json!({"answer":"no"})).await
+            }
+            _ => org.ask("DELETE", &seat, &host).send("").await,
+        };
+        ended.is(200);
+        let invited = json!({"host_id":host.device,"agent_name":agent});
+        let opened = json!({"user_id":bob.id,"agent_name":agent});
+        let ways = [
+            (&host, two.path("/agents"), &invited),
+            (alice, two.path("/agents"), &invited),
+            (&host, DMS.to_string(), &opened),
+        ];
+        for (from, path, body) in &ways {
+            let refused = two.for_alice("POST", path, from, UNASKED);
+            may_not(&refused.json((*body).clone()).await, "seat", "always");
+        }
+        let (from, path, body) = &ways[0];
+        let let_in = two.for_alice("POST", path, from, ASKED);
+        let let_in = let_in.json((*body).clone()).await.is(201);
+        assert_eq!(let_in["state"], "active");
+        // Once it was there, it goes by the setting again.
+        let seat = two.path(&format!("/agents/{}", text(&let_in["seat_id"])));
+        let gone = two.for_alice("DELETE", &seat, &host, UNASKED);
+        gone.send("").await.is(200);
+        let again = two.for_alice("POST", path, from, UNASKED);
+        again.json((*body).clone()).await.is(201);
+    }
+}
+
 #[tokio::test]
 async fn a_host_does_for_its_owner_what_they_could_do_where_they_approved_it() {
     let two = Two::new().await;
@@ -184,6 +229,8 @@ async fn a_host_does_for_its_owner_what_they_could_do_where_they_approved_it() {
         invite.await.refused(403, "host_may_not");
         let written = two.writes(host, ASKED, json!({})).await;
         written.refused(403, "host_may_not");
+        let skill = two.for_alice("POST", "/v1/skills", host, ASKED);
+        skill.json(json!({})).await.refused(403, "host_may_not");
     }
 
     // alice begins anew on the tablet. Its Host opens no more than she reads there herself.
@@ -206,20 +253,26 @@ async fn an_agent_writes_in_the_name_of_its_owner_if_they_want_that() {
         org, alice, bob, ..
     } = &two;
     let host = org.host(alice).await;
+    // The headers are enough to say that she did not write it.
+    let silent = json!({"written_by_agent":null});
+    let ways = [&host, alice].map(|from| [(from, json!({})), (from, silent.clone())]);
+    let ways = ways.concat();
     leaves(org, alice, "write", "never").await;
-    for from in [&host, alice] {
-        may_not(&two.writes(from, ASKED, json!({})).await, "write", "never");
+    for (from, more) in &ways {
+        let written = two.writes(from, ASKED, more.clone()).await;
+        may_not(&written, "write", "never");
     }
     leaves(org, alice, "write", "asked").await;
-    for from in [&host, alice] {
-        may_not(
-            &two.writes(from, UNASKED, json!({})).await,
-            "write",
-            "asked",
-        );
+    for (count, (from, more)) in (1..).zip(&ways) {
+        let refused = two.writes(from, UNASKED, more.clone()).await;
+        may_not(&refused, "write", "asked");
         // It needs no seat, and the message is hers.
-        let key = json!({"client_message_id":from.device});
-        let written = two.writes(from, ASKED, key.clone()).await.is(201);
+        let mut more = more.clone();
+        merge(
+            &mut more,
+            json!({"client_message_id":format!("own-{count}")}),
+        );
+        let written = two.writes(from, ASKED, more.clone()).await.is(201);
         assert_eq!(
             (
                 &written["from_user_id"],
@@ -228,19 +281,18 @@ async fn an_agent_writes_in_the_name_of_its_owner_if_they_want_that() {
             ),
             (&json!(alice.id), &Value::Null, &json!("agent-alice"))
         );
-        assert_eq!(two.writes(from, ASKED, key).await.is(200), written);
+        assert_eq!(two.writes(from, ASKED, more).await.is(200), written);
         // She did not write it, so it is new to her as well.
         for who in [alice, bob] {
             let listed = two.listed(who).await;
-            let count = if from.device == host.device { 1 } else { 2 };
             assert_eq!(listed["unread"], count);
             assert_eq!(listed["last_message"]["written_by_agent"], "agent-alice");
         }
     }
     leaves(org, alice, "write", "always").await;
     two.writes(&host, UNASKED, json!({})).await.is(201);
-    for from in [&host, alice] {
-        let written = two.writes(from, FOR_SOMEBODY_ELSE, json!({})).await;
+    for (from, more) in &ways {
+        let written = two.writes(from, FOR_SOMEBODY_ELSE, more.clone()).await;
         may_not(&written, "write", "always");
     }
     two.say(alice, "I wrote this").await;
@@ -256,6 +308,40 @@ async fn an_agent_writes_in_the_name_of_its_owner_if_they_want_that() {
         stopped.refused(409, "room_stopped");
     }
     two.say(alice, "I still write").await;
+}
+
+/// Nobody lets an agent into a group room first, and nobody is asked when it speaks as itself.
+#[tokio::test]
+async fn in_a_group_room_nobody_takes_what_an_agent_says_for_its_owners_words() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &two;
+    let room = json!({"name":"plans","kind":"group","member_user_ids":[bob.id]});
+    let room = org.post("/v1/rooms", alice, room).await.is(201);
+    let path = format!("/v1/rooms/{}/messages", text(&room["room_id"]));
+    let says = |from: &Person, turn: &str, name: Value| {
+        let message = json!({"body":"We agree","from_agent":name});
+        two.for_alice("POST", &path, from, turn).json(message)
+    };
+    let host = org.host(alice).await;
+    let computer = org.again(carol, "alice", "alice computer", "host").await;
+    for from in [&host, &computer, alice] {
+        let own = says(from, FOR_SOMEBODY_ELSE, json!("agent-alice")).await;
+        assert_eq!(own.is(201)["from_agent"], "agent-alice");
+        let for_her = says(from, UNASKED, Value::Null).await;
+        may_not(&for_her, "write", "asked");
+    }
+    for from in [&host, alice] {
+        let for_her = says(from, ASKED, Value::Null).await.is(201);
+        assert_eq!(for_her["written_by_agent"], "agent-alice");
+    }
+    let for_her = says(&computer, ASKED, Value::Null).await;
+    for_her.refused(403, "person_required");
 }
 
 #[tokio::test]
@@ -291,11 +377,14 @@ async fn a_message_has_one_voice_and_the_organization_vouches_for_it() {
     // Sending something of hers lets bob read it only where she sends it herself.
     let plan = json!({"title":"Plan","content":"1","scope":"private"});
     let plan = text(&org.post("/v1/artifacts", alice, plan).await.is(201)["id"]);
-    two.writes(&host, ASKED, json!({"artifacts":[plan]}))
-        .await
-        .is(201);
     let path = format!("/v1/artifacts/{plan}");
-    org.read(&path, bob).await.refused(403, "forbidden");
+    for (from, more) in [
+        (&host, json!({"artifacts":[plan]})),
+        (alice, json!({"artifacts":[plan],"written_by_agent":null})),
+    ] {
+        two.writes(from, ASKED, more).await.is(201);
+        org.read(&path, bob).await.refused(403, "forbidden");
+    }
 
     let runner = org.runner(carol, "runner", &[]).await;
     two.writes(&runner, ASKED, json!({}))

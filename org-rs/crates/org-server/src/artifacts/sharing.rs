@@ -9,7 +9,8 @@ use axum::Json;
 use org_core::artifacts::sharing::{self, everybody, Everybody, Member};
 use org_core::artifacts::{self, Access, Placed};
 use org_core::auth::Session;
-use org_core::{people, record_audit, rooms, ApiError, AppState, Principal, Role};
+use org_core::settings::{DECIDE, SHARE};
+use org_core::{acts, people, record_audit, rooms, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -281,8 +282,7 @@ pub(super) struct PutRequest {
     expected_sharing_revision: Option<i64>,
 }
 
-/// Whether what an administrator makes of something left behind lets nobody do more, now or by
-/// coming into a group later.
+/// Whether a change lets nobody do more, now or by coming into a group later.
 fn only_takes_away(
     artifact: &Artifact,
     scope: &str,
@@ -358,9 +358,13 @@ pub(super) async fn put(
         let sharing_revision = sharing::changed(conn, &id)?;
         let changed = Artifact::load(conn, &id)?.ok_or_else(artifacts::not_found)?;
         let after = everybody(conn, &changed.placed())?;
-        if access != Access::Own
-            && !only_takes_away(&artifact, &req.scope, scope_role, &before, &after)
-        {
+        let takes_away = only_takes_away(&artifact, &req.scope, scope_role, &before, &after);
+        let act = match takes_away {
+            true => &DECIDE,
+            false => &SHARE,
+        };
+        acts::in_app(conn, &who, act)?;
+        if access != Access::Own && !takes_away {
             return Err(not_owner(
                 "its owner has left; an administrator can take access away, and give none",
             ));

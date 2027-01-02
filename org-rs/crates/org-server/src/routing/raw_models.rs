@@ -109,11 +109,11 @@ async fn replace(
                 "routing.raw_models",
                 &group,
                 "success",
-                &json!({
+                &who.noting(json!({
                     "policy_revision": rev,
                     "granted": requested.difference(&existing).collect::<Vec<_>>(),
                     "revoked": existing.difference(&requested).collect::<Vec<_>>(),
-                }),
+                })),
             )?;
             rev
         };

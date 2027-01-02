@@ -16,7 +16,8 @@ use org_core::events::{record_artifact, ARTIFACT_CREATED};
 use org_core::paging::{self, Page};
 use org_core::rooms::room_access;
 use org_core::search::{Sought, SEARCHES};
-use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
+use org_core::settings::{DECIDE, SHARE};
+use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal};
 use org_merge::Version;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Deserialize;
@@ -378,6 +379,11 @@ async fn create_artifact(
         let source = artifacts::source_of(conn, &who, &req.scope, req.source_room_id)?;
         let room = artifacts::room_of(conn, &req.scope, source.as_deref())?;
         let shared = sharing::for_new(conn, &who, &req.scope, room, req.scope_role, req.members)?;
+        let act = match req.scope == "private" && shared.count() == 0 {
+            true => &DECIDE,
+            false => &SHARE,
+        };
+        acts::in_app(conn, &who, act)?;
         // Hosts from before there was a word for it say so in the other field.
         let agent = fields::agent(&who, req.updated_by_agent, req.source_agent.as_deref())?;
 

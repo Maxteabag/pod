@@ -62,7 +62,7 @@ async fn set(
                 "skill.subscription",
                 &input.scope,
                 "success",
-                &json!({"enabled":input.enabled,"policy_revision":rev}),
+                &p.noting(json!({"enabled":input.enabled,"policy_revision":rev})),
             )?;
             rev
         } else {

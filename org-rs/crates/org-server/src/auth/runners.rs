@@ -5,9 +5,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use axum::{Json, Router};
+use org_core::settings::DECIDE;
 use org_core::{
-    now_ms, random_token_hex, record_audit, sha256_hex, ApiError, AppState, HOST_TOKEN_TTL_MS,
-    RUNNER_ENROLLMENT_TTL_MS,
+    acts, now_ms, random_token_hex, record_audit, sha256_hex, ApiError, AppState,
+    HOST_TOKEN_TTL_MS, RUNNER_ENROLLMENT_TTL_MS,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -55,6 +56,7 @@ async fn create_runner(
 
     state.db.write(|conn| {
         let principal = session.admin(conn)?;
+        acts::only_if_asked(conn, &principal, &DECIDE)?;
         conn.execute(
             "INSERT INTO runners (id, name, groups_json, enrollment_token_hash, enrolled,
                                   enrollment_expires_at, created_at)
@@ -74,7 +76,8 @@ async fn create_runner(
             "runner.create",
             &runner_id,
             "success",
-            &json!({"name": req.name, "groups": req.groups, "expires_at": expires_at}),
+            &principal
+                .noting(json!({"name": req.name, "groups": req.groups, "expires_at": expires_at})),
         )?;
         Ok(())
     })?;
@@ -154,7 +157,7 @@ async fn revoke_runner(
             "runner.revoke",
             &id,
             "success",
-            &json!({"tokens": tokens, "mcp_approvals": approvals}),
+            &principal.noting(json!({"tokens": tokens, "mcp_approvals": approvals})),
         )?;
         Ok(())
     })?;

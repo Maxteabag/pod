@@ -221,13 +221,13 @@ async fn create_skill(
             "skill.publish",
             &format!("{scope}:{name}@{version}"),
             "success",
-            &json!({
+            &principal.noting(json!({
                 "skill_id": final_id,
                 "policy": req.policy,
                 "enabled": req.enabled,
                 "sha256": computed,
                 "policy_revision": rev
-            }),
+            })),
         )?;
         Ok((final_id, rev))
     })?;
@@ -449,12 +449,12 @@ async fn update_skill(
             "skill.update",
             &format!("{scope}:{name}@{version}"),
             "success",
-            &json!({
+            &principal.noting(json!({
                 "skill_id": id,
                 "policy": policy,
                 "enabled": enabled,
                 "policy_revision": rev
-            }),
+            })),
         )?;
 
         let locked = is_policy_locked(&policy);
@@ -531,7 +531,9 @@ async fn delete_skill(
             "skill.delete",
             &format!("skill:{skill_id}"),
             "success",
-            &json!({"skill_id": skill_id, "scope": existing_scope, "policy_revision": rev}),
+            &principal.noting(
+                json!({"skill_id": skill_id, "scope": existing_scope, "policy_revision": rev}),
+            ),
         )?;
         Ok(rev)
     })?;

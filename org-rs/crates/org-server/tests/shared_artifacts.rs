@@ -4,6 +4,8 @@ use org::*;
 use scene::*;
 use serde_json::{json, Value};
 
+#[path = "shared_artifacts/by_agent.rs"]
+mod by_agent;
 #[path = "shared_artifacts/files.rs"]
 mod files;
 #[path = "shared_artifacts/gone.rs"]

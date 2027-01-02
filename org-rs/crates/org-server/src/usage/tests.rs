@@ -1,5 +1,5 @@
 use super::*;
-use org_core::{create_test_user_and_token, verify_audit_chain, Role};
+use org_core::{authenticate_token, create_test_user_and_token, verify_audit_chain, Role};
 use rusqlite::params;
 use serde_json::json;
 use std::sync::{Arc, Barrier};
@@ -23,8 +23,12 @@ fn cap(state: &AppState, target: serde_json::Value, enforcement: &str, amount: &
     target["monthly_usd"] = serde_json::from_str(amount).unwrap();
     target["enforcement"] = json!(enforcement);
     let update = serde_json::from_str(&target.to_string()).unwrap();
+    let email = format!("{}@example.invalid", uuid::Uuid::new_v4().simple());
+    let (_, admin) =
+        create_test_user_and_token(state, &email, "Admin", Role::OrgAdmin, &[], &[]).unwrap();
     transaction(state, TransactionBehavior::Immediate, |conn, now| {
-        budgets::upsert(conn, now, "admin", update)
+        let who = authenticate_token(conn, &admin)?;
+        budgets::upsert(conn, now, &who, update)
     })
     .unwrap();
 }

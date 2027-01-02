@@ -170,7 +170,7 @@ pub(super) async fn register_server(
             "mcp.server.register",
             &format!("mcp:{}", req.id),
             "allowed",
-            &json!({
+            &principal.noting(json!({
                 "server_id": req.id,
                 "scope": req.scope,
                 "policy": req.policy,
@@ -178,7 +178,7 @@ pub(super) async fn register_server(
                 "auth_mode": req.auth_mode,
                 "enabled": req.enabled,
                 "has_upstream_headers": !req.upstream_headers.is_empty(),
-            }),
+            })),
         )?;
         Ok(())
     })?;
@@ -394,13 +394,13 @@ fn apply_update(
         "mcp.server.update",
         &format!("mcp:{server_id}"),
         "allowed",
-        &json!({
+        &principal.noting(json!({
             "server_id": server_id,
             "scope": scope,
             "policy": policy,
             "auth_mode": auth_mode,
             "enabled": enabled,
-        }),
+        })),
     )?;
 
     let locked = is_policy_locked(&policy);
@@ -459,7 +459,9 @@ pub(super) async fn delete_server(
             "mcp.server.delete",
             &format!("mcp:{server_id}"),
             "allowed",
-            &json!({"server_id": server_id, "scope": existing_scope, "policy_revision": rev}),
+            &principal.noting(
+                json!({"server_id": server_id, "scope": existing_scope, "policy_revision": rev}),
+            ),
         )?;
         Ok(rev)
     })?;

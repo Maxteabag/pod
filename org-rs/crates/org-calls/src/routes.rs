@@ -595,7 +595,7 @@ async fn consent(
     };
     let may = |conn: &Connection, who: &Principal, _: &Kept, _| match yes {
         true => acts::only_if_asked(conn, who, &DECIDE),
-        false => acts::in_app(conn, who, &DECIDE),
+        false => Ok(()),
     };
     let (_, call) = act(&state, &session, &id, may, &|who, call, around, now| {
         if yes {

@@ -4,8 +4,10 @@ use super::{assignment, hooks, retire, Assignments, HostLabel};
 use crate::{members::Session, routing};
 use axum::{extract::State, Json};
 use org_core::auth::device_not_approved;
+use org_core::settings::DECIDE;
 use org_core::{
-    devices, now_ms, random_token_hex, sha256_hex, ApiError, AppState, Principal, HOST_TOKEN_TTL_MS,
+    acts, devices, now_ms, random_token_hex, sha256_hex, ApiError, AppState, Principal,
+    HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -34,6 +36,8 @@ fn member(session: &Session, conn: &Connection) -> Result<Principal, ApiError> {
             "external guests cannot provision a managed host",
         ));
     }
+    // With it somebody reads what the agents of this Host were let into.
+    acts::only_if_asked(conn, &who, &DECIDE)?;
     Ok(who)
 }
 

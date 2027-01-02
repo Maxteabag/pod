@@ -110,6 +110,24 @@ impl Seat {
         Ok(found.optional()?)
     }
 
+    /// Whether this agent asked to sit in the room the last time, and had no yes.
+    fn asked_in_vain(
+        conn: &Connection,
+        room_id: &str,
+        host_id: &str,
+        agent: &str,
+    ) -> Result<bool, ApiError> {
+        let last: Option<bool> = conn
+            .prepare_cached(
+                "SELECT joined_at IS NULL FROM room_agents
+                 WHERE room_id = ?1 AND host_id = ?2 AND agent_name = ?3
+                 ORDER BY rowid DESC LIMIT 1",
+            )?
+            .query_row([room_id, host_id, agent], |row| row.get(0))
+            .optional()?;
+        Ok(last == Some(true))
+    }
+
     pub(crate) fn is_requested(&self) -> bool {
         self.state == "requested"
     }
@@ -425,15 +443,14 @@ pub(crate) fn let_in(
             activate(conn, &seat.id, &start)?;
             seat.id
         }
-        None => insert(
-            conn,
-            room_id,
-            &who.user_id,
-            host_id,
-            &agent,
-            "active",
-            &start,
-        )?,
+        None => {
+            // Its owner said no to it, or it took back what it asked for.
+            if Seat::asked_in_vain(conn, room_id, host_id, &agent)? {
+                acts::only_if_asked(conn, who, &SEAT)?;
+            }
+            let owner = &who.user_id;
+            insert(conn, room_id, owner, host_id, &agent, "active", &start)?
+        }
     };
     let seat = Seat::load(conn, room_id, &id)?.ok_or_else(not_found)?;
     seat.log(conn, who, "room.agent_invite")?;

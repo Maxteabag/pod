@@ -18,8 +18,7 @@ pub(crate) use ledger::Event;
 use ledger::{Outcome, Source};
 pub(crate) use org_core::remote::Remote;
 use org_core::{
-    authenticate_token, constant_time_eq, extract_bearer_token, now_ms, sha256_hex, ApiError,
-    AppState, Principal,
+    auth::Session, constant_time_eq, now_ms, sha256_hex, ApiError, AppState, Principal,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -47,19 +46,20 @@ pub fn router() -> Router<AppState> {
         ))
 }
 
-struct Bearer(String);
+#[derive(Clone)]
+struct Bearer(Session);
 
 impl FromRequestParts<AppState> for Bearer {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, ApiError> {
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         if parts.headers.get_all(header::AUTHORIZATION).iter().count() != 1 {
             return Err(ApiError::unauthorized(
                 "invalid_authorization",
                 "one bearer token required",
             ));
         }
-        extract_bearer_token(parts).map(Self)
+        Session::from_request_parts(parts, state).await.map(Self)
     }
 }
 
@@ -82,7 +82,7 @@ impl Gateway {
     }
 
     fn source(&self, conn: &Connection, bearer: &Bearer, user: &str) -> Result<Source, ApiError> {
-        let hash = sha256_hex(bearer.0.as_bytes());
+        let hash = bearer.0.fingerprint();
         if self
             .0
             .as_ref()
@@ -95,7 +95,7 @@ impl Gateway {
         {
             return Ok(Source::Gateway);
         }
-        let principal = authenticate_token(conn, &bearer.0)?;
+        let principal = bearer.0.principal(conn)?;
         if principal.is_runner
             || principal.is_external_guest()
             || principal.user_id != user
@@ -183,7 +183,7 @@ async fn ingest(
 }
 
 fn admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
-    let principal = authenticate_token(conn, &bearer.0)?;
+    let principal = bearer.0.principal(conn)?;
     if !principal.is_org_admin() {
         return Err(ApiError::forbidden(
             "admin_required",
@@ -223,7 +223,7 @@ async fn update(
     transaction(&state, TransactionBehavior::Immediate, |conn, now| {
         let principal = signed_admin(conn, &bearer)?;
         org_core::control::check(conn, &headers)?;
-        budgets::upsert(conn, now, &principal.user_id, body).map(Json)
+        budgets::upsert(conn, now, &principal, body).map(Json)
     })
 }
 
@@ -233,7 +233,7 @@ async fn summary(
     Query(window): Query<summary::Window>,
 ) -> Result<Json<summary::Summary>, ApiError> {
     transaction(&state, TransactionBehavior::Deferred, |conn, now| {
-        let principal = authenticate_token(conn, &bearer.0)?;
+        let principal = bearer.0.principal(conn)?;
         if principal.is_runner || principal.is_external_guest() {
             return Err(ApiError::forbidden(
                 "usage_forbidden",

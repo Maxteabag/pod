@@ -266,7 +266,7 @@ async fn create_managed_host(
             "managed_host.register",
             &format!("managed_host:{id}"),
             "success",
-            &json!({
+            &principal.noting(json!({
                 "host_id": id,
                 "user_id": user_id,
                 "group_slug": group_slug,
@@ -274,7 +274,7 @@ async fn create_managed_host(
                 "host_url": host_url,
                 "host_mode": host_mode,
                 "has_token": has_token,
-            }),
+            })),
         )?;
         Ok(created_ts)
     })?;
@@ -324,7 +324,7 @@ async fn delete_managed_host(
             "managed_host.delete",
             &format!("managed_host:{id}"),
             "success",
-            &json!({ "host_id": id }),
+            &principal.noting(json!({ "host_id": id })),
         )?;
         Ok(retired)
     })?;
@@ -449,11 +449,11 @@ fn assignment(
         "managed_host.provision",
         &format!("managed_host:{}", host.id),
         "success",
-        &json!({
+        &principal.noting(json!({
             "host_id": host.id,
             "match_type": match_type,
             "host_mode": mode,
-        }),
+        })),
     )?;
 
     let edge = match_type == "user"

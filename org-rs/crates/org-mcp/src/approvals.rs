@@ -379,7 +379,7 @@ impl Gateway<'_> {
                 "mcp.tools.call",
                 &format!("mcp:{server}:{tool}"),
                 "approval_required",
-                &json!({
+                &principal.noting(json!({
                     "user_id": principal.user_id,
                     "agent_id": self.agent_id,
                     "server_id": server,
@@ -387,7 +387,7 @@ impl Gateway<'_> {
                     "decision": "approval_required",
                     "approval_id": id,
                     "latency_ms": self.started.elapsed().as_millis() as i64,
-                }),
+                })),
             )?;
             Ok(id)
         })
@@ -464,7 +464,7 @@ impl Gateway<'_> {
                     "mcp.tools.call",
                     &format!("mcp:{server}:{tool}"),
                     "denied",
-                    &json!({
+                    &principal.noting(json!({
                         "user_id": principal.user_id,
                         "agent_id": self.agent_id,
                         "server_id": server,
@@ -472,7 +472,7 @@ impl Gateway<'_> {
                         "approval_id": id,
                         "decision": "approval_arguments_mismatch",
                         "latency_ms": self.started.elapsed().as_millis() as i64,
-                    }),
+                    })),
                 )?;
                 return Ok(Err(ApiError::forbidden(
                     "approval_arguments_mismatch",

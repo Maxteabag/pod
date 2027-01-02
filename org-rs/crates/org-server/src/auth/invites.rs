@@ -5,9 +5,11 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::rooms::{self, Kind};
+use org_core::settings::DECIDE;
 use org_core::{
-    bump_policy_revision_conn, load_user_groups, now_ms, people, random_token_hex, record_audit,
-    settings, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role, UserProfile,
+    acts, bump_policy_revision_conn, load_user_groups, now_ms, people, random_token_hex,
+    record_audit, settings, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role,
+    UserProfile,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -134,6 +136,8 @@ async fn create_invite(
         let existing = target(conn, email, false)?;
         validate_groups(&role, &req.groups)?;
         if let Some(user) = &existing {
+            // Whoever has the code is signed in as somebody who is here already.
+            acts::only_if_asked(conn, &principal, &DECIDE)?;
             validate_groups(&user.role, &req.groups)?;
             if user.role == Role::OrgAdmin && !principal.is_org_owner() {
                 return Err(ApiError::forbidden(
@@ -179,7 +183,8 @@ async fn create_invite(
             "auth.invite_create",
             &invite_id,
             "success",
-            &json!({"role": role, "groups": req.groups, "superseded": superseded}),
+            &principal
+                .noting(json!({"role": role, "groups": req.groups, "superseded": superseded})),
         )?;
         Ok(())
     })?;
@@ -264,7 +269,7 @@ async fn revoke_invite(
             "auth.invite_revoke",
             &id,
             "success",
-            &json!({}),
+            &principal.noting(json!({})),
         )?;
         Ok(StatusCode::NO_CONTENT)
     })

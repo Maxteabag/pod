@@ -1,5 +1,5 @@
 use super::money::{micros, Amount};
-use org_core::{record_audit, ApiError};
+use org_core::{record_audit, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue};
@@ -85,7 +85,7 @@ pub(super) fn list(conn: &Connection, now: i64) -> Result<Budgets, ApiError> {
 pub(super) fn upsert(
     conn: &Connection,
     now: i64,
-    actor: &str,
+    who: &Principal,
     request: Update,
 ) -> Result<Updated, ApiError> {
     let cap = micros(&request.monthly_usd)?;
@@ -119,12 +119,14 @@ pub(super) fn upsert(
     )?;
     record_audit(
         conn,
-        Some(actor),
+        Some(&who.user_id),
         "usage.budget.upsert",
         &id,
         "success",
-        &json!({"user_id":request.user_id,"group_slug":request.group_slug,
+        &who.noting(
+            json!({"user_id":request.user_id,"group_slug":request.group_slug,
                 "monthly_usd_micros":cap,"enforcement":request.enforcement}),
+        ),
     )?;
     let budget = conn.query_row(
         &format!("{VIEW} WHERE b.user_id = ?2 OR b.group_id = ?3"),

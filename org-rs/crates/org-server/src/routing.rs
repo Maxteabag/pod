@@ -251,12 +251,12 @@ async fn put_org_routing(
             "routing.org_update",
             "org",
             "success",
-            &json!({
+            &principal.noting(json!({
                 "policy_revision": rev,
                 "managed_mode": policy.managed_mode,
                 "allow_raw_models": policy.allow_raw_models,
                 "profiles_count": policy.profiles.len(),
-            }),
+            })),
         )?;
         Ok(rev)
     })?;
@@ -382,13 +382,13 @@ async fn put_group_routing(
             "routing.group_update",
             &group_id,
             "success",
-            &json!({
+            &principal.noting(json!({
                 "group_slug": slug,
                 "policy_revision": rev,
                 "managed_mode": policy.managed_mode,
                 "allow_raw_models": policy.allow_raw_models,
                 "profiles_count": policy.profiles.len(),
-            }),
+            })),
         )?;
         Ok((effective, rev))
     })?;

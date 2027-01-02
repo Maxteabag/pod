@@ -84,7 +84,7 @@ pub(super) async fn issue(
             "managed_host.enroll",
             id,
             "success",
-            &json!({"replaced":revoked,"expires_at":expires_at}),
+            &who.noting(json!({"replaced":revoked,"expires_at":expires_at})),
         )?;
         Ok((
             StatusCode::CREATED,

@@ -16,7 +16,9 @@ use axum::{
 };
 use evaluate::assess;
 use observations::Observations;
-use org_core::{canonical_json_bytes, control, record_audit, sha256_hex, ApiError, AppState};
+use org_core::{
+    canonical_json_bytes, control, record_audit, sha256_hex, ApiError, AppState, Principal,
+};
 use profile::{Object, Profile, Update, PACKS};
 use rusqlite::{params, Connection, TransactionBehavior};
 use serde::Deserialize;
@@ -102,7 +104,9 @@ async fn write(
     state: AppState,
     bearer: Bearer,
     headers: HeaderMap,
-    operation: impl FnOnce(&Connection, &Profile, &str, i64) -> Result<(), ApiError> + Send + 'static,
+    operation: impl FnOnce(&Connection, &Profile, &Principal, i64) -> Result<(), ApiError>
+        + Send
+        + 'static,
 ) -> Result<Json<Value>, ApiError> {
     blocking(move || {
         wall_transaction(&state, TransactionBehavior::Immediate, |conn, now| {
@@ -116,7 +120,7 @@ async fn write(
             }
             control::check(conn, &headers)?;
             let p = Profile::read(conn)?;
-            operation(conn, &p, &actor.user_id, now)?;
+            operation(conn, &p, &actor, now)?;
             let (revision, etag) = control::revision(conn)?;
             Ok(Json(
                 json!({"ok":true,"org_id":state.org_id,"revision":revision,"etag":etag}),
@@ -132,7 +136,7 @@ async fn frameworks(
     headers: HeaderMap,
     Json(Object(update)): Json<Object<Update>>,
 ) -> Result<Json<Value>, ApiError> {
-    write(state, bearer, headers, move |conn, old, actor, _| {
+    write(state, bearer, headers, move |conn, old, who, _| {
         let next = old.updated(update)?;
         if *old == next {
             return Ok(());
@@ -159,11 +163,11 @@ async fn frameworks(
         });
         record_audit(
             conn,
-            Some(actor),
+            Some(&who.user_id),
             "compliance.frameworks",
             "org",
             "success",
-            &metadata,
+            &who.noting(metadata),
         )?;
         Ok(())
     })
@@ -185,7 +189,7 @@ async fn attest(
     headers: HeaderMap,
     Json(Object(body)): Json<Object<Attestation>>,
 ) -> Result<Json<Value>, ApiError> {
-    write(state, bearer, headers, move |conn, p, actor, now| {
+    write(state, bearer, headers, move |conn, p, who, now| {
         let key = &body.setting_key;
         let gates = p.gates();
         let Some((_, clause)) = gates.get(key) else {
@@ -217,7 +221,7 @@ async fn attest(
                 body.owner,
                 body.reviewed_at_ms,
                 body.expires_at_ms,
-                actor,
+                who.user_id,
                 now
             ],
         )?;
@@ -229,11 +233,11 @@ async fn attest(
         });
         record_audit(
             conn,
-            Some(actor),
+            Some(&who.user_id),
             "compliance.attest",
             key,
             "success",
-            &metadata,
+            &who.noting(metadata),
         )?;
         Ok(())
     })
@@ -257,7 +261,7 @@ async fn remediate(
         || body.setting_key.starts_with("budgets.group.")
     {
         let checked = state.clone();
-        let auth = Bearer(bearer.0.clone());
+        let auth = bearer.clone();
         blocking(move || {
             checked.db.with_conn(|conn| signed_admin(conn, &auth))?;
             Ok(evidence::credentials())
@@ -266,7 +270,7 @@ async fn remediate(
     } else {
         Some(Vec::new())
     };
-    write(state, bearer, headers, move |conn, p, actor, now| {
+    write(state, bearer, headers, move |conn, p, who, now| {
         // Only direct configuration observations have fixes. Recompute under the writer lock.
         let mut settings = Vec::new();
         settings::inspect(conn, p, now, &mut settings)?;
@@ -281,7 +285,7 @@ async fn remediate(
             .ok_or_else(|| {
                 ApiError::conflict("no_fix", "no automatic remediation for this setting")
             })?;
-        fix.apply(conn, actor, now)?;
+        fix.apply(conn, &who.user_id, now)?;
         let mut verified = Vec::new();
         settings::inspect(conn, p, now, &mut verified)?;
         if !verified
@@ -295,11 +299,11 @@ async fn remediate(
         }
         record_audit(
             conn,
-            Some(actor),
+            Some(&who.user_id),
             "compliance.remediate",
             key,
             "success",
-            &json!({"verified":true}),
+            &who.noting(json!({"verified":true})),
         )?;
         Ok(())
     })

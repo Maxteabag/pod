@@ -5,8 +5,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::{
-    auth::Session, bump_policy_revision_conn, now_ms, record_audit, sha256_hex, ApiError, AppState,
-    Principal,
+    acts, auth::Session, bump_policy_revision_conn, now_ms, record_audit, settings::DECIDE,
+    sha256_hex, ApiError, AppState, Principal,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -156,7 +156,7 @@ async fn propose(
             "skill.propose",
             &id,
             "pending",
-            &json!({"scope":draft.scope,"checked":checked}),
+            &p.noting(json!({"scope":draft.scope,"checked":checked})),
         )?;
         Ok((StatusCode::CREATED, Json(Proposal::by_id(conn, &id)?)))
     })
@@ -253,6 +253,7 @@ fn review(
         let now = now_ms();
         let (status, skill_id, revision) = match decision {
             Review::Approve => {
+                acts::only_if_asked(conn, &p, &DECIDE)?;
                 let skill = publish(conn, &proposal, &p, now)?;
                 (
                     "approved",
@@ -280,7 +281,9 @@ fn review(
             "skill.review",
             &id,
             status,
-            &json!({"skill_id":skill_id,"scope":proposal.scope,"policy_revision":revision}),
+            &p.noting(
+                json!({"skill_id":skill_id,"scope":proposal.scope,"policy_revision":revision}),
+            ),
         )?;
         Ok(Json(
             json!({"id":id,"status":status,"skill_id":skill_id,"policy_revision":revision}),
@@ -329,7 +332,7 @@ fn publish(
         "skill.publish",
         &id,
         "success",
-        &json!({"proposal_id":draft.id,"scope":draft.scope}),
+        &reviewer.noting(json!({"proposal_id":draft.id,"scope":draft.scope})),
     )?;
     Ok(id)
 }

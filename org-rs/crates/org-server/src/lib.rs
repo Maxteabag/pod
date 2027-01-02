@@ -3,6 +3,7 @@ mod artifact_types;
 pub mod artifacts;
 pub mod audit;
 pub mod auth;
+mod by_agent;
 mod connectors;
 mod events;
 mod gateway;
@@ -25,6 +26,7 @@ mod subscriptions;
 mod usage;
 
 use axum::extract::State;
+use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use axum::{Json, Router};
 use org_core::AppState;
@@ -61,6 +63,7 @@ pub fn try_build_app(state: AppState) -> Result<Router, org_core::ApiError> {
         .merge(org_rooms::router())
         .merge(org_calls::router())
         .merge(org_agents::router())
+        .layer(from_fn_with_state(state.clone(), by_agent::ask))
         .with_state(state))
 }
 

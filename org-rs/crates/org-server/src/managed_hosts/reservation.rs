@@ -53,7 +53,7 @@ pub(super) async fn reserve(
                 (&state.org_id, &user, &id)
             )?;
             record_audit(conn, Some(&actor.user_id), "managed_host.reserve", &user, "success",
-                &json!({"host_id":id}))?;
+                &actor.noting(json!({"host_id":id})))?;
             id
         };
         Ok(Json(json!({"org_id":state.org_id, "user_id":user, "host_id":host, "slug":hooks::slug(&host)})))

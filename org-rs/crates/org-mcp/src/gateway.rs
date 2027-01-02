@@ -329,7 +329,7 @@ pub(super) async fn gateway_proxy(
                 audit_action,
                 &resource,
                 "allowed",
-                &evidence,
+                &principal.noting(evidence),
             )
         })?;
         answer

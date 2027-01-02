@@ -1,6 +1,6 @@
 use super::{money::Amount, signed_admin, transaction, Bearer};
 use axum::{extract::State, Json};
-use org_core::{authenticate_token, ApiError, AppState};
+use org_core::{ApiError, AppState};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -14,7 +14,7 @@ pub(super) struct Feedback {
 }
 
 fn member(conn: &Connection, bearer: &Bearer) -> Result<String, ApiError> {
-    let p = authenticate_token(conn, &bearer.0)?;
+    let p = bearer.0.principal(conn)?;
     if p.is_runner || p.is_external_guest() || p.host_id.is_some() {
         return Err(ApiError::forbidden(
             "member_required",

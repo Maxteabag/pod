@@ -101,7 +101,8 @@ async fn create_group(
             "group.create",
             &group_id,
             "success",
-            &json!({"slug": slug, "data_classification": req.data_classification}),
+            &principal
+                .noting(json!({"slug": slug, "data_classification": req.data_classification})),
         )?;
         Ok(())
     })?;
@@ -185,7 +186,9 @@ async fn add_group_member(
             "group.member_add",
             &group_id,
             "success",
-            &json!({"slug": slug, "user_id": req.user_id, "is_group_admin": req.is_group_admin}),
+            &principal.noting(
+                json!({"slug": slug, "user_id": req.user_id, "is_group_admin": req.is_group_admin}),
+            ),
         )?;
         Ok(())
     })?;
@@ -214,28 +217,26 @@ fn parse_stored<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, ApiError
 /// revision.
 fn store_org_policy(
     conn: &Connection,
-    by: Option<&str>,
+    by: Option<&Principal>,
     policy: &OrgPolicy,
 ) -> Result<u64, ApiError> {
     set_meta_conn(conn, "org_policy", &serde_json::to_string(policy)?)?;
     let rev = bump_policy_revision_conn(conn)?;
-    record_audit(
-        conn,
-        by,
-        "policy.org_update",
-        "org",
-        "success",
-        &json!({
-            "policy_revision": rev,
-            "data_classification": policy.data_classification,
-            "require_local_stt": policy.require_local_stt,
-            "call_transcription": policy.call_transcription,
-            "contact_details": policy.contact_details(),
-            "personal_agent_read": policy.personal_agent_read(),
-            "device_codes": policy.device_codes(has_provider(conn)?),
-            "rules_count": policy.rules.len(),
-        }),
-    )?;
+    let said = json!({
+        "policy_revision": rev,
+        "data_classification": policy.data_classification,
+        "require_local_stt": policy.require_local_stt,
+        "call_transcription": policy.call_transcription,
+        "contact_details": policy.contact_details(),
+        "personal_agent_read": policy.personal_agent_read(),
+        "device_codes": policy.device_codes(has_provider(conn)?),
+        "rules_count": policy.rules.len(),
+    });
+    let (who, said) = match by {
+        Some(who) => (Some(who.user_id.as_str()), who.noting(said)),
+        None => (None, said),
+    };
+    record_audit(conn, who, "policy.org_update", "org", "success", &said)?;
     Ok(rev)
 }
 
@@ -395,7 +396,7 @@ async fn put_org_policy(
                 ));
             }
         }
-        store_org_policy(conn, Some(&principal.user_id), &policy)
+        store_org_policy(conn, Some(&principal), &policy)
     })?;
 
     Ok(Json(json!({
@@ -471,7 +472,9 @@ async fn put_group_policy(
             "policy.group_update",
             &group_id,
             "success",
-            &json!({"slug": slug, "policy_revision": rev, "rules_count": policy.rules.len()}),
+            &principal.noting(
+                json!({"slug": slug, "policy_revision": rev, "rules_count": policy.rules.len()}),
+            ),
         )?;
         Ok(rev)
     })?;

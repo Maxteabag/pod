@@ -7,6 +7,7 @@ use axum::http::{request::Builder, HeaderMap, Request};
 use axum::Router;
 use futures_util::StreamExt;
 use org_core::AppState;
+use regex::Regex;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -328,6 +329,26 @@ impl Org {
     pub fn refuses(&self, sql: &str) -> String {
         let run = self.state.db.with_conn(|conn| Ok(conn.execute_batch(sql)));
         run.unwrap().expect_err(sql).to_string()
+    }
+
+    /// The routes of the server, as the router describes itself: `GET /v1/me`.
+    pub fn routes(&self) -> BTreeSet<String> {
+        let told = format!("{:?}", self.app);
+        let own = told.split("fallback_router:").next().unwrap();
+        let path = Regex::new(r#"RouteId\((\d+)\): "([^"]+)""#).unwrap();
+        let methods = r"RouteId\((\d+)\): MethodRouter\(MethodRouter \{ (.*?) fallback:";
+        let methods = Regex::new(methods).unwrap();
+        let method = Regex::new(r"(\w+): (?:Route|BoxedHandler)\b").unwrap();
+        let mut routes = BTreeSet::new();
+        for found in methods.captures_iter(own) {
+            let mut paths = path.captures_iter(own);
+            let path = paths.find(|path| path[1] == found[1]).expect("a path");
+            for method in method.captures_iter(&found[2]) {
+                routes.insert(format!("{} {}", method[1].to_uppercase(), &path[2]));
+            }
+        }
+        assert!(routes.len() > 100, "{routes:#?}");
+        routes
     }
 
     /// Every row of the database.

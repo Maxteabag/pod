@@ -67,7 +67,7 @@ pub(crate) fn open(
             "room.create",
             &format!("room:{room_id}"),
             "allowed",
-            &json!({"room_id": room_id, "kind": Kind::Dm.as_str()}),
+            &who.noting(json!({"room_id": room_id, "kind": Kind::Dm.as_str()})),
         )?;
         // The other one hears of it with the first message.
         let audience = Some(who.user_id.as_str());
@@ -547,9 +547,8 @@ async fn change_settings(
     let (settings, errands) = session.write(&state.db, |conn, who| {
         let (who, _) = person_in(conn, who, &room_id)?;
         patch.check()?;
-        match patch.agrees() {
-            true => acts::only_if_asked(conn, &who, &DECIDE)?,
-            false => acts::in_app(conn, &who, &DECIDE)?,
+        if patch.agrees() {
+            acts::only_if_asked(conn, &who, &DECIDE)?;
         }
         let agreed = patch.transcribe.is_some();
         let before = Prefs::load(conn, &room_id, &who.user_id)?;

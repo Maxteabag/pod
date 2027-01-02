@@ -77,7 +77,9 @@ pub(super) async fn register(
             "front_desk.register",
             &input.desk_id,
             "success",
-            &json!({"scope":scope,"sources":input.artifact_ids.len(),"accepted":accepted}),
+            &p.noting(
+                json!({"scope":scope,"sources":input.artifact_ids.len(),"accepted":accepted}),
+            ),
         )?;
         Ok((
             StatusCode::CREATED,
@@ -199,7 +201,7 @@ pub(super) async fn accept(
             "front_desk.accept",
             &desk,
             "success",
-            &json!({}),
+            &p.noting(json!({})),
         )?;
         Ok(Json(json!({"desk_id":desk,"accepted":true})))
     })
@@ -231,7 +233,7 @@ pub(super) async fn remove(
             "front_desk.remove",
             &desk,
             "success",
-            &json!({}),
+            &p.noting(json!({})),
         )?;
         Ok(Json(json!({"desk_id":desk,"removed":true})))
     })

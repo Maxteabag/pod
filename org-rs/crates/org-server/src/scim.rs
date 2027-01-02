@@ -8,8 +8,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use org_core::group_slug::group_slug;
+use org_core::settings::DECIDE;
 use org_core::{
-    bump_policy_revision_conn, constant_time_eq, extract_bearer_token, get_meta_conn, now_ms,
+    acts, bump_policy_revision_conn, constant_time_eq, extract_bearer_token, get_meta_conn, now_ms,
     people, random_token_hex, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -78,6 +79,7 @@ async fn create_scim_token(
                 "only org_owner can generate SCIM tokens",
             ));
         }
+        acts::only_if_asked(conn, &principal, &DECIDE)?;
         set_meta_conn(conn, "scim_token_hash", &hash)?;
         set_meta_conn(conn, "scim_issuer", &principal.user_id)?;
         record_audit(
@@ -86,7 +88,7 @@ async fn create_scim_token(
             "scim.token_create",
             "scim",
             "success",
-            &json!({}),
+            &principal.noting(json!({})),
         )?;
         Ok(())
     })?;

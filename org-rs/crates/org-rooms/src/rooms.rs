@@ -10,8 +10,7 @@ use org_core::auth::Session;
 use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
 use org_core::rooms::{self, last_seq, room_access, Kind, RoomAccess, Since};
-use org_core::settings::DECIDE;
-use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent};
+use org_core::{now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -258,12 +257,12 @@ async fn create_room(
             "room.create",
             &format!("room:{}", room.room_id),
             "allowed",
-            &json!({
+            &principal.noting(json!({
                 "room_id": room.room_id,
                 "kind": room.kind,
                 "group_slug": room.group_slug,
                 "max_hops": room.max_hops,
-            }),
+            })),
         )?;
         let at = room.created_at;
         record_room_notice(conn, &state.org_id, &room.room_id, "created", None, at, None)?;
@@ -348,7 +347,6 @@ async fn change_room(
             Kind::Dm => Session::require_person(principal)?,
             Kind::Group => Session::require_app(principal)?,
         };
-        acts::in_app(conn, &who, &DECIDE)?;
         if access.max_hops != max_hops {
             set_max_hops(conn, &who, &room_id, max_hops)?;
             match access.kind {
@@ -477,7 +475,7 @@ fn set_stopped(
         action,
         &format!("room:{room_id}"),
         "allowed",
-        &json!({ "room_id": room_id, "stopped": stopped }),
+        &who.noting(json!({ "room_id": room_id, "stopped": stopped })),
     )?;
     record_room_notice(conn, &state.org_id, room_id, notice, None, at_ms, None)
 }

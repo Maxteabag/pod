@@ -12,7 +12,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use org_core::{
     authenticate_token, extract_bearer_token, now_ms, record_audit, sha256_hex,
-    validate_outbound_url, ApiError, AppState, Role,
+    validate_outbound_url, ApiError, AppState, Principal, Role,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -187,14 +187,14 @@ fn authorize_wake(
     state: &AppState,
     session: &Session,
     id: &str,
-) -> Result<(Target, String), ApiError> {
+) -> Result<(Target, Principal), ApiError> {
     let actor = session.human(conn)?;
     let host = target(conn, state, id, None)?;
     if actor.is_external_guest() || (actor.user_id != host.user && !actor.is_org_admin()) {
         return Err(denied());
     }
     protect_owner(&actor, &host.role)?;
-    Ok((host, actor.user_id))
+    Ok((host, actor))
 }
 
 async fn wake(
@@ -209,12 +209,12 @@ async fn wake(
     })?;
     let result = probe::read(&state, &host, |conn| {
         let (current, user) = authorize_wake(conn, &state, &session, &id)?;
-        Ok(current == host && actor == user)
+        Ok(current == host && actor.user_id == user.user_id)
     })
     .await;
     state.db.write(|conn| {
         let (current, user) = authorize_wake(conn, &state, &session, &id)?;
-        if current != host || actor != user {
+        if current != host || actor.user_id != user.user_id {
             return Err(denied());
         }
         if let (Some(revision), Ok(activity)) = (revision.as_deref(), &result) {
@@ -222,11 +222,11 @@ async fn wake(
         }
         record_audit(
             conn,
-            Some(&actor),
+            Some(&actor.user_id),
             "managed_host.wake",
             &format!("managed_host:{id}"),
             if result.is_ok() { "success" } else { "failure" },
-            &json!({}),
+            &actor.noting(json!({})),
         )?;
         Ok(())
     })?;

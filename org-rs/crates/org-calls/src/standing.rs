@@ -133,9 +133,8 @@ async fn answer(
         let answer = Answer::parse(&req.answer).ok_or_else(|| {
             ApiError::bad_request("invalid_answer", "answer is 'always', 'ask' or 'off'")
         })?;
-        match answer {
-            Answer::Always => acts::only_if_asked(conn, &who, &DECIDE)?,
-            Answer::Ask | Answer::Off => acts::in_app(conn, &who, &DECIDE)?,
+        if answer == Answer::Always {
+            acts::only_if_asked(conn, &who, &DECIDE)?;
         }
         if req.text_version != TEXT_VERSION && answer != Answer::Off {
             return Err(ApiError::conflict(

@@ -8,8 +8,8 @@ use axum::{Json, Router};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use jwt::{verify_jwt_with_jwks, JwksDocument};
 use org_core::{
-    bump_policy_revision_conn, constant_time_eq, get_meta_conn, load_user_groups, now_ms, people,
-    random_token_hex, record_audit, resolve_and_pin_outbound_url, set_meta_conn, settings,
+    acts, bump_policy_revision_conn, constant_time_eq, get_meta_conn, load_user_groups, now_ms,
+    people, random_token_hex, record_audit, resolve_and_pin_outbound_url, set_meta_conn, settings,
     validate_outbound_url, ApiError, AppState, DeviceKind, NewDevice, Principal, Role, UserProfile,
 };
 use rusqlite::{params, OptionalExtension};
@@ -104,6 +104,7 @@ async fn put_oidc_config(
     let raw = serde_json::to_string(&cfg)?;
     state.db.write(|conn| {
         let principal = check_owner(&session, conn)?;
+        acts::only_if_asked(conn, &principal, &settings::DECIDE)?;
         // Invalidate challenges started under the previous issuer or client.
         conn.execute("DELETE FROM oidc_states", [])?;
         set_meta_conn(conn, "oidc_config", &raw)?;
@@ -113,7 +114,7 @@ async fn put_oidc_config(
             "oidc.config_update",
             "oidc",
             "success",
-            &json!({"enabled": cfg.enabled, "issuer_url": cfg.issuer_url, "client_id": cfg.client_id}),
+            &principal.noting(json!({"enabled": cfg.enabled, "issuer_url": cfg.issuer_url, "client_id": cfg.client_id})),
         )?;
         Ok(())
     })?;

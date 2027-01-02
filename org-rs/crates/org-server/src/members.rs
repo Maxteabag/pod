@@ -179,12 +179,12 @@ async fn patch_user(
             "user.patch",
             &id,
             "success",
-            &json!({
+            &actor.noting(json!({
                 "previous_role": old_role,
                 "previous_active": was_active,
                 "role": role,
                 "active": active,
-            }),
+            })),
         )?;
         let user = directory(conn, &state.org_id, Some(&id), true)?
             .pop()

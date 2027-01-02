@@ -1,11 +1,10 @@
-use crate::acts::{self, ByAgent};
+use crate::acts::ByAgent;
 use crate::artifacts;
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
 use crate::devices::DeviceKind;
 use crate::error::ApiError;
 use crate::models::Role;
 use crate::renewal;
-use crate::settings::DECIDE;
 use crate::{AppState, Db};
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
@@ -371,22 +370,19 @@ impl FromRequestParts<AppState> for Principal {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let raw_token = extract_bearer_token(parts)?;
-        state
-            .db
-            .with_conn(|conn| authenticate_token(conn, &raw_token))
+        let session = Session::from_request_parts(parts, state).await?;
+        state.db.with_conn(|conn| session.principal(conn))
     }
 }
 
 // Authenticate inside the transaction, after receiving the entire request.
 // A principal captured before a slow body arrives can already be demoted,
 // disabled or have had its device revoked when the write begins.
+#[derive(Clone)]
 pub struct Session {
     token: String,
     /// The agent that makes this request in the place of whoever the session is of.
     by: Option<ByAgent>,
-    /// Whether the request changes something, or only reads.
-    changes: bool,
 }
 
 impl FromRequestParts<AppState> for Session {
@@ -395,7 +391,6 @@ impl FromRequestParts<AppState> for Session {
         Ok(Self {
             token: extract_bearer_token(parts)?,
             by: ByAgent::of(&parts.headers)?,
-            changes: !parts.method.is_safe(),
         })
     }
 }
@@ -459,17 +454,8 @@ impl Session {
         }
     }
 
-    /// What only people decide, an agent changes in the app of one as far as they leave it to
-    /// their agents.
-    fn deciding(&self, conn: &Connection, who: Principal) -> Result<Principal, ApiError> {
-        if self.changes {
-            acts::in_app(conn, &who, &DECIDE)?;
-        }
-        Ok(who)
-    }
-
     pub fn human(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        self.deciding(conn, Self::require_device(self.principal(conn)?)?)
+        Self::require_device(self.principal(conn)?)
     }
 
     pub fn require_device(p: Principal) -> Result<Principal, ApiError> {
@@ -485,7 +471,7 @@ impl Session {
     /// The member themselves, in an app of theirs that may read their direct messages. Neither a
     /// Host nor a device that somebody else let in stands for a person.
     pub fn person(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        self.deciding(conn, Self::require_person(self.principal(conn)?)?)
+        Self::require_person(self.principal(conn)?)
     }
 
     pub fn require_person(p: Principal) -> Result<Principal, ApiError> {

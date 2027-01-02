@@ -205,7 +205,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 - `GET /v1/artifacts/:id/revisions?before=&limit=` -> `{"artifact_id","revisions":[...],"has_more"}`, the latest first, and without `limit` all of them, or as many as 4 MiB hold. The last `revision` of a page goes back as `before`. Each has `revision`, `version_label`, `title`, `summary`, `sha256`, `media_id`, `updated_at`, `updated_by`, `updated_by_name`, `updated_by_agent` and `restored_from`.
 - `GET /v1/artifacts/:id/revisions/:revision` -> the whole artifact as it was then, and shared as it is now. `404 revision_not_found`.
 - `POST /v1/artifacts/:id/restore` `{"revision":3,"expected_revision":7,"updated_by_agent":null}` -> `200` with the artifact at revision 8 and `"restored_from":3`. Nothing in the history changes. If it is like that already, it stays at revision 7. `409 revision_conflict`.
-- `updated_by` is the member. `updated_by_agent` is the agent that wrote for them, by what their Host says of it, and so only a Host or a runner sends it (`400 agent_name_not_allowed`, `invalid_agent_name`). Clients show both, as in `agent-alice (alice's agent)`, and the agent never as a person.
+- `updated_by` is the member. `updated_by_agent` is the agent that wrote for them, by what their Host says of it, and so only a Host or a runner sends it (`400 agent_name_not_allowed`, `invalid_agent_name`). Where nobody sends it, it is the agent that [the headers](#what-an-agent-does-for-its-owner) name. Clients show both, as in `agent-alice (alice's agent)`, and the agent never as a person.
 
 ### Files
 
@@ -448,11 +448,11 @@ The server can see neither. It takes the word of the Host or the app, and writes
 | --- | --- | --- |
 | `seat` | `always` | To let an agent [into a direct message](#agents), to say no for the owner when one asks, to send one away, and to let one go on [from a Host that the organization runs](#agents) |
 | `write` | `asked` | To write a [message in the owner's name](#messages-reading-and-settings) |
-| `share` | `always` | To share [a copy of something from a direct message](#a-copy-for-others) |
-| `call` | `always` | To ring somebody. The Host and the app go by this one, and the server does not see it |
-| `decide` | `always` | To use the owner's app and change there what only a person decides: about themselves, their devices, Hosts, settings and consent, how a conversation is set, and, where they are an administrator, about the organization. Some of it [waits for their own word](#what-waits-for-the-owners-own-word) |
+| `share` | `always` | To share [a copy of something from a direct message](#a-copy-for-others), and in the owner's app to open an artifact to anybody, when it is [published](#publish-find-and-change) or [later](#who-may-read-and-change-it) |
+| `call` | `always` | To ring somebody. Where a Host does that, it goes by this one itself. In the owner's app it is whatever is done with a [call](#call-answer-hang-up) and its [transcript](#the-transcript), but for the yes to being recorded |
+| `decide` | `always` | To use the owner's app and change anything else there: about themselves, their devices, Hosts, settings and consent, in an artifact, how a conversation is set, and, where they are an administrator, about the organization. What an administrator changes for everybody from a Host as well, that is a skill, a tool server or an artifact type, goes by it there too. Some of it [waits for their own word](#what-waits-for-the-owners-own-word) |
 
-The same holds in the owner's app as on a Host: the server refuses there too what the owner does not leave to their agents. What an agent only reads in the app, it reads as its owner does.
+The same holds in the owner's app as on a Host: the server refuses there too what the owner does not leave to their agents, whatever the request changes. A computer that is signed in as a device counts as such an app. Nobody is asked about five things: to send a file, which nobody sees before a message or an artifact names it; to write in a group room as the agent itself, with `from_agent`; to stop the agents in a room; to say that the app [shows the sign](#consent-to-transcription); and to stay signed in. What an agent only reads in the app, it reads as its owner does. An app sends the two headers with what an agent does, and not with what it does by itself, such as to say how far its owner has read.
 
 From a Host that does not work for its owner in person each of them is `403 host_may_not`. One that does gets as far as the device on which its owner approved it: an agent that it lets in reads no more than that. A request without the headers is the Host's own, as it always was, and can only ask.
 
@@ -461,10 +461,11 @@ From a Host that does not work for its owner in person each of them is `403 host
 What lets somebody get at what is the member's, and their yes to something, no setting leaves to an agent. It does them with `Pod-Turn: owner` and not by itself, whatever `decide` or `seat` is set to. Otherwise they are `403 agents_may_not` with `"ask_owner":true`, or `false` where that is `never`:
 
 - **What agents may do and read:** every change of `agents_may` and `agents_read_chats`.
-- **A new device:** to show a [code](#the-next-device), to say yes to one, to approve a device that waits, to start anew on one, to take the [credential](#hosts) of a Host that the organization runs, and every change of `new_devices`.
+- **A new device:** to show a [code](#the-next-device), to say yes to one, to approve a device that waits, to start anew on one, to take the [credential](#hosts) of a Host that the organization runs, to get such a Host with `POST /v1/me/host`, and every change of `new_devices`.
 - **A Host that works for the member:** to approve it with its code (`POST /v1/auth/device/approve`), and `"for_owner":true`.
+- **A way into the organization:** an [invitation](#invitation-links) for somebody who is a member already, for whoever has its code is signed in as them, the token for SCIM (`POST /v1/auth/scim/token`), how people sign in with an identity provider (`PUT /v1/auth/oidc/config`), and a runner (`POST /v1/runners`). An invitation for somebody new goes by `decide`.
 - **To be recorded:** `yes` [in a call](#consent-to-transcription), `always` once for all calls, and `always` or `default` for those of one conversation.
-- **What an agent asks for:** `yes` to one that wants [into a direct message](#agents), and `approved` on a card (`POST /v1/approvals/:id/resolve`), also on one of a front desk.
+- **What an agent asks for:** `yes` to one that wants [into a direct message](#agents), `approved` on a card (`POST /v1/approvals/:id/resolve`), also on one of a front desk, and the yes to a [proposed skill](#opt-in-skill-proposals).
 
 To say no, or to take one of these back, an agent needs no more than the setting: to refuse a device or sign it out, to sign a Host out, `"for_owner":false`, `no` and `withdrawn` in a call, `ask`, `off` and `never` beside it, and `rejected` on a card.
 
@@ -506,7 +507,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 ### Messages, reading and settings
 
 - A person sends no `from_agent` (`400 agent_not_allowed`). A Host names an agent of its own that sits in the room (`403 agent_seat_required`). So nobody takes the words of an agent for those of its owner.
-- With `written_by_agent` in place of `from_agent` an agent writes in the name of its owner, from a Host or from the owner's app. That is [the act `write`](#what-an-agent-does-for-its-owner), and takes no seat. The message is the owner's: `from_agent` is `null`, and `written_by_agent` names the agent and is signed with the rest. No other message has the field, so each reads and is signed as before; in `last_message` it is `null` then. Otherwise such a message counts as an agent's: `hop_count` goes on as with `from_agent`, `stop` holds it back, it is `unread` for the owner as well, and an artifact that it names is given to nobody by that.
+- With `written_by_agent` in place of `from_agent` an agent writes in the name of its owner, from a Host or from the owner's app. That is [the act `write`](#what-an-agent-does-for-its-owner), and takes no seat. The two headers are enough: where a message has neither field, `written_by_agent` is the agent that they name. The message is the owner's: `from_agent` is `null`, and `written_by_agent` names the agent and is signed with the rest. No other message has the field, so each reads and is signed as before; in `last_message` it is `null` then. Otherwise such a message counts as an agent's: `hop_count` goes on as with `from_agent`, `stop` holds it back, it is `unread` for the owner as well, and an artifact that it names is given to nobody by that.
 - An artifact that a message names has to be one that its sender may read (`400 artifact_not_readable`).
 - `POST /v1/rooms/:id/stop` stops the agents in a direct message, and not the two people.
 - `PUT /v1/rooms/:id/read` says [how far the caller has read](#6-room-chats-sse-streaming--cross-colleague-open-room-protocol-v1). The other person is not told.
@@ -518,7 +519,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 A person lets an agent in, in an app of theirs, or has [an agent do it for them](#what-an-agent-does-for-its-owner). The server cannot tell what the owner of a Host clicked from what one of its agents did, so a Host that says nothing of an agent can only ask.
 
 - `history` says how much an agent reads, here and in the three routes below. `all` is whatever the device can read that lets it in: messages, files, artifacts with their versions and transcripts, the words of the other person too. `new` is what comes from now on. Any other word is `400 invalid_history`. Left out it is `all`, unless the agent asked for less.
-- `POST /v1/rooms/:id/agents` `{"host_id","agent_name","history":"all|new"}` -> `201` with the seat, which is `active` at once, or `200` where the agent sits there already, and then nothing changes. The Host is the caller's own (`404 host_not_found`). Where the agent has asked, this is the answer.
+- `POST /v1/rooms/:id/agents` `{"host_id","agent_name","history":"all|new"}` -> `201` with the seat, which is `active` at once, or `200` where the agent sits there already, and then nothing changes. The Host is the caller's own (`404 host_not_found`). Where the agent has asked, this is the answer. An agent lets one in that asked and has had no yes since only with [its owner's own word](#what-waits-for-the-owners-own-word), here and with `POST /v1/dms`: also after a no, and where the Host took back what it asked for.
 - `POST /v1/rooms/:id/agents/request` `{"agent_name","history":"all|new"}`, from the member's own Host (`403 host_required`) -> `201` with a seat that is `requested`. Its `history` is what the agent wants to read, for the owner's app to have chosen beforehand. It opens nothing, and only its owner sees it. Until there is an answer the agent may ask again, which is the same seat, with another `history` if it names one.
 - `POST /v1/rooms/:id/agents/:seat_id/answer` `{"answer":"yes|no","history":"all|new"}`, from its owner -> the seat, `active` or `declined`. An agent says yes only with [its owner's own word](#what-waits-for-the-owners-own-word). The owner may open more than the agent asked for, or less. Without `history` the agent gets what it asked for. `409 seat_answered`, `404 seat_not_found`.
 - `GET /v1/rooms/:id/agents/:seat_id`, from the Host of this agent -> `{"seat_id","room_id","agent_name","state"}`: what became of its request, and no more than that, also where nothing lets that Host into the room. `state` is `requested`, `active` (yes), `declined` (no), or `removed`: the request was taken away or the agent sent away, or the other person has left the organization, so that nobody can say yes any more. For everybody else it is `404 seat_not_found`, in an app of the owner too, which has the list. A server that has this names `seat_requests` among the capabilities of its peer card, and its Hosts [hear](#dm_updated) when there is something to ask.
@@ -663,7 +664,7 @@ These limits hold without a client. A server that was stopped meanwhile finds th
 
 ### Call, answer, hang up
 
-Only a person does these, in an app that may read the direct message. A Host or an agent gets `403 person_required`.
+Only a person does these, in an app that may read the direct message. A Host gets `403 person_required`, and an agent that uses the app goes by [the act `call`](#what-an-agent-does-for-its-owner).
 
 - `POST /v1/rooms/:id/calls` `{"media":"audio|video","client_nonce":"..."}` -> `201 {"call","join","crossed":false,"can_ring":true}`. `client_nonce` has 1 to 128 visible ASCII characters and is new for each call. The same one again answers `200` with that call, so a request can be repeated.
   - An agent rings somebody through an app of its owner that is open: its Host asks the app, which begins the call as if its owner had tapped, with `"started_by_agent":"agent-alice"`. So its owner is in the call from the start. `400 invalid_agent_name`.

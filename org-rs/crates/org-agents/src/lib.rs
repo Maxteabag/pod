@@ -389,14 +389,14 @@ async fn transfer_agent(
             "agent.transfer",
             &format!("agent:{agent_id}"),
             "allowed",
-            &json!({
+            &principal.noting(json!({
                 "agent_id": agent_id,
                 "group_slug": req.group_slug,
                 "mode": req.mode,
                 "redactions_count": redactions_count,
                 "redacted_fields": redacted_fields,
                 "checked": checked,
-            }),
+            })),
         )?;
         Ok(())
     })?;
@@ -542,11 +542,11 @@ async fn post_agent_turn(
             "agent.turn",
             &format!("agent:{agent_id}"),
             "allowed",
-            &json!({
+            &principal.noting(json!({
                 "turn_id": turn_id,
                 "agent_id": agent_id,
                 "group_slug": group_slug,
-            }),
+            })),
         )?;
         Ok((principal, attributed_prompt))
     })?;

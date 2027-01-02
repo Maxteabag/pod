@@ -197,7 +197,7 @@ async fn publish(
             "artifact_type.publish",
             &type_id,
             "success",
-            &json!({"sha256": sha256_hex(raw.as_bytes())}),
+            &principal.noting(json!({"sha256": sha256_hex(raw.as_bytes())})),
         )?;
         Ok(())
     })?;
@@ -228,7 +228,7 @@ async fn remove(
             "artifact_type.delete",
             &id,
             "success",
-            &json!({"sha256": sha256_hex(raw.as_bytes())}),
+            &principal.noting(json!({"sha256": sha256_hex(raw.as_bytes())})),
         )?;
         Ok(())
     })?;

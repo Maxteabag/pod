@@ -117,9 +117,9 @@ pub fn allow(conn: &Connection, who: &Principal, act: &Setting) -> Result<(), Ap
 }
 
 /// What a person does in an app of theirs, and an agent that uses it only as far as they leave
-/// that to it.
+/// that to it. A computer that is signed in as a device of theirs is no different.
 pub fn in_app(conn: &Connection, who: &Principal, act: &Setting) -> Result<(), ApiError> {
-    if who.by.is_some() && who.is_person() {
+    if who.by.is_some() && who.host_id.is_none() {
         allow(conn, who, act)?;
     }
     Ok(())
@@ -130,8 +130,11 @@ pub fn in_app(conn: &Connection, who: &Principal, act: &Setting) -> Result<(), A
 /// that asks for something. No setting leaves that to an agent. One does it if its owner asked for
 /// it, or said yes to it.
 pub fn only_if_asked(conn: &Connection, who: &Principal, act: &Setting) -> Result<(), ApiError> {
-    in_app(conn, who, act)?;
-    if who.by.as_ref().is_none_or(|by| by.turn == Turn::Owner) {
+    let Some(by) = &who.by else {
+        return Ok(());
+    };
+    allow(conn, who, act)?;
+    if by.turn == Turn::Owner {
         return Ok(());
     }
     let word = act.word(conn, &who.user_id)?;

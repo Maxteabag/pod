@@ -313,8 +313,12 @@ impl PostMessageRequest {
     }
 
     /// Whoever speaks: the sender, or the owner of the agent that writes in their name. That one
-    /// needs no place in the room, but its owner has to leave it to their agents.
-    fn speaker(&self, conn: &Connection, mut who: Principal) -> Result<Principal, ApiError> {
+    /// needs no place in the room, but its owner has to leave it to their agents. It writes in
+    /// their name also where only the headers say that it is an agent.
+    fn speaker(&mut self, conn: &Connection, mut who: Principal) -> Result<Principal, ApiError> {
+        if self.written_by_agent.is_none() && self.from_agent.is_none() {
+            self.written_by_agent = who.by.as_ref().map(|by| by.name.clone());
+        }
         let Some(agent) = &self.written_by_agent else {
             return Ok(who);
         };
@@ -402,7 +406,7 @@ async fn post_message(
     State(state): State<AppState>,
     session: Session,
     Path(room_id): Path<String>,
-    Json(req): Json<PostMessageRequest>,
+    Json(mut req): Json<PostMessageRequest>,
 ) -> Result<(StatusCode, Json<RoomMessage>), ApiError> {
     let (message, is_new) = session.write(&state.db, |conn, sender| {
         let who = req.speaker(conn, sender.clone())?;

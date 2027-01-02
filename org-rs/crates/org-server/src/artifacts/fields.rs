@@ -76,8 +76,9 @@ pub(super) fn label(given: Option<String>) -> Result<Option<String>, ApiError> {
     Ok(label)
 }
 
-/// The agent that wrote it, by what its Host says. `by_source` is what a Host from before says of
-/// an artifact that it makes: a name that nobody looked at, so it only counts if it is one.
+/// The agent that wrote it, by what its Host says, or else the headers of the request.
+/// `by_source` is what a Host from before says of an artifact that it makes: a name that nobody
+/// looked at, so it only counts if it is one.
 pub(super) fn agent(
     who: &Principal,
     given: Option<String>,
@@ -89,6 +90,7 @@ pub(super) fn agent(
             "a person writes as themselves; only a Host says which of its agents wrote something",
         )),
         Some(name) => agent_name(&name).map(Some),
+        None if who.by.is_some() => Ok(who.by.as_ref().map(|by| by.name.clone())),
         None if who.is_person() => Ok(None),
         None => Ok(by_source.and_then(|name| agent_name(name).ok())),
     }

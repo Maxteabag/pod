@@ -3,7 +3,6 @@
 use super::doors::doors;
 use super::scene::Scene;
 use super::LISTS;
-use regex::Regex;
 use std::collections::BTreeSet;
 
 /// What neither reads nor writes a room, a message, a call, an artifact, a file or an event for
@@ -162,30 +161,10 @@ DELETE /v1/users/{id}/hosts/{host}
 POST /v1/users/{id}/offboard
 ";
 
-/// The routes of the server, as the router describes itself.
-fn routes(app: &axum::Router) -> BTreeSet<String> {
-    let told = format!("{app:?}");
-    let own = told.split("fallback_router:").next().unwrap();
-    let path = Regex::new(r#"RouteId\((\d+)\): "([^"]+)""#).unwrap();
-    let methods = Regex::new(r"RouteId\((\d+)\): MethodRouter\(MethodRouter \{ (.*?) fallback:");
-    let methods = methods.unwrap();
-    let method = Regex::new(r"(\w+): (?:Route|BoxedHandler)\b").unwrap();
-    let mut routes = BTreeSet::new();
-    for found in methods.captures_iter(own) {
-        let mut paths = path.captures_iter(own);
-        let path = paths.find(|path| path[1] == found[1]).expect("a path");
-        for method in method.captures_iter(&found[2]) {
-            routes.insert(format!("{} {}", method[1].to_uppercase(), &path[2]));
-        }
-    }
-    routes
-}
-
 #[tokio::test]
 async fn every_route_is_a_door_or_known_to_be_none() {
     let scene = Scene::new().await;
-    let found = routes(&scene.org.app);
-    assert!(found.len() > 100, "{found:#?}");
+    let found = scene.org.routes();
     let mut known: BTreeSet<String> = doors(&scene, "")
         .iter()
         .map(|door| format!("{} {}", door.method, door.route))
