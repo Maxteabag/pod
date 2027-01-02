@@ -722,7 +722,12 @@ fn managed_speech_settings_follow_the_same_policy_on_both_interfaces() {
         for turn in [at.turn.as_str(), ""] {
             let (status, body) = at.from(turn, "POST", path, &json!({"language":"nb"}));
             assert_eq!(status, 403, "{path} {body}");
-            assert!(body.to_string().contains("organization_managed"), "{body}");
+            let reason = if turn.is_empty() {
+                "Use a verified turn (X-Clarp-Turn for HTTP) or the owner's sign-in."
+            } else {
+                "organization_managed"
+            };
+            assert!(body.to_string().contains(reason), "{body}");
         }
     }
 }
