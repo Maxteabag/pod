@@ -143,8 +143,13 @@ export component ShareSheet inherits Modal {
     card-width: Grid.u260;
     card-height: Grid.u280;
     dismissed => { ShareBridge.close(); }
+    // It was asked whether to stop, and the answer had the keyboard.
+    property <bool> asked;
     FocusScope {
         focus-on-click: false;
+        property <bool> asks: ShareBridge.question != "";
+        // What had the keyboard is gone, and the button before it takes none.
+        changed asks => { if (!self.asks && (ShareBridge.stop == "" || ShareBridge.busy)) { self.focus(); } }
         init => { self.focus(); }
         capture-key-pressed(event) => {
             if (event.text == Key.Return && event.modifiers.control) {
@@ -356,7 +361,7 @@ export component ShareSheet inherits Modal {
                         button-id: "share-keep";
                         // i18n: sharing an artifact, button that answers the question whether to stop with no (verb)
                         text: @tr("Cancel");
-                        init => { self.focus(); }
+                        init => { root.asked = true; self.focus(); }
                         clicked => { ShareBridge.answer(false); }
                     }
                     KeyButton {
@@ -378,6 +383,8 @@ export component ShareSheet inherits Modal {
                     text: ShareBridge.stop;
                     plain: true;
                     enabled: !ShareBridge.busy;
+                    // Whoever keeps it goes on where they were.
+                    init => { if (root.asked) { root.asked = false; self.focus(); } }
                     clicked => { ShareBridge.stop-sharing(); }
                 }
                 Rectangle { horizontal-stretch: 1; }

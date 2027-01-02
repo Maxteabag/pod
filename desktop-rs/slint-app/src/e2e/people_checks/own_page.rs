@@ -6,7 +6,7 @@
 use super::history::{line, publish, versions};
 use super::page::tab_to;
 use super::sharing::{is_down, is_up, offered, on, people, readers, shift_s};
-use super::things::{elsewhere, is_beside, made, reach};
+use super::things::{card, elsewhere, is_beside, made, reach};
 use super::versions::{get, text};
 use super::*;
 
@@ -47,6 +47,7 @@ pub(super) fn walk(_out: &str) -> Vec<Stage> {
     })];
     steps.extend(made(Side::Agent, form));
     steps.extend([
+        when("Ctrl+H goes to the messages", |_, window| report().composer_focused && card(window, FORM).is_some(), |_, _| ctrl("h")),
         when("the keyboard is on the form", reach(FORM), |_, _| type_text("b")),
         when("B opens it in the browser", |_, _| elsewhere().len() == 1, |_, _| {
             is_answered(0, OURS);

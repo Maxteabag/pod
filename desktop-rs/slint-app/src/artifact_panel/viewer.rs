@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use clarp_engine::Engine;
+use clarp_engine::{Change, Engine};
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -679,16 +679,25 @@ fn reset_closed_panel(window: &AppWindow) {
     }
 }
 
+/// Draws the panes as they are now, and an error that waited to be drawn with
+/// them: what the engine has told once it does not tell again.
+fn draw_panes(app: &App, window: &AppWindow) {
+    let changes = app.engine.borrow_mut().pump();
+    if !changes.is_empty() {
+        app.refresh_panes(window, &changes);
+    }
+    if changes.contains(&Change::Error) {
+        app.refresh(&[Change::Error]);
+    }
+}
+
 /// Closes the side panel (and its workspace Artifact pane) and clears `"report"` / `"block"` overlay if active.
 pub fn close(app: &App, window: &AppWindow) {
     crate::artifacts_view::cancel_pending_open(app);
     reset_closed_panel(window);
     let closed_pane = app.engine.borrow_mut().with_panes(|p| p.close_artifact_panes());
     if closed_pane {
-        let changes = app.engine.borrow_mut().pump();
-        if !changes.is_empty() {
-            app.refresh_panes(window, &changes);
-        }
+        draw_panes(app, window);
     }
     let overlay = app.overlay.borrow().clone();
     if overlay == "report" || overlay == crate::block_view::OVERLAY {
@@ -706,10 +715,7 @@ pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
             crate::artifacts_view::cancel_pending_open(&app);
             let closed_pane = app.engine.borrow_mut().with_panes(|p| p.close_artifact_panes());
             if closed_pane {
-                let changes = app.engine.borrow_mut().pump();
-                if !changes.is_empty() {
-                    app.refresh_panes(window, &changes);
-                }
+                draw_panes(&app, window);
             }
         }
     }

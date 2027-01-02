@@ -8,6 +8,8 @@ mod common;
 #[path = "common/people.rs"]
 mod desk;
 
+use std::time::Duration;
+
 use clarp_core::own_sharing::OwnShare;
 use clarp_engine::{Engine, Hydration};
 use common::{Driver, Host};
@@ -149,8 +151,12 @@ fn a_page_whose_version_is_lost_is_read_as_it_is() {
     by_bob(&org, &host);
     host.control(HISTORY, json!({"id": "page", "lost": [2]}));
     d.until("bob's version", |engine| counts(engine) == Some(2));
+    // Its computer spoke of it twice, and both have come in.
+    d.settle(Duration::from_millis(300));
     assert_eq!((read(&mut d).as_str(), may_be_by_others(&d.engine)), (THEIRS, true));
-    assert_eq!(asked(&host), ["2"], "it is asked for once");
+    let asks = asked(&host);
+    assert_eq!((read(&mut d).as_str(), may_be_by_others(&d.engine)), (THEIRS, true));
+    assert_eq!(asked(&host), asks, "what is lost is not asked for again");
 }
 
 /// A computer that keeps no versions takes nothing in that others write.

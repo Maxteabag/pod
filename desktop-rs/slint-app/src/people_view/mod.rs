@@ -120,6 +120,11 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     org_view::people_changed(app, window, changes);
     org_view::computers::people_changed(app, window, changes);
     org_view::calls::people_changed(app, window, changes);
+    for change in changes {
+        if let PeopleChange::NotDone(why) | PeopleChange::NotAttached(why) = change {
+            app.engine.borrow_mut().report_error(why);
+        }
+    }
     // What the engine was told of it is drawn with the rest.
     let told = app.engine.borrow_mut().pump();
     if !told.is_empty() {
@@ -129,10 +134,8 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
         crate::commands::refresh_switcher(app, window);
     }
     for change in changes {
-        match change {
-            PeopleChange::Arrived(news) => notify::arrived(app, window, news),
-            PeopleChange::NotAttached(why) => app.engine.borrow_mut().report_error(why),
-            _ => {}
+        if let PeopleChange::Arrived(news) = change {
+            notify::arrived(app, window, news);
         }
     }
     if app.active_chat().is_some_and(|chat| chat.is_teammate()) {

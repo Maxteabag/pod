@@ -169,10 +169,7 @@ pub(crate) fn take_its_pane(app: &App, window: &AppWindow) {
         }
     });
     if !had {
-        let changes = app.engine.borrow_mut().pump();
-        if !changes.is_empty() {
-            app.refresh_panes(window, &changes);
-        }
+        super::draw_panes(app, window);
     }
 }
 

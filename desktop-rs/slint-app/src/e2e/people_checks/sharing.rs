@@ -6,7 +6,7 @@ use clarp_engine::people::Link;
 use slint::ComponentHandle;
 
 use super::history::{choose, line, lists, makers, publish, versions};
-use super::page::{choose_row, on_list, tab_to};
+use super::page::{choose_row, focused, on_list, tab_to};
 use super::things::{card, drawn_card, file, is_beside, is_open, made, reach};
 use super::versions::text;
 use super::*;
@@ -331,7 +331,9 @@ fn for_everybody(out: &str) -> Vec<Stage> {
             check(is_up(window) && !sheet(window).get_busy() && !sheet(window).get_question().is_empty(), "it stays, and nothing is sent");
             press(Key::Escape);
         }),
-        when("Escape is a no", |_, window| is_up(window) && sheet(window).get_question().is_empty(), |_, _| {
+        when("Escape is a no, and the keyboard is where it was", |_, window| {
+            is_up(window) && sheet(window).get_question().is_empty() && on("share-stop")(window, focused(window))
+        }, |_, _| {
             check(readers(PLAN) == ["private", "usr_bob view", "usr_carol view"], &format!("nobody else can read it yet: {:?}", readers(PLAN)));
             ctrl(Key::Return);
         }),

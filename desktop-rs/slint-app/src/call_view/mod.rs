@@ -299,10 +299,8 @@ fn leave_page(app: &Rc<App>, window: &AppWindow) {
 /// Something was heard of teammates.
 pub(crate) fn people_changed(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     for change in changes {
-        match change {
-            PeopleChange::Missed { chat, video } => rings::missed(app, window, chat, *video),
-            PeopleChange::NotDone(why) => app.engine.borrow_mut().report_error(why),
-            _ => {}
+        if let PeopleChange::Missed { chat, video } = change {
+            rings::missed(app, window, chat, *video);
         }
     }
     let concerned = |change: &PeopleChange| matches!(change, PeopleChange::Call | PeopleChange::CallSeen | PeopleChange::Picture(..) | PeopleChange::Person(_) | PeopleChange::Account);
