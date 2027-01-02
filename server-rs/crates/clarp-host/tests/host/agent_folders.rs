@@ -6,8 +6,7 @@ fn cli(place: &Place, host: &Host, args: &[&str]) -> Value {
         .args(["tool", "pod-admin", "agent-folder"])
         .args(args)
         .env("CLARP_HOST_ADDR", &host.address)
-        .env("CLARP_TOOL_TOKEN", clarp_host::tool_token(OWNER))
-        .env_remove("CLARP_HOST_TOKEN")
+        .env("CLARP_HOST_TOKEN", OWNER)
         .output()
         .unwrap();
     assert!(output.status.success(), "{args:?} {output:?}");
@@ -125,7 +124,12 @@ fn bad_agent_folder_is_refused_before_a_turn_can_start() {
 #[test]
 fn portable_script_from_another_computer_runs_only_in_its_new_copy() {
     let place = Place::new("local-trail-import");
-    let host = place.start_with_token(OWNER);
+    let at = super::super::agent_capabilities::scene(&place);
+    let run = |args: &[&str]| {
+        let mut words = vec!["pod-admin", "agent-folder"];
+        words.extend_from_slice(args);
+        at.said(&place, &words)
+    };
     let file = place.root.join("trail.podagent");
     std::fs::write(
         &file,
@@ -135,24 +139,20 @@ fn portable_script_from_another_computer_runs_only_in_its_new_copy() {
     )
     .unwrap();
     let path = file.to_str().unwrap();
-    let seen = cli(&place, &host, &["preview", path]);
+    let seen = run(&["preview", path]);
     assert_eq!(seen["manifest"]["requirements"]["programs"], json!(["sh"]));
     assert_eq!(seen["manifest"]["tags"], json!(["walking"]));
     let digest = seen["digest"].as_str().unwrap();
-    assert_eq!(cli(&place, &host, &["check", path])["digest"], digest);
-    let add = cli(
-        &place,
-        &host,
-        &[
-            "add",
-            path,
-            digest,
-            seen["request_id"].as_str().unwrap(),
-            "scripted",
-        ],
-    );
+    assert_eq!(run(&["check", path])["digest"], digest);
+    let add = run(&[
+        "add",
+        path,
+        digest,
+        seen["request_id"].as_str().unwrap(),
+        "scripted",
+    ]);
     let session = add["session"].as_str().unwrap();
-    let own = cli(&place, &host, &["make", session]);
+    let own = run(&["make", session]);
     let dir = std::path::Path::new(own["path"].as_str().unwrap());
     let output = std::process::Command::new("sh")
         .current_dir(dir)
@@ -160,22 +160,18 @@ fn portable_script_from_another_computer_runs_only_in_its_new_copy() {
         .output()
         .unwrap();
     assert_eq!(output.stdout, b"Green trail, 4 km\n");
-    let again = cli(&place, &host, &["preview", path]);
-    let copy = cli(
-        &place,
-        &host,
-        &[
-            "add",
-            path,
-            digest,
-            again["request_id"].as_str().unwrap(),
-            "scripted",
-            "Another Guide",
-        ],
-    );
+    let again = run(&["preview", path]);
+    let copy = run(&[
+        "add",
+        path,
+        digest,
+        again["request_id"].as_str().unwrap(),
+        "scripted",
+        "Another Guide",
+    ]);
     assert_ne!(copy["agent_id"], add["agent_id"]);
     assert_ne!(
-        cli(&place, &host, &["make", copy["session"].as_str().unwrap()])["path"],
+        run(&["make", copy["session"].as_str().unwrap()])["path"],
         own["path"]
     );
 }

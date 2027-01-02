@@ -41,11 +41,7 @@ impl FromRequestParts<App> for Caller {
             .extensions
             .get::<Principal>()
             .ok_or_else(|| ApiError::new(StatusCode::FORBIDDEN, "personal_access_required"))?;
-        personal(app, who, &parts.headers).await?;
-        Ok(Self(
-            app.clone(),
-            bound_privacy::reader_of(app, Some(who), &parts.headers).await?,
-        ))
+        Ok(Self(app.clone(), personal(app, who, &parts.headers).await?))
     }
 }
 pub(crate) fn routes() -> Router<App> {
