@@ -3,7 +3,8 @@
 mod attribution;
 mod cli;
 pub(crate) use attribution::{
-    command_sender, controlled, driven_chat, driving_agent, scope_request, stream_for,
+    command_sender, controlled, driven_chat, driving_agent, scope_request, sign_in as stream_key,
+    stream_for,
 };
 mod http;
 mod queue;
@@ -101,6 +102,9 @@ async fn list<T: DeserializeOwned>(app: &App, kind: &'static str) -> Result<Vec<
 struct Device {
     #[serde(default)]
     sign_in: Option<String>,
+    /// Keep the pairing's origin even when that pairing has since gone.
+    #[serde(default)]
+    paired_by_agent: bool,
     revision: u64,
     last_seen_ms: i64,
     state: Value,
@@ -136,12 +140,14 @@ async fn state_row(
         return Err(bad("invalid_device_state"));
     }
     let previous = read::<Device>(app, DEVICES, id).await?;
-    if let (Some(old), Some(new)) = (
-        previous.as_ref().and_then(|d| d.sign_in.as_ref()),
-        sign_in.as_ref(),
-    ) && old != new
-        && !new.is_empty()
-        && !crate::edge::paired_by_the_user(app, new)
+    let paired_by_agent = match sign_in.as_deref() {
+        Some(key) => !key.is_empty() && !crate::edge::paired_by_the_user(app, key),
+        None => previous.as_ref().is_some_and(|old| old.paired_by_agent),
+    };
+    if paired_by_agent
+        && previous.as_ref().is_some_and(|old| {
+            !old.paired_by_agent && old.sign_in.is_some() && old.sign_in != sign_in
+        })
     {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "app identity changed"));
     }
@@ -155,6 +161,7 @@ async fn state_row(
         .cloned();
     let revision = previous.as_ref().map_or(1, |d| d.revision + 1);
     let device = Device {
+        paired_by_agent,
         sign_in: sign_in.or_else(|| previous.and_then(|d| d.sign_in)),
         state,
         revision,

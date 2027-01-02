@@ -22,7 +22,7 @@ use std::sync::Arc;
 pub(crate) fn own_app(app: &App, principal: &Principal, headers: &HeaderMap) -> Option<String> {
     let from_another =
         principal.is_agent_request(headers) || crate::coordination::from_a_peer(headers);
-    (!from_another && principal.connector_owner(app))
+    (!from_another && principal.owner_connection(app))
         .then(|| crate::calls::caller(principal).ok())
         .flatten()
 }

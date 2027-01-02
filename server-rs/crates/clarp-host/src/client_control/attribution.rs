@@ -31,7 +31,7 @@ pub(super) fn source(app: &App, reader: &Reader) -> Option<Sender> {
 
 /// A pairing can identify its own app without speaking for a person.
 /// User authority is checked separately at dispatch and on each request.
-pub(super) fn sign_in(principal: &Principal, headers: &axum::http::HeaderMap) -> Option<String> {
+pub(crate) fn sign_in(principal: &Principal, headers: &axum::http::HeaderMap) -> Option<String> {
     if principal.is_agent_request(headers) {
         return None;
     }
@@ -136,7 +136,7 @@ pub(crate) async fn command_sender(
     };
     if let (Some(key), Some(chat)) = (key, target) {
         match queue::take_draft(app, &key, &chat, words).await {
-            Ok(Some(sender)) => return (true, (!sender.agent_id.is_empty()).then_some(sender)),
+            Ok((true, sender)) => return (true, sender.filter(|s| !s.agent_id.is_empty())),
             Err(_) => return (true, None),
             _ => {}
         }

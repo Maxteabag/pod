@@ -237,3 +237,89 @@ fn an_owner_can_pair_an_installation_again_and_take_its_delivered_work_with_it()
         assert_eq!(answer(&host, &new, &route), 200);
     }
 }
+
+#[test]
+fn only_the_bound_app_gets_the_event_and_only_its_fetch_includes_connection_details() {
+    let place = Place::new("control-audiences");
+    let host = place.start_with_token(OWNER);
+    let a = phone(&host);
+    let (b, _) = pair(&host, "Second", "full");
+    let mut state = state("second", "ios", "plain");
+    state["supported_actions"] = json!(["host.edit"]);
+    assert_eq!(
+        host.ask_as(&b, "POST", "/client-control/state", Some(&state))
+            .0,
+        200
+    );
+    let mut first_stream = stream(&host, &a);
+    let mut second_stream = stream(&host, &b);
+    let params = json!({"host_id":"fixture","token":"sample-only","pairing_code":"fake-only"});
+    let request = json!({"target":"second","action":"host.edit","params":params});
+    let issued = host.post(COMMANDS, request);
+    let first = dispatch(&host, OWNER, "agent.prompt", "test");
+    // A sentinel on the first stream lets us check this without a timeout.
+    assert_eq!(event(&mut first_stream)["command_id"], first);
+    assert_eq!(event(&mut second_stream)["params"], params);
+    let path = "/client-control/devices/second/pending";
+    let (_, inspect) = host.ask_as(&clarp_host::tool_token(OWNER), "GET", path, None);
+    for output in [inspect, issued] {
+        assert_eq!(
+            output["commands"][0]["params"],
+            json!({"host_id":"fixture"})
+        );
+    }
+    assert_eq!(
+        host.ask_as(&b, "GET", path, None).1["commands"][0]["params"],
+        params
+    );
+}
+
+#[test]
+fn re_pairing_a_simulator_works_without_acquiring_a_revoked_owner_registration() {
+    use super::super::agent_capabilities::scene;
+    let place = Place::new("simulator-registrations");
+    let at = scene(&place);
+    let simulator = |name: &str| {
+        let made = at.said(
+            &place,
+            &[
+                "pod-admin",
+                "pair",
+                "create",
+                "--json",
+                "--name",
+                name,
+                "--url",
+                "https://host.example",
+            ],
+        );
+        let uri = url::Url::parse(made["uri"].as_str().unwrap()).unwrap();
+        let (_, code) = uri.query_pairs().find(|(k, _)| k == "code").unwrap();
+        let (status, paired) = at.host.ask_as(
+            "",
+            "POST",
+            "/pairing/exchange",
+            Some(&json!({"code":code,"device_name":""})),
+        );
+        assert_eq!(status, 201);
+        paired["device"]["token"].as_str().unwrap().to_owned()
+    };
+    let a = simulator("Emulator one");
+    let b = simulator("Emulator two");
+    let report = |key: &str| {
+        at.host
+            .ask_as(
+                key,
+                "POST",
+                "/client-control/state",
+                Some(&state(APP, "android", "plain")),
+            )
+            .0
+    };
+    assert_eq!(report(&a), 200);
+    assert_eq!(report(&b), 200);
+    let (key, id) = pair(&at.host, "Phone", "full");
+    assert_eq!(report(&key), 200);
+    assert_eq!(at.tool(&place, &["pod-admin", "pair", "revoke", &id]).0, 0);
+    assert_eq!(report(&b), 403);
+}

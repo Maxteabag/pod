@@ -704,3 +704,61 @@ fn recording_switch_preserves_listener_preferences_and_calls() {
         }
     }
 }
+
+#[test]
+fn an_active_command_does_not_disconnect_a_phones_own_call() {
+    let at = in_a_call("app-thinks", Some("notes"));
+    let (_, id, nonce) = at.opened();
+    let state = json!({"device_id":"call-app","platform":"ios","name":"Phone","settings":{},"supported_actions":["window.pointer"]});
+    assert_eq!(at.ask("POST", "/client-control/state", state).0, 200);
+    let cmd = json!({"action":"window.pointer","target":"call-app","params":{}});
+    let tools = clarp_host::tool_token("test-only");
+    assert_eq!(
+        at.host
+            .ask_as(&tools, "POST", "/client-control/commands", Some(&cmd))
+            .0,
+        200
+    );
+    assert_eq!(
+        at.ask(
+            "GET",
+            "/client-control/devices/call-app/pending",
+            Value::Null
+        )
+        .0,
+        200
+    );
+    let said = "Read the note";
+    let question = at
+        .host
+        .ask(
+            "POST",
+            "/decisions",
+            Some(&json!({"session":at.session,"question":"Proceed?"})),
+        )
+        .1;
+    let decision = question["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    at.send(said, "while-driven", (&id, &nonce));
+    at.answered("while-driven");
+    let token = super::bound_privacy::first_turn_token(
+        &at.place,
+        &super::bound_privacy::agent_id(&at.host, &at.session),
+    );
+    let headers = [
+        ("X-Clarp-Turn", token.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let reply = json!({"on_behalf_session":at.session,"choice":"accepted","expected_revision":1,"reason":said});
+    let response = fetch(
+        &at.host,
+        &tools,
+        "POST",
+        &format!("/decisions/{decision}/resolve"),
+        &headers,
+        reply.to_string().as_bytes(),
+    );
+    assert_eq!(response.status, 403);
+    assert!(response.text().contains("card stays open"));
+}
