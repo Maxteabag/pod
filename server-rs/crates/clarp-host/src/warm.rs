@@ -32,16 +32,26 @@ async fn warm(
     Path(session): Path<String>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    // The user's own writing is what it is for: an agent's send starts what it needs itself.
-    if principal.is_agent_request(&headers) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "owner_only"));
-    }
+    let reader = if principal.is_agent_request(&headers) {
+        Some(
+            crate::controls::personal_turn(&app, &principal, &headers)
+                .await?
+                .ok_or_else(|| ApiError::new(StatusCode::FORBIDDEN, "owner_only"))?,
+        )
+    } else {
+        None
+    };
     if !empty(&body) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "body_not_allowed"));
     }
     let member = app
         .member(session.trim())
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
+    if let Some(by) = &reader
+        && (member.record.org_id.is_some() || !crate::bound_privacy::may_read(by, &member.record))
+    {
+        return Err(crate::bound_privacy::words_refused(&member.record.persona));
+    }
     if let Some(summary) = app.lockdown.blocked_for_session_for_caller(
         app.clock.now_ms(),
         &member.record.session,
@@ -50,6 +60,10 @@ async fn warm(
         return Err(crate::lockdown::locked_api_error(&summary));
     }
     let warm = member.agent.warm().await?;
+    if let Some(by) = &reader {
+        crate::admin_tool::activity::note(&app, by, "agent warm", Some(&member.record.agent_id))
+            .await;
+    }
     let mut answer = json!({"ok": true, "warming": warm.reason().is_none()});
     if let Some(reason) = warm.reason() {
         answer["reason"] = json!(reason);
