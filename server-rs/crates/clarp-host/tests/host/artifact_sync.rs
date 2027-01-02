@@ -321,3 +321,33 @@ fn artifact_sync_ignores_running_plan_clocks() {
         "unchanged"
     );
 }
+
+#[test]
+fn artifact_sync_keeps_a_known_local_card_in_an_archived_chat() {
+    let place = Place::new("sync-archived");
+    let host = place.start();
+    let session = host.new_agent("Author");
+    publish(&host, &session, "earlier");
+    let ask = chat(&host, &session, json!([{"artifact_id":"earlier"}]));
+    host.post("/agent-archive", json!({"session":session,"archived":true}));
+    host.get(&format!("/log?session={session}"));
+    let result = host.post(SYNC, ask);
+    assert_eq!(result["chat"]["known"][0]["status"], "changed", "{result}");
+}
+
+#[test]
+fn artifact_sync_reports_a_damaged_roster_record_only_to_the_owner() {
+    let place = Place::new("sync-roster");
+    place.start_with_token("admin").kill();
+    keep_record(&place, "agent", "not-readable", &json!({"bad":true}));
+    let host = place.start_with_token("admin");
+    let ask = json!({"chat":{"session":"gone","agent_id":"not-readable"},"inbox":{}});
+    let owner = host.post(SYNC, ask.clone());
+    assert_eq!(owner["inbox"]["incomplete"], true, "{owner}");
+    assert_eq!(owner["inbox"]["retry_agent_ids"], json!(["not-readable"]));
+    assert_eq!(owner["chat"]["status"], "retry");
+    let tools = clarp_host::tool_token("admin");
+    let (_, other) = host.ask_as(&tools, "POST", SYNC, Some(&ask));
+    assert!(other["inbox"].get("retry_agent_ids").is_none());
+    assert_eq!(other["chat"]["status"], "unavailable");
+}

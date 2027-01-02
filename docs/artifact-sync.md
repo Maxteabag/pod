@@ -72,7 +72,7 @@ are checked before looking up cards and publishing results.
 If another agent’s book cannot be read, a list page can still contain useful
 updates. A page with `incomplete: true` gives `retry_agent_ids` for the affected
 agents. Apply the rows received without deleting absent cards or accepting a
-complete-list validator. Retry the section. An unreadable chat itself always
+complete-list validator. Retry the section with increasing backoff. An unreadable chat itself always
 returns `retry`. Readable cards of an archived agent still belong to that chat.
 An organization sign-in ending does not remove the owner’s local chat cards.
 Reading a remote document still requires its own organization authorization.

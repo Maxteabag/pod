@@ -101,7 +101,6 @@ fn reset() -> Value {
 struct Read<'a> {
     app: &'a App,
     directory: Arc<Directory>,
-    org_generation: u64,
     reader: Reader,
     scope: String,
     representation: &'static str,
@@ -120,7 +119,6 @@ impl Read<'_> {
 
     fn current(&self) -> bool {
         Arc::ptr_eq(&self.directory, &self.app.fleet.directory())
-            && self.app.org.generation() == self.org_generation
     }
 
     /// Make the same list rows as GET. Treat failed supporting reads as a failed
@@ -244,14 +242,12 @@ pub(in crate::library) async fn read(
     );
     let plugin_notices =
         reader == Reader::Owner && crate::features::plugins::owner(&app, &principal, &headers);
-    let org_generation = app.org.generation();
     let scope = wire_rows::sha256_hex(
         &serde_json::to_vec(&(
             app.hub.epoch(),
             principal.device_id(),
             &reader,
             limited,
-            org_generation,
             representation,
             format!("{capable:?}"),
             plugin_notices,
@@ -262,7 +258,6 @@ pub(in crate::library) async fn read(
         app: &app,
         directory,
         reader,
-        org_generation,
         scope,
         representation,
         capable,

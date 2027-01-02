@@ -25,11 +25,12 @@ impl Read<'_> {
             .filter(|m| m.record.agent_id == chat.agent_id && m.record.session == chat.session)
             .filter(|m| self.allowed(m));
         let Some(member) = member else {
-            if self
-                .app
-                .fleet
-                .left_out()
-                .is_left_out("agent", &chat.agent_id)
+            if self.reader == Reader::Owner
+                && self
+                    .app
+                    .fleet
+                    .left_out()
+                    .is_left_out("agent", &chat.agent_id)
             {
                 return None;
             }

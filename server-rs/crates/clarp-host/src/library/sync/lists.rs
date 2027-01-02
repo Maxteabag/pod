@@ -89,6 +89,11 @@ impl Read<'_> {
         if sections.iter().all(|(_, page)| page.is_none()) {
             return;
         }
+        let mut missing = if self.reader == Reader::Owner && !self.limited {
+            self.app.fleet.left_out().unreadable_agents()
+        } else {
+            Vec::new()
+        };
         let mut needed = Vec::new();
         for (name, page) in sections {
             let Some(page) = page else { continue };
@@ -106,7 +111,9 @@ impl Read<'_> {
                 self.scope,
                 page.include_agents.unwrap_or(true)
             );
-            if let Some(kept) = self.lookup(&key) {
+            if missing.is_empty()
+                && let Some(kept) = self.lookup(&key)
+            {
                 fields.insert(
                     name.into(),
                     kept.page(name, page, limit).unwrap_or_else(retry),
@@ -120,20 +127,39 @@ impl Read<'_> {
         }
         // Only catalogs require opening archived custom-library owners. Never
         // do this for a chat's known ids or when only the inbox was requested.
-        let owners_ok = !needed.iter().any(|(name, ..)| *name != "inbox")
-            || libraries::load_owners(self.app, &self.reader, "")
-                .await
-                .is_ok();
+        let archived = if needed.iter().any(|(name, ..)| *name != "inbox") {
+            libraries::archived_owners(&self.directory).ok()
+        } else {
+            Some(Default::default())
+        };
         let mut fleet = Vec::new();
         let mut books = Vec::new();
-        let mut missing = Vec::new();
         for member in self.directory.makers().chain(&self.directory.janitors) {
-            let view = member.agent.view();
+            let allowed = self.allowed(member);
+            let needs_book = member.record.archived_at_ms.is_none()
+                || archived
+                    .as_ref()
+                    .is_some_and(|ids| ids.contains(&member.record.agent_id));
+            let mut view = member.agent.view();
+            if allowed
+                && needs_book
+                && view.glanced
+                && view.broken.is_none()
+                && member.agent.is_dormant()
+            {
+                // Only the owners of requested shelves can need a cold read.
+                // Other owners can contribute even if this one fails.
+                if member.agent.queue().await.is_err() {
+                    missing.push(member.record.agent_id.clone());
+                    continue;
+                }
+                view = member.agent.view();
+            }
             books.push(Arc::downgrade(&view.books));
-            if !self.allowed(member) {
+            if !allowed {
                 continue;
             }
-            if view.broken.is_some() || (view.glanced && member.record.archived_at_ms.is_none()) {
+            if view.broken.is_some() || (view.glanced && needs_book) {
                 missing.push(member.record.agent_id.clone());
                 continue;
             }
@@ -157,14 +183,16 @@ impl Read<'_> {
             } else {
                 self.digest(&key, &serde_json::to_vec(&missing).unwrap_or_default())
             };
-            let section = if !owners_ok && name != "inbox" {
+            let section = if archived.is_none() && name != "inbox" {
                 None
             } else if name == "recent" {
                 self.recent(&fleet, page, &key).await
             } else {
                 let lock = self.app.library_cache.sync.fill(&key);
                 let _guard = lock.lock().await;
-                if let Some(kept) = self.lookup(&key) {
+                if missing.is_empty()
+                    && let Some(kept) = self.lookup(&key)
+                {
                     fields.insert(
                         name.into(),
                         kept.page(name, page, limit).unwrap_or_else(retry),

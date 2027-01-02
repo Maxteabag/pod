@@ -133,6 +133,20 @@ impl LeftOut {
             .unwrap_or_default()
     }
 
+    /// The roster keys that could not be read. Only the owner may be told
+    /// which ones they are, since there is no record to authorize a reader.
+    pub(crate) fn unreadable_agents(&self) -> Vec<String> {
+        let held = self
+            .held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        held.get(crate::fleet::AGENTS)
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
     /// Whether this key is one that was left out.
     pub fn is_left_out(&self, table: &str, key: &str) -> bool {
         self.held

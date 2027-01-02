@@ -148,6 +148,14 @@ pub(crate) async fn load_owners(
     load_listed(app, reader, &listing).await
 }
 
+/// Persisted owners of the custom shelves, including ones whose books have not opened yet.
+pub(super) fn archived_owners(directory: &Directory) -> Result<BTreeSet<String>, ApiError> {
+    Ok(catalog(directory)?
+        .into_values()
+        .flat_map(|lib| lib.owners)
+        .collect())
+}
+
 /// Opens the books of the archived agents with artifacts in the libraries that are listed.
 pub(super) async fn load_listed(
     app: &App,
