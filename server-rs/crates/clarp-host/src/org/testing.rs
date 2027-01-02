@@ -361,15 +361,18 @@ impl Host {
         let mut config = (*app.config).clone();
         config.auth_token = "sandbox-owner-token".to_owned();
         app.config = Arc::new(config);
+        // Of a body whose length is not told, nothing is read.
+        let body = body.to_string();
         let mut request = Request::builder()
             .method(method)
             .uri(path)
             .header(header::AUTHORIZATION, format!("Bearer {}", phone.token))
-            .header(header::CONTENT_TYPE, "application/json");
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::CONTENT_LENGTH, body.len());
         if is_used {
             request = request.header("x-pod-agent-action", "1");
         }
-        let request = request.body(Body::from(body.to_string())).unwrap();
+        let request = request.body(Body::from(body)).unwrap();
         let answer = crate::edge::router(app).oneshot(request).await.unwrap();
         let status = answer.status().as_u16();
         let said = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
