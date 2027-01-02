@@ -150,7 +150,11 @@ pub(super) fn project(app: &App, directory: &Directory, value: &mut Value) {
     } else {
         "local"
     };
-    value["engines"] = json!(engine);
+    // Only personal speech has an editable order. Older apps still see
+    // the active organization or local engine in the singular field.
+    if let Some(rows) = value.as_object_mut() {
+        rows.remove("engines");
+    }
     let Value::Array(mut models) = value["models"].take() else {
         return;
     };

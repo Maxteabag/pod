@@ -243,6 +243,17 @@ pub(in crate::heard) async fn set_providers_map(
     }
     let _save = app.ears.settings_lock.lock().await;
     let directory = app.fleet.directory();
+    if data.contains_key("engines")
+        && !matches!(
+            app.mouth.speech_route(None),
+            crate::voice::organization::Route::Personal
+        )
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "The organization manages speech on this computer.",
+        ));
+    }
     if let Some(before) = data.get("expected_engines")
         && before != &json!(app.ears.defaults(&directory).join(","))
     {
@@ -263,11 +274,22 @@ pub(in crate::heard) async fn set_providers_map(
         clarp_heard::validate_engine_choice(data.get("engine").and_then(Value::as_str), unknown)
             .map_err(|why| bad(&why))?;
     if let Some(order) = data.get("engines") {
-        let list = languages::engines(
+        let mut list = languages::engines(
             order
                 .as_str()
                 .ok_or_else(|| bad("engines must be a comma-separated string"))?,
         );
+        if let Some(own) = app.ears.own_id() {
+            for id in &mut list {
+                if *id == own {
+                    *id = "local".into();
+                }
+            }
+            if engine.as_ref() == Some(&own) {
+                engine = Some("local".into());
+            }
+            list = languages::engines(&list.join(","));
+        }
         let first = list
             .first()
             .ok_or_else(|| bad("choose at least one engine"))?;

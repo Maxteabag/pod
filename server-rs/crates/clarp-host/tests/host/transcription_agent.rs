@@ -208,3 +208,31 @@ fn ordered_host_engines_survive_legacy_saves_and_report_the_last_refusal() {
     assert_eq!(status, 400);
     assert_eq!(host.get("/transcription-providers")["engines"], SECOND);
 }
+
+#[test]
+fn an_outage_stays_one_where_the_next_engine_cannot_take_the_languages() {
+    const ORDER: &str = "elevenlabs:scribe_v3,deepgram:nova-3";
+    let place = Place::new("speech-defaults-languages");
+    let (scribe, asked) = speech_reply_stand_in("502 Bad Gateway", "{}");
+    let host = place.start_in(
+        "admin",
+        &[],
+        &[
+            ("ELEVEN_API_KEY", "test-scribe"),
+            ("CLARP_SCRIBE_ENDPOINT", &scribe),
+            ("DEEPGRAM_API_KEY", "test-nova"),
+        ],
+    );
+    let listener = host.new_agent("Listener");
+    let settings = host.post(
+        "/transcription-providers",
+        json!({"engines":ORDER,"agent_languages":{(&listener):"no,en"}}),
+    );
+    assert_eq!(settings["engines"], ORDER);
+    let headers = [("X-Transcription-Session", listener.as_str())];
+    let result = fetch(&host, "admin", "POST", "/transcribe", &headers, b"example");
+    let said = String::from_utf8_lossy(&result.body);
+    // The phone sends this clip again by itself. After a refusal (422) it would not.
+    assert_eq!(result.status, 500, "{said}");
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}

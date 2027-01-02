@@ -2463,8 +2463,12 @@ An explicit agent list, call policy, device request, managed route or
 long-form override retains its own scope. A Janitor still receives only
 the chosen cloud engine and eligible local alternatives.
 
-After personal cloud transcription fails, a ready local worker able to
-hear the configured languages may hear the upload once. The answer then
+After personal cloud transcription fails, a compatible local worker may
+hear the upload once. Chat can start the worker while another service is
+tried. Calls use a warm worker. Without a language choice the automatic
+backup must detect languages. If a backup succeeds after a billing or key
+refusal, the Host leaves one quiet note in that chat for that problem until
+the service succeeds again. This state is in memory. The answer then
 has `stt.local_fallback: true`, `stt.effective_engine` and `stt.backup_for`.
 The optional `last_problem` on each cloud model is a short error code
 from a real request since startup. A successful request clears it.

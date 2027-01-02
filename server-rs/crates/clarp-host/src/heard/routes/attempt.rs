@@ -1,23 +1,40 @@
 //! Execute the selected engine order and report any language fallback.
 use super::*;
 
-/// Prefer a warm worker. A cold model must be installed on this
-/// computer already. Never start a download or try another cloud.
-pub(in crate::heard) fn ready_local(ears: &Ears, language: &str) -> Option<String> {
-    let own = ears.own_id()?;
+pub(in crate::heard) fn compatible(id: &str, chosen: Option<&str>) -> bool {
+    let language = chosen.unwrap_or("");
+    if id.starts_with("cohere-transcribe:") {
+        return heard::inventory::cohere_language(language).is_some();
+    }
     let languages: Vec<_> = language.split(',').filter(|s| !s.is_empty()).collect();
-    let understands = |id: &str| {
-        if id.starts_with("cohere-transcribe:") {
-            return heard::inventory::cohere_language(language).is_some();
-        }
-        id.starts_with("faster-whisper:")
-            && language_set::own_refusal(local_language_support(Some(id)), &languages).is_none()
-    };
+    id.starts_with("faster-whisper:")
+        && (chosen.is_some() || !id.ends_with(".en"))
+        && language_set::own_refusal(local_language_support(Some(id)), &languages).is_none()
+}
+
+/// Live calls only wait for warm models. Chat can start the configured
+/// worker. With no language choice the model must detect it itself.
+pub(in crate::heard) fn ready_local(
+    ears: &Ears,
+    chosen: Option<&str>,
+    in_call: bool,
+) -> Option<String> {
+    let own = ears.own_id()?;
+    let understands = |id: &str| compatible(id, chosen);
     if ears.ready() && understands(&own) {
         return Some(own);
     }
     if let Some(id) = ears.variants.ready_model().filter(|id| understands(id)) {
         return Some(id);
+    }
+    if in_call {
+        return None;
+    }
+    if understands(&own) {
+        if let Some((worker, _)) = &ears.own {
+            worker.warm();
+        }
+        return Some(own);
     }
     ears.inventory
         .models()
@@ -61,6 +78,8 @@ pub(super) async fn hear_chat(
     let mut order = engine_order::ChatOrder::new(order);
     let mut attempted = Vec::new();
     let mut language_refusal = None;
+    let mut recovery = problems::Recovery::default();
+    let mut local = None;
     let upload = saved.map(|s| s.upload);
     while let Some((model, has_fallback)) = order.attempt() {
         let (result, observed) = chat_attempt(
@@ -86,6 +105,9 @@ pub(super) async fn hear_chat(
                 } else {
                     model
                 };
+                if !janitor && model != first {
+                    recovery.heard(app, session, engine, &said).await;
+                }
                 return Ok(SessionResult {
                     said,
                     backup_for: (model != first).then(|| {
@@ -105,6 +127,10 @@ pub(super) async fn hear_chat(
             }
             Err(error) => error,
         };
+        recovery.failed(model, &error);
+        if may_try_local && model == first {
+            local = ready_local(ears, plan.language_chosen.then_some(language), false);
+        }
         let failure = order.failed(model, observed.sent());
         for (engine, provider) in failure.skipped {
             eprintln!(
@@ -151,12 +177,13 @@ pub(super) async fn hear_chat(
             error => {
                 if !more
                     && may_try_local
-                    && let Some(local) = ready_local(ears, language)
+                    && let Some(local) = local.take()
                 {
                     let (result, _) =
                         chat_attempt(app, ears, &local, language, listen_for, clip, (false, None))
                             .await;
                     if let Ok(said) = result {
+                        recovery.heard(app, session, &local, &said).await;
                         return Ok(SessionResult {
                             said,
                             engine: local,

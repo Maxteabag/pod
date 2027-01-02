@@ -110,12 +110,25 @@ pub(super) async fn hear(
         resolved.use_long_model(long);
     }
     let language = resolved.fields["language"]["value"].as_str().unwrap_or("");
-    let steps = rules::plan(
+    let mut steps = rules::plan(
         &resolved.order,
         policy.configured().then_some(language),
         &policy.local,
     );
     let mut report = rules::Attempts::new(&resolved);
+    let mut recovery = problems::Recovery::default();
+    let language_chosen = resolved.fields["language"]["source"] != "global"
+        || app.config.speech_language_chosen
+        || !languages::selected(directory.setting(languages::LANGUAGE_KEY), "").is_empty();
+    if resolved.fields["engines"]["source"] == "global" {
+        for step in steps.iter_mut().skip(1) {
+            if heard::inventory::is_local_model(&step.engine)
+                && !super::routes::compatible(&step.engine, language_chosen.then_some(language))
+            {
+                step.skip = Some("language_incompatible");
+            }
+        }
+    }
     let mut contacted = engine_order::Contacts::default();
     let (audit, run_id) = if let Some(selected) = steps.iter().find(|step| step.skip.is_none()) {
         crate::vocabulary::compile(app, session, &selected.engine, Some(trace))
@@ -171,10 +184,14 @@ pub(super) async fn hear(
         let handed = observed.handed.as_deref();
         match result {
             Ok(said) => {
+                if i > 0 {
+                    recovery.heard(app, session, &step.engine, &said).await;
+                }
                 report.heard(&step.engine, handed, elapsed, step.adapted == Some(true));
                 return Ok((said, report.finish(), run_id));
             }
             Err(error) => {
+                recovery.failed(&step.engine, &error);
                 let reason = error.word();
                 report.failed(&step.engine, handed, elapsed, reason);
                 contacted.failed(&step.engine, observed.sent());
@@ -183,7 +200,11 @@ pub(super) async fn hear(
                     if !local_only
                         && resolved.fields["engines"]["source"] != "device"
                         && steps.iter().all(|s| heard::is_cloud(&s.engine))
-                        && let Some(local) = super::routes::ready_local(&app.ears, language)
+                        && let Some(local) = super::routes::ready_local(
+                            &app.ears,
+                            language_chosen.then_some(language),
+                            true,
+                        )
                     {
                         let began = std::time::Instant::now();
                         let mut observed = Observation::default();
@@ -198,7 +219,8 @@ pub(super) async fn hear(
                                 report.heard(&local, handed, elapsed, false);
                                 let mut receipt = report.finish();
                                 receipt["local_fallback"] = json!(true);
-                                receipt["backup_for"] = json!(step.engine);
+                                receipt["backup_for"] = json!(steps.first().map(|s| &s.engine));
+                                recovery.heard(app, session, &local, &said).await;
                                 return Ok((said, receipt, run_id));
                             }
                             Err(failure) => report.failed(&local, handed, elapsed, failure.word()),

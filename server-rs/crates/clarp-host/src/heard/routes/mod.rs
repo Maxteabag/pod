@@ -7,8 +7,8 @@ pub(crate) use recording::{
     JanitorTranscript, RecordingUpload, split_for_janitor, transcribe_for_janitor,
 };
 mod upload;
-pub(super) use attempt::ready_local;
 use attempt::{chat_attempt, hear_chat, local_language_support};
+pub(super) use attempt::{compatible, ready_local};
 
 pub(super) fn refuse(status: StatusCode, why: impl Into<String>) -> Told {
     (status, json!({ "error": why.into() }))
@@ -562,6 +562,25 @@ async fn hear_session(
         ""
     };
     let mut plan = ears.order(requested, &own, directory, long);
+    plan.language_chosen =
+        app.config.speech_language_chosen || !spoken_to(directory, member, "").1.is_empty();
+    if own.is_empty() {
+        // Of the Host's list only those stand in that can take this agent's languages. Another
+        // would turn a short outage of the first into a refusal for good.
+        let own_id = ears.own_id();
+        plan.order.fallbacks.retain(|id| {
+            if clarp_kernel::voice_profile::local_input(id) {
+                let actual = if id == "local" {
+                    own_id.as_deref().unwrap_or("")
+                } else {
+                    id
+                };
+                return compatible(actual, plan.language_chosen.then_some(&language));
+            }
+            heard::cloud_model(id)
+                .is_none_or(|(provider, _)| languages::handed(&language, provider.id).is_ok())
+        });
+    }
     if saved.is_some_and(|s| s.primary_only) {
         // A second hearing may use only the owner's current choice. Running
         // the same backup again cannot independently verify its own words.

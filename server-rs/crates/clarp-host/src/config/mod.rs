@@ -137,6 +137,7 @@ pub struct Config {
     pub whisper_compute: String,
     /// The language that is spoken to this Host's agents (`en`). Empty: the engines find it.
     pub speech_language: String,
+    pub speech_language_chosen: bool,
     /// A file of the Python Host's kind in which the keys of engines reached over the
     /// network are looked up when a clip is to be heard. Nothing of it is copied.
     pub speech_keys: Option<PathBuf>,
@@ -323,7 +324,7 @@ impl Config {
         let mut whisper_model = "small.en".to_string();
         let mut whisper_source = None;
         let mut whisper_compute = "int8".to_string();
-        let mut speech_language = "en".to_string();
+        let mut speech_language = None;
         let mut speech_keys = None;
         let mut push_keys = None;
         let mut peers = None;
@@ -453,7 +454,7 @@ impl Config {
                 "--whisper-model" => whisper_model = value("a name")?,
                 "--whisper-source" => whisper_source = Some(value("a name or a directory")?),
                 "--whisper-compute" => whisper_compute = value("a kind")?,
-                "--speech-language" => speech_language = value("a language")?,
+                "--speech-language" => speech_language = Some(value("a language")?),
                 "--speech-keys" => speech_keys = Some(PathBuf::from(value("a file")?)),
                 "--push-keys" => push_keys = Some(PathBuf::from(value("a file")?)),
                 "--peers" => peers = Some(PathBuf::from(value("a file")?)),
@@ -683,7 +684,8 @@ impl Config {
             whisper_worker,
             whisper_model,
             whisper_compute,
-            speech_language,
+            speech_language_chosen: speech_language.as_ref().is_some_and(|s| !s.is_empty()),
+            speech_language: speech_language.unwrap_or_else(|| "en".to_owned()),
             live_model: live_model_of(owners.as_ref()),
             live_model_min_client: live_model_min_client_of(owners.as_ref()),
             speech_keys,

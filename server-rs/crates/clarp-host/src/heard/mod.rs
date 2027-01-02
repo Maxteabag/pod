@@ -130,6 +130,7 @@ use errors::{AttemptError, DisabledReason, deaf, disabled_response, engine_failu
 /// The upload's ordinary order and the Host choice retained if a language set is refused.
 struct ChatPlan {
     explicit_model: bool,
+    language_chosen: bool,
     order: heard::Plan,
     selected: String,
 }
@@ -422,11 +423,14 @@ impl Ears {
         if own.is_empty()
             && requested.is_empty()
             && long_model.is_empty()
-            && (order.model == selected || (order.model.is_empty() && selected == "local"))
+            && (order.model == selected
+                || (order.model.is_empty()
+                    && clarp_heard::is_own_engine_alias(&selected, self.own_id().as_deref())))
         {
             order.fallbacks = self.defaults(directory).into_iter().skip(1).collect();
         }
         ChatPlan {
+            language_chosen: false,
             explicit_model: !requested.is_empty() && own.is_empty(),
             order,
             selected,
