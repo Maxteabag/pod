@@ -123,13 +123,17 @@ fn approved_url(base: &str) -> Option<String> {
     Some(format!("https://{host}/backend-api/wham/usage"))
 }
 
+/// Only a provider's explicit refusal is evidence against this credential.
+/// Network failures, rate limits and unusable replies give no reading.
+pub(crate) struct Refused;
+
 fn http(
     tool: &str,
     file: PathBuf,
     local: Option<SocketAddr>,
     now: i64,
     stamp: [u8; 32],
-) -> Option<Reading> {
+) -> Option<Result<Reading, Refused>> {
     let bytes = std::fs::read(&file).ok()?;
     if <[u8; 32]>::from(Sha256::digest(&bytes)) != stamp {
         return None;
@@ -193,7 +197,10 @@ fn http(
     } else {
         request.header("anthropic-beta", "oauth-2025-04-20")
     };
-    let mut response = request.call().ok()?;
+    let mut response = match request.call() {
+        Err(ureq::Error::StatusCode(401)) => return Some(Err(Refused)),
+        other => other.ok()?,
+    };
     if !response.status().is_success() {
         return None;
     }
@@ -212,7 +219,7 @@ fn http(
         codex_read(&body, "/wham/usage")
     }?;
     // A malformed response might echo the authorization into a nominally textual reset.
-    (!reading.value.to_string().contains(token)).then_some(reading)
+    (!reading.value.to_string().contains(token)).then_some(Ok(reading))
 }
 
 fn codex_read(body: &Value, source: &'static str) -> Option<Reading> {
@@ -437,8 +444,8 @@ struct Https {
 }
 
 impl UsageReader for Https {
-    type Reading = Reading;
-    async fn read(self) -> Option<Reading> {
+    type Reading = Result<Reading, Refused>;
+    async fn read(self) -> Option<Self::Reading> {
         tokio::task::spawn_blocking(move || {
             http(self.tool, self.file, self.loopback, self.now_ms, self.stamp)
         })
@@ -478,9 +485,9 @@ impl Provider {
         home: &Path,
         now_ms: i64,
         stamp: Option<[u8; 32]>,
-    ) -> Option<Reading> {
+    ) -> Option<Result<Reading, Refused>> {
         if tool == "agy" {
-            return AgyCommand.read().await;
+            return AgyCommand.read().await.map(Ok);
         }
         let file = clarp_backend::by_id(tool)?.login_file(home)?;
         let direct = match stamp {
@@ -497,10 +504,15 @@ impl Provider {
             }
             None => None,
         };
-        if direct.is_some() || tool != "codex" {
-            return direct;
+        // Codex can renew its own login or use another supported credential.
+        // Give a successful app-server reading precedence over the HTTP refusal.
+        if tool == "codex"
+            && !matches!(direct, Some(Ok(_)))
+            && let Some(reading) = AppServer.read().await
+        {
+            return Some(Ok(reading));
         }
-        AppServer.read().await
+        direct
     }
 }
 

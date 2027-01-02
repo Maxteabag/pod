@@ -46,20 +46,13 @@ pub(crate) async fn ready_with(
     let signed = match tool {
         "claude" | "codex" => {
             let now = clock.now_ms();
-            let files = crate::logins::files(&home);
-            let file = files.get(tool);
-            let stamp = file.and_then(|file| crate::logins::digest(file));
+            let stamp = crate::logins::files(&home)
+                .get(tool)
+                .and_then(|file| crate::logins::digest(file));
+            // Only a refusal of this exact credential overrides local readiness.
+            // An expired short-lived token can still be renewed by its CLI.
             if let Some(known) = stamp.and_then(|s| limits.login_result(tool, s, now)) {
-                // A failed usage refresh can reflect an expired access token.
-                // Allow the shared local check to recognize a renewable login.
-                if known {
-                    return Ok(());
-                }
-                if tool != "claude"
-                    || !file.is_some_and(|path| crate::logins::renewable_claude(path, now))
-                {
-                    return Err(SignedOut);
-                }
+                return known.then_some(()).ok_or(SignedOut);
             }
             desk.local
                 .check(tool, path, home, stamp, now)

@@ -56,14 +56,14 @@ impl Desk {
         let cached = |now| self.login_proof(tool, stamp, now);
         match cached(app.clock.now_ms()) {
             Some((_, LoginProof::Described(account))) => return Some(account),
-            Some((_, LoginProof::Failed)) => return None,
+            Some((_, LoginProof::Failed | LoginProof::Refused)) => return None,
             _ => {}
         }
         let _one = self.refresh.lock().await;
         let now = app.clock.now_ms();
         let at = match cached(now) {
             Some((_, LoginProof::Described(account))) => return Some(account),
-            Some((_, LoginProof::Failed)) => return None,
+            Some((_, LoginProof::Failed | LoginProof::Refused)) => return None,
             Some((at, LoginProof::Verified)) => Some(at),
             None => None,
         };
@@ -79,16 +79,22 @@ impl Desk {
             let provider = crate::usage_provider::Provider {
                 loopback: app.config.usage_loopback,
             };
-            let valid = provider.ask(tool, home, now, Some(stamp)).await.is_some();
+            let answer = provider.ask(tool, home, now, Some(stamp)).await;
             if !current() {
                 return None;
             }
             let at = app.clock.now_ms();
-            if !valid {
-                self.keep_verification(tool, stamp, at, LoginProof::Failed);
-                return None;
+            match answer {
+                Some(Ok(_)) => at,
+                Some(Err(_)) => {
+                    self.keep_verification(tool, stamp, at, LoginProof::Refused);
+                    return None;
+                }
+                None => {
+                    self.keep_verification(tool, stamp, at, LoginProof::Failed);
+                    return None;
+                }
             }
-            at
         };
         let account = describe.await;
         if !current() {
@@ -222,7 +228,9 @@ impl Desk {
             let Ok(_login) = crate::pool::Service::use_login(app, name).await else {
                 continue;
             };
-            let answer = provider.ask(name, home, with.now_ms, before).await;
+            let result = provider.ask(name, home, with.now_ms, before).await;
+            let refused = matches!(result, Some(Err(_)));
+            let answer = result.and_then(Result::ok);
             let with = With::of(app, home);
             let mut known = self.known.lock().await;
             if before != stamp()
@@ -310,7 +318,11 @@ impl Desk {
                 }
             }
             if let Some(stamp) = before {
-                self.keep_usage_verification(name, stamp, with.now_ms, verified);
+                if refused {
+                    self.keep_verification(name, stamp, with.now_ms, LoginProof::Refused);
+                } else {
+                    self.keep_usage_verification(name, stamp, with.now_ms, verified);
+                }
             }
         }
         events

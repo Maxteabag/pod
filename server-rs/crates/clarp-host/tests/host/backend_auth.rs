@@ -964,3 +964,205 @@ esac
         },
     );
 }
+
+/// Only a refusal of this login should move a new automatic question.
+#[test]
+fn automatic_claude_refusal_selects_a_ready_reader_before_sending_the_question() {
+    let place = Place::new("automatic-refusal");
+    let home = place.root.join("home");
+    let claude = home.join(".claude");
+    let codex = home.join(".codex");
+    for dir in [&claude, &codex] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let write_login = |token: &str, expires: i64| {
+        std::fs::write(
+            claude.join(".credentials.json"),
+            json!({"claudeAiOauth":{
+                "accessToken":token, "expiresAt":expires, "refreshToken":"fixture-renewal"
+            }})
+            .to_string(),
+        )
+        .unwrap();
+    };
+    let future = 4_102_444_800_000;
+    write_login("refused", future);
+    let other_login = |token: &str| {
+        std::fs::write(
+            codex.join("auth.json"),
+            json!({"auth_mode":"chatgpt","tokens":{
+                "account_id":"workspace","access_token":token
+            }})
+            .to_string(),
+        )
+        .unwrap();
+    };
+    other_login("accepted");
+    let primary = place.root.join("claude");
+    let alternate = place.root.join("codex");
+    program(
+        &primary,
+        r#"#!/bin/sh
+if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi
+echo claude >> "$(dirname "$0")/asked"
+exit 1
+"#,
+    );
+    program(
+        &alternate,
+        r#"#!/usr/bin/env python3
+import json, pathlib, sys
+home=pathlib.Path(__file__).parent
+if "app-server" in sys.argv:
+    if not (home/"fallback").exists(): sys.exit(1)
+    for line in sys.stdin:
+        message=json.loads(line)
+        if message["method"]=="initialize": print('{"id":1,"result":{}}',flush=True)
+        if message["method"]=="account/rateLimits/read":
+            print('{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}}}}',flush=True)
+    sys.exit(0)
+if sys.argv[1:2]!=["exec"]: sys.exit(1)
+question=json.load(sys.stdin)
+with (home/"asked").open("a") as out: print("codex",question["transcript"],file=out)
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","id":"1","text":json.dumps({"action":"option","option_id":"b"})}}))
+"#,
+    );
+    let (url, calls) = answers_using(|_, headers| {
+        let h = headers.to_ascii_lowercase();
+        if h.contains("bearer accepted\r\n") {
+            ("200 OK",r#"{"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":18000}}}"#.into())
+        } else if h.contains("bearer denied\r\n") {
+            ("403 Forbidden", "{}".into())
+        } else if h.contains("bearer throttled\r\n") {
+            ("429 Too Many Requests", "{}".into())
+        } else if h.contains("bearer down\r\n") {
+            ("503 Unavailable", "{}".into())
+        } else if h.contains("bearer interrupted\r\n") {
+            // A broken HTTP status line is a transport error.
+            ("broken", "".into())
+        } else if h.contains("bearer invalid\r\n") {
+            ("200 OK", "bad json".into())
+        } else {
+            ("401 Unauthorized", "{}".into())
+        }
+    });
+    let host = place.start_in(
+        "",
+        &["--ask-usage"],
+        &[
+            ("HOME", home.to_str().unwrap()),
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", primary.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", alternate.to_str().unwrap()),
+            ("CLARP_USAGE_LOOPBACK", url.trim_start_matches("http://")),
+        ],
+    );
+    let choice = || host.get("/janitors/defaults")["readiness"]["fast_reader"].clone();
+    let refresh = || {
+        host.get("/backend-usage?refresh=1");
+    };
+    host.post(
+        "/agents",
+        json!({"name":"Fixture","session":"matcher","backend":"scripted"}),
+    );
+    let (_,card)=host.ask("POST","/decisions",Some(&json!({
+        "session":"matcher","title":"Pick","question":"Which one?","response_type":"single_choice",
+        "options":[{"id":"a","label":"First"},{"id":"b","label":"Second"}]
+    })));
+    let id = card["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    let ask = || {
+        host.ask(
+            "POST",
+            &format!("/decisions/{id}/match"),
+            Some(&json!({"text":"Second"})),
+        )
+    };
+    refresh();
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.contains("/api/oauth/usage"))
+    );
+    assert_eq!(choice()["selected"]["backend"], "codex");
+    assert_eq!(
+        ask(),
+        (
+            200,
+            json!({"kind":"option","option_id":"b","label":"Second"})
+        )
+    );
+    let asked = || std::fs::read_to_string(place.root.join("asked")).unwrap();
+    assert_eq!(asked(), "codex Second\n");
+
+    // The accounts page also checks usage. It must remember a refusal
+    // without asking the network again on every look.
+    write_login("refused-by-account-check", future);
+    let auth = || host.get("/backend-auth");
+    assert_eq!(row(&auth(), "claude")["state"], "unverified");
+    assert_eq!(choice()["selected"]["backend"], "codex");
+    let count = calls.lock().unwrap().len();
+    auth();
+    assert_eq!(calls.lock().unwrap().len(), count);
+
+    // New credentials, including a renewal in the same file, take effect immediately.
+    write_login("renewed", future);
+    assert_eq!(choice()["selected"]["backend"], "claude");
+    for (token, expiry) in [
+        ("denied", future),
+        ("throttled", future),
+        ("down", future),
+        ("invalid", future),
+        ("interrupted", future),
+        ("expired", 1),
+    ] {
+        write_login(token, expiry);
+        refresh();
+        assert_eq!(choice()["selected"]["backend"], "claude", "{token}");
+    }
+
+    assert!(
+        !calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|s| s.to_ascii_lowercase().contains("bearer expired"))
+    );
+    // No ready tool: explain why and send nothing. A successful app-server
+    // read supersedes a Codex HTTP refusal, and an API key has no usage URL.
+    write_login("refused-again", future);
+    other_login("also-refused");
+    refresh();
+    let (code, reply) = ask();
+    assert_eq!(code, 503, "{reply}");
+    assert!(
+        reply.to_string().contains("claude needs sign-in"),
+        "{reply}"
+    );
+    assert_eq!(asked(), "codex Second\n");
+    std::fs::write(place.root.join("fallback"), "").unwrap();
+    refresh();
+    assert_eq!(choice()["selected"]["backend"], "codex");
+    std::fs::remove_file(place.root.join("fallback")).unwrap();
+    std::fs::write(
+        codex.join("auth.json"),
+        r#"{"OPENAI_API_KEY":"synthetic-key"}"#,
+    )
+    .unwrap();
+    refresh();
+    assert_eq!(choice()["selected"]["backend"], "codex");
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"fast":{"backend":"claude"}}))
+        )
+        .0,
+        200
+    );
+    assert_eq!(choice()["selected"]["backend"], "claude");
+}

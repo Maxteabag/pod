@@ -90,7 +90,10 @@ pub struct LoginAccount {
 /// Cached login verification outcome for a specific credential digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoginProof {
+    /// No usable answer. Cache it to pace probes, without deciding sign-in.
     Failed,
+    /// The usage provider rejected this credential with HTTP 401.
+    Refused,
     Verified,
     Described(LoginAccount),
 }
