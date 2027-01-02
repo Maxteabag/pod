@@ -223,9 +223,9 @@ impl DashboardsPort for App {
                 all.retain(|p| p.id != page.id);
                 all.push(page);
             }
-            Ok(payload::list(&root, &all, |found| {
-                !crate::agent_folders::removal::stopped(self, found) && reads(&out, found)
-            }))
+            // Removed pages are gone even if disk cleanup is still pending.
+            all.retain(|found| !crate::agent_folders::removal::stopped(self, found));
+            Ok(payload::list(&root, &all, |found| reads(&out, found)))
         })
     }
 

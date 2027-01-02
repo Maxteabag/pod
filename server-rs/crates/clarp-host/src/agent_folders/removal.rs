@@ -50,14 +50,48 @@ pub(super) async fn preview(c: Caller, Path(session): Path<String>) -> Reply {
         let root=&c.0.config.data_dir;
         let imported=receipt(root,&id).join("approval").is_file();
         let pages=if imported {pages(root,&id)}else{Vec::new()};
-        let question=if pages.is_empty(){"Remove this agent?"}else{
+        let question=if !imported{"Remove this agent?"}else if pages.is_empty(){
+            "Remove this agent, its schedule and its files?"
+        }else{
             "Remove this agent, its schedule, its files and the dashboards listed here? Your other dashboards stay."
         };
         Ok(Json(json!({"question":question,"imported":imported,"dashboards":pages})))
     }).await.map_err(disk)?
 }
 
-async fn attempt(app: &App, id: &str) -> Vec<String> {
+// On retry, restore traversal and deletion rights only on directories we
+// own. Work from open descriptors so a symlink cannot redirect a chmod.
+fn repair_directories(parent: &Dir, id: &str) -> rustix::io::Result<()> {
+    use rustix::fs::{Dir as Entries, FileType, Mode, OFlags, fchmod, fstat, open, openat};
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let root = open(parent, flags, Mode::empty())?;
+    let mut stack = vec![openat(&root, id, flags, Mode::empty())?];
+    while let Some(dir) = stack.pop() {
+        let info = fstat(&dir)?;
+        if info.st_uid != nix::unistd::geteuid().as_raw() {
+            continue;
+        }
+        let mode = Mode::from_raw_mode(info.st_mode);
+        let owner = Mode::RUSR | Mode::WUSR | Mode::XUSR;
+        if !mode.contains(owner) {
+            fchmod(&dir, mode | owner)?;
+        }
+        for entry in Entries::read_from(&dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name.to_bytes() == b"."
+                || name.to_bytes() == b".."
+                || entry.file_type() != FileType::Directory
+            {
+                continue;
+            }
+            stack.push(openat(&dir, name, flags, Mode::empty())?);
+        }
+    }
+    Ok(())
+}
+
+async fn attempt(app: &App, id: &str, retry: bool) -> Vec<String> {
     let mut pending = Vec::new();
     if let Err(why) = app
         .schedules
@@ -82,12 +116,16 @@ async fn attempt(app: &App, id: &str) -> Vec<String> {
         let mut rest = vec![];
         let parent = root.join("agent-folders");
         let folder = parent.join(&id);
-        if !parent.is_symlink()
-            && folder.is_dir()
-            && !folder.is_symlink()
-            && let Err(why) = fs::remove_dir_all(&folder)
-        {
-            rest.push(format!("agent folder: {why}"));
+        if !parent.is_symlink() && folder.is_dir() && !folder.is_symlink() {
+            let repair = retry
+                .then(|| repair_directories(&parent, &id).err())
+                .flatten();
+            if let Err(why) = fs::remove_dir_all(&folder) {
+                rest.push(format!(
+                    "agent folder: {}",
+                    repair.map(std::io::Error::from).unwrap_or(why)
+                ));
+            }
         }
         for page in pages(&root, &id) {
             if let Err(why) = clarp_dashboards::store::delete(&root.join("dashboards"), &page) {
@@ -105,24 +143,32 @@ async fn attempt(app: &App, id: &str) -> Vec<String> {
 }
 
 pub(crate) async fn removed(app: &App, id: &str) -> Vec<String> {
+    cleanup(app, id, false).await
+}
+
+async fn cleanup(app: &App, id: &str, retry: bool) -> Vec<String> {
     if !package::valid_path(id)
         || id.contains('/')
         || !receipt(&app.config.data_dir, id).join("approval").is_file()
     {
         return Vec::new();
     }
-    let pending = attempt(app, id).await;
+    let pending = attempt(app, id, retry).await;
     if !pending.is_empty() {
         eprintln!("Removed agent {id}, retrying cleanup: {pending:?}");
         let app = app.clone();
         let id = id.to_owned();
         tokio::spawn(async move {
+            let mut delay = std::time::Duration::from_secs(60);
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                tokio::time::sleep(delay).await;
+                delay = delay
+                    .saturating_mul(2)
+                    .min(std::time::Duration::from_secs(86400));
                 if !app.fleet.directory().gone.contains_key(&id) {
                     break;
                 }
-                let left = attempt(&app, &id).await;
+                let left = attempt(&app, &id, true).await;
                 if left.is_empty() {
                     break;
                 }
@@ -137,7 +183,7 @@ pub(crate) fn recover(app: &App) {
     tokio::spawn(async move {
         let directory = app.fleet.directory();
         for id in directory.gone.keys() {
-            removed(&app, id).await;
+            cleanup(&app, id, true).await;
         }
     });
 }
