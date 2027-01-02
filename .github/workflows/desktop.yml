@@ -66,6 +66,12 @@ jobs:
         with:
           workspaces: desktop-rs
           cache-on-failure: true
+      - name: Room to compile the interface
+        # The generated UI crate takes more memory than the runner has, and the runner goes down with it.
+        run: |
+          disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
+          sudo fallocate -l 24G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
+          sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         continue-on-error: true
         with:

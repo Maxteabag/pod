@@ -56,6 +56,13 @@ jobs:
           shared-key: desktop-debug
           # A red run saves its dependencies too, or every run until the next green one is cold.
           cache-on-failure: true
+      - name: Room to compile the interface
+        # The generated UI crate takes more memory than the runner has, and the runner goes down with it.
+        # Less than in the other jobs: here the test programs need the disk.
+        run: |
+          disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
+          sudo fallocate -l 8G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
+          sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
       - name: Retained reply ordering negative control
         working-directory: desktop-rs
         run: |
@@ -262,6 +269,12 @@ jobs:
           shared-key: desktop-linux-release
           # `binary` saves it: the two compile the same dependencies.
           save-if: false
+      - name: Room to compile the interface
+        # The generated UI crate takes more memory than the runner has, and the runner goes down with it.
+        run: |
+          disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
+          sudo fallocate -l 24G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
+          sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
       # The optimised build, as people run it: some checks watch animations
       # frame by frame, and an unoptimised frame takes 85 ms on this runner.
       - name: Build the app
@@ -369,6 +382,12 @@ jobs:
           workspaces: desktop-rs
           shared-key: desktop-linux-release
           cache-on-failure: true
+      - name: Room to compile the interface
+        # The generated UI crate takes more memory than the runner has, and the runner goes down with it.
+        run: |
+          disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
+          sudo fallocate -l 24G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
+          sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
       - name: Release build
         working-directory: desktop-rs
         # As desktop.yml publishes it: lean binary without E2E harness, symbols kept for the stall log.
@@ -398,6 +417,12 @@ jobs:
           shared-key: desktop-linux-release
           # `binary` saves it: the two compile the same dependencies.
           save-if: false
+      - name: Room to compile the interface
+        # The generated UI crate takes more memory than the runner has, and the runner goes down with it.
+        run: |
+          disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
+          sudo fallocate -l 24G "$disk/build.swap" && sudo chmod 600 "$disk/build.swap"
+          sudo mkswap "$disk/build.swap" && sudo swapon "$disk/build.swap"
       # What animating costs the UI thread, on the release build with the E2E driver enabled (budget_checks.rs):
       # the table lands in the run's summary.
       - name: Build release binary with e2e harness for budget and diagnostics checks
