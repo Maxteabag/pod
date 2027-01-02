@@ -178,6 +178,7 @@ pub(super) fn agent_row_from(
         claude_allow_user_mcp: record.claude_allow_user_mcp,
         heartbeat_enabled: keep_bool(record.heartbeat_enabled),
         muted: keep_bool(record.muted),
+        tags: record.tags.clone(),
         snoozed_until: around.snoozed_until,
         chat_cursor: cursor.map(|cursor| cursor.at),
         chat_cursor_message_id: cursor.and_then(|cursor| cursor.message_id.clone()),

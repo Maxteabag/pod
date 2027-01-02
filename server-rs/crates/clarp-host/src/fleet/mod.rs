@@ -22,6 +22,7 @@ mod records;
 mod reminders;
 mod settings_devices;
 mod storage;
+pub(crate) mod tags;
 mod voice_migration;
 
 use std::collections::{BTreeMap, HashMap};
@@ -577,6 +578,9 @@ impl Fleet {
                 }
                 Ask::PersonaRemove { name, answer } => {
                     let _ = answer.send(self.persona_remove(&name));
+                }
+                Ask::AgentTags { edit, answer } => {
+                    let _ = answer.send(self.tag_agents(edit));
                 }
                 Ask::VoiceMigration { view, mode, answer } => {
                     let result = self.migrate_voices(*view, mode);

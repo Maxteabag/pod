@@ -3565,6 +3565,43 @@ stored values to the map shape and writes only rows that sound the same under ev
   contact's change only the symbol and the picture reach an agent that is there already; one made
   under the contact's other name keeps all it has when the contact goes back.
 
+### Agent tags (feature `agent_tags`, Rust Host contract 386)
+
+Each agent keeps its own set of manual labels in its Host record. A roster row
+(`/agents/snapshot`, `/agents/{session}` and the archive) includes `"tags":["Research","Work"]`
+when nonempty. Missing means empty. Tags belong to the stable `agent_id` and travel with
+the row on import. Renaming, relaunching, changing conversations, archiving and restoring
+keep them. Creating an agent, including a branch or a helper, starts with none.
+
+* `GET /agent-tags` returns `{"tags":["Work"],"agents":[{"session":"maya","agent_id":"…","name":"Maya","archived":false,"tags":["Work"]}]}`.
+  The list includes readable tagged agents on this Host, including archived ones. It leaves
+  out hidden system agents, janitors and copies marked moved. `GET /agent-tags?tag=Work`
+  filters the agents to those carrying that exact tag and leaves the list of names intact.
+* `POST /agent-tags` accepts JSON. To add one membership, send
+  `{"action":"add","tag":"Work","session":"maya","agent_id":"…"}`. To remove it use
+  `"action":"remove"`. Include the observed stable ID on a profile edit to reject a
+  replaced session. For a batch use `"sessions":["maya","eli"]` instead of `session`
+  and omit `agent_id`. The whole batch commits together.
+* `{"action":"rename","tag":"Work","to":"Projects"}` renames across all readable
+  agents on this Host. Renaming into an existing tag merges memberships.
+  `{"action":"delete","tag":"Work"}` removes that tag everywhere on this Host.
+  Neither operation deletes any chat. No separate empty tag survives its last removal.
+* The reply is `{"ok":true,"changed":2}`, counting agents changed. Repeating a change
+  that is already in effect returns zero. An unknown session gives 404 and an ID mismatch
+  or a moved session gives 409. Use the destination of a move. Tags are case-sensitive,
+  trimmed, nonempty, single-line strings with no count limit. Use the names as returned.
+* After a change, one `{"type":"agent-roster","kind":"agent-tags"}` announces the batch.
+  Refresh the snapshot and any open tag list. There is no partial row patch. A client
+  with several computers combines equal names into one chip and edits each affected
+  Host separately. Report a partial failure and reload before retrying. The same name
+  or session on another computer by itself does not identify an agent.
+
+Clients use a single scrolling row after All and Unread. Offer only tags on visible
+agent chats. An active tag shows exactly matching chats in normal order. Rooms and
+person-to-person chats keep their existing All and Unread behavior. Archived chats
+stay in Archive, with their tags available for management. Return to All if the
+selected chip disappears. Older Hosts need no new requests.
+
 ### One agent's own profile (feature `agent_profile_edit`, Rust Host contract 350)
 
 `GET /agent-profile?session=` answers `{session, agent_id, name, personality, voice_id,

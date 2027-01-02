@@ -645,6 +645,9 @@ pub fn summary(
         "backend_quota": null,
         "background_jobs": { "count": 0, "sub_agents": 0 },
     });
+    if !record.tags.is_empty() {
+        row["tags"] = json!(record.tags);
+    }
     if let Some(source) = &record.branch_from {
         row["branch_from"] = source.public();
     }

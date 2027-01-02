@@ -129,6 +129,8 @@ pub(crate) struct WireAgentRow {
     pub heartbeat_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snoozed_until: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]

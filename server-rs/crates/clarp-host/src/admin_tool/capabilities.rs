@@ -18,9 +18,10 @@ mod host;
 mod org;
 
 /// The commands of this file, as they are typed.
-const COMMANDS: [&str; 30] = [
+const COMMANDS: [&str; 31] = [
     "agent branch",
     "agent rename",
+    "agent tags",
     "agent mute",
     "agent snooze",
     "agent archived",
@@ -227,6 +228,34 @@ fn whose<'a>(named: Option<&'a str>, own: &'a str) -> Result<&'a str, String> {
     Ok(session)
 }
 
+/// Use the same routes as the apps, with the caller's own access.
+fn agent_tags(rest: &[String]) -> Result<Ask, String> {
+    let path = "/agent-tags";
+    let words: Vec<_> = rest.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["list"] => Ok(Ask::get(path)),
+        ["agents", tag] => Ok(Ask::get(queried(path, &[("tag", Some(tag))]))),
+        [action @ ("add" | "remove"), tag, first, others @ ..] => {
+            let sessions = std::iter::once(*first)
+                .chain(others.iter().copied())
+                .collect::<Vec<_>>();
+            Ok(Ask::post(
+                path,
+                json!({"action":action,"tag":tag,"sessions":sessions}),
+            ))
+        }
+        ["rename", tag, to] => Ok(Ask::post(
+            path,
+            json!({"action":"rename","tag":tag,"to":to}),
+        )),
+        ["delete", tag] => Ok(Ask::post(path, json!({"action":"delete","tag":tag}))),
+        _ => Err(
+            "expected list, agents TAG, add/remove TAG SESSION..., rename TAG NEW or delete TAG"
+                .into(),
+        ),
+    }
+}
+
 fn minutes(parsed: &Parsed, name: &str) -> Result<Option<i64>, String> {
     match parsed.whole(name)? {
         Some(minutes) if minutes < 1 => Err(format!("argument {name}: must be 1 or more")),
@@ -280,6 +309,7 @@ fn agent(verb: &str, rest: &[String], own: &str, now_ms: i64) -> Result<Ask, Str
             let path = format!("/agents/{}/branch", path_segment(session));
             Ok(Ask::post(path, Value::Object(body)))
         }
+        "tags" => agent_tags(rest),
         "rename" => {
             let parsed = parse(rest, &[], &[], &["session", "name"])?;
             let (session, name) = (&parsed.positional[0], &parsed.positional[1]);

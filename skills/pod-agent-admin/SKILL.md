@@ -9,6 +9,26 @@ Use the server's agent creation flow for the durable persona record. A good
 persona has a distinct name, a concise behavioral description, a voice that is
 not already occupied, and recognizable artwork.
 
+## Tag agents
+
+On a Host with `agent_tags` (contract 386), use the session names from `pod-admin sessions`.
+When asked to group agents, choose the sessions from the user’s instructions and the
+available context. No tags are assigned automatically.
+
+```sh
+pod-admin agent tags list
+pod-admin agent tags add Work maya eli
+pod-admin agent tags agents Work
+pod-admin agent tags remove Work eli
+pod-admin agent tags rename Work "Client work"
+pod-admin agent tags delete "Client work"
+```
+
+Add and remove accept one or more sessions. Rename and delete affect every readable
+agent carrying the tag on this Host, including archived agents. Rename into an existing
+tag combines them. Delete removes the label only. Use the Host where the agent now lives.
+The apps can show the tags next to All and Unread.
+
 ## Workflow
 
 1. Resolve the target server and session with `pod-sessions`.

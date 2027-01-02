@@ -68,7 +68,7 @@ backup verify		usage: pod-admin backup verify [-h] path
 backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
 update		usage: pod-admin update [-h]
 rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
-agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit} ...
+agent		usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tags,tools,transit} ...
 agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
 agent create	--org --parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: pod-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--org ORG] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
 agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]
@@ -121,6 +121,7 @@ front-desk list		usage: pod-admin front-desk list [--json]
 front-desk ask	--question	usage: pod-admin front-desk ask DESK --question TEXT [--read-only | --escalate] [--json]
 front-desk status		usage: pod-admin front-desk status DESK APPROVAL_ID [--json]
 agent branch	--message --name	usage: pod-admin agent branch [-h] [--message MESSAGE_ID] [--name NAME] [--full-history] [session]
+agent tags		usage: pod-admin agent tags [-h] {list|agents TAG|add TAG SESSION...|remove TAG SESSION...|rename TAG NEW|delete TAG}
 agent rename		usage: pod-admin agent rename [-h] session name
 agent mute		usage: pod-admin agent mute [-h] session {on,off}
 agent snooze	--minutes --until-ms	usage: pod-admin agent snooze [-h] (--minutes N | --until-ms MS | --clear) session

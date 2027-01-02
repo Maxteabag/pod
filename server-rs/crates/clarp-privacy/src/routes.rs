@@ -103,6 +103,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/agent-portraits", NoWords),
     ("/agent-portraits/{id}/content", NoWords),
     ("/agent-profile", Words(Query)),
+    ("/agent-tags", Rows),
     ("/agent-schedules", Words(Query)),
     ("/agent-schedules/one-offs", Words(Query)),
     ("/agent-transit", Words(Query)),
