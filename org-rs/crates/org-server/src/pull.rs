@@ -267,7 +267,7 @@ async fn find(
             }
             Next::PassedOver(place) => {
                 found.place = place;
-                tokio::task::yield_now().await;
+                state.db.others_first().await;
             }
             Next::Nothing => return Ok(found),
         }
@@ -331,11 +331,12 @@ impl Everything {
                 }
             }
             answer.rows(open).await?;
-            tokio::task::yield_now().await;
+            self.state.db.others_first().await;
         }
         answer.text(r#"],"rooms":["#);
         let mut between = "";
         for room in rooms {
+            self.state.db.others_first().await;
             let Some(listed) = self.room(&room)? else {
                 continue;
             };
@@ -347,6 +348,7 @@ impl Everything {
                 let some = self.some(&mut ids)?.into_iter();
                 let some: Vec<_> = some.map(|(_, _, listed)| listed).collect();
                 answer.rows(some).await?;
+                self.state.db.others_first().await;
             }
             answer.text("]}");
         }

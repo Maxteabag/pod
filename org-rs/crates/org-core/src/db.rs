@@ -4,7 +4,9 @@ use crate::error::ApiError;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::Value;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS org_meta (
@@ -294,6 +296,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
 #[derive(Clone)]
 pub struct Db {
     pub(crate) conn: Arc<Mutex<Connection>>,
+    /// How many have asked for it so far, and how many of them have had it.
+    turns: Arc<[AtomicU64; 2]>,
 }
 
 impl Db {
@@ -312,6 +316,7 @@ impl Db {
         prepare(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            turns: Arc::default(),
         })
     }
 
@@ -324,6 +329,7 @@ impl Db {
         prepare(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            turns: Arc::default(),
         })
     }
 
@@ -331,11 +337,26 @@ impl Db {
     where
         F: FnOnce(&Connection) -> Result<T, ApiError>,
     {
+        let [asked, had] = &*self.turns;
+        asked.fetch_add(1, Ordering::Relaxed);
         let guard = self
             .conn
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        had.fetch_add(1, Ordering::Relaxed);
         f(&guard)
+    }
+
+    /// For somebody who has just had it and wants it again, for a long list. Whoever waits for it
+    /// by now has it first. The lock does not see to that by itself: it takes a thread that waits
+    /// longer to wake up than this one to take it again.
+    pub async fn others_first(&self) {
+        let [asked, had] = &*self.turns;
+        let before = asked.load(Ordering::Relaxed);
+        tokio::task::yield_now().await;
+        while had.load(Ordering::Relaxed) < before {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
     }
 
     /// Reserve the writer before reading any authorization or lifecycle state.
@@ -683,6 +704,34 @@ END;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::thread;
+
+    #[tokio::test]
+    async fn whoever_waits_for_the_database_has_it_before_a_long_list_goes_on() {
+        let db = Db::open_in_memory().unwrap();
+        for _ in 0..50 {
+            let has_had_it = Arc::new(AtomicBool::new(false));
+            let (at, had) = (db.clone(), has_had_it.clone());
+            let other = db.with_conn(|_| {
+                let asked = db.turns[0].load(Ordering::Relaxed);
+                let other = thread::spawn(move || {
+                    at.with_conn(|_| {
+                        had.store(true, Ordering::Relaxed);
+                        Ok(())
+                    })
+                });
+                while db.turns[0].load(Ordering::Relaxed) == asked {
+                    thread::yield_now();
+                }
+                Ok(other)
+            });
+            db.others_first().await;
+            let had = db.with_conn(|_| Ok(has_had_it.load(Ordering::Relaxed)));
+            assert!(had.unwrap());
+            other.unwrap().join().unwrap().unwrap();
+        }
+    }
 
     #[test]
     fn credentials_from_before_get_an_end() {

@@ -236,7 +236,7 @@ impl Feed {
                 }
                 Next::PassedOver(place) => {
                     self.place = place;
-                    tokio::task::yield_now().await;
+                    self.state.db.others_first().await;
                 }
                 Next::Nothing => {
                     let waits = timeout(IDLE_RECHECK, async {

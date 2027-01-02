@@ -705,7 +705,7 @@ impl List {
                 Some(turn) => turn.run(step).await??,
                 None => step()?,
             };
-            tokio::task::yield_now().await;
+            self.state.db.others_first().await;
         }
         Ok((page, place))
     }
