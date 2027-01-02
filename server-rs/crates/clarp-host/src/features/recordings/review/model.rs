@@ -34,7 +34,7 @@ struct Suggestion {
 
 pub(super) fn eligible(app: &App, record: &crate::fleet::AgentRecord) -> bool {
     !record.is_janitor
-        && !record.is_oracle_internal
+        && !record.is_hidden()
         && !record.is_helper()
         && record.org_id.is_none()
         && record.archived_at_ms.is_none()
@@ -50,6 +50,11 @@ pub(super) fn setup_notice(error: Option<&str>, backend: &str) -> Option<String>
     match error? {
         "no_reader" => {
             let tool = clarp_kernel::turn_error::backend_name(backend);
+            if !crate::once::supports_read_only(backend) {
+                return Some(format!(
+                    "{tool} can’t review recordings. Choose another tool in Settings → Janitors → Recordings. The text is saved."
+                ));
+            }
             return Some(format!(
                 "I couldn’t use {tool} to review this recording. Sign in to {tool} on this computer or choose another tool in Settings → Janitors → Recordings. The text is saved."
             ));
@@ -315,6 +320,16 @@ pub(super) async fn plan(
     Ok(())
 }
 
+fn check_answer_reader(policy_unavailable: bool, backend: &str) -> Result<(), &'static str> {
+    if policy_unavailable {
+        return Err("policy_unavailable");
+    }
+    if !crate::once::supports_read_only(backend) {
+        return Err("no_reader");
+    }
+    Ok(())
+}
+
 /// A free answer may choose another recipient, decline or ask for clarification.
 /// Only this one frozen request can be authorized by the result.
 pub(super) async fn interpret(
@@ -324,10 +339,7 @@ pub(super) async fn interpret(
     answer: &str,
 ) -> Result<(), &'static str> {
     let runtime = settings.reader(app).await?;
-    if app.governing(None).unready().is_some() || !crate::once::supports_read_only(&runtime.backend)
-    {
-        return Err("no_reader");
-    }
+    check_answer_reader(app.governing(None).unready().is_some(), &runtime.backend)?;
     app.routing_of(None)
         .selection(&runtime.backend, &runtime.model)
         .map_err(|_| "managed_profile_required")?;
@@ -389,4 +401,11 @@ fn an_unavailable_chosen_reader_names_the_tool_and_the_settings() {
         assert!(notice.contains("Settings → Janitors → Recordings"));
     }
     assert!(setup_notice(Some("reader_unavailable"), "codex").is_none());
+    let blocked = check_answer_reader(true, "codex");
+    assert_eq!(blocked, Err("policy_unavailable"));
+    assert!(setup_notice(blocked.err(), "codex").is_none());
+    assert_eq!(check_answer_reader(false, "codex"), Ok(()));
+    assert_eq!(check_answer_reader(false, "grok"), Err("no_reader"));
+    let unsupported = setup_notice(Some("no_reader"), "grok").unwrap_or_default();
+    assert!(unsupported.contains("Grok") && !unsupported.contains("Sign in"));
 }
