@@ -170,7 +170,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         org_does("alpha", "own", json!({}));
     })];
     steps.extend(go("bob", "org-alpha", || Side::Person.chat()));
-    for part in [theirs(), closed(), opens(out), writes(out), reaches(), ends(), devices(out), nameless(), unheard()] {
+    for part in [theirs(), closed(), opens(out), writes(out), reaches(), dictates(), ends(), devices(out), only_begins(), nameless(), unheard()] {
         steps.extend(part);
     }
     steps
@@ -364,8 +364,51 @@ fn reaches() -> Vec<Stage> {
         when("nobody reads along any more", |_, window| window.get_surface() == "chats" && report().composer_focused && !says_who_reads(window), |app, window| {
             let told = told(app, window);
             check(told["active_person"]["user_id"] == "usr_bob" && told["composer_text"] == "Who is this?", &format!("with whom, and what is written: {} {}", told["active_person"], told["composer_text"]));
+        }),
+    ]
+}
+
+/// What the member says aloud to bob is a message of whoever ends it.
+fn dictates() -> Vec<Stage> {
+    vec![
+        when("an agent opens the microphone", |_, _| report().composer_focused, |_, _| {
+            let done = agent(Turn::Person, "composer.dictation_start", json!({}));
+            check(has_to_ask(&done) && !view().recording, &format!("not because of somebody else's words: {done:?}"));
+            let done = agent(Turn::Other, "composer.dictation_start", json!({}));
+            check(done.is_ok(), &format!("by itself it may: {done:?}"));
+        }),
+        when("it hears the member", |_, _| view().recording, |_, _| {
+            let done = agent(Turn::Person, "composer.dictation_stop", json!({}));
+            check(has_to_ask(&done) && view().recording, &format!("somebody else's words send nothing either: {done:?}"));
+            let done = agent(Turn::Other, "composer.dictation_stop", json!({}));
+            check(done.is_ok(), &format!("by itself it may: {done:?}"));
+        }),
+        when("bob gets it", |_, window| mine(window, "dictated words").is_some_and(|row| !row.pending), |_, _| {
+            check(sent()[1..] == [("dictated words".to_owned(), json!("agent-alice"))], &format!("with the agent's name: {:?}", sent()));
+            check(view().draft == "Who is this?", "what the member was writing stays");
             ctrl("7");
         }),
+    ]
+}
+
+/// Agents may use the app, and not write for the member.
+fn only_begins() -> Vec<Stage> {
+    vec![
+        when("the member goes back to bob", |_, window| window.get_overlay().is_empty(), |_, _| ctrl("1")),
+        when("an agent opens the microphone for them", |_, window| window.get_surface() == "chats" && report().composer_focused, |_, _| {
+            let done = agent(Turn::Other, "composer.dictation_start", json!({}));
+            check(done.is_ok(), &format!("it may: {done:?}"));
+        }),
+        when("it hears them", |_, _| view().recording, |_, _| {
+            let done = agent(Turn::Owner, "composer.dictation_stop", json!({}));
+            check(is_refused(&done) && !has_to_ask(&done) && view().recording, &format!("it sends nothing for them: {done:?}"));
+            ctrl_shift(" ");
+        }),
+        when("they send it themselves", |_, _| sent().len() == 3, |_, _| {
+            check(sent()[2] == ("dictated words".to_owned(), Value::Null), &format!("and no agent is named: {:?}", sent()));
+            ctrl("7");
+        }),
+        when("the page is in front again", |_, window| window.get_surface() == "organization", |_, _| {}),
     ]
 }
 
@@ -382,7 +425,7 @@ fn ends() -> Vec<Stage> {
             let done = lets_a_runner_in(window, Remote::Person);
             check(is_refused(&done) && !has_to_ask(&done) && runners().len() == 2, &format!("what it says that the member asks for it does not do either: {done:?}"));
             let done = agent(Turn::Owner, "org.dm.send", to_bob(json!({"text": "Still me"})));
-            check(done.is_ok() && sent().len() == 1, &format!("what it writes waits for the member again: {done:?}"));
+            check(done.is_ok() && sent().len() == 2, &format!("what it writes waits for the member again: {done:?}"));
             org_does("alpha", "host", json!({"host_id": "hst_shop", "managed": true, "name": "shop floor"}));
             // What waits for them is in front now.
             ctrl("7");
@@ -512,7 +555,7 @@ fn unheard() -> Vec<Stage> {
             let done = lets_a_runner_in(window, alices(Turn::Owner));
             check(cannot_be_told(&done) && runners().len() == 2, &format!("so it lets nobody in there: {done:?}"));
             let done = agent(Turn::Owner, "org.dm.send", to_bob(json!({"text": "Nobody hears whose this is"})));
-            check(done.is_ok() && sent().len() == 1 && view().draft.contains("Nobody hears whose this is"), &format!("and what it writes waits for the member: {done:?}"));
+            check(done.is_ok() && sent().len() == 3 && view().draft.contains("Nobody hears whose this is"), &format!("and what it writes waits for the member: {done:?}"));
         }),
     ]
 }

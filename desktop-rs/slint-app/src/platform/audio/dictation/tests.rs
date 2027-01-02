@@ -4,6 +4,11 @@
 use super::*;
 use clarp_core::artifact_summary::scope;
 use clarp_core::audio::RecordingLease;
+use clarp_core::org_client::Turn;
+use clarp_engine::people::Remote;
+use clarp_net::by_agent;
+
+use crate::control::{acting, acting_for, commanded_by};
 
 const CHAT: &str = "@peer/x";
 const BASE: &str = "https://peer.invalid";
@@ -68,22 +73,31 @@ fn notice(d: &mut Dictations, tag: &str, route: Route) -> Option<String> {
 }
 
 /// Whoever ends a recording sends it. Where it ends by itself, it is the
-/// doing of whoever began it.
+/// doing of whoever began it. One's own Host hears that, and an organization
+/// also which agent it was.
 #[test]
 fn what_was_dictated_is_sent_by_whoever_ended_it() {
+    let agent = Remote::Agent("agent-alice".into(), Turn::Owner);
+    let does = |agents: bool, what: &mut dyn FnMut()| {
+        if !agents {
+            return what();
+        }
+        by_agent::acting(true, || commanded_by(agent.clone(), || { what(); Ok(()) })).unwrap();
+    };
     for (begun, ended, sent) in [
         (true, Some(true), true), (true, Some(false), false), (false, Some(true), true),
         (false, Some(false), false), (true, None, true), (false, None, false),
     ] {
         let mut d = Dictations { recording: "one".into(), ..Default::default() };
-        by_agent::acting(begun, || d.capture("x", Some(primary("A"))));
+        does(begun, &mut || d.capture("x", Some(primary("A"))));
         if let Some(ended) = ended {
-            by_agent::acting(ended, || d.end());
+            does(ended, &mut || d.end());
         }
         d.recording.clear();
         ready(&mut d, "x", "one");
         let said = d.take("one", |_| Some(primary("A")), |_, _| {}).unwrap();
-        assert_eq!(said.agents, sent, "begun by an agent: {begun}, ended by one: {ended:?}");
+        let sender = acting_for(said.by, || (acting(), by_agent::acts()));
+        assert_eq!(sender, (sent.then(|| agent.clone()), sent), "begun by an agent: {begun}, ended by one: {ended:?}");
     }
 }
 

@@ -96,7 +96,7 @@ the person at this computer. They write to a teammate, call one or take their
 call, open the microphone or the camera in a call, agree to a call being turned
 into text, delete what was written down of one (`ui.artifactpanel.delete_transcript`)
 or what was recorded of it while there is no text yet (`ui.block.delete_recording`
-asks, `ui.prefeditor.confirmed` answers), start a dictation to a teammate, keep a
+asks, `ui.prefeditor.confirmed` answers), start or end a dictation to a teammate, keep a
 teammate's message as an artifact, mute a chat, share something, invite an agent
 or let it answer again, answer an agent that asks to join, change their own
 profile and picture, allow a new device or sign one out, leave an organization,
@@ -115,7 +115,8 @@ Each is never, when the member asks, or always (`ui.computers.answer`). To share
 is to let somebody open an artifact, or a copy of one from a chat. To only take
 something back goes by using this app, like every other change of an artifact.
 To take a call is also to open its microphone or its camera, and to delete what was
-recorded or written down of it. What closes a call, or keeps it from being written
+recorded or written down of it. To end a dictation to a teammate sends it, so it
+goes by whether they may send messages. What closes a call, or keeps it from being written
 down, needs no leave, and names no agent there. Where one of them is allowed,
 the command does what it says, and the organization hears which agent did it. A
 command says itself who it is from, on a Host with `client_control_by_agent`:

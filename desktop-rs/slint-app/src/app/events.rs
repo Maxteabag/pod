@@ -251,10 +251,10 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                     let chat = ChatKey::Agent(session.clone());
                     if said.to_draft {
                         drop(engine);
-                        by_agent::acting(said.agents, || app.add_to_draft(&chat, &transcript.text));
+                        crate::control::acting_for(said.by, || app.add_to_draft(&chat, &transcript.text));
                         continue;
                     }
-                    by_agent::acting(said.agents, || {
+                    crate::control::acting_for(said.by, || {
                         engine.send_dictation(
                             &transcript.text,
                             &transcript.trace,
