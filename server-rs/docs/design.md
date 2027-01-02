@@ -56,13 +56,20 @@ Each agent is an independent actor: a task with its own mailbox (today's queue),
 | Store | Holds | Shape | Why |
 |----|----|----|----|
 | `fleet.db` (SQLite, WAL) | agents, mailboxes, turn heads, timers and triggers, devices, settings, accounts, per-agent previews | small rows, current state, megabytes | hot, mirrored in memory, backed up in full every time |
-| `agents/<id>/log.db` (SQLite) | that agent's conversation items and events | `item(seq INTEGER PRIMARY KEY, turn, kind, ts, body BLOB)`: append-only, clustered by `seq`, bodies compressed with Zstandard and a shared dictionary | the newest page is the end of one small file; cost depends on one conversation; an agent is one directory |
+| `agents/<id>/log.db` (SQLite) | that agent's conversation items and events | `item(seq INTEGER PRIMARY KEY, turn, kind, ts, key, codec, body BLOB)` is append-only and clustered by `seq` | the newest page is the end of one small file; cost depends on one conversation; an agent is one directory |
 | `agents/<id>/blobs/` | large tool outputs, attachments, artifacts, audio | files named by content hash | keeps the log small and the page cache useful |
 | `agents/<id>/spool/` | the raw output of running turns | one append-only file per turn, deleted when the turn is settled and ingested | the hand-over between shim and server; also the recovery source |
 | `journal/` | fleet-level events for client catch-up | append-only segments by day, pruned by age | bounded; replaces `sse_events` and `state_log` |
 | `telemetry` | diagnostics | its own file, lossy, byte budget | never competes with state (as today's `telemetry.sqlite`) |
 
 </div>
+
+**Readers outside the Host.** A fresh `log.db` has `user_version` 2. Each row carries its own
+`codec`. A value of 0 means plain bytes and 1 means a Zstandard frame. Both can occur in one log.
+Maintenance can add SQLite's `sqlite_stat1` and `sqlite_stat4` tables.
+Before changing the tables, indexes, version or codec IDs, teach external readers to handle both
+old and new files. Check that they can still read a backup made by the previous release. Then
+update `agent_log_layout_for_external_readers` in `clarp-store-sqlite` and this description.
 
 **What makes an agent's directory complete.** Besides its log, blobs and spool, the directory holds a small manifest (identity, persona, backend, working directory, settings), so the agent's row in `fleet.db` can be rebuilt from the directory, and a copy of the CLI's own session file, refreshed when a turn settles. Without that copy a moved agent would keep its conversation in Clarp and lose the tool's memory of it; today's hand-over and fork already copy that file for the same reason.
 
