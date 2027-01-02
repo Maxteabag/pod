@@ -190,7 +190,8 @@ pub fn effective_linux_zoom(user_zoom: f64, slint_scale: f64, gtk_scale: i32) ->
 #[cfg(feature = "embedded-webview")]
 #[path = "panel_webview/native.rs"]
 mod imp;
-
+#[cfg(all(feature = "embedded-webview", target_os = "linux"))]
+mod keys;
 
 #[cfg(not(feature = "embedded-webview"))]
 mod imp {

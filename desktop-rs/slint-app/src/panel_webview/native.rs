@@ -448,7 +448,7 @@ fn build_child(
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         wry::WebContext::new(Some(dir))
     };
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let page = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         window.with_winit_window(|w| {
             #[cfg(target_os = "windows")]
             let builder = WebViewBuilder::new_with_web_context(&mut context);
@@ -466,7 +466,10 @@ fn build_child(
             .build_as_child(w)
         })
     })).map_err(|_| "WebView panicked while mounting".to_owned())?
-        .ok_or_else(unavailable_hint)?.map_err(|e| e.to_string())
+        .ok_or_else(unavailable_hint)?.map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    keys::listen(&page);
+    Ok(page)
 }
 
 #[cfg(target_os = "linux")]

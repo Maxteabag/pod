@@ -333,6 +333,27 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         || (!held.control && effective.control && (copy || paste || cut))
 }
 
+/// What a key does for somebody who calls or is talked with, whatever page or
+/// dialog is open.
+fn for_a_call(chord: &str, overrides: &keymap::Overrides, facts: Facts) -> Option<&'static str> {
+    keymap::action_for("main", chord, overrides, facts).filter(|action| matches!(*action, "answer-call" | "end-call" | "mute-call" | "call-camera"))
+}
+
+/// A key was pressed in a page of the web. True where it is for such a call.
+/// `again`: it is held.
+#[cfg(all(feature = "embedded-webview", target_os = "linux"))]
+pub(crate) fn key_in_a_page(chord: &str, again: bool) -> bool {
+    let Some(app) = crate::app() else { return false };
+    // The page's events are also let through while the app is in the middle of something.
+    let (Ok(engine), Ok(people)) = (app.engine.try_borrow(), app.people.try_borrow()) else { return false };
+    let facts = Facts { ringing: !people.rings().is_empty(), in_call: people.call().is_some(), ..Facts::default() };
+    let Some(action) = for_a_call(chord, &overrides_of(&engine), facts) else { return false };
+    if !again {
+        let _ = slint::invoke_from_event_loop(move || crate::with_window(|app, window| { run(app, window, action); }));
+    }
+    true
+}
+
 fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effective: crate::platform::keyboard::Modifiers, repeat: bool) -> bool {
     let control = effective.shortcut_control();
     let crate::platform::keyboard::Modifiers { alt, shift, meta, .. } = effective;
@@ -350,9 +371,8 @@ fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effectiv
         return false;
     }
     let Some(chord) = keymap::chord(text, control, alt, shift) else { return false };
-    // Somebody calls or is talked with, whatever page or dialog is open.
     if (control || alt) && crate::call_view::has_keys(&app)
-        && let Some(action @ ("answer-call" | "end-call" | "mute-call" | "call-camera")) = keymap::action_for("main", &chord, &overrides(&app), facts(&app, &window))
+        && let Some(action) = for_a_call(&chord, &overrides(&app), facts(&app, &window))
     {
         return repeat || run(&app, &window, action);
     }

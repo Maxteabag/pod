@@ -2,8 +2,8 @@
 //! own, where the web view of the side panel stands, and looks at what is on
 //! it. A page, a film and a recording are made in both kinds of chat and
 //! opened by the same press on their card. A page that bob wrote opens its
-//! link after a click, makes room while bob calls, and is gone once it is not
-//! the person's to read.
+//! link after a click, makes room while bob calls, leaves the keys for that
+//! call to the app, and is gone once it is not the person's to read.
 
 use std::ops::Range;
 
@@ -14,7 +14,7 @@ use super::things::{card, elsewhere, is_open, make, size};
 use super::versions::{sent, taken};
 use super::*;
 use crate::e2e::canvas_media::{PLAY, forget_probe, probed};
-use crate::{ArtifactBridge, ArtifactPanelBridge, StageBridge, artifact_panel, panel_webview, people_view};
+use crate::{ArtifactBridge, ArtifactPanelBridge, StageBridge, artifact_panel, commands, panel_webview, people_view};
 
 const PAGE: &str = "Season in colors";
 const FILM: &str = "shore.webm";
@@ -133,9 +133,22 @@ pub(super) fn stuck(out: &str) {
     display.save(&format!("{out}/stuck-drawn.png"));
 }
 
-/// What the display's own mouse does.
-fn mouse(does: &[&str]) -> bool {
+/// What the display's own mouse and keyboard do.
+fn by_hand(does: &[&str]) -> bool {
     std::process::Command::new("xdotool").args(does).status().is_ok_and(|done| done.success())
+}
+
+/// A click in the middle of this color. The page that has it has the keyboard
+/// from then on.
+fn click_on(color: Color, what: &str) {
+    let (x, y) = Display::now().map(|display| display.of(color).1).unwrap_or_default();
+    let clicked = by_hand(&["mousemove", &x.to_string(), &y.to_string(), "click", "1"]);
+    check(clicked, &format!("{what} is clicked at {x}, {y}"));
+}
+
+/// The page has the keyboard, and this is pressed there.
+fn press_there(keys: &'static str) -> Stage {
+    when(format!("{keys} is pressed in the page"), |_, _| true, move |_, _| check(by_hand(&["key", keys]), "the page has the keyboard"))
 }
 
 /// The card is pressed, which is the same for what an agent made.
@@ -176,16 +189,14 @@ fn page(side: Side, out: &str) -> Vec<Stage> {
     vec![
         when(format!("{side:?}: the chat has the page"), |_, window| card(window, PAGE).is_some(), |_, window| {
             // Its pointer is drawn too, and would cover some of the page.
-            check(mouse(&["mousemove", "2", "2"]), "the mouse is out of the way");
+            check(by_hand(&["mousemove", "2", "2"]), "the mouse is out of the way");
             press_card(window, PAGE);
         }),
         when(format!("{side:?}: the page is drawn on the side panel"), |_, window| is_open(window) && is_drawn(&[UPPER, LOWER]), move |_, window| {
             check(window.global::<ArtifactPanelBridge>().get_webview_active() && panel_webview::is_alive(), "by its web view");
             same("how much of the display the page has", json!(shares(&[UPPER, LOWER])));
             keep(&drawn, &name);
-            let (x, y) = Display::now().map(|display| display.of(LOWER).1).unwrap_or_default();
-            let clicked = mouse(&["mousemove", &x.to_string(), &y.to_string(), "click", "1"]);
-            check(clicked, &format!("the link is clicked at {x}, {y}"));
+            click_on(LOWER, "the link");
         }),
         when(format!("{side:?}: the click opens the link in the browser"), move |_, _| {
             // The agent's page has done that before.
@@ -284,16 +295,20 @@ fn called(out: &str) -> Vec<Stage> {
         when("bob calls, and the whole card can be seen over the page", |app, window| drawn(&rings(app)).is_some() && is_clear(window) && fills(window), move |_, window| {
             check(!panel_webview::hides_calls(window), "the app knows that it can");
             keep(&ringing, "page-while-it-rings");
-            ctrl_alt("y");
+            click_on(UPPER, "the page");
         }),
+        press_there("ctrl+alt+y"),
         when("the call is answered, and its page is there and not behind the other", |_, window| is_on_stage(window) && !artifact_panel::is_fullscreen(window), |_, _| enter()),
-        when("the sign is seen there", |_, window| talks(window) && drawn("call-sign:stage").is_some() && signs() == [true], |_, _| ctrl("1")),
+        when("the sign is seen there", |_, window| talks(window) && drawn("call-sign:stage").is_some() && signs() == [true], |app, window| {
+            commands::run(app, window, "chats");
+        }),
         when("the page is beside the chat again", |_, window| window.get_surface() == "chats" && is_open(window) && is_drawn(&[UPPER, LOWER]), |_, window| fill(window, true)),
         when("the bar with the sign can be seen over it", |_, window| drawn("call-sign:bar").is_some() && is_clear(window) && fills(window), move |_, _| {
             check(signs() == [true], &format!("nobody was told that it went: {:?}", signs()));
             keep(&talking, "page-during-a-call");
-            ctrl_alt("k");
+            click_on(UPPER, "the page");
         }),
+        press_there("ctrl+alt+k"),
         when("the call is over, and the page has the whole room again", |_, window| window.global::<StageBridge>().get_layer().height == 0.0 && fills(window), |_, window| fill(window, false)),
     ]
 }
