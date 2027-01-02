@@ -221,12 +221,18 @@ async fn whoever_goes_back_to_this_version_loses_no_recording() {
     let s = Scene::new().await;
     let id = s.heard().await;
     s.org.sql(
-        "UPDATE calls SET end_reason = 'a_later_word';
-         UPDATE call_people SET consent_source = 'a_later_word';",
+        "UPDATE call_people SET consent_source = 'a_later_word';
+         UPDATE calls SET end_reason = 'a_later_word',
+             active_at = (SELECT start_ms - 20000 FROM call_windows);
+         INSERT INTO call_windows (call_id, start_ms, end_ms, reason, locality)
+             SELECT call_id, start_ms - 20000, start_ms - 5000, 'a_later_word', locality
+             FROM call_windows;",
     );
     let job = s.job().await;
     assert_eq!(job["call_id"], id.as_str());
-    s.saves(&job, json!({})).await;
+    let kept = s.saves(&job, json!({})).await;
+    let gap = json!({"start_ms":15_000,"end_ms":20_000,"reason":"paused","speaker":null});
+    assert_eq!(kept["gaps"], json!([gap]));
     let listed = s.org.get(&s.calls(), &s.bob).await;
     let call = &listed["calls"][0];
     assert_eq!(
@@ -235,8 +241,9 @@ async fn whoever_goes_back_to_this_version_loses_no_recording() {
     );
     let played = s.org.read(&recording(&id), &s.bob).await;
     assert_eq!(&played.body[..], b"both of them");
-    // Whoever goes forward again finds their word.
-    assert_eq!(s.org.look("SELECT end_reason FROM calls"), "a_later_word");
+    // Whoever goes forward again finds their words.
+    let words = "SELECT end_reason || ' ' || reason FROM calls, call_windows ORDER BY start_ms";
+    assert_eq!(s.org.look(words), "a_later_word a_later_word");
 }
 
 #[tokio::test]

@@ -235,10 +235,11 @@ fn windows(conn: &Connection, call_id: &str) -> Result<Vec<Window>, ApiError> {
     let found = stmt.query_map([call_id], |row| {
         let end: Option<i64> = row.get(1)?;
         let reason: Option<String> = row.get(2)?;
+        // Whatever a later version calls it, nothing was recorded until the next one begins.
         let reason = reason.as_deref().and_then(Pause::parse);
         Ok(Window {
             start_ms: row.get(0)?,
-            end: end.map(|end| (end, reason.unwrap_or(Pause::Ended))),
+            end: end.map(|end| (end, reason.unwrap_or(Pause::Paused))),
         })
     })?;
     Ok(found.collect::<Result<_, _>>()?)
