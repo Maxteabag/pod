@@ -4416,22 +4416,55 @@ for line in [
     assert_eq!(status, 403, "{why}");
     assert!(why.contains("verified turn identity required"), "{why}");
 
-    // Omar's turn answers for the front desk: its token is Omar's, not the desk's.
+    // Without a quote, the Host stops before it checks whose name Omar gave.
     let omar = turn("omar", &format!("ANSWER-ON-BEHALF desk {first} 1"));
-    assert_eq!(omar["exit"], 1, "{omar}");
-    let stderr = omar["stderr"].as_str().unwrap();
-    assert!(stderr.contains("HTTP Error 403"), "{stderr}");
-    assert!(
-        stderr.contains("on-behalf answer requires the designated agent's verified turn identity"),
-        "{stderr}"
-    );
-    // Nobody has answered it.
+    let needs_quote = |attempt: &Value| {
+        assert_eq!(attempt["exit"], 1);
+        let stderr = attempt["stderr"].as_str().unwrap();
+        assert!(stderr.contains("HTTP Error 403"), "{stderr}");
+        assert!(stderr.contains("card stays open"), "{stderr}");
+    };
+    needs_quote(&omar);
     assert_eq!(resolved_by(&first_artifact), "");
-    // For itself Omar answers, though the owner's file does not name Omar: no organization
-    // manages this Host.
+
+    // Omar is not the named delegate. Even under his own name he needs the
+    // user's words for this card, after it was asked.
     let (theirs, their_artifact) = ask("Deploy version 1.2?");
     let again = turn("omar", &format!("ANSWER-ON-BEHALF omar {theirs} 1"));
-    assert_eq!(again["exit"], 0, "{again}");
+    needs_quote(&again);
+    assert_eq!(resolved_by(&their_artifact), "");
+
+    wait_for("Omar's unquoted attempt to finish", || {
+        host.state("omar") == "done"
+    });
+    let words = "Yes, deploy version 1.2.";
+    let reply = turn("omar", words);
+    let quoted = |session: &str| {
+        resolve(
+            &theirs,
+            reply["token"].as_str(),
+            json!({"choice":"accepted","expected_revision":1,"on_behalf_session":session,"reason":words}),
+        )
+    };
+    // With the quote in place, the signed identity is still required.
+    let (status, why) = quoted("desk");
+    assert_eq!(status, 403, "{why}");
+    assert!(
+        why.contains("on-behalf answer requires the designated agent's verified turn identity"),
+        "{why}"
+    );
+    assert_eq!(resolved_by(&their_artifact), "");
+    let (status, answered) = quoted("omar");
+    assert_eq!(status, 200, "{answered}");
+    let answered: Value = serde_json::from_str(&answered).unwrap();
+    let proof = &answered["artifact"]["decision"]["chat_answer"];
+    assert_eq!(proof["quote"], words);
+    assert_eq!(proof["message_id"], "u-t-3");
+    assert!(
+        host.turns("omar")
+            .iter()
+            .any(|row| row["id"] == proof["message_id"] && row["text"] == words)
+    );
     assert_eq!(resolved_by(&their_artifact), "agent:omar");
 
     // The front desk answers, in its own turn: the request is answered, by the desk.
@@ -4449,9 +4482,15 @@ for line in [
         .iter()
         .map(|record| record["token"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(tokens.len(), 3);
-    assert!(tokens[0] != tokens[1] && tokens[1] != tokens[2] && tokens[0] != tokens[2]);
-    let desk_token = tokens[2].clone();
+    assert_eq!(tokens.len(), 4);
+    assert_eq!(
+        tokens
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        4
+    );
+    let desk_token = tokens[3].clone();
 
     // The desk's token after its turn, as a worker it left behind presents it: an agent never
     // answers as the user, and answers for the desk.
@@ -4483,7 +4522,7 @@ for line in [
     );
     assert_eq!(status, 200, "{answered}");
     assert_eq!(resolved_by(&second_artifact), "agent:desk");
-    // The desk never answers a request it asked itself, though the owner named it.
+    // Even a named desk cannot answer its own request without a quote.
     let own = json!({ "session": "desk", "title": "Mine?", "question": "Shall I?" });
     let (status, asked) = host.ask("POST", "/decisions", Some(&own));
     assert_eq!(status, 201, "{asked}");

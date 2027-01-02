@@ -495,6 +495,23 @@ fn an_agent_command_on_a_paired_app_cannot_supply_the_users_own_answer() {
             json!({"id":id,"option_id":"accepted","reason":words}),
         )
     };
+    let pending = format!("/client-control/devices/{device}/pending");
+    let fetch_commands = || {
+        let (status, body) = at.host.ask_as(&phone, "GET", &pending, None);
+        assert_eq!(status, 200, "{body}");
+        body["commands"].as_array().unwrap().clone()
+    };
+    let route = format!("/decisions/{id}/resolve");
+    let press = || {
+        at.host
+            .ask_as(
+                &phone,
+                "POST",
+                &route,
+                Some(&json!({"choice":"accepted","expected_revision":1})),
+            )
+            .0
+    };
     assert_eq!(resolve("made up").0, 403);
     for (i, action) in ["agent.prompt", "composer.send", "window.pointer"]
         .into_iter()
@@ -507,32 +524,24 @@ fn an_agent_command_on_a_paired_app_cannot_supply_the_users_own_answer() {
         );
         assert_eq!(status, 200, "{queued}");
         let cmd = queued["commands"][0]["command_id"].as_str().unwrap();
-        assert_eq!(
+        // The first fetch delivers the command. A second fetch is a new
+        // wake, which narrows only a targeted prompt to its named chat.
+        let delivered = fetch_commands();
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0]["command_id"], cmd);
+        let message_id = format!("app-{i}");
+        send(&words, &message_id);
+        assert_eq!(press(), 403, "{action} before its receipt");
+        if action != "agent.prompt" {
+            assert_eq!(fetch_commands()[0]["command_id"], cmd);
+            assert_eq!(press(), 403, "{action} after a second wake");
+        }
+        wait_for("the phone's message reaches the chat", || {
             at.host
-                .ask_as(
-                    &phone,
-                    "GET",
-                    &format!("/client-control/devices/{device}/pending"),
-                    None
-                )
-                .0,
-            200
-        );
-        let pending = format!("/client-control/devices/{device}/pending");
-        assert_eq!(at.host.ask_as(&phone, "GET", &pending, None).0, 200);
-        send(&words, &format!("app-{i}"));
-        let route = format!("/decisions/{id}/resolve");
-        assert_eq!(
-            at.host
-                .ask_as(
-                    &phone,
-                    "POST",
-                    &route,
-                    Some(&json!({"choice":"accepted","expected_revision":1}))
-                )
-                .0,
-            403
-        );
+                .turns(&at.open)
+                .iter()
+                .any(|r| r["id"] == format!("u-{message_id}"))
+        });
         let receipt = format!("/client-control/commands/{cmd}/receipt");
         assert_eq!(
             at.host
@@ -557,6 +566,15 @@ fn an_agent_command_on_a_paired_app_cannot_supply_the_users_own_answer() {
     let (status, answer) = resolve("please PROCEED");
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["commands"][0]["status"], "applied");
+    assert!(
+        fetch_commands().is_empty(),
+        "an agent's answer must not be forwarded to the app"
+    );
+    let artifact = question["artifact"]["artifact_id"].as_str().unwrap();
+    let saved = at.host.get(&format!("/artifacts/{artifact}"));
+    let decision = &saved["artifact"]["decision"];
+    assert_eq!(decision["resolved_by"], format!("agent:{}", at.open));
+    assert_eq!(decision["chat_answer"]["message_id"], "u-my-words");
     let actions = at.said(&place, &["pod-admin", "actions"]);
     assert_eq!(
         actions["actions"][0]["action"],
