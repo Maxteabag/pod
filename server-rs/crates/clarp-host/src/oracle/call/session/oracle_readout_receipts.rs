@@ -432,6 +432,7 @@ async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
     let mut app = place.app().await;
     let call = Call {
         binary_audio: false,
+        by_a_tool: ByATool::default(),
         owner: "phone".into(),
         token: "socket".into(),
         thread_id: "thread".into(),

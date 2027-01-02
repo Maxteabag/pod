@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use axum::body::Bytes;
 use axum::extract::{Extension, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clarp_kernel::oracle::delegations::{SHOWN_USUALLY, normalize_id};
@@ -36,9 +36,11 @@ pub trait OracleDelegationsPort: Clone + Send + Sync + 'static {
         all: bool,
     ) -> BoxFuture<'_, Result<Vec<Value>, ApiError>>;
 
+    /// `by_a_tool`: an agent asks for it, by its token or the turn it names.
     fn hand(
         &self,
         owner: String,
+        by_a_tool: bool,
         delegation_id: String,
         session: String,
         request: String,
@@ -76,11 +78,15 @@ impl OracleDelegationsPort for App {
     fn hand(
         &self,
         owner: String,
+        by_a_tool: bool,
         delegation_id: String,
         session: String,
         request: String,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
-        Box::pin(async move { handed(self, &owner, (&delegation_id, &session, &request)).await })
+        Box::pin(async move {
+            let work = (&*delegation_id, &*session, &*request);
+            handed(self, (&owner, by_a_tool), work).await
+        })
     }
 
     fn acknowledge(
@@ -126,16 +132,18 @@ async fn list_for<P: OracleDelegationsPort>(
 async fn hand_for<P: OracleDelegationsPort>(
     State(port): State<P>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Answered {
     let said = object(&body)?;
     let owner = caller(&principal)?;
+    let by_a_tool = principal.is_agent_request(&headers);
     let (id, session, request) = (
         text(&said, "delegation_id"),
         text(&said, "session"),
         text(&said, "request"),
     );
-    let delegation = port.hand(owner, id, session, request).await?;
+    let delegation = port.hand(owner, by_a_tool, id, session, request).await?;
     Ok(Json(json!({ "delegation": delegation })))
 }
 

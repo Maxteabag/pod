@@ -4799,9 +4799,12 @@ history of what was played gives it no titles of them. What the Host itself answ
 with an organization, sends it, ends that or throws it away, stands beside the frame as for any other
 artifact. It makes and ends links only in a turn in which its
 user wrote to it, for as long as that turn runs, also while it waits for a tool, a job or a card. What an
-agent's tool sent or asked for is not the user's word here, whether or not it says in whose turn. In every
-other turn, and once that one is over, it can ask for a link: `pod-agent-artifacts link ID --ask [--to WHOM]`
-puts an ordinary decision card that says what, for whom and for how long. The user's own yes, and nobody's on their
+agent's tool sent or asked for is not the user's word here, whether or not it says in whose turn. Neither is
+what such a tool had the Oracle hand on, what was said in a call that one opened or wrote something into, or
+what was picked up during a recording. What the front desk hands on to an agent at work is the word of whoever
+wrote it. In every other turn, and once that one is over, it can ask for a link:
+`pod-agent-artifacts link ID --ask [--to WHOM]` puts an ordinary decision card that says what, for whom and for
+how long. The user's own yes, and nobody's on their
 behalf, has the Host make that one link once, for the time it names from the yes on. Where the artifact was
 changed after the card was made, no link is made. The agent is told either in a
 [note of the Host's](#cards-in-the-hosts-own-words-host_words-rust-host-contract-357) that its user is not

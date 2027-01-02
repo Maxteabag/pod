@@ -154,7 +154,7 @@ impl Offer {
 
 async fn create(
     State(app): State<App>,
-    _: ActingAgent,
+    ActingAgent(by_a_tool): ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(raw): Json<Value>,
 ) -> Answered {
@@ -172,6 +172,7 @@ async fn create(
     if !started {
         return attempt.start_result().map(Json).map_err(error);
     }
+    attempt.by_a_tool.has_a_part(by_a_tool);
     // An HTTP disconnect during a paid create must not cancel attachment
     // or prevent the call from being reaped.
     let (reply, waiting) = oneshot::channel();
@@ -320,6 +321,7 @@ async fn setup(
     }
     let call = Call {
         binary_audio: false,
+        by_a_tool: ByATool::default(),
         owner,
         token,
         thread_id,
@@ -344,10 +346,11 @@ async fn carry_started(
     reply: oneshot::Sender<Start>,
     started: Started,
 ) {
-    let (setup, claimed, result, mut upstream, stored_voice) = match started {
+    let (mut setup, claimed, result, mut upstream, stored_voice) = match started {
         Ok(started) => started,
         Err(why) => return attempt.failed(reply, why),
     };
+    setup.call.by_a_tool = attempt.by_a_tool.clone();
     upstream.store_recording(stored_voice);
     let (line, carrier) = Line::new();
     attempt.connected(carrier.heard, result, reply);
@@ -389,7 +392,7 @@ async fn status(
 
 async fn control(
     State(app): State<App>,
-    _: ActingAgent,
+    ActingAgent(by_a_tool): ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(request): Json<Control>,
 ) -> Answered {
@@ -401,6 +404,7 @@ async fn control(
         .map_err(error)?;
     let command = phone::webrtc_event(&request.event)
         .ok_or_else(|| error((StatusCode::BAD_REQUEST, "Unsupported Oracle WebRTC command")))?;
+    attempt.by_a_tool.has_a_part(by_a_tool);
     attempt.control(command).map_err(error)?;
     Ok(Json(json!({"accepted": true})))
 }

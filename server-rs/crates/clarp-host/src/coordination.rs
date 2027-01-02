@@ -32,8 +32,9 @@ pub struct Made {
     /// Authenticated as an agent's tool: without a turn, nobody can say which agent's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tools: bool,
-    /// An agent's tool sent it or asked for it, and no turn says which agent's: what the message
-    /// says of itself then ([`clarp_kernel::conversation::Message::by_a_tool`]).
+    /// An agent's tool sent it or asked for it, and no turn says which agent's, or it was picked up
+    /// during a recording: what the message says of itself then
+    /// ([`clarp_kernel::conversation::Message::by_a_tool`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub by_a_tool: bool,
     /// Authenticated HTTP senders without billing rights may still send text.

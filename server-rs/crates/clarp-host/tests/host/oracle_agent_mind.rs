@@ -2,15 +2,14 @@
 //! 311): the agent's tool gets the user's words with what was heard, what it writes goes to the
 //! voice at once, and the chat shows the user's words alone.
 
-use super::oracle_webrtc::{ADMIN, AUDIO, PATH, stand_in};
+use super::bound_privacy::{agent_id, first_turn_token};
+use super::oracle_webrtc::{ADMIN, AUDIO, Live, PATH, stand_in};
 use super::*;
 
 const RESTS: &str = "has finished with what the user last said";
 
-#[test]
-fn the_agent_hears_the_call_and_its_words_go_to_the_voice() {
-    let live = stand_in();
-    let place = Place::new("oracle-agent-mind");
+/// A Host whose calls go over this voice, and whose agents' tool answers what it is told.
+fn host_of(place: &Place, live: &Live) -> Host {
     let claude = place.root.join("claude");
     // It answers with the user's words alone. One asked to ponder says nothing for a minute.
     let begins = "if not text.startswith(\"hold\"):";
@@ -23,7 +22,7 @@ fn the_agent_hears_the_call_and_its_words_go_to_the_voice() {
         );
     assert!(program_text.contains("time.sleep") && program_text.contains("rsplit"));
     program(&claude, &program_text);
-    let host = place.start_without(
+    place.start_without(
         ADMIN,
         &[],
         &[
@@ -32,7 +31,62 @@ fn the_agent_hears_the_call_and_its_words_go_to_the_voice() {
             ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
         ],
         &["GEMINI_API_KEY", "CLARP_LIVE_ENDPOINT"],
-    );
+    )
+}
+
+/// Somebody speaks in a call. In one that a phone of the user's opened it is on their word that the
+/// agent works, and it may make a link. In one that an agent's tool opened it has to ask them.
+#[test]
+fn a_call_that_an_agents_tool_opened_is_not_the_word_of_its_user() {
+    let live = stand_in();
+    let place = Place::new("oracle-agent-mind-whose-word");
+    let host = host_of(&place, &live);
+    let other = host.new_agent("Other");
+    host.send(&other, "hello", "hello");
+    wait_for("the other agent's turn", || host.state(&other) == "done");
+    let (phone, _) = pair(&host, "Phone", "full");
+    let tools = clarp_host::tool_token(ADMIN);
+    let turn = first_turn_token(&place, &agent_id(&host, &other));
+    for (name, key, turn, may) in [
+        ("Theirs", &phone, "", true),
+        ("Opened", &tools, turn.as_str(), false),
+    ] {
+        let made = host.post("/agents", json!({ "name": name, "backend": "claude" }));
+        let session = made["session"].as_str().unwrap();
+        let trip = json!({ "session": session, "type": "document", "title": "Our trip",
+            "payload": { "content": "Made up." } });
+        let trip = host.post("/artifacts", trip)["artifact"]["artifact_id"].clone();
+        let offer = json!({ "attempt_id": name, "sdp": AUDIO, "mode": "api",
+            "oracle_session": session, "delegation_strategy": "agent_mind" });
+        let mut headers = vec![("content-type", "application/json")];
+        if !turn.is_empty() {
+            headers.push(("x-clarp-turn", turn));
+        }
+        let offer = offer.to_string();
+        let opened = fetch(&host, key, "POST", PATH, &headers, offer.as_bytes());
+        assert_eq!(opened.status, 200, "{}", opened.text());
+        let socket = live.sockets.recv_timeout(Duration::from_secs(5)).unwrap();
+        socket.says(
+            &json!({ "type": "session.input_transcript.delta", "event_id": "one",
+            "delta": "Share our trip, ponder", "start_ms": 100, "end_ms": 200 }),
+        );
+        wait_for("the agent at work", || host.state(session) == "working");
+        let token = first_turn_token(&place, &agent_id(&host, session));
+        let asked = json!({ "tool": "pod-agent-artifacts", "argv": ["link", trip],
+            "env": { "CLARP_PROVIDER_TURN": token } });
+        let tried = host.post("/tools/run", asked).to_string();
+        // No server for links is set up here, which it is told only once it may make one.
+        let has_leave = tried.contains("is not set up on this computer");
+        assert_eq!(has_leave, may, "{tried}");
+        assert_eq!(tried.contains("this is your user's to decide"), !may);
+    }
+}
+
+#[test]
+fn the_agent_hears_the_call_and_its_words_go_to_the_voice() {
+    let live = stand_in();
+    let place = Place::new("oracle-agent-mind");
+    let host = host_of(&place, &live);
     let made = host.post(
         "/agents",
         json!({ "name": "Mind Fixture", "backend": "claude" }),

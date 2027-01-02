@@ -401,11 +401,11 @@ impl Session<'_> {
                 });
                 let who = (self.call.owner.clone(), self.call.asked.contact.clone());
                 let direct = self.call.asked.direct_agent_id.clone();
+                let by_a_tool = self.call.by_a_tool.is_so();
                 tokio::spawn(async move {
                     let wanted = (name.as_str(), &arguments, call_id.as_str());
-                    let done =
-                        tools::execute_for_call(&app, (&who.0, &who.1), wanted, direct.as_deref())
-                            .await;
+                    let who = ((who.0.as_str(), by_a_tool), who.1.as_str());
+                    let done = tools::execute_for_call(&app, who, wanted, direct.as_deref()).await;
                     // A successful stop also counts when there was no
                     // replacement, or the replacement failed. Keep no
                     // copies of status lookups or agent transcripts.

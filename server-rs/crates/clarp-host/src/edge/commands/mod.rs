@@ -537,21 +537,22 @@ pub(crate) enum OracleDestination<'a> {
     Mind(&'a str, &'a clarp_kernel::fluid::Fluid),
 }
 
+/// Who speaks to an agent through the Oracle.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct OracleSpeaker<'a> {
+    /// A phone the Host knows: what its Lockdown closes stays closed in a call.
+    pub device_id: Option<&'a str>,
+    /// The user said these words themselves, in a call of an app of theirs.
+    pub in_person: bool,
+    /// An agent's tool asked for it, or has a part in the call.
+    pub by_a_tool: bool,
+}
+
 pub(crate) async fn send_oracle_message(
     app: &App,
     request: SendRequest,
     destination: OracleDestination<'_>,
-) -> Result<SendResponse, ApiError> {
-    send_oracle_message_from(app, request, destination, (None, false)).await
-}
-
-/// The same from a phone the Host knows: what its Lockdown closes stays closed in a call.
-/// `in_person`: the user said these words themselves, in a call of an app of theirs.
-pub(crate) async fn send_oracle_message_from(
-    app: &App,
-    request: SendRequest,
-    destination: OracleDestination<'_>,
-    (device_id, in_person): (Option<&str>, bool),
+    speaker: OracleSpeaker<'_>,
 ) -> Result<SendResponse, ApiError> {
     send_as_with(
         app,
@@ -559,8 +560,9 @@ pub(crate) async fn send_oracle_message_from(
         false,
         None,
         &crate::coordination::Made {
-            caller_device_id: device_id.map(str::to_owned),
-            in_person,
+            caller_device_id: speaker.device_id.map(str::to_owned),
+            in_person: speaker.in_person && !speaker.by_a_tool,
+            by_a_tool: speaker.by_a_tool,
             ..Default::default()
         },
         None,
