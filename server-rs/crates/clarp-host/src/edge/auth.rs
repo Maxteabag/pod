@@ -52,9 +52,12 @@ impl Principal {
     }
 
     pub(crate) fn connector_owner(&self, app: &App) -> bool {
-        if crate::client_control::controlled() {
-            return false;
-        }
+        !crate::client_control::controlled() && self.owner_connection(app)
+    }
+
+    /// A voice session belongs to this connection even during an app
+    /// command. It does not establish who supplied a message.
+    pub(crate) fn owner_connection(&self, app: &App) -> bool {
         match self {
             Self::Administrator => true,
             Self::Device {

@@ -663,3 +663,76 @@ fn a_draft_waits_for_its_own_words_in_its_own_chat() {
     assert_eq!(matched["sender_session"], at.open);
     assert_eq!(send(&a, "Original draft", "after")["origin"], "user");
 }
+
+#[test]
+fn a_composed_draft_is_not_a_quote_or_an_exact_attribution() {
+    let place = Place::new("draft-pieces");
+    let at = scene(&place);
+    let (phone, _) = pair(&at.host, "Phone", "full");
+    let report = json!({"device_id":"compose","platform":"ios","name":"Phone","settings":{},"active_chat":at.open,"supported_actions":["composer.set","composer.append"]});
+    assert_eq!(
+        at.host
+            .ask_as(&phone, "POST", "/client-control/state", Some(&report))
+            .0,
+        200
+    );
+    let question = at
+        .host
+        .ask(
+            "POST",
+            "/decisions",
+            Some(&json!({"session":at.open,"question":"Send?"})),
+        )
+        .1;
+    let id = question["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap();
+    for (action, text) in [("composer.set", "Please "), ("composer.append", "go ahead")] {
+        let cmd = at.done(
+            "POST",
+            "/client-control/commands",
+            &json!({"target":"compose","action":action,"params":{"text":text}}),
+        );
+        let key = cmd["commands"][0]["command_id"].as_str().unwrap();
+        assert_eq!(
+            at.host
+                .ask_as(
+                    &phone,
+                    "GET",
+                    "/client-control/devices/compose/pending",
+                    None
+                )
+                .0,
+            200
+        );
+        assert_eq!(
+            at.host
+                .ask_as(
+                    &phone,
+                    "POST",
+                    &format!("/client-control/commands/{key}/receipt"),
+                    Some(&json!({"device_id":"compose","status":"applied"}))
+                )
+                .0,
+            200
+        );
+    }
+    let words = "Please go ahead";
+    let send = |key: &str| {
+        let body = json!({"session":at.open,"text":words,"client_msg_id":key});
+        assert_eq!(at.host.ask_as(&phone, "POST", "/send", Some(&body)).0, 200);
+        wait_for("the displayed message", || {
+            at.host
+                .turns(&at.open)
+                .iter()
+                .any(|r| r["id"] == format!("u-{key}") && r["origin"] == "user")
+        });
+    };
+    let resolve = || {
+        at.ask("POST",&format!("/decisions/{id}/resolve"),&json!({"on_behalf_session":at.open,"choice":"accepted","expected_revision":1,"reason":words})).0
+    };
+    send("from-composer");
+    assert_eq!(resolve(), 403);
+    send("new-user-message");
+    assert_eq!(resolve(), 200);
+}

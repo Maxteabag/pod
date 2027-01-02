@@ -6838,3 +6838,14 @@ shortcut or other control that finishes before an old client submits its
 request can only be identified reliably with the header. Use the header
 also on requests to remove an organization's artifact or change its
 sharing. Those actions go to an owner confirmation card.
+
+The app that owns a call keeps sending its speech while it is under
+control. The command still disqualifies those words as proof of consent.
+A simulator can replace another simulator registration, including after
+revocation. A registration that belonged to the user stays protected after
+revocation. The Host delivers a live command only on the registered app’s
+authenticated connection. Command inspection omits pairing codes and tokens.
+
+Combining or expanding an agent’s draft in the same chat keeps the resulting
+message out of consent checks. The agent appears as author only for a match
+of the complete text.

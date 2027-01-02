@@ -230,6 +230,7 @@ pub(super) fn event_frames(
     query: EventsQuery,
 ) -> impl Stream<Item = Result<axum::body::Bytes, Infallible>> {
     // Rings belong to devices or the administrator, each under its own identity.
+    let control_key = crate::client_control::stream_key(&principal, &headers).map(Arc::<str>::from);
     let listener = match &principal {
         Principal::Device { device_id, .. } => device_id.clone(),
         Principal::Administrator => clarp_kernel::calls::ADMINISTRATOR.to_string(),
@@ -388,6 +389,7 @@ pub(super) fn event_frames(
             mut changing,
             mut previews,
         )| {
+            let control_key = control_key.clone();
             let clock = clock.clone();
             let (app, listener) = (app.clone(), listener.clone());
             async move {
@@ -470,7 +472,10 @@ pub(super) fn event_frames(
                             }
                             // Skip SSE frames belonging to disabled Host modules or client-excluded
                             // optional modules while keeping `last` monotonic for catch-up/resume.
-                            if (limited && published.is_client_command)
+                            if (published.is_client_command
+                                && (limited
+                                    || control_key.is_none()
+                                    || published.command_key != control_key))
                                 || !module_filter.allows(published.module)
                             {
                                 continue;

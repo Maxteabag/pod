@@ -187,10 +187,9 @@ pub(super) async fn made_by(
         if driven {
             made.command_sender = writer;
             made.by_a_tool = true;
-            made.own_app = None;
         }
     }
-    made.in_person = made.own_app.is_some();
+    made.in_person = made.own_app.is_some() && !made.by_a_tool;
     if made.by_a_tool {
         eprintln!(
             "clarp-host: unattributed agent send to {:?} (sender={:?})",

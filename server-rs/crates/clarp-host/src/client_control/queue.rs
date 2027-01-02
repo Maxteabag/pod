@@ -97,7 +97,9 @@ pub(super) async fn move_app(app: &App, device: &str, key: String, state: Row) -
 }
 
 fn public(mut command: Value) -> Value {
-    if command["action"] == "host.add"
+    if command["action"]
+        .as_str()
+        .is_some_and(|s| s.starts_with("host."))
         && let Some(params) = command["params"].as_object_mut()
     {
         params.remove("token");
@@ -139,7 +141,7 @@ pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool
         .take(limit)
     {
         let item = record(app, &e.id).await?;
-        commands.push(if pending { item } else { public(item) });
+        commands.push(public(item));
     }
     Ok(json!({"commands":commands}))
 }
@@ -193,6 +195,9 @@ pub(super) async fn receipt(
         } else {
             let mut current = device(&app, &entry.device).await?;
             current.last_seen_ms = app.clock.now_ms();
+            current.paired_by_agent = sign_in
+                .as_deref()
+                .is_some_and(|key| !key.is_empty() && !crate::edge::paired_by_the_user(&app, key));
             current.sign_in = sign_in;
             rows.push(row(DEVICES, &entry.device, &current)?);
         }
@@ -300,7 +305,9 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
         let agent_id = chat
             .and_then(|s| app.anyone(s.trim()))
             .map(|m| m.record.agent_id.clone());
-        let broadcast = request.source.is_none() || delivered;
+        let recipient = sign_in
+            .clone()
+            .filter(|_| request.source.is_none() || delivered);
         index.0.push(Entry {
             id: id.clone(),
             device: device.into(),
@@ -314,11 +321,11 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
             agent_id,
         });
         rows.push(row(COMMANDS, &id, &command)?);
-        commands.push((id, command, broadcast));
+        commands.push((id, command, recipient));
     }
     index.commit(&app, rows).await?;
     let mut pending = Vec::new();
-    for (id, command, broadcast) in commands {
+    for (id, command, recipient) in commands {
         let rx = (request.wait_ms > 0).then(|| {
             let (tx, rx) = oneshot::channel();
             waiters.insert(id, tx);
@@ -337,8 +344,8 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
         ] {
             event[k] = command[k].clone();
         }
-        if broadcast {
-            app.hub.ephemeral(event, now);
+        if let Some(key) = recipient {
+            app.hub.app_command(event, now, key);
         }
         pending.push((public(command), rx));
     }
@@ -391,6 +398,7 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
     }
     let mut rows = Vec::new();
     if device.sign_in.is_none() {
+        device.paired_by_agent = !key.is_empty() && !crate::edge::paired_by_the_user(app, &key);
         device.sign_in = Some(key.clone());
         rows.push(row(DEVICES, device_id, &device)?);
     }
@@ -485,10 +493,11 @@ pub(super) async fn take_draft(
     key: &str,
     target: &str,
     words: &str,
-) -> Result<Option<clarp_kernel::conversation::Sender>> {
+) -> Result<(bool, Option<clarp_kernel::conversation::Sender>)> {
     let _guard = app.client_control.writer.lock().await;
     let mut index = Index::load(app).await?;
     let mut found = None;
+    let mut matched = false;
     for entry in index.0.iter_mut().rev().filter(|e| {
         e.draft
             && e.delivered
@@ -496,19 +505,25 @@ pub(super) async fn take_draft(
             && e.agent_id.as_deref() == Some(target)
     }) {
         let command = record(app, &entry.id).await?;
-        if command["params"]["text"]
+        let Some(draft) = command["params"]["text"]
             .as_str()
-            .is_some_and(|s| s.trim() == words.trim())
-        {
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if words.contains(draft) {
             entry.draft = false;
-            found = entry.source.clone();
-            break;
+            matched = true;
+            if draft == words.trim() && found.is_none() {
+                found = entry.source.clone();
+            }
         }
     }
-    if found.is_some() {
+    if matched {
         index.commit(app, vec![]).await?;
     }
-    Ok(found)
+    Ok((matched, found))
 }
 
 #[cfg(test)]
