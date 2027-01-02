@@ -9,7 +9,12 @@ use crate::bound_privacy::{self, Reader};
 mod vocabulary;
 pub(super) use vocabulary::VOCAB;
 
-pub(super) const COMMANDS: [&str; 10] = [
+pub(super) const COMMANDS: [&str; 15] = [
+    "janitor defaults",
+    "janitor models",
+    "trigger preview",
+    "skills list",
+    "skills set",
     "settings send",
     "settings heartbeat",
     "agent heartbeat",
@@ -30,6 +35,51 @@ struct Operation {
 fn settings(command: &str, rest: &[String]) -> Result<Operation, String> {
     let mut session = None;
     let ask = match command {
+        "janitor defaults" => {
+            let p = parse(rest, &["--json"], &[], &[])?;
+            if let Some(raw) = p.option("--json") {
+                let body = serde_json::from_str::<serde_json::Value>(raw)
+                    .ok()
+                    .filter(serde_json::Value::is_object)
+                    .ok_or("Expected a JSON object for Fast or Deep")?;
+                Ask::with(Method::PATCH, "/janitors/defaults", body)
+            } else {
+                Ask::get("/janitors/defaults")
+            }
+        }
+        "janitor models" => {
+            let name = &parse(rest, &[], &[], &["session"])?.positional[0];
+            if matches!(name.trim(), "" | "." | "..") {
+                return Err("Expected a janitor session".into());
+            }
+            Ask::get(format!(
+                "/janitors/{}/effective-model-chain",
+                super::path_segment(name)
+            ))
+        }
+        "trigger preview" => {
+            let p = parse(rest, &["--count"], &[], &["cron", "timezone"])?;
+            Ask::get(queried(
+                "/janitor-triggers/preview",
+                &[
+                    ("cron", Some(&p.positional[0])),
+                    ("timezone", Some(&p.positional[1])),
+                    ("count", p.option("--count")),
+                ],
+            ))
+        }
+        "skills list" => {
+            parse(rest, &[], &[], &[])?;
+            Ask::get("/managed-skills")
+        }
+        "skills set" => {
+            let p = parse(rest, &[], &[], &["skill", "{on,off}"])?;
+            let enabled = super::on_or_off("{on,off}", &p.positional[1])?;
+            Ask::post(
+                "/managed-skills",
+                json!({"skill_id":p.positional[0],"enabled":enabled}),
+            )
+        }
         "settings send" => {
             let p = parse(rest, &[], &[], &["[rule]"])?;
             match p.positional.first() {
@@ -142,7 +192,11 @@ pub(super) async fn run(
         Ok(reader @ (Reader::Owner | Reader::Agent { org_id: None, .. })) => reader,
         _ => return ToolAnswer::said(4, "A verified personal turn or owner is required"),
     };
-    let parsed = if command.starts_with("settings ") || command == "agent heartbeat" {
+    let parsed = if matches!(
+        command.split_once(' '),
+        Some(("settings" | "janitor" | "skills" | "trigger", _))
+    ) || command == "agent heartbeat"
+    {
         settings(command, rest)
     } else if VOCAB.contains(&command) {
         vocabulary::operation(command, rest)
@@ -179,4 +233,22 @@ pub(super) async fn run(
         crate::admin_tool::activity::note(app, &by, command, target.as_deref()).await;
     }
     shown(&answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_managed_skill_switch_uses_the_installers_id_and_a_boolean() -> Result<(), String> {
+        let op = settings("skills set", &["optional".into(), "off".into()])?;
+        assert_eq!(
+            op.ask,
+            Ask::post(
+                "/managed-skills",
+                json!({"skill_id":"optional","enabled":false})
+            )
+        );
+        assert!(settings("skills set", &["optional".into(), "oops".into()]).is_err());
+        Ok(())
+    }
 }

@@ -31,7 +31,14 @@ A janitor runs on the default of its tier unless it was given a model of its own
   the chat agent's provider at its highest individual reasoning effort (up to `max` on Codex). The Deep backend remains
   `fallback_provider`. Changing the defaults leaves this mode in place.
 
-Read or change them on the local Host:
+With `personal_agent_commands` (contract 387), run `pod-admin janitor defaults`.
+To update a tier, pass just the fields to change, for example
+`pod-admin janitor defaults --json '{"fast":{"backend":"codex","model":null}}'`.
+Inspect the resolved model and fallbacks with `pod-admin janitor models SESSION`.
+Check the next two trigger times without saving a schedule with
+`pod-admin trigger preview "30 8 * * 1-5" Europe/London --count 2`.
+
+The corresponding Host requests are
 - `GET /janitors/defaults` → `{"fast": {"backend", "model", "effort"}, "deep": {...}, "deep_backends": [...]}`,
   and the Fast fields flat.
 - `PATCH /janitors/defaults` with `fast` and/or `deep`, each with any of `backend`,

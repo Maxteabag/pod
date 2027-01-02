@@ -1,5 +1,5 @@
 		usage: pod-admin [-h] {experience,browser-handoff,janitor,trigger,controller-action,intention,skills,front-desk,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,chats,coordination,decision,lockdown,modules,notifications,picture,playback-history,playback-report,artifact-export,audio-central,bridge,host-activity,proactive,recording,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait,org} ...
-janitor		usage: pod-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot} ...
+janitor		usage: pod-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot,defaults,models} ...
 janitor list		usage: pod-admin janitor list [-h]
 janitor templates		usage: pod-admin janitor templates [-h]
 janitor inspect		usage: pod-admin janitor inspect [-h] session
@@ -17,7 +17,7 @@ janitor run-context		usage: pod-admin janitor run-context [-h] run_id
 janitor review	--session --state-id --outcome --label --reason	usage: pod-admin janitor review [-h] --session TARGET_SESSION --state-id OBSERVED_STATE_ID --outcome {changed,same_task,insufficient_context,error} [--label LABEL] --reason REASON [--dry-run] run_id
 janitor outcome	--status --summary	usage: pod-admin janitor outcome [-h] --status {worked,idle,failed} --summary SUMMARY [--dry-run] run_id
 janitor migrate-pilot	--session --agent-id --pilot-dir --service --cron-id --backup --resume-backup	usage: pod-admin janitor migrate-pilot [-h] --session SESSION --agent-id AGENT_ID --pilot-dir PILOT_DIR --service SERVICE --cron-id CRON_ID [--backup BACKUP] [--resume-backup RESUME_BACKUP] [--apply | --dry-run]
-trigger		usage: pod-admin trigger [-h] {list} ...
+trigger		usage: pod-admin trigger [-h] {list,preview} ...
 trigger list		usage: pod-admin trigger list [-h]
 controller-action		usage: pod-admin controller-action [-h] {list,add,update,remove,map,unmap,run,audit} ...
 controller-action list		usage: pod-admin controller-action list [-h] [--json]
@@ -28,7 +28,7 @@ controller-action map	--device --button --gesture --action	usage: pod-admin cont
 controller-action unmap	--device --button --gesture	usage: pod-admin controller-action unmap [-h] [--device DEVICE] --button {primary,secondary} --gesture GESTURE
 controller-action run		usage: pod-admin controller-action run [-h] action_id
 controller-action audit	--limit	usage: pod-admin controller-action audit [-h] [--limit LIMIT]
-skills		usage: pod-admin skills [-h] {show,repair-links} ...
+skills		usage: pod-admin skills [-h] {show,repair-links,list,set} ...
 skills show		usage: pod-admin skills show NAME [--json]
 skills repair-links		usage: pod-admin skills repair-links [-h]
 transcription		usage: pod-admin transcription [-h] {agent,discover} ...
@@ -308,3 +308,8 @@ settings		usage: pod-admin settings [-h] {send,heartbeat} ...
 settings send		usage: pod-admin settings send [-h] [{steer,after_turn,take_over}]
 settings heartbeat	--interval --backoff --cap --dormant	usage: pod-admin settings heartbeat [-h] [--interval SECONDS] [--backoff STRATEGY] [--cap SECONDS] [--dormant NOOPS]
 agent heartbeat		usage: pod-admin agent heartbeat [-h] SESSION [{on,off}]
+janitor defaults	--json	usage: pod-admin janitor defaults [-h] [--json PATCH]
+janitor models		usage: pod-admin janitor models [-h] SESSION
+trigger preview	--count	usage: pod-admin trigger preview [-h] CRON TIMEZONE [--count NUMBER]
+skills list		usage: pod-admin skills list [-h]
+skills set		usage: pod-admin skills set [-h] SKILL_ID {on,off}

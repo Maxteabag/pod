@@ -828,3 +828,9 @@ or app UI requirement. No live deployment is implied. See
 `server-rs/crates/pod-provider/README.md` for the operator configuration,
 billing adapters and Pod-only metered gateway. Never print credentials,
 checkpoint contents or gateway request and response bodies.
+
+### Individual managed skills (contract 387)
+
+Use `pod-admin skills list` and `pod-admin skills set SKILL_ID on|off`.
+Re-read the list after a change. A skill owned by a module follows its module.
+An installation with externally managed instructions may decline the change.

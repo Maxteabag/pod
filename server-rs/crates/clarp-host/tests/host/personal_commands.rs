@@ -85,3 +85,30 @@ fn send_and_check_in_settings_round_trip_without_altering_other_fields() {
         0
     );
 }
+
+#[test]
+fn the_named_commands_change_one_default_and_preview_a_trigger_without_saving() {
+    let place = Place::new("maintenance-commands");
+    let at = scene(&place);
+    let run = |args: &[&str]| at.said(&place, &[&["pod-admin"][..], args].concat());
+    let prior = run(&["janitor", "defaults"]);
+    run(&[
+        "janitor",
+        "defaults",
+        "--json",
+        r#"{"fast":{"backend":"codex"}}"#,
+    ]);
+    let now = run(&["janitor", "defaults"]);
+    assert_eq!(now["fast"]["backend"], "codex");
+    assert_eq!(now["deep"], prior["deep"]);
+    let times = run(&[
+        "trigger",
+        "preview",
+        "30 8 * * 1-5",
+        "Europe/London",
+        "--count",
+        "2",
+    ]);
+    assert_eq!(times["next_runs"].as_array().unwrap().len(), 2);
+    assert_eq!(times["timezone"], "Europe/London");
+}

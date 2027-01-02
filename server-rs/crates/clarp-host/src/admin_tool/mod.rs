@@ -266,7 +266,7 @@ Agents and automation:
   settings           send behavior while busy and automatic check-ins
   proactive          the settings and the audit of what agents do unasked
   controller-action  actions the voice controller may run
-  skills             show the agent skills and repair their links
+  skills             list and toggle managed skills or repair their links
   front-desk         ask the front desk (organization Hosts)
   org                the organizations this computer belongs to: join one, have agents work for it, its rooms,
                      what is published there, and the shield between a room and this computer
