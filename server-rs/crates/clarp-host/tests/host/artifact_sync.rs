@@ -262,9 +262,11 @@ fn artifact_sync_keeps_a_healthy_update_when_another_book_is_unreadable() {
     ask["inbox"] = json!({});
     publish(&host, &a, "old-card");
     host.kill();
-    // A private test fixture. The owner of this log cannot read the file.
+    // A killed Host can leave a complete database in the WAL. Set aside the
+    // entire fixture and make opening log.db fail even on a privileged runner.
     let dir = place.root.join("data/agents").join(&id);
-    std::fs::write(dir.join("log.db"), b"unreadable log contents").unwrap();
+    std::fs::rename(&dir, place.root.join("offline")).unwrap();
+    std::fs::create_dir_all(dir.join("log.db")).unwrap();
     let host = place.start();
     publish(&host, &b, "new-card");
     let result = host.post(SYNC, ask);
