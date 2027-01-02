@@ -883,6 +883,11 @@ impl OrgServer {
         self.state().page_most = rows;
     }
 
+    /// Has it tell of no version of an artifact before this one, only that there are some.
+    pub fn tells_versions_from(&self, revision: u64) {
+        self.state().versions_from = revision;
+    }
+
     /// Has it be a server from before a list could be read in parts, or one of after that.
     pub fn before_pages(&self, is: bool) {
         self.state().before_pages = is;

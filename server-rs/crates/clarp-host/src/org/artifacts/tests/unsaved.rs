@@ -45,6 +45,19 @@ impl Scene {
         (said, note)
     }
 
+    /// What stands in each version of one that others had a part in, from the last one back.
+    async fn by_others(&self, id: &str) -> Vec<Value> {
+        let mut said = Vec::new();
+        for row in self.history(id).await {
+            if row["others"] == true {
+                let path = format!("/artifacts/{id}/revisions?revision={}", row["revision"]);
+                let read = done(self.host.asks(Method::GET, &path, Value::Null).await);
+                said.push(read["revision"]["payload"]["content"].clone());
+            }
+        }
+        said
+    }
+
     /// How each address that stands in its text is answered.
     pub(super) async fn opened_from(&self, id: &str) -> Vec<u16> {
         let text = self.text_of(id).await;
@@ -419,15 +432,50 @@ async fn a_version_that_does_not_come_holds_back_no_other() {
     );
     assert!(scene.org.artifact(&there).is_none());
     assert_eq!(scene.text_of(&id).await, "One.");
-    let mut his = Vec::new();
-    for row in scene.history(&id).await {
-        let path = format!("/artifacts/{id}/revisions?revision={}", row["revision"]);
-        let read = done(scene.host.asks(Method::GET, &path, Value::Null).await);
-        if row["others"] == true {
-            his.push(read["revision"]["payload"]["content"].clone());
-        }
+    assert_eq!(scene.by_others(&id).await, ["Three, by bob."]);
+}
+
+/// What others made is known only to its server, where an older Host wrote over it. One that the
+/// server does not tell of holds the end back, until its owner does without it.
+#[tokio::test]
+async fn a_version_that_its_server_does_not_tell_of_is_not_passed_over() {
+    let scene = Scene::new("unsaved-untold").await;
+    let written_over = async || {
+        let it = scene.shared_before("Three.", "One.").await;
+        scene.org.revise("usr-bob", &it.1, "Two, by bob.");
+        scene.org.revise("usr-alice", &it.1, "Three.");
+        let last = json!({ "last_pushed_revision": 3 });
+        scene.finds_it_shared(&it, last).await;
+        scene.stands(&it.0, "live", 3).await;
+        it
+    };
+    let (id, there) = written_over().await;
+    let (other, other_there) = written_over().await;
+    scene.org.tells_versions_from(2);
+    for (id, there) in [(&id, &there), (&other, &other_there)] {
+        let (ended, note) = scene.told("", &["unshare"], id).await;
+        assert!(
+            ended.exit == 0 && note.contains("cannot be read"),
+            "{ended:?}"
+        );
+        assert!(scene.is_read_by_nobody(there));
     }
-    assert_eq!(his, ["Three, by bob."]);
+    // What it does tell of is here all the same.
+    let (ended, note) = scene.told("", &WITHOUT, &other).await;
+    assert!(
+        note.contains("one version could not be saved here"),
+        "{ended:?}"
+    );
+    assert!(scene.org.artifact(&other_there).is_none());
+    assert_eq!(scene.by_others(&other).await, ["Two, by bob."]);
+    assert_eq!(scene.text_of(&other).await, "Three.");
+
+    scene.org.tells_versions_from(0);
+    scene.heard(&id);
+    scene.is_over(&id).await;
+    assert!(scene.org.artifact(&there).is_none());
+    assert_eq!(scene.by_others(&id).await, ["Two, by bob.", "One."]);
+    assert_eq!(scene.text_of(&id).await, "Three.");
 }
 
 /// This computer belongs to the organization no more: what lies there stays there, and its owner

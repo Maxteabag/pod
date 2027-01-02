@@ -148,6 +148,8 @@ struct State {
     older: bool,
     /// So many rows stand on a page of a list, where more than that are asked for.
     page_most: usize,
+    /// It tells of no version of an artifact before this one, only that there are some.
+    versions_from: u64,
     /// It is from before a list could be read in parts.
     before_pages: bool,
     /// It is from before artifacts were shared by reference.
@@ -286,6 +288,7 @@ impl OrgServer {
             then_away: false,
             older: false,
             page_most: 200,
+            versions_from: 0,
             before_pages: false,
             before_refs: false,
             before_chats: false,

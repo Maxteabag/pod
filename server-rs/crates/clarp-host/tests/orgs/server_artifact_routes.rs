@@ -316,8 +316,11 @@ async fn revisions(
     }
     let before = number(&asked, "before").unwrap_or(u64::MAX);
     let limit = usize::try_from(number(&asked, "limit").unwrap_or(50).clamp(1, 100)).unwrap();
-    let earlier = all.filter(|one| one["revision"].as_u64().unwrap() < before);
-    let rows: Vec<Value> = earlier.clone().take(limit).map(row).collect();
+    let number_of = |one: &Value| one["revision"].as_u64().unwrap();
+    let earlier = all.filter(|one| number_of(one) < before);
+    let told = earlier.clone();
+    let told = told.filter(|one| number_of(one) >= state.versions_from);
+    let rows: Vec<Value> = told.take(limit).map(row).collect();
     let more = earlier.count() > rows.len();
     done(
         200,

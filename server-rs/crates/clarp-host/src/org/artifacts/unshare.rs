@@ -464,8 +464,8 @@ impl Work {
 
     /// Tells the revisions here that are kept nowhere but there: an older Host wrote over what
     /// others had made and knew nothing of it. Whose hand was in which of them is not known here,
-    /// so they are told as others'. `latest` is the last one there. `false`: there is none, or none
-    /// more can be had.
+    /// so they are told as others'. `latest` is the last one there. One that its server has and does
+    /// not tell of is not passed over. `false`: there is none, or none more can be had.
     fn tells_all(
         &self,
         now: &Now,
@@ -481,14 +481,20 @@ impl Work {
             .map(|org| org.revision)
             .collect();
         let is_missing = |revision: &u64| !known.contains(revision);
-        let Some(rows) = or_without(without, || source.all_rows())? else {
-            self.lacks_versions((1..=latest).filter(is_missing).count());
-            return Ok(false);
+        let listed = or_without(without, || source.pages(usize::MAX))?;
+        let (rows, whole) = listed.unwrap_or_default();
+        let is_untold = |revision: &u64| is_missing(revision) && !rows.contains_key(revision);
+        let untold = match whole {
+            true => 0,
+            false => (1..=latest).filter(is_untold).count(),
         };
+        if untold > 0 && !without {
+            return Err(OrgRefusal::unreadable(there.server.base()));
+        }
         let missing: Vec<u64> = rows.keys().copied().filter(is_missing).collect();
         let rows: HashMap<u64, Value> = rows.into_iter().collect();
         let me = there.org.joined().user_id;
-        let (mut told, mut texts, mut lacking) = (Linked::default(), Vec::new(), 0);
+        let (mut told, mut texts, mut lacking) = (Linked::default(), Vec::new(), untold);
         for revision in missing {
             if told.arrivals.len() == AT_ONCE {
                 break;

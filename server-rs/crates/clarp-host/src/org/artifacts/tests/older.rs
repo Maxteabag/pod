@@ -29,14 +29,14 @@ impl Scene {
 
     /// The same with a text of the owner's, and what the older Host had made of it there. Answers
     /// what it is called here and there.
-    async fn shared_before(&self, own: &str, there: &str) -> (String, String) {
+    pub(super) async fn shared_before(&self, own: &str, there: &str) -> (String, String) {
         let id = self.writes(OWN, own).await;
         let there = self.org.publish("usr-alice", "org", "The plan", there);
         (id, there)
     }
 
     /// It finds these two linked by an older Host. `but`: what its link says else.
-    async fn finds_it_shared(&self, (id, there): &(String, String), but: Value) {
+    pub(super) async fn finds_it_shared(&self, (id, there): &(String, String), but: Value) {
         let mut row = json!({
             "org_id": "org-alpha", "org_artifact_id": there, "auto_push": true,
             "last_pushed_revision": 1, "last_pushed_sha256": "of-before",

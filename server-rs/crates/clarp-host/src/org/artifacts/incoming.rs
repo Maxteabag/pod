@@ -109,12 +109,7 @@ impl Source<'_> {
         Ok(rows.into_iter().filter_map(by_number).collect())
     }
 
-    /// Who made which of all of its revisions.
-    pub(super) fn all_rows(&self) -> Result<BTreeMap<u64, Value>, OrgRefusal> {
-        self.pages(usize::MAX).map(|(all, _)| all)
-    }
-
-    /// The same of so many pages of them, from the last one back, and whether those were all.
+    /// Who made which of so many pages of them, from the last one back, and whether those were all.
     pub(super) fn pages(&self, most: usize) -> Result<(BTreeMap<u64, Value>, bool), OrgRefusal> {
         pages(self.server, self.artifact_id, most)
     }
