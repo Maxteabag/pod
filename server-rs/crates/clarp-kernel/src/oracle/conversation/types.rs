@@ -128,6 +128,9 @@ pub struct Fragment {
     pub revision: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<i64>,
+    /// An agent's tool had a part in the call this was said in. It need not be what the user said.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_a_tool: bool,
 }
 
 impl Fragment {

@@ -135,6 +135,14 @@ impl Session<'_> {
         self.looking.answer(|| rows).await
     }
 
+    /// The talk as it is kept now, with the mark of a tool that has a part in it.
+    fn talk_to_keep(&mut self) -> Option<Value> {
+        if self.call.by_a_tool.is_so() {
+            self.machine.has_a_tool_in_it();
+        }
+        self.machine.to_keep()
+    }
+
     /// What the conversation said to keep of the talk is kept. `false`: the thread is no
     /// longer this call's, and the call is over. What is too much to keep, or what the store
     /// could not take, ends nothing: the call goes on, and a call that goes on in its place
@@ -158,7 +166,7 @@ impl Session<'_> {
         if !self.settled().await {
             return false;
         }
-        let Some(state) = self.machine.to_keep() else {
+        let Some(state) = self.talk_to_keep() else {
             return true;
         };
         let past = self.machine.past();
@@ -214,7 +222,7 @@ impl Session<'_> {
         if !self.settled().await {
             return false;
         }
-        let Some(mut state) = self.machine.to_keep() else {
+        let Some(mut state) = self.talk_to_keep() else {
             return true;
         };
         if let Some(pending) = pending {

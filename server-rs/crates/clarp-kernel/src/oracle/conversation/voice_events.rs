@@ -230,6 +230,7 @@ impl Conversation {
                 end_ms: whole(&event["end_ms"]),
                 revision: Some(revision),
                 at: Some(now.wall_ms),
+                by_a_tool: false,
             });
         }
         let over = self.fragments.len().saturating_sub(FRAGMENTS_KEPT);

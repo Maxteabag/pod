@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 mod direct;
 #[path = "oracle_routing_boundaries/operator.rs"]
 mod operator;
+#[path = "oracle_routing_boundaries/whose_words.rs"]
+mod whose_words;
 
 #[derive(Default)]
 struct Output {

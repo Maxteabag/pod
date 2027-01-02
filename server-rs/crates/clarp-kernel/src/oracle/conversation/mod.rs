@@ -77,6 +77,8 @@ pub struct Conversation {
     pub(super) principal: String,
     pub(super) thread_id: String,
     contexts: Vec<Value>,
+    /// When this call began. What is older is of the calls before it in the same thread.
+    began_at: i64,
     pub(super) strategy: Strategy,
     mind: mind::Talk,
     pub(super) contact: String,
@@ -197,6 +199,7 @@ impl Conversation {
             principal: begin.principal.to_string(),
             thread_id: begin.thread.thread_id.to_string(),
             contexts: Vec::new(),
+            began_at: wall_ms,
             strategy: begin.strategy,
             mind: mind::Talk::default(),
             contact: begin.contact.to_string(),
@@ -481,6 +484,21 @@ impl Conversation {
 
     pub fn wanted(&self) -> &[String] {
         &self.wanted
+    }
+
+    /// An agent's tool has a part in this call. What was said and typed in it as the user's is kept
+    /// with a mark of that, so that a later call in the same thread does not take it for their word.
+    pub fn has_a_tool_in_it(&mut self) {
+        let began_at = Some(self.began_at);
+        let past = self.past.iter_mut().map(|(_, said)| said);
+        for said in self.fragments.iter_mut().chain(past) {
+            said.by_a_tool |= said.of_user() && said.at >= began_at;
+        }
+        for typed in &mut self.contexts {
+            if typed["added_at"].as_i64() >= began_at {
+                typed["by_a_tool"] = json!(true);
+            }
+        }
     }
 
     /// What is to be kept of the call, where anything changed since it was last asked for.

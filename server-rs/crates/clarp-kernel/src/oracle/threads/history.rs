@@ -225,6 +225,13 @@ pub fn history(excerpt: &Excerpt, now_ms: i64, zone: &TimeZone) -> Value {
     if let Some(Value::Array(said)) = payload.get_mut("recent_conversation") {
         said.reverse();
     }
+    let marked = |list: &str| {
+        let rows = payload[list].as_array();
+        rows.is_some_and(|rows| rows.iter().any(|row| row["by_a_tool"] == true))
+    };
+    if marked("recent_conversation") || marked("user_context") {
+        payload["replay_guidance"] = json!(format!("{GUIDANCE}{BY_A_TOOL}"));
+    }
     payload.insert("history_is_excerpt".to_string(), json!(true));
     history_input(&Value::Object(payload))
 }

@@ -2606,6 +2606,8 @@ answers only for the caller's own threads:
   milliseconds or `null`. Without `before` it is the newest part. Pass `next_before` as
   `before` for the part before it; `null` means there is none. `typed` has the text
   added to WebRTC calls with `oracle_v2.context.add` that was not removed again.
+  A message or a typed text with `by_a_tool: true` stands in a call that an agent's tool had a part in
+  (Host contract 395). The user need not have said it, and the voice of a later call in the same thread is told so.
 
 `limit` is 1 to 500 and 100 where it is not said. An unknown thread, or another caller's,
 is HTTP 404. Work the Oracle handed to agents is in `GET /oracle/delegations?all=1`.

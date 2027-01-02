@@ -125,7 +125,12 @@ pub fn page(thread: &Thread, past: Vec<Past>, before: Option<usize>, limit: usiz
         messages: shown
             .into_iter()
             .map(|(index, row)| {
-                json!({"index": index, "role": row.role, "text": row.text, "at": row.at})
+                let mut shown =
+                    json!({"index": index, "role": row.role, "text": row.text, "at": row.at});
+                if row.by_a_tool {
+                    shown["by_a_tool"] = json!(true);
+                }
+                shown
             })
             .collect(),
     }

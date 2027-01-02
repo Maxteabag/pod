@@ -146,6 +146,7 @@ mod tests {
             end_ms: 0,
             revision: None,
             at: None,
+            by_a_tool: false,
         }];
         let receive = async {
             let mut next = accept(&listener).await;
