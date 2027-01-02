@@ -186,10 +186,10 @@ impl DashboardsPort for App {
     fn list_dashboards(&self, out: LeftOut) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
-            let all = clarp_dashboards::discover_all(&root);
-            Ok(payload::list(&root, &all, |found| {
-                !crate::agent_folders::removal::stopped(self, found) && reads(&out, found)
-            }))
+            let mut all = clarp_dashboards::discover_all(&root);
+            // Removed pages are gone even if disk cleanup is still pending.
+            all.retain(|found| !crate::agent_folders::removal::stopped(self, found));
+            Ok(payload::list(&root, &all, |found| reads(&out, found)))
         })
     }
 

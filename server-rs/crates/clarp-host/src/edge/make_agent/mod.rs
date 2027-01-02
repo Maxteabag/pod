@@ -691,13 +691,7 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
     match app.fleet.remove(session.clone()).await {
         Ok(true) => {
             crate::share_links::of_deleted_agents(&app);
-            let pending = match &agent {
-                Some(person) => {
-                    crate::agent_folders::removal::removed(&app, &person.record.agent_id).await
-                }
-                None => Vec::new(),
-            };
-            if let Some(agent) = agent
+            if let Some(agent) = &agent
                 && let Err(why) = crate::org::rooms::deleted(&app, &agent.record.agent_id).await
             {
                 eprintln!(
@@ -705,6 +699,12 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
                     why.0
                 );
             }
+            let pending = match &agent {
+                Some(person) => {
+                    crate::agent_folders::removal::removed(&app, &person.record.agent_id).await
+                }
+                None => Vec::new(),
+            };
             if pending.is_empty() {
                 Json(json!({ "ok": true })).into_response()
             } else {

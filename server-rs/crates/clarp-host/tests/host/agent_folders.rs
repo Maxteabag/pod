@@ -366,3 +366,96 @@ fn removing_an_agent_leaves_pages_it_made_for_the_user() {
     assert!(!dependent.exists());
     assert!(travel.exists() && ordinary.exists());
 }
+
+#[test]
+fn removing_an_incomplete_import_prevents_a_late_retry_from_recreating_it() {
+    let place = Place::new("removed-import");
+    let host = place.start_with_token(OWNER);
+    let files = json!({"agent.toml":STANDARD.encode("name='Map'\nversion='1'")});
+    let preview = host.post("/agent-folders/preview", json!({"files":files}));
+    let request = json!({"files":files,"backend":"scripted","digest":preview["digest"],"request_id":preview["request_id"]});
+    let added = host.post("/agent-folders/add", request.clone());
+    let session = added["session"].as_str().unwrap();
+    let id = added["agent_id"].as_str().unwrap();
+    let preview = host.post(&format!("/agent-folders/{session}/removal"), json!({}));
+    let question = preview["question"].as_str().unwrap();
+    assert!(question.contains("schedule") && question.contains("files"));
+    assert!(!question.contains("dashboard"));
+    // The fleet already has the agent, but the first prompt has not been acknowledged.
+    let receipt = place.root.join("data/agent-folder-receipts").join(id);
+    std::fs::remove_file(receipt.join("complete")).unwrap();
+    assert_eq!(
+        host.ask("DELETE", &format!("/agents/{session}"), None).0,
+        200
+    );
+    assert_eq!(
+        host.ask("POST", "/agent-folders/add", Some(&request)).0,
+        409
+    );
+    assert!(!place.root.join("data/agent-folders").join(id).exists());
+    assert_eq!(host.ask("GET", &format!("/agents/{session}"), None).0, 404);
+}
+
+#[test]
+fn failed_import_cleanup_hides_the_page_and_retries_after_restart() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    // A privileged process ignores mode bits and cannot reproduce this failure.
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let place = Place::new("pending-removal");
+    let host = place.start_with_token(OWNER);
+    let ran = place.root.join("page-ran");
+    let cmd = format!("touch '{}'", ran.display());
+    let spec = json!({"title":"Route","kind":"native","command":cmd,"action_command":cmd});
+    let files = json!({"agent.toml":STANDARD.encode("name='Paths'\nversion='1'"),
+        "files/locked/marker":STANDARD.encode("old"),"dashboard/dashboard.json":STANDARD.encode(spec.to_string())});
+    let review = host.post("/agent-folders/preview", json!({"files":files}));
+    let added=host.post("/agent-folders/add",json!({"files":files,"digest":review["digest"],"request_id":review["request_id"],"backend":"scripted"}));
+    let id = added["agent_id"].as_str().unwrap();
+    let session = added["session"].as_str().unwrap();
+    let folder = place.root.join("data/agent-folders").join(id);
+    let locked = folder.join("files/locked");
+    let key = format!("agent-{id}");
+    let page = place.root.join("data/dashboards").join(&key);
+    assert!(
+        host.get("/dashboards")["dashboards"]
+            .to_string()
+            .contains(&key)
+    );
+    for path in [&locked, &page] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o500)).unwrap();
+    }
+    let (status, answer) = host.ask("DELETE", &format!("/agents/{session}"), None);
+    assert_eq!(status, 200, "{answer}");
+    assert!(
+        answer["cleanup_pending"].as_array().unwrap().len() >= 2,
+        "{answer}"
+    );
+    assert!(page.join("dashboard.json").exists() && locked.join("marker").exists());
+    assert!(
+        !host.get("/dashboards")["dashboards"]
+            .to_string()
+            .contains(&key)
+    );
+    assert_ne!(host.ask("GET", &format!("/dashboards/{key}"), None).0, 200);
+    assert_ne!(
+        host.ask(
+            "POST",
+            &format!("/dashboards/{key}/action"),
+            Some(&json!({"action":"go"}))
+        )
+        .0,
+        200
+    );
+    assert!(!ran.exists());
+    drop(host);
+    // Leave the agent directory read-only. Recovery must repair it itself.
+    fs::set_permissions(&page, fs::Permissions::from_mode(0o700)).unwrap();
+    let _restarted = place.start_with_token(OWNER);
+    wait_for("stopped files reclaimed after restart", || {
+        !page.exists() && !folder.exists()
+    });
+    assert!(!ran.exists());
+}

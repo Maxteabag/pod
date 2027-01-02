@@ -183,6 +183,11 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
         Sha256::digest(format!("pod-agent/{}", input.request_id))
     );
     let id = hash[..16].to_owned();
+    // A delayed retry can outlive a partially completed import and its removal.
+    // Only a fresh preview may give the user another copy.
+    if app.fleet.directory().gone.contains_key(&id) {
+        return Err(conflict());
+    }
     let stamp = json!([hash, source.digest, name, input.backend]).to_string();
     let path = local::location(&dir, &id)?;
     let receipt = dir.join("agent-folder-receipts").join(&id);
