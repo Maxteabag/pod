@@ -411,6 +411,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, rest)) if command == "model" => {
             messaging::model(app, call, rest, owner_token).await
         }
+        Some((command, [what, rest @ ..])) if command == "transcription" && what == "settings" => {
+            crate::heard::hearing::settings(app, rest).await
+        }
         Some((command, [what, rest @ ..])) if command == "transcription" && what == "agent" => {
             crate::heard::hearing::agent(app, call, rest).await
         }

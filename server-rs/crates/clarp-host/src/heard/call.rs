@@ -44,6 +44,13 @@ fn resolve(
         resolved.order = vec![policy.global.clone()];
         resolved.fields["engines"]["value"] = json!([policy.global]);
     }
+    if resolved.fields["engines"]["source"] == "global" {
+        let defaults = app.ears.defaults(directory);
+        if defaults.len() > 1 {
+            resolved.fields["engines"]["value"] = json!(defaults);
+            resolved.order = defaults;
+        }
+    }
     resolved
 }
 pub(crate) fn project(app: &App, calls: &clarp_kernel::calls::Calls, mut answer: Value) -> Value {
@@ -173,6 +180,29 @@ pub(super) async fn hear(
                 contacted.failed(&step.engine, observed.sent());
                 if !rules::has_runnable_step(later, &contacted) {
                     report.skip_remaining(later, &contacted);
+                    if !local_only
+                        && steps.iter().all(|s| heard::is_cloud(&s.engine))
+                        && let Some(local) = super::routes::ready_local(&app.ears, language)
+                    {
+                        let began = std::time::Instant::now();
+                        let mut observed = Observation::default();
+                        let answer = app
+                            .ears
+                            .try_hearing(&local, language, listen_for, clip, &mut observed, false)
+                            .await;
+                        let elapsed = began.elapsed().as_millis() as u64;
+                        let handed = observed.handed.as_deref();
+                        match answer {
+                            Ok(said) => {
+                                report.heard(&local, handed, elapsed, false);
+                                let mut receipt = report.finish();
+                                receipt["local_fallback"] = json!(true);
+                                receipt["backup_for"] = json!(step.engine);
+                                return Ok((said, receipt, run_id));
+                            }
+                            Err(failure) => report.failed(&local, handed, elapsed, failure.word()),
+                        }
+                    }
                     let (status, mut body) = error.told();
                     if status == StatusCode::INTERNAL_SERVER_ERROR {
                         body["stt"] = report.finish();

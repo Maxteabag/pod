@@ -1,6 +1,19 @@
 //! Execute the selected engine order and report any language fallback.
 use super::*;
 
+/// Only workers already ready to listen can be an automatic last resort.
+/// Do not install a model, wake a cold worker or send to another cloud.
+pub(in crate::heard) fn ready_local(ears: &Ears, language: &str) -> Option<String> {
+    let languages: Vec<_> = language.split(',').filter(|s| !s.is_empty()).collect();
+    ears.own_id()
+        .filter(|_| ears.ready())
+        .into_iter()
+        .chain(ears.variants.ready_model())
+        .find(|model| {
+            language_set::own_refusal(local_language_support(Some(model)), &languages).is_none()
+        })
+}
+
 /// Use one upload and the ordinary kernel plan. Language-set recovery is
 /// available to chat after the last planned attempt refuses the language set.
 pub(super) async fn hear_chat(
@@ -26,6 +39,10 @@ pub(super) async fn hear_chat(
             engine_order::listed_before(session, engine)
         );
     }
+    let may_try_local = !janitor
+        && !local_only
+        && saved.is_none()
+        && order.iter().all(|model| heard::is_cloud(model));
     let first = order.first().copied().unwrap_or_default();
     let mut order = engine_order::ChatOrder::new(order);
     let mut attempted = Vec::new();
@@ -118,6 +135,24 @@ pub(super) async fn hear_chat(
                 });
             }
             error => {
+                if !more
+                    && may_try_local
+                    && let Some(local) = ready_local(ears, language)
+                {
+                    let (result, _) =
+                        chat_attempt(app, ears, &local, language, listen_for, clip, (false, None))
+                            .await;
+                    if let Ok(said) = result {
+                        return Ok(SessionResult {
+                            said,
+                            engine: local,
+                            backup_for: Some(first.to_owned()),
+                            speakers: Vec::new(),
+                            times: Vec::new(),
+                            fallback: None,
+                        });
+                    }
+                }
                 if !more {
                     return Err(error.told());
                 }

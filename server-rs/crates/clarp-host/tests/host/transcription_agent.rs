@@ -97,3 +97,81 @@ fn an_agent_shows_and_sets_how_an_agent_is_heard_and_default_takes_it_away() {
     assert_eq!(code, 0);
     assert!(out.contains("[--language LANGUAGE]"), "{out}");
 }
+
+#[test]
+fn ordered_host_engines_survive_legacy_saves_and_report_the_last_refusal() {
+    const FIRST: &str = "openrouter:microsoft/mai-transcribe-2.5";
+    const SECOND: &str = "elevenlabs:scribe_v3";
+    let place = Place::new("speech-defaults");
+    let (router, seen) =
+        speech_reply_stand_in("402 Payment Required", r#"{"error":"do not echo this"}"#);
+    let (scribe, sent) = scribe_stand_in(r#"{"text":"A second hearing.","words":[]}"#);
+    let host = place.start_in(
+        "admin",
+        &[],
+        &[
+            ("OPENROUTER_API_KEY", "test-router"),
+            ("CLARP_OPENROUTER_STT_ENDPOINT", &router),
+            ("ELEVEN_API_KEY", "test-scribe"),
+            ("CLARP_SCRIBE_ENDPOINT", &scribe),
+        ],
+    );
+    let listener = host.new_agent("Listener");
+    let order = format!("{FIRST},{SECOND}");
+    let (code, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "clarp-admin",
+            "transcription",
+            "settings",
+            "--engines",
+            &order,
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    let summary: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(summary["engines"], order);
+    let settings = host.post("/transcription-providers", json!({"engine":FIRST}));
+    assert_eq!(settings["engine"], FIRST);
+    assert_eq!(settings["engines"], order);
+    let (phone, _) = pair(&host, "Phone", "full");
+    let (_, opened) = host.ask_as(
+        &phone,
+        "POST",
+        "/calls",
+        Some(&json!({"agents":[listener]})),
+    );
+    let call = opened["call"]["call_id"].as_str().unwrap();
+    for in_call in [false, true] {
+        let mut headers = vec![("X-Transcription-Session", listener.as_str())];
+        if in_call {
+            headers.push(("X-Clarp-Call-Id", call));
+        }
+        let result = fetch(&host, &phone, "POST", "/transcribe", &headers, b"example");
+        let body: Value = serde_json::from_slice(&result.body).unwrap();
+        assert_eq!(body["text"], "A second hearing.", "{body}");
+    }
+    let status = host.get("/transcription-providers");
+    let row = status["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == FIRST)
+        .unwrap();
+    assert_eq!(row["last_problem"], "provider_quota_exceeded");
+    assert!(!status.to_string().contains("do not echo"));
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    assert_eq!(sent.lock().unwrap().len(), 2);
+    let settings = host.post("/transcription-settings", json!({"engine":SECOND}));
+    assert_eq!(settings["engines"], SECOND);
+    let (status, _) = host.ask_as(
+        "admin",
+        "POST",
+        "/transcription-settings",
+        Some(&json!({"engines":format!("{FIRST},not-an-engine")})),
+    );
+    assert_eq!(status, 400);
+    assert_eq!(host.get("/transcription-providers")["engines"], SECOND);
+}

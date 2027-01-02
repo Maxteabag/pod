@@ -31,6 +31,11 @@ fn cloud_models(ears: &Ears) -> Vec<Value> {
                         "max_term_chars": model.max_term_chars },
         }));
     }
+    for row in &mut rows {
+        if let Some(problem) = ears.last_problem(&row["id"], &row["provider"]) {
+            row["last_problem"] = json!(problem);
+        }
+    }
     rows
 }
 
@@ -190,6 +195,7 @@ pub(in crate::heard) fn status_value(app: &App) -> Value {
     );
     status["live_streaming"] = json!(ears.live_streaming_enabled(&directory));
     live_streaming(ears, &directory, &mut status);
+    status["engines"] = json!(ears.defaults(&directory).join(","));
     upload::project(app, &directory, &mut status);
     status
 }
@@ -227,9 +233,38 @@ pub(in crate::heard) async fn set_providers_map(
             heard::is_cloud(engine),
         )
     };
-    let engine =
+    let mut engine =
         clarp_heard::validate_engine_choice(data.get("engine").and_then(Value::as_str), unknown)
             .map_err(|why| bad(&why))?;
+    if let Some(order) = data.get("engines") {
+        let list = languages::engines(
+            order
+                .as_str()
+                .ok_or_else(|| bad("engines must be a comma-separated string"))?,
+        );
+        let first = list
+            .first()
+            .ok_or_else(|| bad("choose at least one engine"))?;
+        if engine.as_ref().is_some_and(|v| v != first) {
+            return Err(bad("engine must match the first of engines"));
+        }
+        if let Some(other) = list.iter().find(|id| {
+            heard::cloud_model(id).is_none()
+                && id.as_str() != "local"
+                && app.ears.inventory.path(id).is_none()
+                && app.ears.own_id().as_ref() != Some(id)
+        }) {
+            return Err(bad(&format!("unknown transcription engine: {other}")));
+        }
+        engine = Some(first.clone());
+        settings.push((ENGINE_ORDER.into(), list.join(",")));
+    } else if let Some(primary) = &engine
+        && primary != &app.ears.default_engine(&directory)
+    {
+        // Older clients also echo an unchanged primary when saving
+        // unrelated settings. Only an actual change replaces the list.
+        settings.push((ENGINE_ORDER.into(), primary.clone()));
+    }
     if let Some(engine) = &engine {
         settings.push((ENGINE_KEY.to_string(), engine.clone()));
     }

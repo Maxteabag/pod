@@ -120,6 +120,46 @@ fn tier_label(tier: clarp_heard::ReadinessTier) -> &'static str {
     }
 }
 
+pub(crate) async fn settings(app: &App, args: &[String]) -> ToolAnswer {
+    let options = [
+        "--engines",
+        "--call-engines",
+        "--call-languages",
+        "--language",
+    ];
+    let parsed = match parse(args, &options, &[], &[]) {
+        Ok(parsed) if parsed.positional.is_empty() => parsed,
+        Ok(_) => return ToolAnswer::said(2, "unexpected transcription settings argument"),
+        Err(why) => return ToolAnswer::said(2, why),
+    };
+    let mut change = Map::new();
+    for name in options {
+        if let Some(value) = parsed.option(name) {
+            change.insert(name[2..].replace('-', "_"), json!(value));
+        }
+    }
+    let status = if change.is_empty() {
+        super::routes::status_value(app)
+    } else {
+        match super::routes::set_providers_map(app, change).await {
+            Ok(s) => s,
+            Err(e) => return ToolAnswer::said(1, e.message().to_owned()),
+        }
+    };
+    let view: Map<String, Value> = [
+        "engine",
+        "engines",
+        "language",
+        "call_engines",
+        "call_languages",
+        "models",
+    ]
+    .into_iter()
+    .map(|k| (k.into(), status[k].clone()))
+    .collect();
+    ToolAnswer::printed(0, Value::Object(view).to_string())
+}
+
 pub(crate) async fn agent(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     let valued = ["--session", "--language", "--engines"];
     let parsed = match parse(args, &valued, &[], &[]) {

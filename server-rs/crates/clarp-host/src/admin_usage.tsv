@@ -31,7 +31,8 @@ controller-action audit	--limit	usage: pod-admin controller-action audit [-h] [-
 skills		usage: pod-admin skills [-h] {show,repair-links} ...
 skills show		usage: pod-admin skills show NAME [--json]
 skills repair-links		usage: pod-admin skills repair-links [-h]
-transcription		usage: pod-admin transcription [-h] {agent,discover} ...
+transcription		usage: pod-admin transcription [-h] {agent,discover,settings} ...
+transcription settings	--engines --call-engines --call-languages --language	usage: pod-admin transcription settings [-h] [--engines ENGINES] [--call-engines ENGINES] [--call-languages LANGUAGES] [--language LANGUAGE]
 transcription agent	--session --language --engines	usage: pod-admin transcription agent [-h] [--session SESSION] [--language LANGUAGE] [--engines ENGINES]
 transcription discover		usage: pod-admin transcription discover [-h] [--json]
 doctor		usage: pod-admin doctor [-h] [--json] [--fix]
