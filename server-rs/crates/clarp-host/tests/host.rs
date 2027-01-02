@@ -2732,7 +2732,7 @@ fn the_apps_read_an_agents_plans_and_the_user_sets_a_criterion_aside() {
     assert_eq!(all["plans"].as_array().unwrap().len(), 1);
     assert_eq!(all["plans"][0]["plan_id"], plan_id.as_str());
 
-    // The user sets a criterion aside. The agent cannot: it could complete anything so.
+    // The app can waive a condition. A tool without a verified personal turn cannot.
     let waive = json!({ "criterion_id": "criterion-2", "reason": "Not needed after all" });
     let own = tool(
         &host,

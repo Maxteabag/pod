@@ -61,6 +61,16 @@ pub fn answer(
     ask: &Ask,
     world: &mut World<'_>,
 ) -> (ToolAnswer, Option<Change>) {
+    answer_as(book, owner, ask, world, None)
+}
+
+pub(crate) fn answer_as(
+    book: &GoalBook,
+    owner: Owner<'_>,
+    ask: &Ask,
+    world: &mut World<'_>,
+    personal: Option<&str>,
+) -> (ToolAnswer, Option<Change>) {
     let now = world.now_ms;
     let changed = match ask {
         Ask::Subgoal {
@@ -166,7 +176,10 @@ pub fn answer(
             revision,
             action,
             data,
-        } => book.act(plan_id, *revision, action, data, world),
+        } => match personal {
+            Some(id) => book.act_for_personal_agent(id, plan_id, *revision, action, data, world),
+            None => book.act(plan_id, *revision, action, data, world),
+        },
         Ask::UserAct {
             plan_id,
             revision,

@@ -570,7 +570,9 @@ impl Worker {
                     | Goal::Subgoal { .. }
             );
             let identity = match &caller {
-                GoalCaller::Verified(id) => Some((id.as_str(), "owner", true)),
+                GoalCaller::Verified(id) | GoalCaller::Personal(id) => {
+                    Some((id.as_str(), "owner", true))
+                }
                 GoalCaller::Peer(id, verified) => Some((id.as_str(), "peer", *verified)),
                 GoalCaller::Default => Some((self.setup.record.agent_id.as_str(), "owner", false)),
                 GoalCaller::System => None,
@@ -599,7 +601,7 @@ impl Worker {
         } = ask
         {
             let verified = match &caller {
-                GoalCaller::Verified(id) => Some(id.as_str()),
+                GoalCaller::Verified(id) | GoalCaller::Personal(id) => Some(id.as_str()),
                 _ => None,
             };
             let (said, written) =
@@ -629,7 +631,11 @@ impl Worker {
             }
         }
         let (said, mut change) = with_goals(actor, now, |book, world| {
-            goaltool::answer(book, owner, ask, world)
+            let personal = match &caller {
+                GoalCaller::Personal(id) => Some(id.as_str()),
+                _ => None,
+            };
+            goaltool::answer_as(book, owner, ask, world, personal)
         });
         // Only the request command supplies this address, never a checkpoint's input JSON.
         if let Some(recipient) = peer_recipient
@@ -644,7 +650,7 @@ impl Worker {
         };
         use clarp_kernel::goals::ledger::Author;
         let author = match (&caller, ask) {
-            (GoalCaller::Verified(id), _) => Author::Owner(Some(id)),
+            (GoalCaller::Verified(id) | GoalCaller::Personal(id), _) => Author::Owner(Some(id)),
             (GoalCaller::Peer(id, verified), _) => Author::Peer(id, *verified),
             (GoalCaller::System, _) => Author::System,
             (_, goaltool::Ask::UserAct { .. }) => Author::User,
