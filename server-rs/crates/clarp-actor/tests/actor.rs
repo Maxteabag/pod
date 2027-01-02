@@ -9122,8 +9122,18 @@ fn a_turn_is_its_owners_while_they_sent_in_person_all_that_it_was_given() {
         assert_eq!(actor.owners_turn(1).unwrap(), began, "{began} {came}");
         let uuid = clarp_kernel::takeover::prompt_uuid("trace-2").unwrap();
         let now = world.tick();
-        let given = actor.steer_active(sent.turn.unwrap(), uuid.clone(), "and the other one", now);
-        assert!(given.unwrap().is_some());
+        let given = actor
+            .steer_active(sent.turn.unwrap(), uuid, "and the other one", now)
+            .unwrap();
+        let Some(Action::Steer {
+            input: Steering::Stdin(line),
+            ..
+        }) = given
+        else {
+            panic!("the message is given to the running process");
+        };
+        let line: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let uuid = line["uuid"].as_str().unwrap();
         let whole = began && came;
         assert_eq!(
             actor.owners_turn(1).unwrap(),
@@ -9138,7 +9148,7 @@ fn a_turn_is_its_owners_while_they_sent_in_person_all_that_it_was_given() {
         assert_eq!(actor.owners_turn(1).unwrap(), whole, "{began} {came}");
 
         claude_message(&mut world, 1, "b", "Both are gone.", &[]);
-        world.says(1, &claude_result(&[&claude_prompt(1), &uuid]));
+        world.says(1, &claude_result(&[&claude_prompt(1), uuid]));
         world.exits(1, Some(0), None);
         world.hint(&mut actor);
         assert!(actor.status().live.is_none());

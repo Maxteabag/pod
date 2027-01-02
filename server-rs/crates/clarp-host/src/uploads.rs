@@ -611,7 +611,14 @@ mod tests {
         sweep(&root);
         assert!(old.exists());
         drop(active);
-        sweep(&root);
+        // A program that another test starts at this moment has a copy of the lock until it runs.
+        for _ in 0..500 {
+            sweep(&root);
+            if !old.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert!(!old.exists());
         assert!(new.exists());
         fs::remove_dir_all(root).unwrap();
