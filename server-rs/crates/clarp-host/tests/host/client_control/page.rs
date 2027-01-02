@@ -47,6 +47,56 @@ fn answers(host: &Host, key: &str, events: &mut BufReader<TcpStream>, answer: Va
     told
 }
 
+/// A chat that only its own agent may read, and a plain one, with a turn of each.
+fn private_and_plain(name: &str) -> (Place, Host, [String; 2], [String; 2]) {
+    let place = Place::new(name);
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let codex = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
+    let host = place.start_in(OWNER, &[], &codex);
+    let ada = bound_agent(&host, "Ada", &own_home(&place, "home-a"));
+    let chats = [ada, host.new_agent("Ben")];
+    for (session, id) in chats.iter().zip(["u-1", "u-2"]) {
+        host.send(session, "hello", id);
+    }
+    for session in &chats {
+        wait_for("each first turn", || host.state(session) == "done");
+    }
+    let turns = [0, 1].map(|at: usize| first_turn_token(&place, &agent_id(&host, &chats[at])));
+    (place, host, chats, turns)
+}
+
+/// An agent has the app do something, in its turn. Answers the command.
+fn has_it_do(host: &Host, turn: &str, asks: &Value) -> Value {
+    let as_it = [("X-Clarp-Turn", turn), ("Content-Type", "application/json")];
+    let body = asks.to_string();
+    let said = fetch(host, &host.token, "POST", COMMANDS, &as_it, body.as_bytes());
+    assert_eq!(said.status, 200);
+    serde_json::from_slice::<Value>(&said.body).unwrap()["commands"][0].clone()
+}
+
+/// An agent presses on the page, and the app answers that. What the app was told to keep from it,
+/// and what it heard.
+fn presses(
+    host: &Host,
+    key: &str,
+    events: &mut BufReader<TcpStream>,
+    turn: &str,
+    answer: Value,
+) -> (Value, Value) {
+    let asks = json!({"target": APP, "action": "ui.row_open", "wait_ms": 15000,
+        "params": {"surface": "chat", "row": "what"}});
+    std::thread::scope(|scope| {
+        let sent = scope.spawn(|| has_it_do(host, turn, &asks));
+        let told = answers(host, key, events, answer);
+        (told["withheld"].clone(), sent.join().unwrap())
+    })
+}
+
+fn failed(error: &str, result: Value) -> Value {
+    json!({"status": "failed", "error": error, "result": result})
+}
+
 #[test]
 fn what_the_page_says_and_what_was_typed_reach_who_asked_and_are_not_kept() {
     let place = Place::new("app-page-words");
@@ -168,21 +218,7 @@ fn a_press_that_no_app_did_in_time_is_over() {
 
 #[test]
 fn a_chat_that_an_agent_may_not_read_is_told_to_it_only_as_one() {
-    let place = Place::new("app-page-private");
-    let codex = place.root.join("codex");
-    program(&codex, CODEX);
-    let codex = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
-    let host = place.start_in(OWNER, &[], &codex);
-    let ada = bound_agent(&host, "Ada", &own_home(&place, "home-a"));
-    let ben = host.new_agent("Ben");
-    for (session, id) in [(&ada, "u-1"), (&ben, "u-2")] {
-        host.send(session, "hello", id);
-    }
-    for session in [&ada, &ben] {
-        wait_for("each first turn", || host.state(session) == "done");
-    }
-    let turn = |session: &str| first_turn_token(&place, &agent_id(&host, session));
-    let (ada_turn, ben_turn) = (turn(&ada), turn(&ben));
+    let (place, host, [ada, ben], [ada_turn, ben_turn]) = private_and_plain("app-page-private");
     let key = phone(&host, &ada);
     let mut events = stream(&host, &key);
 
@@ -233,29 +269,7 @@ fn a_chat_that_an_agent_may_not_read_is_told_to_it_only_as_one() {
 
     // One that says which list it means gets there. The app is told whose chats to keep from it,
     // and whatever the app says to it, it hears one and the same.
-    let presses = json!({"target": APP, "action": "ui.row_open", "wait_ms": 15000,
-        "params": {"surface": "chat", "row": "what"}});
-    let mut pressed = |turn: &str, answer: Value| {
-        std::thread::scope(|scope| {
-            let sent = scope.spawn(|| {
-                let as_it = [("X-Clarp-Turn", turn), ("Content-Type", "application/json")];
-                let body = presses.to_string();
-                let said = fetch(
-                    &host,
-                    &host.token,
-                    "POST",
-                    COMMANDS,
-                    &as_it,
-                    body.as_bytes(),
-                );
-                serde_json::from_slice::<Value>(&said.body).unwrap()["commands"][0].clone()
-            });
-            let told = answers(&host, &key, &mut events, answer);
-            (told["withheld"].clone(), sent.join().unwrap())
-        })
-    };
-    let failed =
-        |error: &str, result: Value| json!({"status": "failed", "error": error, "result": result});
+    let mut pressed = |turn: &str, answer: Value| presses(&host, &key, &mut events, turn, answer);
     let mut unsaid = page(&ada);
     unsaid["surfaces"][0]["session"] = Value::Null;
     for (error, result) in [
@@ -337,18 +351,7 @@ fn a_chat_that_an_agent_may_not_read_is_told_to_it_only_as_one() {
 
 #[test]
 fn a_list_of_chats_with_a_private_one_is_not_told_while_nobody_says_whose_it_is() {
-    let place = Place::new("app-page-list");
-    let codex = place.root.join("codex");
-    program(&codex, CODEX);
-    let codex = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
-    let host = place.start_in(OWNER, &[], &codex);
-    let ada = bound_agent(&host, "Ada", &own_home(&place, "home-a"));
-    let ben = host.new_agent("Ben");
-    for (session, id) in [(&ada, "u-1"), (&ben, "u-2")] {
-        host.send(session, "hello", id);
-        wait_for("the first turn", || host.state(session) == "done");
-    }
-    let turn = first_turn_token(&place, &agent_id(&host, &ben));
+    let (place, host, _, [_, turn]) = private_and_plain("app-page-list");
     let (key, _) = pair(&host, "Test phone", "full");
     let mut app = state(APP, "android", "plain");
     app["supported_actions"] = json!(["state.refresh"]);
@@ -356,8 +359,8 @@ fn a_list_of_chats_with_a_private_one_is_not_told_while_nobody_says_whose_it_is(
     let (status, said) = host.ask_as(&key, "POST", "/client-control/state", Some(&app));
     assert_eq!(status, 200, "{said}");
     let mut events = stream(&host, &key);
+    let words = ["pod-app", "ui", "show"];
     std::thread::scope(|scope| {
-        let words = ["pod-app", "ui", "show"];
         let used = scope.spawn(|| tool_as(&host, &place.root, &turn, &words));
         let list = json!({"surfaces": [{"id": "chats", "rows": ["Ada", ON_PAGE]}]});
         answers(&host, &key, &mut events, json!({"result": {"ui": list}}));
@@ -365,4 +368,126 @@ fn a_list_of_chats_with_a_private_one_is_not_told_while_nobody_says_whose_it_is(
         assert_eq!(exit, 0, "{out}{err}");
         assert!(!out.contains(ON_PAGE) && out.contains(PRIVATE), "{out}");
     });
+}
+
+#[test]
+fn a_page_that_is_of_no_chat_is_told_to_everybody_and_one_that_nobody_says_it_of_is_not() {
+    let (_place, host, [ada, _], [_, turn]) = private_and_plain("app-page-of-none");
+    let key = phone(&host, &ada);
+    let mut events = stream(&host, &key);
+    for (session, reads) in [(json!(""), true), (json!(" "), true), (Value::Null, false)] {
+        let mut ui = page("");
+        ui["surfaces"][0]["session"] = session;
+        let asks = json!({"target": APP, "action": "state.refresh", "wait_ms": 15000});
+        let shown = std::thread::scope(|scope| {
+            let sent = scope.spawn(|| has_it_do(&host, &turn, &asks));
+            answers(&host, &key, &mut events, json!({"result": {"ui": ui}}));
+            sent.join().unwrap()
+        });
+        assert_eq!(shown["result"]["ui"] == ui, reads, "{shown}");
+        assert_eq!(shown.to_string().contains(ON_PAGE), reads, "{shown}");
+        let result = json!({"ui": ui, "message": ON_PAGE});
+        let (_, answer) = presses(&host, &key, &mut events, &turn, failed("off", result));
+        assert_eq!(answer.to_string().contains(ON_PAGE), reads, "{answer}");
+        let error = if reads { "off" } else { "private_chat" };
+        assert_eq!(answer["error"], error);
+    }
+}
+
+#[test]
+fn what_was_written_for_a_chat_is_told_only_to_who_may_read_it() {
+    let (place, host, [ada, ben], [ada_turn, ben_turn]) = private_and_plain("app-page-written");
+    let (key, _) = pair(&host, "Test phone", "full");
+    let mut app = state(APP, "android", "plain");
+    app["supported_actions"] = json!([
+        "composer.set",
+        "composer.append",
+        "composer.send",
+        "agent.prompt",
+        "later.command"
+    ]);
+    // By what the app last said the plain chat is in front. Nobody knows whether it still is.
+    app["ui"] = json!({"route": "chats", "visible_tabs": ["chats"], "active_chat": ben});
+    let (status, said) = host.ask_as(&key, "POST", "/client-control/state", Some(&app));
+    assert_eq!(status, 200, "{said}");
+    let (for_ben, bens_own) = ("written-for-ben", "written-by-ben");
+    let sent = [
+        (&ada_turn, "composer.set", json!({"text": TYPED})),
+        (&ada_turn, "composer.append", json!({"text": TYPED})),
+        (&ada_turn, "composer.send", json!({"text": TYPED})),
+        (
+            &ada_turn,
+            "agent.prompt",
+            json!({"session": ada, "prompt": TYPED}),
+        ),
+        (
+            &ada_turn,
+            "agent.prompt",
+            json!({"session": ben, "prompt": for_ben}),
+        ),
+        (
+            &ada_turn,
+            "later.command",
+            json!({"id": "a-thing", "on": true, "words": [TYPED]}),
+        ),
+        (&ben_turn, "composer.append", json!({"text": bens_own})),
+    ]
+    .map(|(turn, action, params)| {
+        let asks = json!({"target": APP, "action": action, "params": params});
+        let command = has_it_do(&host, turn, &asks);
+        // Who wrote it hears what it wrote.
+        assert_eq!(command["params"], params);
+        command["command_id"].as_str().unwrap().to_owned()
+    });
+
+    let looks = |path: &str| {
+        for (turn, reads) in [(&ada_turn, true), (&ben_turn, false)] {
+            let (status, all) = read_as(&host, &[("X-Clarp-Turn", turn.as_str())], path);
+            assert_eq!(status, 200, "{all}");
+            let all = all["commands"].to_string();
+            assert_eq!(
+                all.matches(TYPED).count(),
+                if reads { 5 } else { 0 },
+                "{all}"
+            );
+            assert!(all.contains(for_ben), "{all}");
+            if !reads {
+                assert_eq!(all.matches(PRIVATE).count(), 5, "{all}");
+                assert!(all.contains("a-thing"), "{all}");
+                assert!(all.contains(bens_own), "{all}");
+            }
+        }
+        let as_ben = [("X-Clarp-Turn", ben_turn.as_str())];
+        for (at, id) in sent.iter().enumerate() {
+            let (status, one) = read_as(&host, &as_ben, &format!("{COMMANDS}/{id}"));
+            assert_eq!(status, 200, "{one}");
+            let withheld = at != 4 && at != 6;
+            assert_eq!(one.to_string().contains(PRIVATE), withheld, "{one}");
+            assert!(!one.to_string().contains(TYPED), "{one}");
+        }
+        let words = ["pod-app", "history", "--json"];
+        let (exit, out, err) = tool_as(&host, &place.root, &ben_turn, &words);
+        assert_eq!(exit, 0, "{out}{err}");
+        assert!(!out.contains(TYPED) && out.contains(for_ben), "{out}");
+    };
+    looks(PENDING);
+    looks("/client-control/history");
+    // The app is told the whole of it, and what it did is told as before.
+    let (_, waits) = host.ask_as(&key, "GET", PENDING, None);
+    assert_eq!(waits.to_string().matches(TYPED).count(), 5, "{waits}");
+    for id in &sent {
+        // An app can repeat what it was told, where it worked and where it did not.
+        let mut done = failed("no such thing", json!({"message": "not for everybody"}));
+        done["device_id"] = json!(APP);
+        let path = format!("{COMMANDS}/{id}/receipt");
+        assert_eq!(host.ask_as(&key, "POST", &path, Some(&done)).0, 200);
+    }
+    looks("/client-control/history");
+    let as_ben = [("X-Clarp-Turn", ben_turn.as_str())];
+    let (_, one) = read_as(&host, &as_ben, &format!("{COMMANDS}/{}", sent[0]));
+    assert_eq!(one["status"], "failed");
+    assert_eq!(
+        (&one["result"], &one["error"]),
+        (&json!({}), &json!("private_chat"))
+    );
 }

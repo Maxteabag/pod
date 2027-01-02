@@ -10,6 +10,34 @@ pub(super) const PRIVATE: &str = "private chat, not shown";
 /// What a command that presses something says of it without a word of the page or of the user's.
 const WORDLESS: &[&str] = &["surface", "on", "delta"];
 
+/// What any command says of itself without a word of anybody's: which thing it is for.
+const NAMES: &[&str] = &[
+    "agent_id",
+    "artifact_id",
+    "backend",
+    "connector_id",
+    "dashboard_id",
+    "end_time",
+    "host_id",
+    "id",
+    "key",
+    "message_id",
+    "model",
+    "option_id",
+    "org_id",
+    "pinned_dashboards",
+    "route",
+    "section",
+    "session",
+    "start_time",
+    "surface",
+    "tab",
+    "tabs",
+    "theme_id",
+    "upload_id",
+    "while_busy",
+];
+
 /// The `error` of a press on a page that the caller may not read. Every other one tells of the page.
 pub(super) const PRIVATE_CHAT: &str = "private_chat";
 
@@ -39,6 +67,52 @@ pub(super) fn without_words(mut command: Value) -> Value {
     }
     if presses && let Some(params) = command.get_mut("params").and_then(Value::as_object_mut) {
         params.retain(|name, _| WORDLESS.contains(&name.as_str()));
+    }
+    command
+}
+
+/// A command that is kept, as this reader is told of it. What was written is for who wrote it and
+/// for who may read the chat that it was for. Where the command does not name that one nobody can
+/// say which it was: an app types in the chat that is in front by then. Of a parameter that the
+/// Host does not know, it takes the text for something written.
+///
+/// Only what is told loses it. The row keeps it, by which a draft is known that the user sends.
+pub(super) fn command_for(readers: &LeftOut, is_own: bool, command: Value) -> Value {
+    let mut command = without_words(command);
+    let action = command["action"].as_str().unwrap_or_default();
+    if is_own || !readers.anything() || is_press(action) {
+        return command;
+    }
+    let chat = command["params"]["session"].as_str().map(str::trim);
+    if matches!(action, "agent.prompt" | "recording.send")
+        && chat.is_some_and(|chat| readers.reads(chat))
+    {
+        return command;
+    }
+    // Every state tells the settings too.
+    let sets = match action {
+        "setting.set" | "theme_studio.set_token" => "value",
+        "setting.patch" => "patch",
+        "preset.apply" => "settings",
+        _ => "",
+    };
+    let mut is_told = true;
+    let params = command.get_mut("params").and_then(Value::as_object_mut);
+    for (name, said) in params.into_iter().flatten() {
+        let has_text = said.is_string() || said.is_array() || said.is_object();
+        if has_text && name != sets && !NAMES.contains(&name.as_str()) {
+            *said = json!(PRIVATE);
+            is_told = false;
+        }
+    }
+    if !is_told {
+        // An app's answer can repeat it.
+        if command["result"].is_object() {
+            command["result"] = json!({});
+        }
+        if command["error"].is_string() {
+            command["error"] = json!(PRIVATE_CHAT);
+        }
     }
     command
 }

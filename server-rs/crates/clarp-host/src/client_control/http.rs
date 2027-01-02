@@ -168,18 +168,23 @@ async fn pending(
     Extension(p): Extension<Principal>,
     headers: HeaderMap,
 ) -> Reply {
+    let readers = readers(&app, &p, &headers).await?;
     if p == Principal::Administrator
         && device(&app, &id)
             .await?
             .sign_in
             .is_some_and(|v| !v.is_empty())
     {
-        return queue::history(&app, &id, usize::MAX, true).await.map(Json);
+        return queue::history(&app, &id, usize::MAX, true, &readers)
+            .await
+            .map(Json);
     }
     if let Some(key) = attribution::sign_in(&p, &headers) {
         return queue::hand_out(&app, &id, key).await.map(Json);
     }
-    queue::history(&app, &id, usize::MAX, true).await.map(Json)
+    queue::history(&app, &id, usize::MAX, true, &readers)
+        .await
+        .map(Json)
 }
 
 async fn receipt(
@@ -190,19 +195,35 @@ async fn receipt(
     Json(body): Json<Value>,
 ) -> Reply {
     let key = attribution::app_key(&p, &headers)?;
-    queue::receipt(app, id, body, Some(key)).await.map(Json)
+    let readers = readers(&app, &p, &headers).await?;
+    queue::receipt(app, id, body, Some(key), readers)
+        .await
+        .map(Json)
 }
 
-async fn command(State(app): State<App>, Path(id): Path<String>) -> Reply {
-    queue::command(&app, &id).await.map(Json)
+async fn command(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+) -> Reply {
+    let readers = readers(&app, &p, &headers).await?;
+    queue::command(&app, &id, &readers).await.map(Json)
 }
 
-async fn history(State(app): State<App>, Query(filter): Query<Filter>) -> Reply {
+async fn history(
+    State(app): State<App>,
+    Query(filter): Query<Filter>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+) -> Reply {
+    let readers = readers(&app, &p, &headers).await?;
     queue::history(
         &app,
         filter.device_id.as_deref().unwrap_or("all"),
         filter.limit.unwrap_or(50),
         false,
+        &readers,
     )
     .await
     .map(Json)

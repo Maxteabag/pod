@@ -31,6 +31,8 @@ with each command who it is from. `history` and the answer to a command show
 the same: `by_agent` is your name, and `turn` is `owner` where your user had
 asked for it in the turn you sent it from, otherwise `person`. Both are null
 for a command of the user’s own.
+What was written for a chat you may not read stands there as
+`private chat, not shown`; what you wrote yourself you see.
 
 An agent answering a decision in chat must quote the user’s later message
 in that chat or its own readable chat. Use `pod-app do decision.resolve

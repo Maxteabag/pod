@@ -298,9 +298,10 @@ pub(crate) async fn run(
     Ok(screen::without_words(sent["commands"][0].take()))
 }
 
-/// A command as it stands now.
+/// A command as it stands now, whole as in [`run`]: the way back is in its answer.
 pub(crate) async fn became(app: &App, command: &str) -> Result<Value> {
-    queue::command(app, command).await
+    let readers = LeftOut::of(app, Reader::Owner);
+    queue::command(app, command, &readers).await
 }
 
 async fn presets(app: &App) -> Result<Value> {

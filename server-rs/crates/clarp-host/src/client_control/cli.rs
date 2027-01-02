@@ -297,7 +297,8 @@ async fn execute(
         ["schema"] => return schema::describe(app, target, &readers).await,
         ["theme", "list"] => return Ok(json!(schema::THEMES)),
         ["history"] => {
-            return queue::history(app, target, args.number("limit", 20usize)?, false).await;
+            let limit = args.number("limit", 20usize)?;
+            return queue::history(app, target, limit, false, &readers).await;
         }
         ["preset", "list"] => return presets(app).await,
         ["preset", "delete", name] => {

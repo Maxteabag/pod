@@ -64,6 +64,17 @@ impl Entry {
         command["turn"] = json!(turn);
         command
     }
+
+    /// A kept command as this reader is told of it.
+    fn told_to(&self, readers: &LeftOut, agents: &HashSet<String>, command: Value) -> Value {
+        let sender = self.source.as_ref().map(|source| source.agent_id.as_str());
+        let reader = readers.writer();
+        let is_own = sender.is_some_and(|id| !id.is_empty() && reader.as_deref() == Some(id));
+        self.told(
+            agents,
+            screen::command_for(readers, is_own, public(command)),
+        )
+    }
 }
 
 impl Index {
@@ -186,16 +197,22 @@ async fn record(app: &App, id: &str) -> Result<Value> {
         .ok_or_else(|| missing("unknown_command"))
 }
 
-pub(super) async fn command(app: &App, id: &str) -> Result<Value> {
+pub(super) async fn command(app: &App, id: &str, readers: &LeftOut) -> Result<Value> {
     let _guard = app.client_control.writer.lock().await;
     let index = Index::load(app).await?;
     let entry = index.0.iter().find(|e| e.id == id);
     let entry = entry.ok_or_else(|| missing("unknown_command"))?;
-    let command = screen::without_words(public(record(app, id).await?));
-    Ok(entry.told(app.fleet.directory().names(), command))
+    let command = record(app, id).await?;
+    Ok(entry.told_to(readers, app.fleet.directory().names(), command))
 }
 
-pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool) -> Result<Value> {
+pub(super) async fn history(
+    app: &App,
+    target: &str,
+    limit: usize,
+    pending: bool,
+    readers: &LeftOut,
+) -> Result<Value> {
     let _guard = app.client_control.writer.lock().await;
     let ids = devices(app, target).await?;
     let index = Index::load(app).await?;
@@ -213,8 +230,7 @@ pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool
         .take(limit)
     {
         let item = record(app, &e.id).await?;
-        let item = screen::without_words(public(item));
-        commands.push(e.told(app.fleet.directory().names(), item));
+        commands.push(e.told_to(readers, app.fleet.directory().names(), item));
     }
     Ok(json!({"commands":commands}))
 }
@@ -247,6 +263,7 @@ pub(super) async fn receipt(
     id: String,
     body: Value,
     sign_in: Option<String>,
+    readers: LeftOut,
 ) -> Result<Value> {
     tokio::spawn(async move {
         let mut waiters = app.client_control.writer.lock().await;
@@ -269,8 +286,7 @@ pub(super) async fn receipt(
             if cmd["status"] != body["status"] || cmd["error"] == "expired" {
                 return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
             }
-            let kept = screen::without_words(public(cmd));
-            let kept = entry.told(app.fleet.directory().names(), kept);
+            let kept = entry.told_to(&readers, app.fleet.directory().names(), cmd);
             return Ok(json!({"ok":true,"command":kept}));
         }
         if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
@@ -329,7 +345,7 @@ pub(super) async fn receipt(
         let agents = app.fleet.directory();
         let (answer, kept) = (
             entry.told(agents.names(), answer),
-            entry.told(agents.names(), kept),
+            entry.told_to(&readers, agents.names(), kept),
         );
         index.commit(&app, rows).await?;
         if let Some(tx) = waiters.remove(&id) {
@@ -517,12 +533,12 @@ async fn enqueue(
 }
 
 /// How a press ended that the app did not answer while the caller waited.
-async fn ended(app: &App, command: Value) -> Result<Value> {
+async fn ended(app: &App, command: Value, readers: &LeftOut) -> Result<Value> {
     if !command["action"].as_str().is_some_and(screen::is_press) {
         return Ok(command);
     }
     let id = text(&command, "command_id")?;
-    self::command(app, id).await
+    self::command(app, id, readers).await
 }
 
 pub(super) async fn dispatch(
@@ -564,7 +580,7 @@ pub(super) async fn dispatch(
                 return Ok(receipt);
             }
             if waits {
-                ended(app, cmd).await
+                ended(app, cmd, readers).await
             } else {
                 Ok(cmd)
             }

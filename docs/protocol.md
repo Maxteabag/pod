@@ -6961,6 +6961,7 @@ in front, the front one first:
   menu, and `off: true` where it cannot be pressed now.
 - `page`: where the user is, from the outside in. `question`: the `title` and `rows` of what lies on top. `session`: whose
   chat is in front or lies under it, and `""` where the page is of no chat. An app that leaves it out cannot say.
+  Say `""` only where the page can show no chat's words: a page of a file or a form names the chat that it is of, or none.
 
 `ui.row_open`, `ui.row_toggle` (`on`), `ui.row_adjust` (`delta`), `ui.row_write` (`text`), `ui.row_menu` (`title`) and
 `ui.scroll` (`delta`) take `surface` and, but for the last, `row`. A row is named as it is in `rows`, or by how that begins.
@@ -6995,6 +6996,11 @@ Those words are for the caller that waits for the receipt (`wait_ms`), and for n
   several chats, as a list beside an open one does. In a state it is the chat in front (`ui.active_chat`, or
   `active_chat`, `ui.route` or `active_route`) that decides, also for `ui.composer_text`, in every route that gives a
   state out. In an answer that is the draft of `ui.active_chat`.
+- What an agent has an app write, as the `text` of `composer.send` or the `prompt` of `agent.prompt`, is for that agent and
+  for who may read the chat. Only `agent.prompt` and `recording.send` name their chat. Of any other command a caller that
+  may not read every chat is told numbers, switches, settings, and the names of things (`id`, `session`, `route` and the
+  like). In place of other text it gets `private chat, not shown`, and then no `result` and the one `error`
+  `private_chat`. That goes for the history, one command, what waits and the answer to a receipt. The app is told all.
 - A state is kept, and every agent can read it. An app puts no words of a page there: of `ui.surfaces` the Host keeps
   neither `about` nor `page` nor `question`, and `rows` is for names of the app's own.
 
