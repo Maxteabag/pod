@@ -181,6 +181,7 @@ an owner's own run always happens.
 Available `pod-admin intention` commands for agents and the Intentions Janitor:
 - `pod-admin intention list [--open-only] [--status S] [--owner O] [--kind task|question]`
 - `pod-admin intention get ID`
+- Use `pod-admin intention history --help` to see history options before reading a chat.
 - `pod-admin intention history SESSION [--all] [--search TERM] [--limit N] [--before MESSAGE_ID]` (uncapped full chat history with `--all` / `--search`, or paginated up to 500/page)
 - `pod-admin intention create --owner SESSION --title "…" [--kind task|question] [--summary "…"] [--prompt "…"] [--status S] [--answer "…"] [--evidence "…"]`
 - `pod-admin intention update ID [--title "…"] [--summary "…"] [--status S] [--kind K] [--owner O] [--answer "…"] [--note "…"]`

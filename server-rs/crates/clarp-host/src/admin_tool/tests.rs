@@ -61,7 +61,11 @@ fn admin_gap_help_reports_the_selected_command_without_dispatching() {
         ("-h", "usage: pod-admin COMMAND [ARGS...]"),
         (
             "agent --help",
-            "usage: pod-admin agent [-h] {archive,archived,branch,cost,create,diff,fork,helper-state,list,mute,proactive,provider,rename,snooze,tools,transit}",
+            "usage: pod-admin agent [-h] {archive,archived,branch,",
+        ),
+        (
+            "intention history --help",
+            "usage: pod-admin intention history [-h] SESSION",
         ),
         ("agent create -h", "usage: pod-admin agent create [-h]"),
         (
@@ -161,4 +165,31 @@ fn admin_url_formats_json_plain_and_loopback_guidance() {
     };
     let reachable_plain = format_url_answer(&tailscale_urls, false, false);
     assert_eq!(reachable_plain.stdout, "https://my-host.example.ts.net\n");
+}
+
+#[test]
+fn command_help_reaches_each_subcommand_and_lists_it_in_its_group() {
+    for row in include_str!("../admin_usage.tsv").lines() {
+        let Some((name, _)) = row.split_once('\t') else {
+            continue;
+        };
+        let Some((parent, verb)) = name.rsplit_once(' ') else {
+            continue;
+        };
+        let (_, usage) = usage_of(parent).unwrap_or_else(|| panic!("no parent for {name}"));
+        assert!(
+            usage
+                .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+                .any(|s| s == verb),
+            "{parent} omits {verb}"
+        );
+        let mut args: Vec<String> = name.split_whitespace().map(str::to_owned).collect();
+        args.push("--help".to_owned());
+        assert!(
+            help(&args).is_some_and(|reply| reply
+                .stdout
+                .starts_with(&format!("usage: pod-admin {name}"))),
+            "{name}"
+        );
+    }
 }

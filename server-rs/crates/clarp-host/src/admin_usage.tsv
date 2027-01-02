@@ -101,12 +101,12 @@ schedule add	--name -n --cron -c --prompt -p	usage: pod-admin schedule add [-h] 
 schedule toggle		usage: pod-admin schedule toggle [-h] [--enable] [--disable] schedule_id
 schedule remove		usage: pod-admin schedule remove [-h] schedule_id
 experience	--since	usage: pod-admin experience [-h] [--since SINCE] [--open] [--json]
-persona		usage: pod-admin persona [-h] {create,delete,edit,list} ...
+persona		usage: pod-admin persona [-h] {create,delete,edit,list,restore} ...
 persona create	--voice-id --personality --avatar-symbol	usage: pod-admin persona create [-h] [--voice-id VOICE_ID] [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] [--no-picture] name
 portrait		usage: pod-admin portrait [-h] {add,select} ...
 portrait add	--session --asset	usage: pod-admin portrait add [-h] --session SESSION --asset ASSET_ID
 portrait select	--session --portrait	usage: pod-admin portrait select [-h] --session SESSION --portrait PORTRAIT_ID
-intention		usage: pod-admin intention [-h] {list,get,triage,checkpoint,complete,merge,promote,delete,dismiss} ...
+intention		usage: pod-admin intention [-h] {list,get,history,create,update,triage,checkpoint,verify,answer,complete,merge,close,promote,delete,dismiss} ...
 intention list	--status --owner	usage: pod-admin intention list [-h] [--status STATUS] [--owner SESSION]
 intention get		usage: pod-admin intention get [-h] id
 intention triage	--owner --plan --title --summary --status --note	usage: pod-admin intention triage [-h] [--owner SESSION] [--plan PLAN_ID] [--title TITLE] [--summary SUMMARY] [--status STATUS] [--note NOTE] id
@@ -313,3 +313,9 @@ janitor models		usage: pod-admin janitor models [-h] SESSION
 trigger preview	--count	usage: pod-admin trigger preview [-h] CRON TIMEZONE [--count NUMBER]
 skills list		usage: pod-admin skills list [-h]
 skills set		usage: pod-admin skills set [-h] SKILL_ID {on,off}
+intention history	--limit --search --before	usage: pod-admin intention history [-h] SESSION [--all] [--limit N] [--search TERM] [--before MESSAGE_ID]
+intention create	--id --owner --plan --title --kind --summary --status --prompt --answer --answer-message-id --evidence --evidence-kind --evidence-label --evidence-target --note	usage: pod-admin intention create [-h] [--id ID] [--owner OWNER] [--plan PLAN] [--title TITLE] [--kind KIND] [--summary SUMMARY] [--status STATUS] [--prompt PROMPT] [--answer ANSWER] [--answer-message-id ANSWER_MESSAGE_ID] [--evidence EVIDENCE] [--evidence-kind EVIDENCE_KIND] [--evidence-label EVIDENCE_LABEL] [--evidence-target EVIDENCE_TARGET] [--note NOTE]
+intention update	--owner --plan --title --kind --answer --answer-message-id --summary --status --checkpoint --evidence --evidence-kind --evidence-label --evidence-target --note	usage: pod-admin intention update [-h] ID [--owner OWNER] [--plan PLAN] [--title TITLE] [--kind KIND] [--answer ANSWER] [--answer-message-id ANSWER_MESSAGE_ID] [--summary SUMMARY] [--status STATUS] [--checkpoint CHECKPOINT] [--evidence EVIDENCE] [--evidence-kind EVIDENCE_KIND] [--evidence-label EVIDENCE_LABEL] [--evidence-target EVIDENCE_TARGET] [--note NOTE]
+intention verify	--kind --title --summary --answer --answer-message-id --evidence --evidence-kind --evidence-label --evidence-target --checkpoint --note	usage: pod-admin intention verify [-h] ID [--kind KIND] [--title TITLE] [--summary SUMMARY] [--answer ANSWER] [--answer-message-id ANSWER_MESSAGE_ID] [--evidence EVIDENCE] [--evidence-kind EVIDENCE_KIND] [--evidence-label EVIDENCE_LABEL] [--evidence-target EVIDENCE_TARGET] [--checkpoint CHECKPOINT] [--note NOTE]
+intention answer	--answer --answer-message-id --title --summary --evidence --evidence-kind --evidence-label --evidence-target --note	usage: pod-admin intention answer [-h] ID --answer ANSWER [--answer-message-id ANSWER_MESSAGE_ID] [--title TITLE] [--summary SUMMARY] [--evidence EVIDENCE] [--evidence-kind EVIDENCE_KIND] [--evidence-label EVIDENCE_LABEL] [--evidence-target EVIDENCE_TARGET] [--note NOTE]
+intention close	--note --reason	usage: pod-admin intention close [-h] ID [--note NOTE] [--reason REASON]
