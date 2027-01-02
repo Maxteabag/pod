@@ -82,3 +82,27 @@ impl Variants {
             .map_err(|why| engine_failure(Failure::Failed, why))?
     }
 }
+
+impl Ears {
+    pub(super) fn warm_backup(self: &Arc<Self>, id: &str) {
+        let Some((worker, _)) = &self.own else { return };
+        if self.own_id().as_deref() == Some(id) {
+            worker.warm();
+            return;
+        }
+        // Do not queue another load behind an active selection or inference.
+        if self.variants.loaded.try_lock().is_err() {
+            return;
+        }
+        let ears = self.clone();
+        let id = id.to_owned();
+        tokio::spawn(async move {
+            if let Some((worker, _)) = &ears.own {
+                let _ = ears
+                    .variants
+                    .select(worker, &id, &ears.inventory, true)
+                    .await;
+            }
+        });
+    }
+}

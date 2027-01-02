@@ -2492,7 +2492,8 @@ the chosen cloud engine and eligible local alternatives.
 
 After personal cloud transcription fails, a compatible local worker may
 hear the upload once. Chat can start the worker while another service is
-tried. Calls use a warm worker. Without a language choice the automatic
+tried. Calls only use a warm backup. An earlier failure starts a cold
+backup from the Host list for later clips without delaying this one. Without a language choice the automatic
 backup must detect languages. If a backup succeeds after a billing or key
 refusal, the Host leaves one quiet note in that chat for that problem until
 the service succeeds again. This state is in memory. The answer then
