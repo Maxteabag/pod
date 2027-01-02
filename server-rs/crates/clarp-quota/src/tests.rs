@@ -148,9 +148,26 @@ fn verification_cache_honors_ttl_and_preserves_described_expiry() {
     assert_eq!(at, 1_000);
     assert_eq!(proof, LoginProof::Described(acct));
 
-    // A failed usage verification replaces it immediately.
+    // An unavailable reading is cached for the accounts page, but
+    // cannot say whether a locally configured tool is signed in.
     cache.keep_usage("claude", stamp, 30_000, false);
-    assert_eq!(cache.result("claude", stamp, 30_000), Some(false));
+    assert_eq!(
+        cache.proof("claude", stamp, 30_001),
+        Some((30_000, LoginProof::Failed))
+    );
+    assert_eq!(cache.result("claude", stamp, 30_001), None);
+
+    let at = 40_000;
+    cache.keep("claude", stamp, at, LoginProof::Refused);
+    cache.keep_usage("claude", stamp, at + 1, false);
+    assert_eq!(cache.result("claude", stamp, at + 1), Some(false));
+    assert_eq!(cache.result("claude", [8; 32], at + 1), None);
+    assert_eq!(cache.result("claude", stamp, at + VERIFICATION_MS), None);
+    cache.keep_usage("claude", stamp, at + VERIFICATION_MS, true);
+    assert_eq!(
+        cache.result("claude", stamp, at + VERIFICATION_MS),
+        Some(true)
+    );
 }
 
 #[test]

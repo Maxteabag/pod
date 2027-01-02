@@ -2957,6 +2957,14 @@ fi
 exit 1
 "#,
     );
+    let alternate = place.root.join("alternate");
+    program(
+        &alternate,
+        r#"#!/bin/sh
+if [ "$1" = exec ]; then touch "$(dirname "$0")/resent"; fi
+exit 1
+"#,
+    );
     let auth = codex.join("auth.json");
     std::fs::write(&auth, r#"{"tokens":{"access_token":"synthetic-session"}}"#).unwrap();
     let host = place.start_in(
@@ -2966,7 +2974,7 @@ exit 1
             ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
             ("CODEX_HOME", codex.to_str().unwrap()),
             ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
-            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ("CLARP_CODEX_PROGRAM", alternate.to_str().unwrap()),
         ],
     );
     assert_eq!(
@@ -3009,7 +3017,7 @@ exit 1
             ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
             ("CODEX_HOME", codex.to_str().unwrap()),
             ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
-            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ("CLARP_CODEX_PROGRAM", alternate.to_str().unwrap()),
             ("CLARP_SCRIBE_ENDPOINT", &url),
             ("ELEVEN_API_KEY", "fixture"),
         ],
@@ -3019,6 +3027,10 @@ exit 1
         host.get(&log).to_string().contains("Sign in to Claude")
     });
     assert_eq!(std::fs::read_to_string(checks).unwrap(), "called\n");
+    assert!(
+        !place.root.join("resent").exists(),
+        "a failed private read must not be sent to the alternate"
+    );
 }
 
 #[test]

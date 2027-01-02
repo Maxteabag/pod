@@ -244,11 +244,14 @@ impl VerificationCache {
             .map(|seen| (seen.at, seen.proof.clone()))
     }
 
-    /// Returns whether the cached verification succeeded (`Some(true)`), failed (`Some(false)`),
-    /// or is absent/expired (`None`).
+    /// Only an explicit refusal rules a tool out of automatic selection.
+    /// An inconclusive reading leaves the decision to the local login check.
     pub fn result(&self, tool: &str, stamp: [u8; 32], now: i64) -> Option<bool> {
-        self.proof(tool, stamp, now)
-            .map(|(_, proof)| !matches!(proof, LoginProof::Failed))
+        match self.proof(tool, stamp, now)?.1 {
+            LoginProof::Failed => None,
+            LoginProof::Refused => Some(false),
+            LoginProof::Verified | LoginProof::Described(_) => Some(true),
+        }
     }
 
     /// Stores a verification result unconditionally.
@@ -259,11 +262,14 @@ impl VerificationCache {
 
     /// Stores a usage-refresh verification without extending a current `Described` entry's expiry.
     pub fn keep_usage(&mut self, tool: &str, stamp: [u8; 32], at: i64, valid: bool) {
-        if valid
-            && self.entries.get(tool).is_some_and(|seen| {
-                seen.is_current(stamp, at) && matches!(seen.proof, LoginProof::Described(_))
-            })
-        {
+        if self.entries.get(tool).is_some_and(|seen| {
+            seen.is_current(stamp, at)
+                && matches!(
+                    (&seen.proof, valid),
+                    (LoginProof::Described(_), true) | (LoginProof::Refused, false)
+                )
+        }) {
+            // An outage neither clears a refusal nor extends its lifetime.
             return;
         }
         let proof = if valid {
