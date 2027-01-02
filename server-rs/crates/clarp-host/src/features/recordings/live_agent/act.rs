@@ -479,6 +479,8 @@ async fn tell(
     };
     let made = crate::coordination::Made {
         caller_device_id: Some(device.to_owned()),
+        // Somebody else in the room may have said it.
+        by_a_tool: true,
         ..Default::default()
     };
     let sent = crate::edge::send_from(app, request, &made)

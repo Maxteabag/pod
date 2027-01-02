@@ -196,18 +196,20 @@ pub(crate) async fn owner_or_agent_call(
 }
 
 /// For a route that has its own rule for the owner and the devices: an agent's token passes
-/// where [`acting`] lets the agent.
-pub(crate) struct ActingAgent;
+/// where [`acting`] lets the agent. It says whether an agent asks, by its token or its turn.
+pub(crate) struct ActingAgent(pub bool);
 
 impl FromRequestParts<App> for ActingAgent {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, ApiError> {
-        if parts.extensions.get::<Principal>() == Some(&Principal::Tools) {
+        let principal = parts.extensions.get::<Principal>();
+        if principal == Some(&Principal::Tools) {
             let what = format!("{} {}", parts.method, parts.uri.path());
             acting(app, turn_of(&parts.headers), &what).await?;
         }
-        Ok(Self)
+        let by_an_agent = principal.is_some_and(|who| who.is_agent_request(&parts.headers));
+        Ok(Self(by_an_agent))
     }
 }
 

@@ -76,8 +76,9 @@ pub struct Message {
     /// origin does not say so: a send that names nobody counts as the user's there.
     #[serde(default, skip_serializing_if = "is_false")]
     pub in_person: bool,
-    /// An agent's tool sent it or asked for it, and it names no agent. It stands as the user's, as
-    /// its origin says, and nothing is done on its word that only they can ask for.
+    /// An agent's tool sent it or asked for it, and it names no agent, or it was picked up during a
+    /// recording, where others speak too. It stands as the user's, as its origin says, and nothing
+    /// is done on its word that only they can ask for.
     #[serde(default, skip_serializing_if = "is_false")]
     pub by_a_tool: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

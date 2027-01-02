@@ -81,8 +81,9 @@ pub(super) async fn change(
     if same(&now, &next) {
         return Ok(json!({ "ok": true, "changed": false, "sharing": shown }));
     }
-    let in_person = asker.0 == Reader::Owner;
-    let is_told = !in_person && asker.is_told_to(app).await?;
+    let in_person = asker.0 == Reader::Owner && !crate::client_control::controlled();
+    let is_told =
+        !in_person && !crate::client_control::controlled() && asker.is_told_to(app).await?;
     let at_once =
         in_person || (is_told && (!gives_more(&now, &next) || meant.is_an_agents_to_share().await));
     if at_once {
@@ -109,7 +110,15 @@ pub(super) async fn change(
         title: &title,
         here: meant.here.as_ref(),
     };
-    cards::ask_sharing_of(app, asker, &about, &now, &next, &people).await
+    cards::ask_sharing_of(
+        app,
+        &asker.for_artifact_change(app),
+        &about,
+        &now,
+        &next,
+        &people,
+    )
+    .await
 }
 
 /// Has the organization's server write it, and tells the link of the artifact here, where there is

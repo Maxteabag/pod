@@ -31,7 +31,6 @@ pub(in crate::edge) async fn send_as_with(
     recipient: Option<&mut String>,
     destination: OracleDestination<'_>,
 ) -> Result<SendResponse, ApiError> {
-    // What the Python Host refuses a send with, in its order and its words (plain text).
     let text = python::strip(&request.text).to_string();
     if text.is_empty() {
         return Err(ApiError::plain(StatusCode::BAD_REQUEST, "empty text"));
@@ -138,8 +137,6 @@ pub(in crate::edge) async fn send_as_with(
     app.routing_of(org_id)
         .selection(&member.record.backend, &member.record.model)
         .map_err(|code| ApiError::new(StatusCode::FORBIDDEN, code))?;
-    // A tool that takes its message on its command line takes no more than fits there:
-    // refused before anything is kept, in the Python Host's words.
     let tool = clarp_backend::by_id(&member.record.backend);
     if let Some(most) = tool.and_then(|tool| tool.message_most())
         && text.len() > most
@@ -190,7 +187,9 @@ pub(in crate::edge) async fn send_as_with(
         claimed = None;
         principal.sender_agent_id.clone_from(&caller);
     }
-    let sender = if let Some(name) = foreign {
+    let sender = if made.command_sender.is_some() {
+        made.command_sender.clone()
+    } else if let Some(name) = foreign {
         Some(Sender {
             agent_id: String::new(),
             name: name.to_owned(),

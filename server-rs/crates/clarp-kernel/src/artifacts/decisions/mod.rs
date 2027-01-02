@@ -29,6 +29,33 @@ use super::{
 };
 use crate::python;
 
+/// Evidence found by the Host in the asking agent's chat. This is never
+/// populated from an artifact payload or a proposed answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatAnswer {
+    #[serde(default)]
+    pub agent_id: String,
+    #[serde(default)]
+    pub through_app: bool,
+    pub message_id: String,
+    pub quote: String,
+    pub sent_at_ms: i64,
+}
+
+impl ChatAnswer {
+    // Older clients read the first question line of the receipt.
+    fn displayed(&self, by: &str) -> String {
+        let name = by.strip_prefix("agent:").unwrap_or(by);
+        let quote = self.quote.split_whitespace().collect::<Vec<_>>().join(" ");
+        let channel = if self.through_app {
+            ", through the app"
+        } else {
+            ""
+        };
+        format!("Answered in chat by {name}{channel}, quoting you: “{quote}”")
+    }
+}
+
 /// The request on an artifact of kind `decision` or `question`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Decision {
@@ -45,6 +72,8 @@ pub struct Decision {
     pub resolved_at: Option<i64>,
     /// `user`, `agent`, or `agent:<session>` for an answer given on the user's behalf.
     pub resolved_by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_answer: Option<ChatAnswer>,
     pub revision: i64,
     #[serde(default)]
     pub expires_at: Option<i64>,
@@ -396,6 +425,7 @@ fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
         resolved_choice: String::new(),
         resolved_at: None,
         resolved_by: String::new(),
+        chat_answer: None,
         revision: 1,
         expires_at,
         snoozed_until: None,
@@ -528,6 +558,14 @@ impl Decision {
             "response_effort": self.response_effort,
             "deadline_at": self.deadline_at,
         });
+        if let Some(chat) = &self.chat_answer {
+            item["chat_answer"] = json!(chat);
+            item["question"] = json!(format!(
+                "{}\n\n{}",
+                self.question,
+                chat.displayed(&self.resolved_by)
+            ));
+        }
         if let Some(about) = artifact.payload.get("about")
             && let (Some(kind), Some(id)) = (about["kind"].as_str(), about["id"].as_str())
             && !kind.trim().is_empty()

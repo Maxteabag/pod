@@ -1,6 +1,11 @@
 //! Client controls. A Host serializes read/modify/write operations, including event
 //! publication. A disconnected request must not cancel a commit or its notification.
+mod attribution;
 mod cli;
+pub(crate) use attribution::{
+    command_sender, controlled, driven_chat, driving_agent, scope_request, sign_in as stream_key,
+    stream_for,
+};
 mod http;
 mod queue;
 mod schema;
@@ -28,6 +33,14 @@ type Waiters = HashMap<String, oneshot::Sender<Value>>;
 #[derive(Default)]
 pub struct Bus {
     writer: Mutex<Waiters>,
+    streams: std::sync::Mutex<HashMap<String, usize>>,
+}
+
+impl Bus {
+    /// Serialize stream subscription with saving and publishing a command.
+    pub(crate) async fn subscribing(&self) -> impl Drop + '_ {
+        self.writer.lock().await
+    }
 }
 
 /// The platforms an app may report. Each is also a target that selects its devices.
@@ -87,6 +100,14 @@ async fn list<T: DeserializeOwned>(app: &App, kind: &'static str) -> Result<Vec<
 
 #[derive(Serialize, Deserialize)]
 struct Device {
+    #[serde(default)]
+    sign_in: Option<String>,
+    /// Keep the pairing's origin even when that pairing has since gone.
+    #[serde(default)]
+    paired_by_agent: bool,
+    /// Set by the app's authenticated state report, not by reading a queue.
+    #[serde(default)]
+    reported: bool,
     revision: u64,
     last_seen_ms: i64,
     state: Value,
@@ -105,7 +126,12 @@ impl Device {
     }
 }
 
-async fn state_row(app: &App, id: &str, state: Value) -> Result<(u64, Row)> {
+async fn state_row(
+    app: &App,
+    id: &str,
+    state: Value,
+    sign_in: Option<String>,
+) -> Result<(u64, Row, Option<String>)> {
     if !names_a_device(id)
         || state["device_id"] != id
         || !state["platform"]
@@ -116,15 +142,40 @@ async fn state_row(app: &App, id: &str, state: Value) -> Result<(u64, Row)> {
     {
         return Err(bad("invalid_device_state"));
     }
-    let revision = read::<Device>(app, DEVICES, id)
-        .await?
-        .map_or(1, |d| d.revision + 1);
+    let previous = read::<Device>(app, DEVICES, id).await?;
+    let paired_by_agent = match sign_in.as_deref() {
+        Some(key) => !key.is_empty() && !crate::edge::paired_by_the_user(app, key),
+        None => previous.as_ref().is_some_and(|old| old.paired_by_agent),
+    };
+    if paired_by_agent
+        && previous.as_ref().is_some_and(|old| {
+            !old.paired_by_agent
+                && old
+                    .sign_in
+                    .as_deref()
+                    .is_some_and(|id| id.is_empty() || crate::edge::paired_by_the_user(app, id))
+        })
+    {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "app identity changed"));
+    }
+    let replacement = sign_in
+        .as_ref()
+        .filter(|new| {
+            previous
+                .as_ref()
+                .is_some_and(|d| d.sign_in.as_ref() != Some(*new))
+        })
+        .cloned();
+    let revision = previous.as_ref().map_or(1, |d| d.revision + 1);
     let device = Device {
+        reported: sign_in.is_some() || previous.as_ref().is_some_and(|d| d.reported),
+        paired_by_agent,
+        sign_in: sign_in.or_else(|| previous.and_then(|d| d.sign_in)),
         state,
         revision,
         last_seen_ms: app.clock.now_ms(),
     };
-    Ok((revision, row(DEVICES, id, &device)?))
+    Ok((revision, row(DEVICES, id, &device)?, replacement))
 }
 
 async fn devices(app: &App, target: &str) -> Result<Vec<Value>> {
@@ -176,12 +227,17 @@ fn catalog_revision(id: &str, commands: &Value) -> Option<String> {
 /// Keeps what the app on a device says of itself now, and answers what the app is told of that.
 pub(crate) async fn report(app: &App, id: &str, state: Value) -> Result<Value> {
     let _guard = app.client_control.writer.lock().await;
-    keep_state(app, id, state).await
+    keep_state(app, id, state, None).await
 }
 
 /// As [`report`], for a state that names the catalog the device already has here in place of
 /// sending it again. Refused where that is not the very catalog this Host holds for the device.
-async fn report_delta(app: &App, id: &str, mut state: Value) -> Result<Value> {
+async fn report_delta(
+    app: &App,
+    id: &str,
+    mut state: Value,
+    sign_in: Option<String>,
+) -> Result<Value> {
     let fields = state
         .as_object_mut()
         .ok_or_else(|| bad("invalid_device_state"))?;
@@ -199,14 +255,18 @@ async fn report_delta(app: &App, id: &str, mut state: Value) -> Result<Value> {
         })
         .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "catalog_revision_mismatch"))?;
     fields.insert("commands".into(), commands);
-    keep_state(app, id, state).await
+    keep_state(app, id, state, sign_in).await
 }
 
 /// The caller holds the writer.
-async fn keep_state(app: &App, id: &str, state: Value) -> Result<Value> {
+async fn keep_state(app: &App, id: &str, state: Value, sign_in: Option<String>) -> Result<Value> {
     let catalog = catalog_revision(id, &state["commands"]);
-    let (revision, row) = state_row(app, id, state).await?;
-    app.fleet.keep_together(vec![row]).await.map_err(storage)?;
+    let (revision, row, replacement) = state_row(app, id, state, sign_in).await?;
+    if let Some(key) = replacement {
+        queue::move_app(app, id, key, row).await?;
+    } else {
+        app.fleet.keep_together(vec![row]).await.map_err(storage)?;
+    }
     Ok(json!({"ok":true,"revision":revision,"catalog_revision":catalog}))
 }
 
@@ -224,10 +284,11 @@ pub(crate) async fn run(
         action: action.to_owned(),
         params,
         actor: actor.to_owned(),
+        source: Some(attribution::unknown()),
         wait_ms,
         force: false,
     };
-    let mut sent = queue::dispatch(app.clone(), request, false).await?;
+    let mut sent = queue::dispatch(app.clone(), request, false, None).await?;
     Ok(sent["commands"][0].take())
 }
 

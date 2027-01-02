@@ -492,6 +492,7 @@ impl OracleDelegationsPort for MockOracleDelegationsPort {
     fn hand(
         &self,
         _owner: String,
+        _by_a_tool: bool,
         delegation_id: String,
         session: String,
         request: String,

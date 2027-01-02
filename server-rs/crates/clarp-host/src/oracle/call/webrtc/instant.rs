@@ -245,7 +245,7 @@ struct Attach {
 
 pub(super) async fn attach(
     State(app): State<App>,
-    _: ActingAgent,
+    ActingAgent(by_a_tool): ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(raw): Json<Value>,
 ) -> Answered {
@@ -295,6 +295,7 @@ pub(super) async fn attach(
             .map(Json)
             .map_err(error);
     }
+    attempt.by_a_tool.has_a_part(by_a_tool);
     let (reply, waiting) = oneshot::channel();
     tokio::spawn(async move {
         let started = async {
@@ -341,7 +342,7 @@ struct Fork {
 
 pub(super) async fn fork(
     State(app): State<App>,
-    _: ActingAgent,
+    ActingAgent(by_a_tool): ActingAgent,
     Extension(principal): Extension<Principal>,
     Json(raw): Json<Value>,
 ) -> Answered {
@@ -362,6 +363,7 @@ pub(super) async fn fork(
     if !started {
         return attempt.start_result().map(Json).map_err(error);
     }
+    attempt.by_a_tool.has_a_part(by_a_tool);
     let (reply, waiting) = oneshot::channel();
     tokio::spawn(async move {
         let started = async {

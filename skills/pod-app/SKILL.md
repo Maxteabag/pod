@@ -11,6 +11,28 @@ Use on a Host advertising `client_control` (contract 274+) with an iOS, Android 
 
 Use `--device ID` for one app. `ios`, `android`, `desktop` and `all` include offline devices. Without a selector, device commands use the most recently seen app. Devices, schema and history default to the fleet. All commands accept `--json`. Add `--wait-ms 5000` to wait for receipts (default 0, maximum 15000). Check each command ID and status. **Pending means queued**, including after a timeout. Check `pod-app history --device ID --limit 20` before repeating any action. Pending commands expire after 24 hours. On failure inspect the error and current state.
 
+## Testing cards in a simulator
+
+To test actions requiring the user’s own pairing, issue the simulator’s
+pairing code with the disposable test Host’s own token and no turn header.
+Tap the card after the app has sent its receipt for any open `pod-app` command.
+
+## Whose words reach the Host
+
+After delivery over events or a device fetch, the Host treats affected
+messages and forms as app actions until that command’s receipt or expiry.
+A wake narrows a targeted command to its own chat or decision. It does
+not end another command. Do not click approval controls by pointer.
+Old apps can send a queued draft after their receipt. Never treat an
+agent’s draft as consent, even then.
+
+An agent answering a decision in chat must quote the user’s later message
+in that chat or its own readable chat. Use `pod-app do decision.resolve
+--params '{"id":"DECISION_ID","option_id":"accepted","reason":"exact words"}'`
+only after the user has explicitly answered this question. The Host checks
+the answer before any device runs a command. Dismiss can withdraw your
+own question only. See `pod-decisions` for the same rule from the CLI.
+
 ## Live commands and UI
 
 Host contract 275 (`client_control_v2`) adds discovery for iOS and Desktop builds that publish a command catalog and UI. Check what each app actually advertises. Older apps can still use the contract 274 examples below.

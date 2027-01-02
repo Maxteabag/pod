@@ -1,4 +1,6 @@
 use super::*;
+use crate::edge::Principal;
+use axum::{Extension, http::HeaderMap};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -48,14 +50,26 @@ async fn state(State(app): State<App>, Path(id): Path<String>) -> Reply {
     Ok(Json(device(&app, &id).await?.view(app.clock.now_ms())))
 }
 
-async fn upload(app: State<App>, Json(body): Json<Value>) -> Reply {
+async fn upload(
+    app: State<App>,
+    p: Extension<Principal>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Reply {
     let id = text(&body, "device_id")?.to_owned();
-    sync(app, Path(id), Json(body)).await
+    sync(app, Path(id), p, headers, Json(body)).await
 }
 
-async fn upload_delta(State(app): State<App>, Json(body): Json<Value>) -> Reply {
+async fn upload_delta(
+    State(app): State<App>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Reply {
     let id = text(&body, "device_id")?.to_owned();
-    report_delta(&app, &id, body).await.map(Json)
+    report_delta(&app, &id, body, Some(attribution::app_key(&p, &headers)?))
+        .await
+        .map(Json)
 }
 
 async fn catalog(State(app): State<App>, Path(id): Path<String>) -> Reply {
@@ -74,8 +88,17 @@ async fn ui(State(app): State<App>, Path(id): Path<String>) -> Reply {
     ))
 }
 
-async fn sync(State(app): State<App>, Path(id): Path<String>, Json(body): Json<Value>) -> Reply {
-    report(&app, &id, body).await.map(Json)
+async fn sync(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Reply {
+    let _guard = app.client_control.writer.lock().await;
+    keep_state(&app, &id, body, Some(attribution::app_key(&p, &headers)?))
+        .await
+        .map(Json)
 }
 
 #[derive(Deserialize)]
@@ -91,16 +114,52 @@ async fn describe(State(app): State<App>, Query(filter): Query<Filter>) -> Reply
         .map(Json)
 }
 
-async fn send(State(app): State<App>, Json(req): Json<Dispatch>) -> Reply {
-    queue::dispatch(app, req, false).await.map(Json)
+async fn send(
+    State(app): State<App>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+    Json(mut req): Json<Dispatch>,
+) -> Reply {
+    let by = crate::bound_privacy::reader_of(&app, Some(&p), &headers).await?;
+    req.source = if p.is_agent_request(&headers) || !p.connector_owner(&app) {
+        attribution::source(&app, &by).or_else(|| Some(attribution::unknown()))
+    } else {
+        None
+    };
+    queue::dispatch(app, req, false, crate::edge::turn_of(&headers))
+        .await
+        .map(Json)
 }
 
-async fn pending(State(app): State<App>, Path(id): Path<String>) -> Reply {
+async fn pending(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+) -> Reply {
+    if p == Principal::Administrator
+        && device(&app, &id)
+            .await?
+            .sign_in
+            .is_some_and(|v| !v.is_empty())
+    {
+        return queue::history(&app, &id, usize::MAX, true).await.map(Json);
+    }
+    if let Some(key) = attribution::sign_in(&p, &headers) {
+        return queue::hand_out(&app, &id, key).await.map(Json);
+    }
     queue::history(&app, &id, usize::MAX, true).await.map(Json)
 }
 
-async fn receipt(State(app): State<App>, Path(id): Path<String>, Json(body): Json<Value>) -> Reply {
-    queue::receipt(app, id, body).await.map(Json)
+async fn receipt(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Reply {
+    let key = attribution::app_key(&p, &headers)?;
+    queue::receipt(app, id, body, Some(key)).await.map(Json)
 }
 
 async fn command(State(app): State<App>, Path(id): Path<String>) -> Reply {
@@ -145,12 +204,21 @@ struct Restore {
 async fn rollback(
     State(app): State<App>,
     Path(id): Path<String>,
+    Extension(p): Extension<Principal>,
+    headers: HeaderMap,
     body: Option<Json<Restore>>,
 ) -> Reply {
     let req = body.map(|Json(v)| v).unwrap_or_default();
+    let by = crate::bound_privacy::reader_of(&app, Some(&p), &headers).await?;
+    let source = if p.is_agent_request(&headers) || !p.connector_owner(&app) {
+        attribution::source(&app, &by).or_else(|| Some(attribution::unknown()))
+    } else {
+        None
+    };
     queue::dispatch(
         app,
         Dispatch {
+            source,
             target: id,
             action: "preset.apply".into(),
             params: json!({}),
@@ -159,6 +227,7 @@ async fn rollback(
             force: false,
         },
         true,
+        None,
     )
     .await
     .map(Json)

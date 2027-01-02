@@ -15,6 +15,7 @@ mod history_tests;
 mod ownership_tests;
 mod slow_store_tests;
 mod transcript_tests;
+mod whose_word_tests;
 
 pub(super) async fn voice(app: &mut App) -> (Upstream, WebSocketStream<TcpStream>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -180,6 +181,7 @@ fn call_for(tool: &str, worker: &str) -> Call {
     let direct = tool == "investigate_with_oracle";
     Call {
         binary_audio: false,
+        by_a_tool: ByATool::default(),
         owner: "phone".into(),
         token: "earlier".into(),
         thread_id: "thread".into(),

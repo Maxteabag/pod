@@ -48,10 +48,17 @@ pub(super) async fn asked(
         let why = "This artifact is somebody else's: only whoever shared it ends that.";
         return Err(OrgRefusal::new(403, "not_artifact_owner", why));
     }
-    let in_person = asker.0 == Reader::Owner;
-    if !in_person && !asker.is_told_to(app).await? {
+    let in_person = asker.0 == Reader::Owner && !crate::client_control::controlled();
+    if !in_person && (crate::client_control::controlled() || !asker.is_told_to(app).await?) {
         let title = meant.title().await?;
-        return cards::ask_removal(app, asker, org_id, &meant.id, &title).await;
+        return cards::ask_removal(
+            app,
+            &asker.for_artifact_change(app),
+            org_id,
+            &meant.id,
+            &title,
+        )
+        .await;
     }
     let waits = removes(app, org_id, &meant.id).await?;
     asked_no_more(app, |asked| {

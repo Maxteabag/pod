@@ -36,6 +36,8 @@ pub enum Undo {
 pub struct OnBehalf<'a> {
     /// The session that says it answers for the user.
     pub session: Option<&'a str>,
+    /// The user's quoted answer, only on a personal chat card.
+    pub chat_reply: Option<&'a ChatAnswer>,
     /// The sessions the owner allows to do that.
     pub designated: &'a [String],
     /// The session the Host knows the caller to be, or empty.
@@ -184,13 +186,10 @@ impl ArtifactBook {
             return refuse("decision not found");
         };
         let (outcome, normalized) = decision.answered(given.choice, given.answer)?;
-        if let Some(acting) = resolved_by.strip_prefix("agent:") {
-            if artifact.session == acting {
-                return forbid("the asking agent may not answer its own request");
-            }
-            if !session_exists(acting) {
-                return refuse("on-behalf session not found");
-            }
+        if let Some(acting) = resolved_by.strip_prefix("agent:")
+            && !session_exists(acting)
+        {
+            return refuse("on-behalf session not found");
         }
         if decision.status != "pending" {
             if decision.status == "expired" {
@@ -204,6 +203,11 @@ impl ArtifactBook {
             } else {
                 refuse("decision already resolved with a different choice or answer")
             };
+        }
+        if resolved_by.strip_prefix("agent:") == Some(artifact.session.as_str())
+            && by.chat_reply.is_none()
+        {
+            return forbid("the asking agent may not answer its own request");
         }
         if decision.expires_at.is_some_and(|at| at <= now) {
             return refuse("decision expired");
@@ -223,6 +227,7 @@ impl ArtifactBook {
             decision.answer = normalized.clone();
             decision.resolved_at = Some(now);
             decision.resolved_by = resolved_by;
+            decision.chat_answer = by.chat_reply.cloned();
             decision.revision += 1;
             decision.delivery = decision.told_of(&outcome).then(|| Delivery {
                 status: "pending".to_string(),
@@ -657,6 +662,11 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
         ));
     }
     let (question, context) = decision.as_told();
+    let quote = decision
+        .chat_answer
+        .as_ref()
+        .map(|chat| format!("{} • ", chat.displayed(resolved_by)))
+        .unwrap_or_default();
     let outcome = match (delivery.choice.as_str(), decision.response_type.as_str()) {
         ("expired", _) => "The request expired without an answer or approval. Do not infer a \
                            choice or perform the protected action. Continue independent work only."
@@ -706,7 +716,7 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
     let payload = Value::Object(payload);
     Some(format!(
         "[Clarp decision resolved]\nDecision ID: {}\nArtifact ID: {}\nResolved by: {resolved_by}\n\
-         Question: {question}\nContext: {context}\nReference: {}\nPayload: {payload}\n{outcome}",
+         Question: {quote}{question}\nContext: {context}\nReference: {}\nPayload: {payload}\n{outcome}",
         decision.decision_id, artifact.artifact_id, artifact.reference_id,
     ))
 }

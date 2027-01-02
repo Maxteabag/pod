@@ -16,6 +16,7 @@ pub(in crate::oracle::call) struct Attempts(Mutex<HashMap<Key, Arc<Attempt>>>);
 
 pub(super) struct Attempt {
     id: String,
+    pub(super) by_a_tool: ByATool,
     fingerprint: [u8; 32],
     state: Mutex<StateData>,
     changed: Notify,
@@ -70,6 +71,7 @@ impl Attempts {
         }
         let attempt = Arc::new(Attempt {
             id: id.to_owned(),
+            by_a_tool: ByATool::default(),
             fingerprint,
             state: Mutex::default(),
             changed: Notify::new(),

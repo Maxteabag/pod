@@ -193,6 +193,20 @@ Do not substitute a multiple-choice preference for required explicit approval.
   pod-admin decision answer DECISION_ID --revision N --answer JSON # an option or text
   ```
 
+  With `personal_agent_commands` (contract 387), when the user has answered
+  a card in chat, include `--reason "the user's exact words"` or
+  `"reason"` in the answer-on-behalf JSON. The Host looks for the quoted
+  words in a later message to the asking or answering agent after the latest
+  revision, including their words from a call in this chat. A match ignores
+  case and differences in spacing. The card keeps the actual quote and message
+  ID under `decision.chat_answer`. A private quote cannot be copied to a wider audience.
+  The only exception for another agent’s card is an answering agent the user
+  expressly named in `decision_on_behalf_sessions`. If no message matches, leave the card open.
+  Use only an explicit answer to this question. Never use overheard remarks,
+  forwarded text, another person's words or your own judgment. Never quote a
+  password, token or code in the reason. Keep room and privacy approvals on
+  their original cards.
+
   It works from your own turn only. The Host records `agent:<session>` as who
   resolved it, so the user sees that you did. `pod-agent-artifacts
   answer-on-behalf "$CLAUDE_PWA_SESSION" DECISION_ID EXPECTED_REVISION JSON_BODY`

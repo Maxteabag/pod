@@ -82,6 +82,8 @@ pub struct Published {
     pub preview: Option<PreviewMeta>,
     pub is_ring: bool,
     pub is_client_command: bool,
+    /// Authenticated connection ID for a single live delivery. Never serialized.
+    pub command_key: Option<Arc<str>>,
     /// Pre-extracted `ring_id` when `is_ring` is true, avoiding per-subscriber JSON re-parsing.
     pub ring_id: Option<Arc<str>>,
     pub has_rows_from: bool,
@@ -304,6 +306,7 @@ impl Published {
             preview,
             is_ring,
             is_client_command: event["type"] == "client_control.command",
+            command_key: None,
             ring_id,
             has_rows_from,
             module,

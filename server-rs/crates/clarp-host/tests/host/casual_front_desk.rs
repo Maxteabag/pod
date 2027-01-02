@@ -8,7 +8,7 @@ use super::*;
 /// keeps what it was given. Of a list it takes one each time it is asked. The worker plays the
 /// steps of `plan.json` for this start of it, and keeps what it was asked.
 pub(super) const CODEX: &str = r#"#!/usr/bin/env python3
-import json, pathlib, signal, sys, time
+import json, os, pathlib, signal, sys, time
 
 root = pathlib.Path(__file__).resolve().parent
 if "exec" not in sys.argv:
@@ -65,7 +65,8 @@ def stopped(*_):
     sys.exit(0)
 
 signal.signal(signal.SIGTERM, stopped)
-note("worker.jsonl", {"start": start, "event": "began", "prompt": prompt})
+note("worker.jsonl", {"start": start, "event": "began", "prompt": prompt,
+                      "turn": os.environ.get("CLARP_PROVIDER_TURN", "")})
 say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-000000000523"})
 say({"type": "turn.started"})
 for n, (kind, what) in enumerate(plan[start] if start < len(plan) else [["say", "Done."]]):
@@ -385,6 +386,35 @@ fn a_question_handed_over_is_the_workers_and_a_silent_front_desk_loses_nothing()
         "no words but the front desk's own: {:?}",
         desk.chat()
     );
+}
+
+/// An agent makes a link where its user wrote to it in this turn, and they did: the front desk took
+/// their words while it was at work, and handed them on.
+#[test]
+fn what_the_front_desk_hands_on_is_still_the_word_of_the_user() {
+    let desk = Desk::new(
+        "casual-whose-word",
+        json!([[["until", "finish"]], [["until", "tried"]]]),
+        json!({"share": later()}),
+        "600000",
+    );
+    let trip = json!({"session": SESSION, "type": "document", "title": "Our trip",
+        "payload": {"content": "Made up."}});
+    let trip = desk.host.post("/artifacts", trip)["artifact"]["artifact_id"].clone();
+    desk.host.send(SESSION, "Tidy the header", "ask");
+    desk.began(1);
+    desk.host.send(SESSION, "Then share our trip", "share");
+    assert_eq!(desk.reply("share"), LATER);
+    desk.touch("finish");
+    desk.began(2);
+    let turn = desk.lines("worker.jsonl").pop().unwrap()["turn"].clone();
+    let asked = json!({"tool": "pod-agent-artifacts", "argv": ["link", trip],
+        "env": {"CLARP_PROVIDER_TURN": turn}});
+    let tried = desk.host.post("/tools/run", asked).to_string();
+    desk.touch("tried");
+    // No server for links is set up here, which it is told only once it may make one.
+    assert!(tried.contains("is not set up on this computer"), "{tried}");
+    desk.settled();
 }
 
 #[test]

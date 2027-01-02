@@ -228,7 +228,14 @@ async fn reword(
     };
     match member
         .agent
-        .reword(waiting.turn, text.to_string(), speak, editor)
+        .reword(
+            waiting.turn,
+            text.to_string(),
+            speak,
+            editor,
+            crate::voice::thinker::own_app(&app, &principal, &headers).is_some()
+                && !crate::client_control::driven_chat(&member.record.agent_id),
+        )
         .await?
     {
         Reworded::Done => {

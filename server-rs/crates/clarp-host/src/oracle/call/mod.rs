@@ -28,7 +28,8 @@ pub(super) use session::routes;
 pub(crate) use session::zone_of_this_machine;
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use axum::extract::{Query, State};
@@ -464,6 +465,7 @@ async fn socket(
     }
     let call = Call {
         binary_audio: pcm::requested(&headers),
+        by_a_tool: ByATool::of(principal.is_agent_request(&headers)),
         owner,
         token,
         thread_id,
@@ -569,9 +571,30 @@ async fn ensure_primary(app: &App, asked: &Asked) -> Result<(), (StatusCode, &'s
 
 // ---- the session of a call -------------------------------------------------------------
 
+/// Whether an agent's tool has a part in a call: it opened it, or wrote something into it. What
+/// is said in such a call is not taken for the word of its user.
+#[derive(Clone, Default)]
+struct ByATool(Arc<AtomicBool>);
+
+impl ByATool {
+    fn of(by_a_tool: bool) -> Self {
+        Self(Arc::new(AtomicBool::new(by_a_tool)))
+    }
+
+    /// Once it has a part, it keeps that.
+    fn has_a_part(&self, by_a_tool: bool) {
+        self.0.fetch_or(by_a_tool, Ordering::Relaxed);
+    }
+
+    fn is_so(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
 /// What a call is: whose, on which connection, in which thread, and what it was asked with.
 struct Call {
     binary_audio: bool,
+    by_a_tool: ByATool,
     owner: String,
     token: String,
     thread_id: String,

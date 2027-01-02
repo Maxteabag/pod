@@ -565,6 +565,7 @@ impl Hub {
             preview,
             is_ring,
             is_client_command: event["type"] == "client_control.command",
+            command_key: None,
             ring_id,
             has_rows_from,
             module,
@@ -584,6 +585,12 @@ impl Hub {
             let _ = self.live.send(published);
         }
         id
+    }
+
+    pub(crate) fn app_command(&self, event: Value, at_ms: i64, key: String) {
+        let mut item = Published::from_value(0, at_ms, &event);
+        item.command_key = Some(key.into());
+        let _ = self.live.send(Arc::new(item));
     }
 
     /// A live notification without a cursor or a replay record.

@@ -213,9 +213,10 @@ impl Worker {
         if self.asked.contains(id) || self.answers.contains(id) {
             return question.already_asked();
         }
+        // Only a paired phone opens such a call.
         let row = match crate::oracle::live_ask(
             &self.app,
-            &self.call.principal,
+            (&self.call.principal, false),
             (id, session, &question.request),
         )
         .await

@@ -259,14 +259,17 @@ enum Todo {
     Hand(Arc<Member>, String, String),
 }
 
+/// Whose call it is and whether an agent's tool has a part in it, and which agent it is with.
+type Who<'a> = ((&'a str, bool), &'a str);
+
 /// Does what a router wants done with a tool, for the one whose call it is.
-pub(super) async fn execute(app: &App, who: (&str, &str), wanted: (&str, &Value, &str)) -> Done {
+pub(super) async fn execute(app: &App, who: Who<'_>, wanted: (&str, &Value, &str)) -> Done {
     execute_for_call(app, who, wanted, None).await
 }
 
 pub(super) async fn execute_for_call(
     app: &App,
-    who: (&str, &str),
+    who: Who<'_>,
     wanted: (&str, &Value, &str),
     direct_agent_id: Option<&str>,
 ) -> Done {
@@ -278,7 +281,7 @@ pub(super) async fn execute_for_call(
 /// A refused tool can still have stopped an agent before its replacement failed.
 async fn answered(
     app: &App,
-    (principal, contact): (&str, &str),
+    (asker, contact): Who<'_>,
     wanted: (&str, &Value, &str),
     direct_agent_id: Option<&str>,
     done: &mut Done,
@@ -286,6 +289,7 @@ async fn answered(
     if direct_agent_id.is_some() && wanted.0 != "investigate_with_oracle" {
         return None;
     }
+    let (principal, _) = asker;
     let todo = if wanted.0 == "list_agents" {
         let directory = app.fleet.directory();
         let agents = agents(&directory);
@@ -392,12 +396,12 @@ async fn answered(
             };
             // What is handed on in the place of what was stopped is not held by the stop.
             member.agent.resume("oracle".to_string()).await.ok()?;
-            handed(app, principal, (&operation_id, session, &request), None).await
+            handed(app, asker, (&operation_id, session, &request), None).await
         }
         Todo::Hand(member, operation_id, request) => {
             let session = member.record.session.as_str();
             let work = (operation_id.as_str(), session, request.as_str());
-            handed(app, principal, work, direct_agent_id).await
+            handed(app, asker, work, direct_agent_id).await
         }
     }
 }
@@ -406,12 +410,12 @@ async fn answered(
 /// however often it is asked. Says what a router is answered; `None`: it was not taken.
 async fn handed(
     app: &App,
-    owner: &str,
+    asker: (&str, bool),
     (operation_id, session, request): (&str, &str, &str),
     direct_agent_id: Option<&str>,
 ) -> Option<Value> {
     let work = (operation_id, session, request);
-    let taken = delegations::handed_internal(app, owner, work, direct_agent_id)
+    let taken = delegations::handed_internal(app, asker, work, direct_agent_id)
         .await
         .ok()?;
     let status = taken["status"].as_str()?;
@@ -437,7 +441,7 @@ mod tests {
             app.fleet.create(request)
         };
         let original = create("Casey").await.unwrap().unwrap();
-        let who = ("phone", "alpha");
+        let who = (("phone", false), "alpha");
         let args = json!({"request":"Check the pump."});
         let wanted = ("investigate_with_oracle", &args, "first");
         let pin = Some(original.agent_id.as_str());
@@ -481,7 +485,8 @@ mod tests {
             crate::edge::send_oracle_message(
                 &app,
                 stale,
-                crate::edge::OracleDestination::Direct(&original.agent_id)
+                crate::edge::OracleDestination::Direct(&original.agent_id),
+                crate::edge::OracleSpeaker::default(),
             )
             .await
             .is_err()

@@ -45,10 +45,16 @@ async fn caller(app: &App, call: &ToolCall) -> Result<(Arc<Member>, bool), Strin
     whose_turn(app, token).await
 }
 
-/// Whether the user wrote this row themselves. What an agent's tool sent or asked for stands as
+/// Whether the user wrote this row themselves, also where the front desk handed on to the worker,
+/// word for word, what they wrote while it worked. What an agent's tool sent or asked for stands as
 /// theirs where it names no agent, and is none of their words.
 fn wrote(row: &Versioned) -> bool {
-    reading::by_user(row) && matches!(&row.entry, Entry::Message(said) if !said.by_a_tool)
+    let Entry::Message(said) = &row.entry else {
+        return false;
+    };
+    let by_the_front_desk = said.origin.is_front_desk() && said.sender.is_none();
+    let is_handed_on = by_the_front_desk && row.coordination.is_none();
+    (reading::by_user(row) || is_handed_on) && !said.by_a_tool
 }
 
 /// The agent or the janitor whose turn shows itself by this, and whether its user wrote to it in

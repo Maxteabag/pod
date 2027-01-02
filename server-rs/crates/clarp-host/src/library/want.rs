@@ -92,11 +92,13 @@ pub enum Want {
         ask: Box<Ask>,
     },
     Resolve {
+        through_app: bool,
         decision_id: String,
         expected_revision: i64,
         choice: Option<Value>,
         answer: Option<Value>,
         on_behalf_session: Option<String>,
+        chat_reply: Option<super::decision_routes::Quotation>,
         /// The sessions the owner lets answer in his place.
         designated: Vec<String>,
         /// The session of the turn that asks, where it is one; empty otherwise.

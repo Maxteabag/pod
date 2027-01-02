@@ -690,6 +690,7 @@ impl Fleet {
                     })
                     .unwrap_or_default();
                 let by = OnBehalf {
+                    chat_reply: None,
                     session: args["on_behalf_session"].as_str(),
                     designated: &designated,
                     verified: args["verified_session"].as_str().unwrap_or_default(),

@@ -4820,9 +4820,12 @@ history of what was played gives it no titles of them. What the Host itself answ
 with an organization, sends it, ends that or throws it away, stands beside the frame as for any other
 artifact. It makes and ends links only in a turn in which its
 user wrote to it, for as long as that turn runs, also while it waits for a tool, a job or a card. What an
-agent's tool sent or asked for is not the user's word here, whether or not it says in whose turn. In every
-other turn, and once that one is over, it can ask for a link: `pod-agent-artifacts link ID --ask [--to WHOM]`
-puts an ordinary decision card that says what, for whom and for how long. The user's own yes, and nobody's on their
+agent's tool sent or asked for is not the user's word here, whether or not it says in whose turn. Neither is
+what such a tool had the Oracle hand on, what was said in a call that one opened or wrote something into, or
+what was picked up during a recording. What the front desk hands on to an agent at work is the word of whoever
+wrote it. In every other turn, and once that one is over, it can ask for a link:
+`pod-agent-artifacts link ID --ask [--to WHOM]` puts an ordinary decision card that says what, for whom and for
+how long. The user's own yes, and nobody's on their
 behalf, has the Host make that one link once, for the time it names from the yes on. Where the artifact was
 changed after the card was made, no link is made. The agent is told either in a
 [note of the Host's](#cards-in-the-hosts-own-words-host_words-rust-host-contract-357) that its user is not
@@ -6829,3 +6832,44 @@ their reason and a Clear action. Disable cancellation while sending.
 For Cancel or Clear send `POST /agent-schedules/one-offs/cancel` with
 `{"id":"…"}`. Only `{"removed":"…"}` confirms removal. On conflict refresh the
 list and show the error. Older apps keep the unchanged repeating schedule list.
+
+
+### App command attribution
+
+On a send, decision answer or dismissal, form submission, or turn retry, set
+`X-Pod-Agent-Action: 1` if the action came from an agent. Keep this fact with
+the original action across drafts, outbox entries and retries. The header
+can only remove authority. Omitting it leaves the Host’s own checks in place.
+An older app can send a queued draft after a command receipt with no mark.
+The Host cannot reliably identify that late send without the app’s help.
+
+The Host binds the app installation ID to the authenticated device when
+it reports state or takes delivery. A command counts as delivered when
+published to a connected device or fetched by the device. Each command
+keeps its own delivery state through restarts. On a later fetch only a
+command naming the target chat or decision can narrow to that target.
+Controls without a target stay in effect until the app acknowledges that
+command or its normal one-day lifetime ends. A new pairing made by the user can register the same installation again.
+Its open commands move with it and still need their receipts. An app paired
+by an agent can report state, fetch commands and send receipts for its own
+installation. Pairing through an agent alone does not mark ordinary messages
+and card answers as app commands. Operations requiring the user's own
+pairing keep that requirement.
+
+A matching composer draft in the same chat keeps its attribution. A pointer,
+shortcut or other control that finishes before an old client submits its
+request can only be identified reliably with the header. Use the header
+also on requests to remove an organization's artifact or change its
+sharing. Those actions go to an owner confirmation card.
+
+The app that owns a call keeps sending its speech while it is under
+control. The command still disqualifies those words as proof of consent.
+An agent can pair the same installation again after the old pairing has
+been revoked. While the previous user pairing remains valid, an agent
+cannot replace it. User commands carrying connection or invitation details
+wait for a user pairing. The Host delivers a live command only on the registered app’s
+authenticated connection. Command inspection omits pairing codes and tokens.
+
+Combining or expanding an agent’s draft in the same chat keeps the resulting
+message out of consent checks. The agent appears as author only for a match
+of the complete text.

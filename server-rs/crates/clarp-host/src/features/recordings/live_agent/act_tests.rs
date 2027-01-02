@@ -344,3 +344,33 @@ fn chat_and_clip_edits_retain_only_the_target_and_old_value() {
     phone["ui"]["composer_text"] = Value::Null;
     assert!(usually_asks("composer.clear", &phone));
 }
+
+/// Others speak in a recording too. So the agent does nothing on it that only its user can ask for.
+#[tokio::test]
+async fn what_was_picked_up_is_not_its_users_word() {
+    let host = crate::org::testing::Host::new("picked-up").await;
+    host.agent("agent-wren", None).await;
+    host.turns_run().await;
+    let action = Action {
+        id: "one".to_owned(),
+        what: MESSAGE.to_owned(),
+        params: json!({ "session": "agent-wren", "text": "Send Bob the plan." }),
+        segment: None,
+        because: "And send Bob the plan.".to_owned(),
+        chip: String::new(),
+        status: Status::Doing,
+        asks: None,
+        undo: None,
+        receipt: Value::Null,
+        error: None,
+        decided_at_ms: 0,
+        changed_at_ms: 0,
+    };
+    let done = run(&host.app, "rec-1", "phone", &action, &phone()).await;
+    assert_eq!(done.error, None);
+    host.works_on("agent-wren", "u-live-one").await;
+    let token = host.turn_of("agent-wren").await;
+    let whose = crate::share_links::agents::whose_turn(&host.app, Some(&token)).await;
+    assert!(!whose.unwrap().1);
+    host.turns_end().await;
+}

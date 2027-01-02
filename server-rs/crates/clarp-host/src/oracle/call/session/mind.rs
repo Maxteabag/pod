@@ -12,7 +12,7 @@ use clarp_protocol::requests::SendRequest;
 
 use super::beside::Beside;
 use super::*;
-use crate::edge::{OracleDestination, paired_by_the_user, send_oracle_message_from};
+use crate::edge::{OracleDestination, OracleSpeaker, paired_by_the_user, send_oracle_message};
 use crate::voice_timeline;
 
 /// How many rows of the agent's conversation are read at a time, and how many of its newest
@@ -194,11 +194,15 @@ impl Session<'_> {
         };
         let (app, came) = (self.app.clone(), self.came.clone());
         let (agent_id, device_id) = (mind.member.record.agent_id.clone(), mind.device_id.clone());
-        let in_person = mind.in_person;
+        let (in_person, by_a_tool) = (mind.in_person, self.call.by_a_tool.is_so());
         tokio::spawn(async move {
             let to = OracleDestination::Mind(&agent_id, &fluid);
-            let from = (device_id.as_deref(), in_person);
-            let sent = send_oracle_message_from(&app, request, to, from).await;
+            let speaker = OracleSpeaker {
+                device_id: device_id.as_deref(),
+                in_person,
+                by_a_tool,
+            };
+            let sent = send_oracle_message(&app, request, to, speaker).await;
             let taken = sent.map(|_| ()).map_err(|why| why.message().to_string());
             let _ = came.send(Came::Asked(taken));
         });

@@ -536,7 +536,7 @@ pub(crate) async fn live_read(
 ) -> Value {
     tools::execute(
         app,
-        (principal, ""),
+        ((principal, false), ""),
         (tool, &json!({"agent":session,"limit":limit}), ""),
     )
     .await

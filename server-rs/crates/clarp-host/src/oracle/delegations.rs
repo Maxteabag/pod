@@ -170,26 +170,26 @@ async fn with_book<T>(
     answered
 }
 
-/// Work is handed to an agent under a name, for the one who asks: a turn of the agent's,
-/// sent as the Oracle's. Taken once however often it is asked. Says the delegation as it is
-/// told.
+/// Work is handed to an agent under a name, for the one who asks (`asker`: whose it is, and
+/// whether an agent's tool has a part in it): a turn of the agent's, sent as the Oracle's. Taken
+/// once however often it is asked. Says the delegation as it is told.
 pub(crate) async fn handed(
     app: &App,
-    owner: &str,
+    asker: (&str, bool),
     work: (&str, &str, &str),
 ) -> Result<Value, ApiError> {
-    handed_with(app, owner, work, Destination::Public).await
+    handed_with(app, asker, work, Destination::Public).await
 }
 
 /// Same as [`handed`], also permitting dispatch to the anonymous internal Oracle primary agent.
 pub(super) async fn handed_internal(
     app: &App,
-    owner: &str,
+    asker: (&str, bool),
     work: (&str, &str, &str),
     direct_agent_id: Option<&str>,
 ) -> Result<Value, ApiError> {
     let destination = direct_agent_id.map_or(Destination::Tool, Destination::Direct);
-    handed_with(app, owner, work, destination).await
+    handed_with(app, asker, work, destination).await
 }
 
 #[cfg(test)]
@@ -204,7 +204,7 @@ std::thread_local! {
 
 async fn handed_with(
     app: &App,
-    owner: &str,
+    (owner, by_a_tool): (&str, bool),
     (id, session, request): (&str, &str, &str),
     destination: Destination<'_>,
 ) -> Result<Value, ApiError> {
@@ -263,7 +263,11 @@ async fn handed_with(
             origin: Some("oracle".to_string()),
             ..SendRequest::default()
         };
-        let sent = match edge::send_oracle_message(app, turn, destination).await {
+        let speaker = edge::OracleSpeaker {
+            by_a_tool,
+            ..Default::default()
+        };
+        let sent = match edge::send_oracle_message(app, turn, destination, speaker).await {
             Ok(sent) => sent,
             Err(refused) => {
                 // A turn that cannot be admitted: the delegation failed, in the words of that.

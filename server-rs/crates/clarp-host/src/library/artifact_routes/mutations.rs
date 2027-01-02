@@ -262,7 +262,7 @@ pub(in crate::library) async fn post_artifact(
     }
     let capable = render_spec::capable(&app, &headers);
     if let Some(artifact_id) = rest.trim_matches('/').strip_suffix("/submit") {
-        let by_a_tool = principal.is_agent_request(&headers);
+        let by_a_tool = principal.is_agent_request(&headers) || crate::client_control::controlled();
         let id = artifact_id.trim_matches('/');
         return Ok(Json(submit(&app, id, &body, capable, by_a_tool).await?));
     }

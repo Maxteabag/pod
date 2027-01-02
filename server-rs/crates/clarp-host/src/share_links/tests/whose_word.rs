@@ -3,10 +3,12 @@
 //! or asked for stands as the user's where it names no agent, and is not their word.
 
 use clarp_kernel::artifacts::forms::answer_row_id;
+use clarp_kernel::front_desk;
 
 use super::*;
 use crate::share_links::agents::whose_turn;
 
+const OTHER: &str = "agent-bob";
 const SUBMITTED: &str = "submission-of-the-form";
 
 /// Whether what this agent does now is on its user's word.
@@ -30,11 +32,12 @@ async fn it_is_while_the_turn_runs_that_its_user_wrote_to_it_in() {
     assert!(!is_on_its_users_word(&host, AGENT).await);
 }
 
-/// Who asks: the user, or an agent's tool that does not say in whose turn.
+/// Who asks: the user, an agent's tool that does not say in whose turn, or another agent in its own.
 #[derive(Clone, Copy, Debug)]
 enum By {
     User,
     ATool,
+    AnAgent,
 }
 
 impl By {
@@ -42,6 +45,7 @@ impl By {
         done(match self {
             Self::User => host.asks(Method::POST, path, body).await,
             Self::ATool => host.nobody_asks(Method::POST, path, body).await,
+            Self::AnAgent => host.agent_asks(OTHER, Method::POST, path, body).await,
         })
     }
 
@@ -153,5 +157,45 @@ async fn what_an_agents_tool_answers_or_remarks_is_not_its_users_word() {
             is_theirs,
             "remarks"
         );
+    }
+}
+
+/// What its user has the Oracle hand to an agent is on their word.
+#[tokio::test]
+async fn what_an_agent_has_the_oracle_hand_on_is_not_its_users_word() {
+    for by in [By::User, By::ATool, By::AnAgent] {
+        let host = Host::new(&format!("word-oracle-{by:?}")).await;
+        host.agent(OTHER, None).await;
+        let sends = async |session: &str| {
+            let work = json!({
+                "delegation_id": "delegation-one", "session": session, "request": "Share it.",
+            });
+            by.asks(&host, "/oracle/delegations", work).await;
+            Message::filed("oracle-delegation-one").0
+        };
+        let is_theirs = matches!(by, By::User);
+        assert_eq!(by.begins(&host, AGENT, sends).await, is_theirs, "{by:?}");
+    }
+}
+
+/// In Conversation view the front desk takes what the user writes to an agent at work, and hands it
+/// on word for word.
+#[tokio::test]
+async fn what_the_front_desk_hands_on_is_the_word_of_whoever_wrote_it() {
+    let host = Host::new("word-handed-on").await;
+    host.agent(AGENT, None).await;
+    let member = host.app.member(AGENT).unwrap();
+    for by_a_tool in [false, true] {
+        let written = Message {
+            id: format!("u-written-{by_a_tool}"),
+            text: "Share it with Bob.".to_owned(),
+            by_a_tool,
+            ..Message::default()
+        };
+        host.turns_run().await;
+        let handed_on = front_desk::handover(&written);
+        host.began(AGENT, &member, handed_on).await;
+        assert_eq!(is_on_its_users_word(&host, AGENT).await, !by_a_tool);
+        host.turns_end().await;
     }
 }
