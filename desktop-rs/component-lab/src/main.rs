@@ -253,8 +253,19 @@ fn analyze_and_annotate(
     let v_asym = (top_m - bot_m).abs();
     let h_asym = (left_m - right_m).abs();
     let max_band_drift = bands.iter().map(|b| b.offset_from_reference_dp.abs()).fold(0.0f32, f32::max);
+    // Concentric icon/dot/key + text pills intentionally pair a smaller icon-side inset
+    // `(H - icon)/2` with a larger curve-compensated text-side inset `base + 0.2146 * r`.
+    let concentric_leading_mark = matches!(
+        story,
+        "status-pill" | "kit-badge" | "kit-icon-text-button" | "kit-chip" | "launch-check-pill"
+    );
+    let horizontal_ok = if concentric_leading_mark {
+        left_m >= 3.0 && right_m + 1.5 >= left_m && (right_m - left_m) <= 8.0
+    } else {
+        h_asym <= 2.5
+    };
     let symmetric = missing_layout.is_none() && !bands.is_empty()
-        && v_asym <= 1.25 && h_asym <= 2.5 && max_band_drift <= 1.25;
+        && v_asym <= 1.25 && horizontal_ok && max_band_drift <= 1.25;
 
     // 5. Draw annotated guide overlay PNG.
     let mut guide = img.clone();

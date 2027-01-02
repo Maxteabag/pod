@@ -125,13 +125,20 @@ export component CallPill inherits Pane {
         spacing: Grid.u3;
         Wave { width: Grid.u26; level: StageBridge.level; }
         TextButton {
+            corner-radius: Look.inner-radius(Grid.u11, Grid.u25, Grid.optical7);
             text: (StageBridge.mode == "oracle" ? @tr("Oracle") : @tr("Call")) + "  " + StageBridge.elapsed;
             clicked => { StageBridge.stage-action("open", ""); }
         }
         TextButton {
+            corner-radius: Look.inner-radius(Grid.u11, Grid.u25, Grid.optical7);
             text: StageBridge.muted ? @tr("Unmute") : @tr("Mute");
             clicked => { StageBridge.stage-action("mute", ""); }
         }
-        TextButton { text: @tr("End"); danger: true; clicked => { StageBridge.stage-action("end", ""); } }
+        TextButton {
+            corner-radius: Look.inner-radius(Grid.u11, Grid.u25, Grid.optical7);
+            text: @tr("End");
+            danger: true;
+            clicked => { StageBridge.stage-action("end", ""); }
+        }
     }
 }
