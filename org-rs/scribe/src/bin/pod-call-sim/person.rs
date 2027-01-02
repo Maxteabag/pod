@@ -540,6 +540,10 @@ impl Person {
                     talk.peer.attend(&sent);
                 }
                 track("on", who(&participant), publication.source());
+                // It may have been muted before anybody here heard it.
+                if publication.is_muted() {
+                    track("muted", who(&participant), publication.source());
+                }
             }
             Some(RoomEvent::TrackUnsubscribed {
                 track: gone,
