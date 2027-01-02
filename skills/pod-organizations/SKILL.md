@@ -275,6 +275,7 @@ pod-admin org artifact sharing ARTIFACT_ID --with USER_ID:view --without USER_ID
 pod-admin org artifact unshare ARTIFACT_ID               # 349
 pod-admin org artifact unshare ARTIFACT_ID --without-missing  # give up what cannot be saved here (383)
 pod-admin org artifact unshare ORG_ARTIFACT_ID --org ORG # also one that is not here any more (383)
+pod-admin org artifact discard ARTIFACT_ID               # throw it away, here and there (383)
 ```
 
 Who else can read it, and that it is shared no more, is the user's to say: from you both are a card
@@ -293,8 +294,12 @@ reads the artifact by then, and the user has a card about what is left. `sync` t
 the user. (On a Host below contract 383 that is `sync --over`.)
 Where something "could not be kept" this computer had no room for it: nothing is given up for that.
 Make room, or ask the user to, and it goes on by itself or with the next `sync`.
-`still_shared` means that you wanted to throw an artifact away that an organization has too. Only the
-user does that. `unshare` it first.
+`discard` throws an artifact of this computer away. One that an organization has too is gone there as
+well then, for everybody who reads it and with all that others made of it, and nothing brings it back.
+So you can do that only in a turn that the user began with a message of their own, and do it only where
+that message asks for it. What another agent, a timer or a room passes on is no such message. In any
+other turn the answer is `still_shared`: `unshare` it first, which asks the user, and throw it away
+after that. (Below 383 it is `still_shared` in every turn.)
 
 What the user threw away here while it was shared stays with those who read it there. `org artifact
 list` still names it, without a `local_id`. `unshare` with its id there and `--org` has it removed

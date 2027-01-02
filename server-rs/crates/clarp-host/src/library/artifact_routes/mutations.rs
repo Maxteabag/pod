@@ -480,10 +480,12 @@ pub(in crate::library) async fn changed_as(
     // An artifact that an organization has too is not only here.
     let left_there = match &want {
         Want::Discard { .. } => {
-            crate::org::artifacts::throws_away(app, writer.side(), &artifact_id).await?
+            crate::org::artifacts::throws_away(app, writer, &artifact_id).await?
         }
         _ => None,
     };
+    // Its agent cannot see that it goes there as well, and its owner knows what they asked for.
+    let gone_there = left_there.is_some() && writer.side() == Side::Agent;
     let done = change_form(app, member, &artifact_id, want).await;
     if let Some(left) = left_there {
         left.goes_on(app);
@@ -496,7 +498,11 @@ pub(in crate::library) async fn changed_as(
     }
     let changed = done.changed;
     let artifact = shown(app, done.row(writer.side()), "", capable).await;
-    Ok(json!({ "artifact": artifact, "changed": changed }))
+    let mut answer = json!({ "artifact": artifact, "changed": changed });
+    if gone_there {
+        answer["note"] = json!(crate::org::artifacts::GOES_THERE_TOO);
+    }
+    Ok(answer)
 }
 
 fn missing() -> ApiError {

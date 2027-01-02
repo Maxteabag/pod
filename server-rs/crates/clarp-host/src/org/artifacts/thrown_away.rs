@@ -2,10 +2,11 @@
 //! gone with the agent that made it.
 //!
 //! One that is shared stays with those who read it there: the apps say so before its owner throws
-//! it away. Where they had ended that it is shared, nothing of it is to stay. Nobody here knows of
-//! it any more by then, so that is written down beside what is kept of the organization's other
-//! artifacts ([`super::theirs`]), and is done by itself once the server answers. What others made
-//! of it that was not saved here goes with it: it was thrown away whole.
+//! it away. Where they had ended that it is shared, or asked an agent to throw it away, nothing of
+//! it is to stay. Nobody here knows of it any more by then, so that is written down beside what is
+//! kept of the organization's other artifacts ([`super::theirs`]), and is done by itself once the
+//! server answers. What others made of it that was not saved here goes with it: it was thrown away
+//! whole.
 
 use std::sync::Arc;
 
@@ -21,9 +22,14 @@ use super::unshare::nobody_else;
 use super::{ANY, Shared, closed, holders, links, links_in};
 use crate::edge::App;
 use crate::fleet::Member;
+use crate::library::Writer;
 use crate::org::members::Membership;
 use crate::org::routes::beside;
 use crate::org::server::OrgRefusal;
+
+/// Said to the agent that threw away what an organization had too.
+pub(crate) const GOES_THERE_TOO: &str = "It was shared with an organization. It is removed there \
+    as well, for everybody who read it: by itself, as soon as its server answers.";
 
 /// That an artifact of this member's is to be there no more.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,12 +67,23 @@ impl LeftThere {
         app.org.desk().hears(&self.local, ANY);
     }
 
-    /// Writes down what is left to be done about one with this link, before it is gone here.
-    /// `None`: nothing is.
-    async fn of(app: &App, artifact_id: &str, link: &OrgLink) -> Result<Option<Self>, OrgRefusal> {
-        let org_id = &link.org_id;
-        let left = Ends::of(artifact_id, link).filter(|_| app.org.knows(org_id));
-        let Some((id, ends)) = left else {
+    /// One with this link is to be there no more either, whoever reads it.
+    pub(super) async fn for_all(
+        app: &App,
+        artifact_id: &str,
+        link: &OrgLink,
+    ) -> Result<Option<Self>, OrgRefusal> {
+        Self::noted(app, &link.org_id, Ends::of_all(artifact_id, link)).await
+    }
+
+    /// Writes down what is left to be done about one that an organization has, before it is gone
+    /// here. `None`: nothing is, or this computer is not in that organization any more.
+    async fn noted(
+        app: &App,
+        org_id: &str,
+        left: Option<(String, Ends)>,
+    ) -> Result<Option<Self>, OrgRefusal> {
+        let Some((id, ends)) = left.filter(|_| app.org.knows(org_id)) else {
             return Ok(None);
         };
         let local = local_id(org_id, &id);
@@ -78,28 +95,45 @@ impl LeftThere {
     }
 }
 
-/// Somebody is about to throw this artifact away. An agent does not while its organization has it:
-/// that others read it, and what they made of it, is its owner's to end.
+/// Somebody is about to throw this artifact away. That others read it, and what they made of it, is
+/// its owner's to end. So while an organization has it an agent throws it away only where its owner
+/// asks for that in this very turn, and then it is gone there too, whoever reads it.
 pub(crate) async fn throws_away(
     app: &App,
-    by: Side,
+    writer: Writer<'_>,
     artifact_id: &str,
 ) -> Result<Option<LeftThere>, OrgRefusal> {
     let link = Shared::find(app, artifact_id).and_then(|shared| shared.link());
     let Some(link) = link.filter(OrgLink::is_there) else {
         return Ok(None);
     };
-    if by == Side::Agent {
-        let org_id = &link.org_id;
-        let why = format!(
-            "This artifact is shared with the organization {org_id}, or the end of that is not \
-             through yet. It can be thrown away here after that, which its owner is asked for \
-             with: pod-admin org artifact unshare {artifact_id}."
-        );
-        let refused = OrgRefusal::new(409, "still_shared", why);
-        return Err(refused.with("org_id", org_id.as_str()));
+    let org_id = &link.org_id;
+    if writer.side() == Side::Owner {
+        return LeftThere::noted(app, org_id, Ends::of(artifact_id, &link)).await;
     }
-    LeftThere::of(app, artifact_id, &link).await
+    if crate::turn_identity::owners_turn(app, writer.turn).await?
+        && let Some(left) = LeftThere::for_all(app, artifact_id, &link).await?
+    {
+        return Ok(Some(left));
+    }
+    let then = if app.org.knows(org_id) {
+        format!(
+            "An agent throws it away, here and there, only in a turn that its owner began with a \
+             message of their own, where they ask for it. Otherwise ask them on a card to end \
+             that it is shared: pod-admin org artifact unshare {artifact_id}. After that it can \
+             be thrown away here."
+        )
+    } else {
+        "This computer is not in that organization any more and can remove nothing there: only its \
+         owner throws it away here, in an app, and it stays there."
+            .to_owned()
+    };
+    let why = format!(
+        "This artifact is shared with the organization {org_id}, or the end of that is not \
+         through yet. {then}"
+    );
+    let refused = OrgRefusal::new(409, "still_shared", why);
+    Err(refused.with("org_id", org_id.as_str()))
 }
 
 /// This agent is about to be deleted, and everything it made is gone with it. One that was moved
@@ -121,7 +155,8 @@ pub(crate) async fn goes_with(app: &App, member: &Member) -> Result<Vec<LeftTher
     }
     let mut left = Vec::new();
     for (artifact_id, link) in links_in(&view.books.artifacts) {
-        left.extend(LeftThere::of(app, &artifact_id, &link).await?);
+        let ends = Ends::of(&artifact_id, &link);
+        left.extend(LeftThere::noted(app, &link.org_id, ends).await?);
     }
     Ok(left)
 }
@@ -138,26 +173,32 @@ impl Ends {
                 };
                 Some((link.org_artifact_id.clone(), ends))
             }
-            State::Beginning(Begun {
-                asked,
-                sent: Some(first),
-                ends: true,
-                ..
-            }) => {
-                let sent = Sent {
-                    artifact_id: artifact_id.to_owned(),
-                    asked: asked.clone(),
-                    first: first.clone(),
-                };
-                let ends = Self {
-                    was_closed: false,
-                    sent: Some(sent),
-                };
-                let named = sha256_hex(artifact_id.as_bytes());
-                Some((format!("sent-{}", &named[..24]), ends))
-            }
+            State::Beginning(begun) if begun.ends => Self::of_sent(artifact_id, begun),
             _ => None,
         }
+    }
+
+    /// The same where nobody is to read it there any more, whoever does now.
+    fn of_all(artifact_id: &str, link: &OrgLink) -> Option<(String, Self)> {
+        match &link.state {
+            State::Beginning(begun) => Self::of_sent(artifact_id, begun),
+            _ => Some((link.org_artifact_id.clone(), Self::for_all())),
+        }
+    }
+
+    /// Of one that is on its way there. `None`: nothing of it went out yet.
+    fn of_sent(artifact_id: &str, begun: &Begun) -> Option<(String, Self)> {
+        let sent = Sent {
+            artifact_id: artifact_id.to_owned(),
+            asked: begun.asked.clone(),
+            first: begun.sent.clone()?,
+        };
+        let ends = Self {
+            was_closed: false,
+            sent: Some(sent),
+        };
+        let named = sha256_hex(artifact_id.as_bytes());
+        Some((format!("sent-{}", &named[..24]), ends))
     }
 
     /// Its owner wants it gone whoever reads it.

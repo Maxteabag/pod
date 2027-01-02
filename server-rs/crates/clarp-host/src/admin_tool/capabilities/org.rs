@@ -26,7 +26,7 @@ mod follow;
 mod people;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 48] = [
+pub(super) const COMMANDS: [&str; 49] = [
     "org list",
     "org join",
     "org leave",
@@ -73,6 +73,7 @@ pub(super) const COMMANDS: [&str; 48] = [
     "org artifact share",
     "org artifact unshare",
     "org artifact sync",
+    "org artifact discard",
     "org shield status",
     "org shield test",
 ];
@@ -107,6 +108,8 @@ struct Caller<'a> {
     file: &'a dyn Fn(&str) -> Result<String, String>,
     /// The same for a photo: answers the picture that is made of it, in base64.
     photo: &'a dyn Fn(&str) -> Result<String, String>,
+    /// When the artifact with this id was changed last on this computer, 0 where none has it.
+    changed_at: &'a dyn Fn(&str) -> i64,
 }
 
 /// What a command line of this file asks. A file it names is read first, beside the runtime.
@@ -124,9 +127,11 @@ pub(super) async fn asked(
     let (call, rest) = (call.clone(), rest.to_vec());
     let waited = waited(app, &call);
     let called = format!("{}-{}", call.started_ms, call.ppid);
+    let app = app.clone();
     tokio::task::spawn_blocking(move || {
         let file = |name: &str| text_of(&super::super::written_from(&call, name), name);
         let photo = |name: &str| picture_of(&super::super::written_from(&call, name), name);
+        let changed_at = |id: &str| artifact::changed_at(&app, id);
         let caller = Caller {
             session: &session,
             org_id: org_id.as_deref(),
@@ -134,6 +139,7 @@ pub(super) async fn asked(
             called: &called,
             file: &file,
             photo: &photo,
+            changed_at: &changed_at,
         };
         read(command, &rest, &caller)
     })

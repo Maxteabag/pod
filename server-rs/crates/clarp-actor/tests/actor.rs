@@ -9040,6 +9040,72 @@ fn a_message_read_into_the_turn_and_not_answered_keeps_it_open() {
     assert_eq!(world.took, [1], "it ran in the turn it joined");
 }
 
+/// What an agent may do because its owner asked for it in this turn it may only while all that it was
+/// given to read is their own: what came into the turn since counts as much as what began it.
+#[test]
+fn a_turn_is_its_owners_while_they_sent_in_person_all_that_it_was_given() {
+    for (began, came) in [(true, true), (true, false), (false, true)] {
+        let mut world = World::new(&format!("owners-turn-{began}-{came}"));
+        world.backend = Arc::new(Claude::new());
+        let mut actor = world.open();
+        let first = Message {
+            in_person: began,
+            ..message("u-1", "throw it away")
+        };
+        let (_, out) = actor.send(&first, Admission::Queue, world.tick()).unwrap();
+        world.carry_out(&mut actor, out);
+        world.write(
+            1,
+            Line::Shim(ShimEvent::InputOpen {
+                shim_pid: 4_241,
+                shim_start: "boot:1".into(),
+                tool_pid: 4_242,
+                tool_start: "boot:2".into(),
+                group: 4_242,
+                projects: world.root.join("projects"),
+            }),
+        );
+        claude_init(&mut world, 1);
+        claude_message(&mut world, 1, "a", "Working.", &[]);
+        world.hint(&mut actor);
+        assert_eq!(actor.owners_turn(1).unwrap(), began);
+        assert!(!actor.owners_turn(2).unwrap(), "a turn that is not there");
+
+        // More is said while it runs. One that waits is not in the turn yet.
+        let more = Message {
+            in_person: came,
+            trace_id: Some("trace-2".to_string()),
+            ..message("u-2", "and the other one")
+        };
+        let (sent, out) = actor.send(&more, Admission::Queue, world.tick()).unwrap();
+        world.carry_out(&mut actor, out);
+        assert_eq!(actor.owners_turn(1).unwrap(), began, "{began} {came}");
+        let uuid = clarp_kernel::takeover::prompt_uuid("trace-2").unwrap();
+        let now = world.tick();
+        let given = actor.steer_active(sent.turn.unwrap(), uuid.clone(), "and the other one", now);
+        assert!(given.unwrap().is_some());
+        let whole = began && came;
+        assert_eq!(
+            actor.owners_turn(1).unwrap(),
+            whole,
+            "given to its tool, which has not said that it read it: {began} {came}"
+        );
+        world.says(
+            1,
+            &json!({"type": "user", "isReplay": true, "uuid": uuid}).to_string(),
+        );
+        world.hint(&mut actor);
+        assert_eq!(actor.owners_turn(1).unwrap(), whole, "{began} {came}");
+
+        claude_message(&mut world, 1, "b", "Both are gone.", &[]);
+        world.says(1, &claude_result(&[&claude_prompt(1), &uuid]));
+        world.exits(1, Some(0), None);
+        world.hint(&mut actor);
+        assert!(actor.status().live.is_none());
+        assert!(!actor.owners_turn(1).unwrap(), "a turn that ended");
+    }
+}
+
 #[test]
 fn a_stopped_claude_turn_ends_at_its_result_and_the_next_waits_for_the_exit() {
     let mut world = World::new("stop-at-result");

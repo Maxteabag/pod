@@ -165,6 +165,12 @@ pub(super) enum Ask {
         turn: u64,
         answer: Answer<Option<String>>,
     },
+    /// Whether one of the agent's turns runs now and is its owner's
+    /// ([`clarp_actor::Actor::owners_turn`]).
+    OwnersTurn {
+        turn: u64,
+        answer: Answer<bool>,
+    },
     /// Everything that is shown of the agent's turn as it runs: what `GET /live` answers.
     Shown {
         answer: Answer<Value>,
@@ -588,6 +594,7 @@ impl Ask {
             Self::UnrunRequest { .. } => "UnrunRequest",
             Self::Standing { .. } => "Standing",
             Self::RunningTrace { .. } => "RunningTrace",
+            Self::OwnersTurn { .. } => "OwnersTurn",
             Self::Shown { .. } => "Shown",
             Self::SaidSoFar { .. } => "SaidSoFar",
             Self::ChangeTool { .. } => "ChangeTool",
@@ -688,6 +695,7 @@ impl Ask {
                 | Self::UnrunRequest { .. }
                 | Self::Standing { .. }
                 | Self::RunningTrace { .. }
+                | Self::OwnersTurn { .. }
                 | Self::Shown { .. }
                 | Self::SaidSoFar { .. }
                 | Self::KeeperEvents { .. }

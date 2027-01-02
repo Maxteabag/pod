@@ -59,6 +59,11 @@ pub struct Message {
     /// provenance when it starts, including after a restart.
     #[serde(default, skip_serializing_if = "is_false")]
     pub text_chat: bool,
+    /// Its owner sent it in person: from an app of theirs, or signed in as this computer. No agent,
+    /// timer or other computer had a part in it, and no device that may do less than they may. The
+    /// origin does not say so: a send that names nobody counts as the user's there.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_person: bool,
     /// The app said its user began to speak before hearing what this agent last said
     /// aloud: the agent's tool is told so with this message.
     #[serde(default, skip_serializing_if = "is_false")]

@@ -56,6 +56,10 @@ pub struct Made {
     /// no agent and no other Host.
     #[serde(skip)]
     pub own_app: Option<String>,
+    /// It came from there, in the words that the user wrote or said: not in those of a model that
+    /// passes on what they meant ([`clarp_kernel::conversation::Message::in_person`]).
+    #[serde(skip)]
+    pub in_person: bool,
 }
 
 /// A refusal of the kernel's rules, as the client is told it.
@@ -113,6 +117,7 @@ pub(crate) async fn made(
         voice_call: None,
         caller_device_id: None,
         own_app: None,
+        in_person: false,
     })
 }
 

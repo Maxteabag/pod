@@ -49,6 +49,9 @@ struct Planned {
     message_id: String,
     text: String,
     at_ms: i64,
+    /// The user wrote it in person, and asked for this try so.
+    #[serde(default)]
+    in_person: bool,
 }
 
 /// When the next planned try is due, as the runner knows it without reading the store.
@@ -191,6 +194,8 @@ async fn retry(
     if let Some(why) = settled_otherwise(&member, &message.id).await {
         return ApiError::new(StatusCode::CONFLICT, why).into_response();
     }
+    let own_app = crate::voice::thinker::own_app(&app, &principal, &headers);
+    let in_person = message.in_person && own_app.is_some();
     let now = app.clock.now_ms();
     if at_ms.is_some_and(|at| at > now + FURTHEST_MS) {
         return bad("at_ms is more than a week ahead");
@@ -201,6 +206,7 @@ async fn retry(
             message_id: message.id.clone(),
             text: message.text.clone(),
             at_ms,
+            in_person,
         };
         let key = planned_key(&planned.agent_id, &planned.message_id);
         let Ok(stored) = serde_json::to_vec(&planned) else {
@@ -240,8 +246,7 @@ async fn retry(
         &app,
         &member.record.session,
         &member.record.agent_id,
-        &message.id,
-        &message.text,
+        (&message.id, &message.text, in_person),
     )
     .await
     {
@@ -255,13 +260,13 @@ async fn retry(
 }
 
 /// The user's words, sent to the agent again as a new message of theirs. It waits behind a
-/// turn that runs (the compaction asked for just before, say).
+/// turn that runs (the compaction asked for just before, say). `in_person`: they wrote them so,
+/// and asked for this so.
 async fn send_again(
     app: &App,
     session: &str,
     agent_id: &str,
-    message_id: &str,
-    text: &str,
+    (message_id, text, in_person): (&str, &str, bool),
 ) -> Result<(), ApiError> {
     let request = SendRequest {
         session: session.to_string(),
@@ -275,7 +280,8 @@ async fn send_again(
         client: Some("turn-retry".to_string()),
         ..SendRequest::default()
     };
-    crate::edge::send_again(app, request).await.map(|_| ())
+    let sent = crate::edge::send_again(app, request, in_person).await;
+    sent.map(|_| ())
 }
 
 /// Why a message is not to be sent again, if it is not: its turn still runs or waits, it has
@@ -353,8 +359,7 @@ pub async fn run_due(app: &App) {
             app,
             &member.record.session,
             &planned.agent_id,
-            &planned.message_id,
-            &planned.text,
+            (&planned.message_id, &planned.text, planned.in_person),
         )
         .await
         {
@@ -412,6 +417,7 @@ mod tests {
                 message_id: "m".into(),
                 text: "again".into(),
                 at_ms,
+                in_person: false,
             })
             .unwrap()
         };

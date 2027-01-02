@@ -82,6 +82,12 @@ impl AgentHandle {
         self.ask(|answer| Ask::RunningTrace { turn, answer }).await
     }
 
+    /// Whether this turn runs now and all that it was given to read its owner sent in person
+    /// (`Actor::owners_turn`).
+    pub(crate) async fn owners_turn(&self, turn: u64) -> Result<bool, Unavailable> {
+        self.ask(|answer| Ask::OwnersTurn { turn, answer }).await
+    }
+
     /// Everything that is shown of the agent's turn as it runs.
     pub async fn shown(&self) -> Result<Value, Unavailable> {
         if let Some(read) = self

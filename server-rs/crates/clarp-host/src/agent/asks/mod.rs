@@ -148,6 +148,7 @@ impl Worker {
             | Ask::UnrunRequest { .. }
             | Ask::Standing { .. }
             | Ask::RunningTrace { .. }
+            | Ask::OwnersTurn { .. }
             | Ask::Shown { .. }
             | Ask::SaidSoFar { .. }
             | Ask::Import { .. }

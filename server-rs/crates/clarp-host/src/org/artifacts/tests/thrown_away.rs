@@ -5,6 +5,7 @@ use clarp_org::{Begun, LinkState as State, OrgLink};
 use super::*;
 use crate::org::artifacts::settle::Work;
 use crate::org::artifacts::theirs::{Theirs, local_id, waiting};
+use crate::org::artifacts::thrown_away::LeftThere;
 
 impl Scene {
     /// The owner (`""`) or this agent throws it away, who saw it as it was at this time.
@@ -28,12 +29,17 @@ impl Scene {
         self.has_nothing_left().await;
     }
 
-    /// The owner shares it, and ends that again. It is there by then, and nobody here knows, for
-    /// the answer was lost and its server cannot be reached since.
-    async fn is_there_unknown(&self, id: &str) {
+    /// The owner shares it. It is there by then, and nobody here knows, for the answer was lost and
+    /// its server cannot be reached since.
+    async fn is_shared_unknown(&self, id: &str) {
         self.org.loses_then_is_away("POST /v1/artifacts");
         let (shared, _) = self.told("", &["share", "--org", "org-alpha"], id).await;
         assert_eq!(shared.out["org_sync"]["state"], "sending", "{shared:?}");
+    }
+
+    /// The same, and the owner ends that again.
+    async fn is_there_unknown(&self, id: &str) {
+        self.is_shared_unknown(id).await;
         self.told("", &["unshare"], id).await;
     }
 
@@ -193,6 +199,30 @@ async fn where_it_is_not_thrown_away_its_end_goes_on_as_it_was() {
     scene.is_over(&id).await;
     assert!(scene.org.artifact(&there).is_none());
     assert_eq!(scene.opened_from(&id).await, [200, 200]);
+}
+
+/// What goes away for everybody is removed there whoever reads it, also where this computer never
+/// heard whether it is there.
+#[tokio::test]
+async fn what_goes_for_everybody_is_gone_there_whoever_reads_it() {
+    let scene = Scene::new("thrown-for-all").await;
+    let (read, unknown) = (
+        scene.writes(HERS, "One.").await,
+        scene.writes(HERS, "Two.").await,
+    );
+    scene.shares(&read).await;
+    scene.is_shared_unknown(&unknown).await;
+    assert_eq!(scene.texts_there(), ["One.", "Two."]);
+    let app = &scene.host.app;
+    for id in [&read, &unknown] {
+        let link = Shared::find(app, id).and_then(|shared| shared.link());
+        let left = LeftThere::for_all(app, id, &link.unwrap()).await.unwrap();
+        scene.is_thrown_away("", id).await;
+        left.unwrap().goes_on(app);
+    }
+    scene.org.away(false);
+    until("both ends there", async || scene.texts_there().is_empty()).await;
+    scene.has_nothing_left().await;
 }
 
 /// Others read it, or had a part in it that is not saved here: an agent does not decide about that

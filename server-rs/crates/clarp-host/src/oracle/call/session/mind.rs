@@ -12,7 +12,7 @@ use clarp_protocol::requests::SendRequest;
 
 use super::beside::Beside;
 use super::*;
-use crate::edge::{OracleDestination, send_oracle_message_from};
+use crate::edge::{OracleDestination, paired_by_the_user, send_oracle_message_from};
 use crate::voice_timeline;
 
 /// How many rows of the agent's conversation are read at a time, and how many of its newest
@@ -27,6 +27,8 @@ pub(super) struct Mind {
     member: Arc<Member>,
     /// The phone the call is on, where it is one.
     device_id: Option<String>,
+    /// The app it is in is the user's own.
+    in_person: bool,
     /// Nothing the agent wrote before the call is said in it.
     began_ms: i64,
     /// Up to where its conversation was read; none before it was.
@@ -50,6 +52,7 @@ impl Mind {
         Some(Self {
             member,
             device_id: phone.then(|| call.owner.clone()),
+            in_person: !phone || paired_by_the_user(app, &call.owner),
             began_ms: app.clock.now_ms(),
             read_to: None,
             taken: BTreeSet::new(),
@@ -191,9 +194,11 @@ impl Session<'_> {
         };
         let (app, came) = (self.app.clone(), self.came.clone());
         let (agent_id, device_id) = (mind.member.record.agent_id.clone(), mind.device_id.clone());
+        let in_person = mind.in_person;
         tokio::spawn(async move {
             let to = OracleDestination::Mind(&agent_id, &fluid);
-            let sent = send_oracle_message_from(&app, request, to, device_id.as_deref()).await;
+            let from = (device_id.as_deref(), in_person);
+            let sent = send_oracle_message_from(&app, request, to, from).await;
             let taken = sent.map(|_| ()).map_err(|why| why.message().to_string());
             let _ = came.send(Came::Asked(taken));
         });

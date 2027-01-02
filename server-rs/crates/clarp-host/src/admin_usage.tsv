@@ -237,7 +237,7 @@ org call		usage: pod-admin org call [-h] {list,show,transcript} ...
 org call list	--org --room --before --limit	usage: pod-admin org call list [-h] [--org ORG] --room ROOM [--before CALL] [--limit N]   (the calls of a chat that are over, the latest first; --before is the next_before of the last answer)
 org call show	--org --room --call	usage: pod-admin org call show [-h] [--org ORG] --call CALL [--room ROOM]
 org call transcript	--org --call --format	usage: pod-admin org call transcript [-h] [--org ORG] --call CALL [--format {md,json}]   (json is piece by piece, with who said it and when)
-org artifact		usage: pod-admin org artifact [-h] {list,show,create,update,revisions,restore,download,sharing,share,unshare,sync} ...
+org artifact		usage: pod-admin org artifact [-h] {list,show,create,update,revisions,restore,download,sharing,share,unshare,sync,discard} ...
 org artifact list	--org --query --scope --kind	usage: pod-admin org artifact list [-h] [--org ORG] [--query WORDS] [--scope {private,org,group:SLUG,room:ROOM}] [--kind KIND]   (an agent that works for the owner alone finds what is published for everybody or a group, and reads it with show and download, where org settings says so)
 org artifact show	--org --revision	usage: pod-admin org artifact show [-h] [--org ORG] [--revision N] org_artifact_id
 org artifact create	--org --title --summary --content --content-type --version-label --file --scope --role --with --room	usage: pod-admin org artifact create [-h] [--org ORG] --title TITLE (--content TEXT | --file FILE) [--summary TEXT] [--content-type TYPE] [--version-label TEXT] [--scope {private,org,group:SLUG,room:ROOM}] [--role {view,edit}] [--with USER:ROLE ...] [--room ROOM]   (--content - reads it from standard input; --with may be given more than once; without --scope or --with it is for everybody in the organization, and with --room CHAT, a chat between two people, for those two)
@@ -249,6 +249,7 @@ org artifact sharing	--org --scope --role --with --without	usage: pod-admin org 
 org artifact share	--org --scope --role --with --room	usage: pod-admin org artifact share [-h] [--org ORG] [--no-auto] [--scope {private,org,group:SLUG,room:ROOM}] [--role {view,edit}] [--with USER:ROLE ...] [--room ROOM] artifact_id   (without --scope or --with it is for everybody in the organization, and with --room CHAT, a chat between two people, for those two)
 org artifact unshare	--org	usage: pod-admin org artifact unshare [-h] [--org ORG] [--without-missing] artifact_id
 org artifact sync	--org --auto	usage: pod-admin org artifact sync [-h] [--org ORG] [--auto {on,off}] [--over | --theirs | --stop] artifact_id
+org artifact discard		usage: pod-admin org artifact discard [-h] artifact_id   (throws it away on this computer, and at its organization where your owner asked for that in the turn you are in)
 org shield		usage: pod-admin org shield [-h] {status,test} ...
 org shield status	--org	usage: pod-admin org shield status [-h] [--org ORG]
 org shield test	--org --session --cases	usage: pod-admin org shield test [-h] [--org ORG] [--live | --session SESSION] [--cases CASE,CASE]

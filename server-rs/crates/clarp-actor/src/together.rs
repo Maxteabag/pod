@@ -53,6 +53,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         client: _,
         speak,
         text_chat,
+        in_person,
         unheard,
         call,
         voice_call,
@@ -75,6 +76,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
     let plain = managed_model.is_none()
         && !speak
         && !text_chat
+        && !in_person
         && !unheard
         && call.is_none()
         && voice_call.is_none()
@@ -283,5 +285,25 @@ impl Actor {
         out.changed.conversation = true;
         out.changed.queue = true;
         Ok(())
+    }
+
+    /// Whether this is the agent's running turn and its owner sent in person whatever it was given
+    /// to read until now ([`Message::in_person`]): the message that began it, and each that came
+    /// into it since. One that anybody else began is not theirs because they say something in it, and
+    /// one of theirs is not any more once it was given another agent's words.
+    pub fn owners_turn(&self, turn: u64) -> Result<bool, ActorError> {
+        if self.running_trace(turn)?.is_none() {
+            return Ok(false);
+        }
+        let (agent, turn) = (self.recorder.agent(), TurnId(turn));
+        // One that its tool has not said it read yet may be what it acts on already.
+        let given = agent.joins().values().filter(|one| one.join.into == turn);
+        let given = given.map(|one| one.message_seq);
+        for seq in Self::cut_short_seqs(agent, turn).into_iter().chain(given) {
+            if !self.message_at(seq)?.in_person {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }

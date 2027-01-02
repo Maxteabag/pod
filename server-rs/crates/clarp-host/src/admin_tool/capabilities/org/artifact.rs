@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use super::super::{Ask, on_or_off, one_of, queried};
 use super::{Caller, given, needed, numbers, org_of};
 use crate::artifact_tool::{Parsed, extract_repeated, parse};
-use crate::edge::path_segment;
+use crate::edge::{App, path_segment};
 use crate::tools::{Save, Saved, ToolAnswer};
 
 /// The fields of an artifact's text.
@@ -53,8 +53,23 @@ pub(super) fn read(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<A
             }
             Ok(synced(&parsed, stop))
         }
+        "discard" => {
+            let parsed = parse(rest, &[], &[], &["artifact_id"])?;
+            let id = &parsed.positional[0];
+            let as_it_is = json!({ "expected_updated_at": (caller.changed_at)(id) });
+            let path = format!("/artifacts/{}/discard", path_segment(id));
+            Ok(Ask::post(path, as_it_is))
+        }
         _ => sync(rest),
     }
+}
+
+/// When an artifact of this computer was changed last, 0 where there is none with this id.
+pub(super) fn changed_at(app: &App, id: &str) -> i64 {
+    let holder = crate::library::holder_of(app, id);
+    let view = holder.map(|member| member.agent.view());
+    let found = view.and_then(|view| Some(view.books.artifacts.get(id)?.updated_at));
+    found.unwrap_or_default()
 }
 
 /// One artifact of an organization, as it stands in an address.

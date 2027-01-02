@@ -146,8 +146,9 @@ impl Decided<'_> {
         {
             base.call_id = None;
         }
-        let forward_made = Made {
+        let made_of = |text: &str| Made {
             trace_named: false,
+            in_person: self.made.in_person && text == self.text,
             ..self.made.clone()
         };
         let mut results: Vec<Option<Result<SendResponse, ApiError>>> =
@@ -163,7 +164,8 @@ impl Decided<'_> {
                 orchestrator_fallback: None,
                 ..base.clone()
             };
-            results[index] = Some(edge::send_from(app, forward, &forward_made).await);
+            let made = made_of(&part.text);
+            results[index] = Some(edge::send_from(app, forward, &made).await);
         }
 
         let mut taken: Option<SendResponse> = None;

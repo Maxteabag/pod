@@ -498,6 +498,7 @@ impl Desk {
         let msg = Message {
             managed_model: None,
             text_chat: false,
+            in_person: false,
             sent_at_ms: None,
             id: filed,
             marked,

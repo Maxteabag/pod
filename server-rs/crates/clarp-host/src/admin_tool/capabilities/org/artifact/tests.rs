@@ -330,3 +330,17 @@ fn an_artifact_of_ones_own_is_shared_and_kept_up_to_date() {
         post(&line, "/artifacts/artifact-1/org-sync", body);
     }
 }
+
+#[test]
+fn an_artifact_is_thrown_away_as_it_stands_here() {
+    let discard = |id, updated_at: i64| {
+        post(
+            &["org", "artifact", "discard", id],
+            &format!("/artifacts/{id}/discard"),
+            json!({ "expected_updated_at": updated_at }),
+        );
+    };
+    discard("artifact-1", 1_700);
+    // That nobody here has it is for the route to say.
+    discard("artifact-2", 0);
+}

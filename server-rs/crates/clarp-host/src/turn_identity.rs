@@ -223,6 +223,24 @@ pub async fn publishing_trace(
     Ok(running.unwrap_or_default())
 }
 
+/// Whether a request shows a turn of an agent's that runs now and that its owner began with a
+/// message of their own, with nobody else's words read in it since. What an agent does in such a
+/// turn because it was asked to is asked for by its owner; whatever another agent, a room or a
+/// timer set going is not, whoever that says it speaks for.
+pub(crate) async fn owners_turn(app: &App, token: Option<&str>) -> Result<bool, Unavailable> {
+    let Some(token) = token.filter(|token| !token.is_empty()) else {
+        return Ok(false);
+    };
+    let Some((agent_id, turn)) = claim(app, token).await? else {
+        return Ok(false);
+    };
+    let directory = app.fleet.directory();
+    match directory.by_id(&agent_id) {
+        Some(member) => member.agent.owners_turn(turn).await,
+        None => Ok(false),
+    }
+}
+
 /// A new key from the system's source of randomness; none where it has none to give.
 fn made() -> Option<Key> {
     let mut key = [0u8; KEY_BYTES];

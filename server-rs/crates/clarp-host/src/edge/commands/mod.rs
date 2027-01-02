@@ -179,6 +179,7 @@ pub(super) async fn made_by(
     made.tools = agent;
     made.caller_device_id = principal.device_id().map(str::to_owned);
     made.own_app = crate::voice::thinker::own_app(app, principal, headers);
+    made.in_person = made.own_app.is_some();
     if agent && !matches!(made.turn, Some((_, Some(_)))) {
         eprintln!(
             "clarp-host: unattributed agent send to {:?} (sender={:?})",
@@ -496,17 +497,17 @@ pub(crate) async fn send_own(app: &App, request: SendRequest) -> Result<SendResp
 }
 
 /// A message of the user's sent again at their word (`POST /turn-retry`): the user's send,
-/// from nobody's turn.
-pub(crate) async fn send_again(app: &App, request: SendRequest) -> Result<SendResponse, ApiError> {
-    send_as(
-        app,
-        request,
-        false,
-        None,
-        &crate::coordination::Made::default(),
-        None,
-    )
-    .await
+/// from nobody's turn. `in_person`: they wrote it so, and ask for this so.
+pub(crate) async fn send_again(
+    app: &App,
+    request: SendRequest,
+    in_person: bool,
+) -> Result<SendResponse, ApiError> {
+    let made = crate::coordination::Made {
+        in_person,
+        ..Default::default()
+    };
+    send_as(app, request, false, None, &made, None).await
 }
 
 /// Delivers a due schedule, keeping the prompt and reply in Session view.
@@ -538,15 +539,16 @@ pub(crate) async fn send_oracle_message(
     request: SendRequest,
     destination: OracleDestination<'_>,
 ) -> Result<SendResponse, ApiError> {
-    send_oracle_message_from(app, request, destination, None).await
+    send_oracle_message_from(app, request, destination, (None, false)).await
 }
 
 /// The same from a phone the Host knows: what its Lockdown closes stays closed in a call.
+/// `in_person`: the user said these words themselves, in a call of an app of theirs.
 pub(crate) async fn send_oracle_message_from(
     app: &App,
     request: SendRequest,
     destination: OracleDestination<'_>,
-    device_id: Option<&str>,
+    (device_id, in_person): (Option<&str>, bool),
 ) -> Result<SendResponse, ApiError> {
     send_as_with(
         app,
@@ -555,6 +557,7 @@ pub(crate) async fn send_oracle_message_from(
         None,
         &crate::coordination::Made {
             caller_device_id: device_id.map(str::to_owned),
+            in_person,
             ..Default::default()
         },
         None,

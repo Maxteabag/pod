@@ -6081,8 +6081,13 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
   for, stays there, is told as missing like any other, and its address here leads nowhere from then on.
 - **Thrown away here** (`POST /artifacts/{id}/discard`) while others read it, it stays there as it was last:
   an app says that before. Where its end was under way, the record is removed there by itself, also later and
-  with what was not saved here, unless its owner has opened it to others again since. An agent throws none
-  away that an organization has: `409 still_shared`, with its `org_id`. It asks its owner to end that first.
+  with what was not saved here, unless its owner has opened it to others again since. An agent throws one
+  away that an organization has only in a turn that its owner began, with a message of their own that asks for
+  it. Then the record is removed there too, whoever reads it, and the answer has a `note` that says so. In
+  every other turn it is `409 still_shared`, with its `org_id`: it asks its owner to end that first. A message
+  is the owner's own when it came from an app of theirs, from this computer signed in as its owner, or as
+  their spoken words in a call. What another agent, a timer or a command sent is not, nor what the voice
+  assistant made of their words.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
   row, `local_only: true` is on one that only this computer has, and `updated_by`, `updated_by_name` and
   `updated_by_agent` say who there made it. `updated_by_agent` names an agent only where it works for that

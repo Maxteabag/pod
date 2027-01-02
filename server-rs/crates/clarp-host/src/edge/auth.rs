@@ -57,12 +57,7 @@ impl Principal {
             Self::Device {
                 device_id,
                 scope: Scope::Full,
-            } => app
-                .fleet
-                .directory()
-                .devices
-                .values()
-                .any(|d| d.device_id == *device_id && !d.agent_issued),
+            } => paired_by_the_user(app, device_id),
             _ => false,
         }
     }
@@ -71,6 +66,13 @@ impl Principal {
     pub(crate) fn is_agent_request(&self, headers: &HeaderMap) -> bool {
         *self == Self::Tools || crate::coordination::from_an_agent(headers)
     }
+}
+
+/// Whether the user paired this device themselves, and no agent did.
+pub(crate) fn paired_by_the_user(app: &App, device_id: &str) -> bool {
+    let directory = app.fleet.directory();
+    let mut devices = directory.devices.values();
+    devices.any(|device| device.device_id == device_id && !device.agent_issued)
 }
 
 /// The signed turn a request using the tools token presents, when it names one.

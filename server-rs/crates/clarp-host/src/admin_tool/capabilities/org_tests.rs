@@ -33,6 +33,7 @@ pub(super) fn told(line: &[&str], session: &str, org_id: Option<&str>) -> Result
         called: "this-one",
         file: &files,
         photo: &photos,
+        changed_at: &|id| if id == "artifact-1" { 1_700 } else { 0 },
     };
     read(command, &argv[command.split(' ').count()..], &caller)
 }

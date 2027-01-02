@@ -90,6 +90,10 @@ impl Worker {
                 read(actor.running_trace(turn), answer)?;
                 return Ok(None);
             }
+            Ask::OwnersTurn { turn, answer } => {
+                read(actor.owners_turn(turn), answer)?;
+                return Ok(None);
+            }
             Ask::Shown { answer } => {
                 read(Ok(actor.shown_whole(now)), answer)?;
                 return Ok(None);

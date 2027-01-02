@@ -607,6 +607,52 @@ fn what_an_archived_agent_shared_is_kept_here_when_it_is_removed_there() {
     assert_eq!(both.alice.text_of(&id), "Two, by bob.");
 }
 
+/// That others read it is its owner's to end: an agent throws it away for them and for nobody else.
+/// Then it is gone there too, also where that has to wait and the Host starts again meanwhile.
+#[test]
+fn an_agent_throws_away_what_others_read_only_where_its_owner_tells_it_to() {
+    let mut both = Together::new("artifacts-thrown");
+    both.alice.agent("agent-second", Some(ALPHA));
+    let id = both.alice.writes("agent-alice", "One.");
+    let there = both.alice.shares("agent-alice", &id);
+    let discard = org(&["discard", &id]);
+
+    // Another agent says that she wants it gone.
+    let passed_on = order("passed-on", &[&discard]);
+    let prompt = [
+        "pod-admin",
+        "prompt",
+        "--to",
+        "agent-alice",
+        "--from",
+        "agent-second",
+        "--text",
+        &passed_on,
+    ];
+    both.alice.run("agent-second", &prompt).done();
+    let refused = both.alice.came("passed-on").remove(0);
+    assert!(refused.refused("still_shared"), "{refused:?}");
+    assert_eq!(both.alice.text_of(&id), "One.");
+    assert!(both.alpha.artifact(&there).is_some());
+
+    // She says so herself while the organization cannot be reached.
+    both.alpha.away(true);
+    let gone = both.alice.run("agent-alice", &discard).done();
+    assert_eq!(gone["changed"], true, "{gone}");
+    assert!(text(&gone["note"]).contains("removed there"), "{gone}");
+    let path = format!("/artifacts/{id}");
+    let is_gone = |alice: &Computer| {
+        let shown = fetch(alice.host(), OWNER, "GET", &path, &[], b"");
+        assert_eq!(shown.status, 404, "{}", shown.text());
+    };
+    is_gone(&both.alice);
+    both.alice.restarts();
+    is_gone(&both.alice);
+    assert!(both.alpha.artifact(&there).is_some());
+    both.alpha.away(false);
+    wait_for("the end there", || both.alpha.artifact(&there).is_none());
+}
+
 #[test]
 fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
     let (alpha, beta) = (OrgServer::start(ALPHA), OrgServer::start(BETA));
