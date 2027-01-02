@@ -74,6 +74,9 @@ fn of_ours((status, body): (StatusCode, Value)) -> OrgRefusal {
 
 /// What the agent that asks is called.
 pub(super) fn asks(app: &App, asker: &Asker) -> String {
+    if crate::client_control::controlled() && crate::client_control::driving_agent().is_none() {
+        return "An app command".to_owned();
+    }
     let agent = asker.agent(app);
     agent.map_or_else(
         || "An agent".to_owned(),

@@ -259,7 +259,12 @@ pub(super) async fn post_decision(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    // A header that is no text is a token that names nobody.
+    if crate::client_control::controlled() {
+        return Err(refused(
+            StatusCode::FORBIDDEN,
+            "This app is carrying out an agent command. Wait for the app to acknowledge it or use the decision command with the user's quote.",
+        ));
+    }
     let turn = headers
         .get(crate::turn_identity::HEADER)
         .map(|token| token.to_str().unwrap_or_default());
@@ -278,9 +283,20 @@ pub(super) async fn post_decision(
 pub(crate) async fn decide(
     app: &App,
     rest: &str,
+    caller: (Option<&str>, Side),
+    principal: Option<&Principal>,
+    data: &Map<String, Value>,
+) -> Result<Value, ApiError> {
+    decide_as(app, rest, caller, principal, data, false).await
+}
+
+async fn decide_as(
+    app: &App,
+    rest: &str,
     (turn, side): (Option<&str>, Side),
     principal: Option<&Principal>,
     data: &Map<String, Value>,
+    through_app: bool,
 ) -> Result<Value, ApiError> {
     let found = rest
         .trim_matches('/')
@@ -295,7 +311,7 @@ pub(crate) async fn decide(
         return Err(ApiError::plain(StatusCode::NOT_FOUND, "not found"));
     };
     let decision_id = decision_id.trim_matches('/').to_string();
-    let is_agent_token = principal == Some(&Principal::Tools);
+    let is_agent_token = principal == Some(&Principal::Tools) || turn.is_some();
     let tool_caller = if is_agent_token {
         let caller = crate::turn_identity::presented(app, turn).await?;
         let who = caller
@@ -306,10 +322,12 @@ pub(crate) async fn decide(
     } else {
         None
     };
-    // Put off by the user, or by an agent that can prove whose turn it is (feature
-    // `agent_expanded_capabilities`): nothing is answered in the user's place.
+    // A snooze never answers in the user’s place.
     let by_user = turn.is_none() && principal.is_some_and(|p| p.connector_owner(app));
-    let personal = !crate::features::package_control::managed(app);
+    let personal = principal.is_none_or(|p| p.device_id().is_none())
+        && tool_caller.as_ref().is_some_and(|m| {
+            crate::controls::personal(app, &crate::bound_privacy::Reader::agent(&m.record))
+        });
     if action == "snooze" && !by_user && tool_caller.is_none() {
         return Err(refused(
             StatusCode::FORBIDDEN,
@@ -381,11 +399,7 @@ pub(crate) async fn decide(
             };
             // Whose turn asks, where one says it is a turn: a token that names nobody is
             // refused, and an agent never answers as the user.
-            let caller = match &tool_caller {
-                Some(caller) => Some(Arc::clone(caller)),
-                None => crate::turn_identity::presented(app, turn).await?,
-            };
-            if caller.is_some() && on_behalf_session.is_none() {
+            if is_agent_token && (tool_caller.is_none() || on_behalf_session.is_none()) {
                 let why = "agent resolution requires on_behalf_session";
                 return Err(refused(StatusCode::FORBIDDEN, why));
             }
@@ -396,17 +410,14 @@ pub(crate) async fn decide(
                 None => (Vec::new(), String::new(), false),
                 Some(acting) => {
                     let owners = crate::owner::OwnerFile::new(app.config.speech_keys.clone());
-                    let mut designated = owners
+                    let designated = owners
                         .read()
                         .as_ref()
                         .map(crate::owner::on_behalf_sessions)
                         .unwrap_or_default();
-                    let verified = caller.as_ref().map(|member| member.record.session.clone());
-                    // Where no organization manages the Host, every agent may answer for the
-                    // user, in its own name; what it was told to answer is in its skill.
-                    if personal && let Some(session) = &verified {
-                        designated.push(session.clone());
-                    }
+                    let verified = tool_caller
+                        .as_ref()
+                        .map(|member| member.record.session.clone());
                     let directory = app.fleet.directory();
                     let mut everyone = directory.members.iter().chain(directory.janitors.iter());
                     let known = everyone.any(|member| member.record.session == acting.trim());
@@ -420,6 +431,8 @@ pub(crate) async fn decide(
                 choice,
                 answer: answer.cloned(),
                 on_behalf_session,
+                chat_reply: None,
+                through_app,
                 designated,
                 verified,
                 known,
@@ -526,6 +539,19 @@ pub(crate) async fn decide(
     {
         return Err(refused(StatusCode::FORBIDDEN, "owner_only"));
     }
+    if let Some(caller) = &tool_caller
+        && personal
+    {
+        authority::prepare(
+            &mut want,
+            caller,
+            member,
+            &view,
+            data,
+            hosts_own || from_a_room,
+        )
+        .await?;
+    }
     // The message the answer becomes is spoken only where something on this Host could speak
     // the agent, as a send is (issue 802).
     if let Want::Resolve {
@@ -546,9 +572,9 @@ pub(crate) async fn decide(
     // preparation and completion must have the same lifetime, including
     // a refusal and its share of the outstanding action count.
     let app = app.clone();
-    tokio::spawn(
-        async move { finish_action(&app, &owner, decision_id, want, (on_behalf, side)).await },
-    )
+    tokio::spawn(async move {
+        finish_action(&app, &owner, decision_id, want, (on_behalf, side, reader)).await
+    })
     .await
     .map_err(|_| {
         refused(
@@ -619,19 +645,27 @@ async fn finish_action(
     member: &Member,
     decision_id: String,
     want: Want,
-    (on_behalf, side): (Option<String>, Side),
+    (on_behalf, side, responder): (Option<String>, Side, Option<crate::bound_privacy::Reader>),
 ) -> Result<Value, ApiError> {
     let undo = matches!(want, Want::Undo { .. });
     let snooze = matches!(want, Want::Snooze { .. });
     let resolving = matches!(want, Want::Resolve { .. });
     let withdrawing = matches!(want, Want::Withdraw { .. });
-    // Capture the intended recipients before the agent commits. If the
-    // process stops between the two databases, startup checks the agent's
-    // actual decision before sending any of the prepared dismissals.
+    // Save the recipients before commit. On restart the Host checks the actual decision.
     let agent_id = &member.record.agent_id;
     app.fleet
         .decision_step(agent_id, &decision_id, Step::BeforeAction)
         .await?;
+    let operation = match &want {
+        Want::Resolve {
+            through_app: true, ..
+        } => "decision answer through app",
+        Want::Resolve { .. } => "decision answer",
+        Want::Snooze { .. } => "decision snooze",
+        Want::Undo { .. } => "decision undo",
+        Want::Withdraw { .. } => "decision withdraw",
+        _ => "decision dismiss",
+    };
     let result = ask_agent(member, want).await;
     let indexed = app
         .fleet
@@ -639,6 +673,16 @@ async fn finish_action(
         .await;
     let done = result?;
     let (changed, delivery_pending) = (done.changed, done.delivery_pending);
+    if changed && let Some(reader) = &responder {
+        crate::admin_tool::activity::item(
+            app,
+            reader,
+            operation,
+            Some(agent_id),
+            Some(&decision_id),
+        )
+        .await;
+    }
     if changed && member.record.is_janitor {
         app.features.janitor_changed(agent_id);
     }
@@ -675,41 +719,9 @@ async fn finish_action(
     })
 }
 
-/// A delivered card no longer has a timer to load its agent on restart.
-/// The text match and the eventual action must both see the real book.
-async fn decision_holder(
-    app: &App,
-    decision_id: &str,
-    reader: Option<&crate::bound_privacy::Reader>,
-) -> Result<(Arc<Member>, Arc<View>), ApiError> {
-    let mut fleet = Fleet::holding(app, decision_id);
-    if fleet.asker(decision_id).is_none()
-        && let Some(id) = app
-            .fleet
-            .kept(DECISION_OWNER, decision_id.to_owned())
-            .await?
-        && let Some(owner) = decision_index::owner(&id)
-    {
-        // Open only the indexed agent, without restoring it to the roster.
-        let directory = app.fleet.directory();
-        if let Some(member) = directory.by_id(&owner)
-            && member.agent.books_if_loaded().is_none()
-        {
-            let _ = member.agent.queue().await?;
-        }
-        fleet = Fleet::holding(app, decision_id);
-    }
-    let Some((member, view)) = fleet.asker(decision_id) else {
-        return Err(refused(StatusCode::CONFLICT, "decision not found"));
-    };
-    // Authorize the exact holder whose decision is about to be used.
-    if let Some(reader) = reader
-        && !crate::bound_privacy::may_read(reader, &member.record)
-    {
-        return Err(crate::bound_privacy::words_refused(&member.record.persona));
-    }
-    Ok((member.clone(), view.clone()))
-}
+mod authority;
+use authority::decision_holder;
+pub(crate) use authority::{Quotation, USE_QUOTE, app_decision, verified_quote};
 
 mod spoken;
 use spoken::spoken;

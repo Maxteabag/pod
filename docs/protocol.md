@@ -6811,3 +6811,30 @@ their reason and a Clear action. Disable cancellation while sending.
 For Cancel or Clear send `POST /agent-schedules/one-offs/cancel` with
 `{"id":"…"}`. Only `{"removed":"…"}` confirms removal. On conflict refresh the
 list and show the error. Older apps keep the unchanged repeating schedule list.
+
+
+### App command attribution
+
+On a send, decision answer or dismissal, form submission, or turn retry, set
+`X-Pod-Agent-Action: 1` if the action came from an agent. Keep this fact with
+the original action across drafts, outbox entries and retries. The header
+can only remove authority. Omitting it leaves the Host’s own checks in place.
+An older app can send a queued draft after a command receipt with no mark.
+The Host cannot reliably identify that late send without the app’s help.
+
+The Host binds the app installation ID to the authenticated device when
+it reports state or takes delivery. A command counts as delivered when
+published to a connected device or fetched by the device. Each command
+keeps its own delivery state through restarts. On a later fetch only a
+command naming the target chat or decision can narrow to that target.
+Controls without a target stay in effect until the app acknowledges that
+command or its normal one-day lifetime ends. A new pairing made by the user can register the same installation again.
+Its open commands move with it and still need their receipts. An app paired
+by an agent can report state, fetch commands and send receipts for its own
+installation. It cannot take over another installation or speak for the user.
+
+A matching composer draft in the same chat keeps its attribution. A pointer,
+shortcut or other control that finishes before an old client submits its
+request can only be identified reliably with the header. Use the header
+also on requests to remove an organization's artifact or change its
+sharing. Those actions go to an owner confirmation card.

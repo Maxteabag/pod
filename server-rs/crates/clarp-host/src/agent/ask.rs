@@ -233,6 +233,7 @@ pub(super) enum Ask {
     /// Change the words of a message that waits outside the conversation.
     Reword {
         editor: Option<clarp_kernel::conversation::Sender>,
+        editor_in_person: bool,
         turn: TurnId,
         text: String,
         /// Whether it is answered aloud, where the app says it now.

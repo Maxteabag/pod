@@ -29,6 +29,7 @@ fn client_control_routes_are_classified_and_advertised() {
 #[test]
 fn device_presence_is_based_on_host_time() {
     let d = Device {
+        sign_in: None,
         revision: 1,
         last_seen_ms: 200,
         state: json!({"updated_at_ms":500_000}),

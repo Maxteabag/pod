@@ -83,7 +83,8 @@ pub(crate) fn sender(app: &App, named: Option<&Value>) -> Option<Sender> {
 }
 
 fn is_user_send(request: &SendRequest, made: &crate::coordination::Made) -> bool {
-    !made.peer
+    !made.by_a_tool
+        && !made.peer
         && made.turn.is_none()
         && sender_named(request.sender.as_ref()).is_none_or(|name| python::strip(name).is_empty())
         && coordination::origin(
@@ -180,6 +181,15 @@ pub(super) async fn made_by(
     made.by_a_tool = agent && !matches!(made.turn, Some((_, Some(_))));
     made.caller_device_id = principal.device_id().map(str::to_owned);
     made.own_app = crate::voice::thinker::own_app(app, principal, headers);
+    if !agent && !peer {
+        let (driven, writer) =
+            crate::client_control::command_sender(app, &request.session, &request.text).await;
+        if driven {
+            made.command_sender = writer;
+            made.by_a_tool = true;
+            made.own_app = None;
+        }
+    }
     made.in_person = made.own_app.is_some();
     if made.by_a_tool {
         eprintln!(

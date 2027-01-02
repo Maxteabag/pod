@@ -186,6 +186,18 @@ impl Actor {
         editor: Option<&clarp_kernel::conversation::Sender>,
         now_ms: i64,
     ) -> Result<(Reworded, Outputs), ActorError> {
+        self.edit_waiting(turn, text, speak, editor, editor.is_none(), now_ms)
+    }
+
+    pub fn edit_waiting(
+        &mut self,
+        turn: TurnId,
+        text: &str,
+        speak: Option<bool>,
+        editor: Option<&clarp_kernel::conversation::Sender>,
+        editor_in_person: bool,
+        now_ms: i64,
+    ) -> Result<(Reworded, Outputs), ActorError> {
         let unreadable = |error: serde_json::Error| JournalError::Encode(error.to_string());
         let anew = |kept: &[u8]| {
             let mut message: serde_json::Value =
@@ -212,8 +224,6 @@ impl Actor {
                     serde_json::json!({"text":text,"original":original,"editor":editor});
                 message["text"] = label.into();
                 message["sender"] = serde_json::json!(sender);
-                // The new words are not the owner's, whoever sent the message first.
-                message["in_person"] = false.into();
                 author = Some(clarp_kernel::turn::Origin::Agent {
                     agent_id: sender.agent_id.clone(),
                 });
@@ -229,6 +239,16 @@ impl Actor {
             }
             if let Some(origin) = &author {
                 message["origin"] = serde_json::json!(origin);
+            }
+            // The final author and the app making this edit both matter.
+            let user = message["origin"] == serde_json::json!(clarp_kernel::turn::Origin::User)
+                && message["sender"].is_null();
+            message["in_person"] = (user && editor_in_person).into();
+            if user {
+                message["by_a_tool"] = (!editor_in_person).into();
+            }
+            if !editor_in_person {
+                message["text_chat"] = false.into();
             }
             if let Some(speak) = speak {
                 message["speak"] = speak.into();

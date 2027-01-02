@@ -864,3 +864,6 @@ fn a_delta_is_refused_unless_it_names_the_catalog_its_device_has() {
         json!([])
     );
 }
+
+#[path = "client_control/attribution.rs"]
+mod attribution;

@@ -68,3 +68,132 @@ fn an_agent_hears_only_from_its_owner_whom_they_have_other_chats_with() {
     alpha.answers(CHAT, "agent-alice", false);
     stands_in("refused");
 }
+
+#[test]
+fn app_commands_and_queue_edits_are_not_the_owners_word_for_a_chat_or_removal() {
+    use super::artifacts::org;
+    let alpha = OrgServer::start(ALPHA);
+    let alice = Computer::new("command-word");
+    joins(&alice, &alpha, &alpha.person("alice", "admin"));
+    alpha.person("bob", "member");
+    alpha.chat(CHAT, ["usr-alice", "usr-bob"]);
+    let session = "agent-alice";
+    alice.agent(session, Some(ALPHA));
+    alice.agent("driver", None);
+    let host = alice.host();
+    let (phone, _) = pair(host, "Phone", "full");
+    let state = json!({"device_id":"app-test","platform":"ios","name":"Phone","settings":{},"supported_actions":["window.pointer"]});
+    assert_eq!(
+        host.ask_as(&phone, "POST", "/client-control/state", Some(&state))
+            .0,
+        200
+    );
+    let doc = alice.writes(session, "Document.");
+    let there = alice.shares(session, &doc);
+    let thrown = alice.writes(session, "Keep this.");
+    let left = alice.shares(session, &thrown);
+    alice.types(&org(&["discard", &thrown])).done();
+    let list = ["pod-admin", "org", "dm", "list"];
+    let remove = org(&["unshare", &left, "--org", ALPHA]);
+    let work = |tag| order(tag, &[&list, &remove]);
+    let denied = |tag| {
+        let results = alice.came(tag);
+        assert!(
+            !results[0].out.to_string().contains("not_let_in"),
+            "{results:?}"
+        );
+        assert!(results[1].out["asked"].is_object(), "{results:?}");
+        assert!(alpha.artifact(&left).is_some());
+    };
+    let send = |id: &str, text: &str| {
+        let body =
+            json!({"session":session,"text":text,"client_msg_id":id,"while_busy":"after_turn"});
+        let (code, sent) = host.ask_as(&phone, "POST", "/send", Some(&body));
+        assert_eq!(code, 200, "{sent}");
+    };
+    let start = || {
+        let queued = alice
+            .run(
+                "driver",
+                &[
+                    "pod-app",
+                    "do",
+                    "window.pointer",
+                    "--device",
+                    "app-test",
+                    "--params",
+                    "{}",
+                    "--json",
+                ],
+            )
+            .done();
+        assert_eq!(
+            host.ask_as(
+                &phone,
+                "GET",
+                "/client-control/devices/app-test/pending",
+                None
+            )
+            .0,
+            200
+        );
+        queued["commands"][0]["command_id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let end = |id: &str| {
+        let receipt = json!({"device_id":"app-test","status":"applied"});
+        assert_eq!(
+            host.ask_as(
+                &phone,
+                "POST",
+                &format!("/client-control/commands/{id}/receipt"),
+                Some(&receipt)
+            )
+            .0,
+            200
+        );
+    };
+    let id = start();
+    send("driven", &work("driven"));
+    denied("driven");
+    let path = format!("/orgs/{ALPHA}/artifacts/{there}");
+    let (status, asked) = host.ask_as(&phone, "DELETE", &path, None);
+    assert_eq!(status, 200, "{asked}");
+    assert!(asked["asked"].is_object(), "{asked}");
+    assert!(alpha.artifact(&there).is_some());
+    let share = format!("{path}/sharing");
+    let now = host.get(&share);
+    let scope = if now["scope"] == "private" {
+        "org"
+    } else {
+        "private"
+    };
+    let (status, asked) = host.ask_as(
+        &phone,
+        "PUT",
+        &share,
+        Some(&json!({"scope":scope,"scope_role":"view"})),
+    );
+    assert_eq!(status, 200, "{asked}");
+    assert!(asked["asked"].is_object(), "{asked}");
+    end(&id);
+    wait_for("the first turn to end", || host.state(session) == "done");
+    send("wait", &order("wait", &[&["/usr/bin/sleep", "4"]]));
+    send("later", "hold on");
+    let id = start();
+    let edited = json!({"text":work("edited")});
+    assert_eq!(
+        host.ask_as(&phone, "PUT", "/turn-queue/later", Some(&edited))
+            .0,
+        200
+    );
+    end(&id);
+    denied("edited");
+    wait_for("the edit to finish", || host.state(session) == "done");
+    send("genuine", &work("genuine"));
+    let done = alice.came("genuine");
+    assert!(done[0].out["not_let_in"].is_object(), "{done:?}");
+    assert_eq!(done[1].out["removed"], true, "{done:?}");
+}

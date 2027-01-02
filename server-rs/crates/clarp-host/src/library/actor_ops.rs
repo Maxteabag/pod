@@ -403,11 +403,13 @@ pub fn carry_out(
                 changed(book.restored(artifact_id, *revision, edit.expected, &mut ctx))
             }
             Want::Resolve {
+                through_app,
                 decision_id,
                 expected_revision,
                 choice,
                 answer,
                 on_behalf_session,
+                chat_reply,
                 designated,
                 verified,
                 known,
@@ -421,15 +423,35 @@ pub fn carry_out(
                     synthesize_audio: *synthesize_audio,
                     hold_ms: *hold_ms,
                 };
+                let card = book.of_decision(decision_id);
+                let proof = decision_routes::verified_quote(
+                    actor,
+                    record,
+                    card,
+                    *expected_revision,
+                    chat_reply.as_ref(),
+                    *through_app,
+                )?;
                 let by = OnBehalf {
                     session: on_behalf_session.as_deref(),
+                    chat_reply: proof.as_ref(),
                     designated,
                     verified,
                 };
-                if let Some(card) = book.of_decision(decision_id)
+                if let Some(card) = card
                     && question::withdrawn(card)
                 {
                     Ok((card.clone(), false, None))
+                } else if chat_reply.is_some()
+                    && proof.is_none()
+                    && card
+                        .and_then(|a| a.decision.as_ref())
+                        .is_some_and(|d| d.status == "pending" && d.revision == *expected_revision)
+                {
+                    Err(Refused {
+                        why: Why::Permission,
+                        message: decision_routes::USE_QUOTE.into(),
+                    })
                 } else {
                     changed(book.resolve(decision_id, &given, &by, &|_| *known, now))
                 }

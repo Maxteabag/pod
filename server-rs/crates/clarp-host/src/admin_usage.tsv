@@ -141,7 +141,7 @@ browser-handoff create	--session --title --reason --vnc-port --vnc-host --expire
 browser-handoff wait	--timeout	usage: pod-admin browser-handoff wait [-h] [--timeout SECONDS] handoff_id
 browser-handoff cancel		usage: pod-admin browser-handoff cancel [-h] handoff_id
 decision		usage: pod-admin decision [-h] {answer,snooze} ...
-decision answer	--revision --answer	usage: pod-admin decision answer [-h] --revision N (--accept | --reject | --answer JSON) decision_id
+decision answer	--revision --answer --reason	usage: pod-admin decision answer [-h] [--reason USER_WORDS] --revision N (--accept | --reject | --answer JSON) decision_id
 decision snooze	--minutes --until-ms	usage: pod-admin decision snooze [-h] (--minutes N | --until-ms MS | --clear) decision_id
 lockdown		usage: pod-admin lockdown [-h] {status,start,extend,unlock,presets,preset-add,preset-edit,preset-delete,schedule-add,schedule-edit,schedule-delete,notes,note-add,note-edit,note-done,note-delete} ...
 lockdown status		usage: pod-admin lockdown status [-h]

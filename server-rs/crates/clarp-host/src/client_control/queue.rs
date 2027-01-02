@@ -16,6 +16,24 @@ struct Entry {
     device: String,
     created: i64,
     pending: bool,
+    #[serde(default = "unknown_source")]
+    source: Option<clarp_kernel::conversation::Sender>,
+    #[serde(default)]
+    sign_in: Option<String>,
+    #[serde(default)]
+    delivered: bool,
+    #[serde(default)]
+    narrowed: bool,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    agent_id: Option<String>,
+}
+
+// Old pending entries lack an authenticated author. Never count them as
+// the user. An explicitly null source denotes the owner's own command.
+fn unknown_source() -> Option<clarp_kernel::conversation::Sender> {
+    Some(super::attribution::unknown())
 }
 
 impl Index {
@@ -66,6 +84,18 @@ impl Index {
     }
 }
 
+/// The writer is held. The registration and outstanding work must move
+/// together. Preserve delivery, wake narrowing and the original deadlines.
+pub(super) async fn move_app(app: &App, device: &str, key: String, state: Row) -> Result<()> {
+    let mut index = Index::load(app).await?;
+    for entry in &mut index.0 {
+        if entry.device == device && (entry.pending || entry.draft) {
+            entry.sign_in = Some(key.clone());
+        }
+    }
+    index.commit(app, vec![state]).await
+}
+
 fn public(mut command: Value) -> Value {
     if command["action"] == "host.add"
         && let Some(params) = command["params"].as_object_mut()
@@ -114,7 +144,12 @@ pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool
     Ok(json!({"commands":commands}))
 }
 
-pub(super) async fn receipt(app: App, id: String, body: Value) -> Result<Value> {
+pub(super) async fn receipt(
+    app: App,
+    id: String,
+    body: Value,
+    sign_in: Option<String>,
+) -> Result<Value> {
     tokio::spawn(async move {
         let mut waiters = app.client_control.writer.lock().await;
         let mut index = Index::load(&app).await?;
@@ -135,16 +170,30 @@ pub(super) async fn receipt(app: App, id: String, body: Value) -> Result<Value> 
             }
             return Ok(json!({"ok":true,"command":cmd}));
         }
+        if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
+            return Err(bad("invalid_device_state"));
+        }
+        let bound = entry
+            .sign_in
+            .clone()
+            .or(device(&app, &entry.device).await?.sign_in);
+        if sign_in.is_none() || bound.is_some() && bound != sign_in {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "receipt requires the receiving device",
+            ));
+        }
         let mut rows = Vec::new();
         if !body["state"].is_null() {
             rows.push(
-                state_row(&app, &entry.device, body["state"].clone())
+                state_row(&app, &entry.device, body["state"].clone(), sign_in)
                     .await?
                     .1,
             );
         } else {
             let mut current = device(&app, &entry.device).await?;
             current.last_seen_ms = app.clock.now_ms();
+            current.sign_in = sign_in;
             rows.push(row(DEVICES, &entry.device, &current)?);
         }
         entry.pending = false;
@@ -165,6 +214,8 @@ pub(super) async fn receipt(app: App, id: String, body: Value) -> Result<Value> 
 
 #[derive(Deserialize)]
 pub(super) struct Dispatch {
+    #[serde(skip)]
+    pub source: Option<clarp_kernel::conversation::Sender>,
     pub target: String,
     pub action: String,
     #[serde(default = "empty")]
@@ -224,18 +275,50 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
         let command = json!({"command_id":id,"device_id":device,"action":request.action,
             "params":params,"actor":request.actor,"created_at_ms":now,"status":"pending",
             "result":null,"error":null,"applied_at_ms":null});
+        let sign_in = super::device(&app, device).await?.sign_in;
+        let delivered = request.source.is_some()
+            && sign_in
+                .as_deref()
+                .is_some_and(|id| attribution::connected(&app, id));
+        let draft = matches!(
+            request.action.as_str(),
+            "composer.set" | "composer.append" | "composer.send"
+        ) && params["text"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty());
+        let state = &target["state"];
+        let chat = match request.action.as_str() {
+            "agent.prompt" => params["session"].as_str(),
+            _ if draft => state["active_chat"].as_str().or_else(|| {
+                state["active_route"]
+                    .as_str()?
+                    .trim_start_matches('/')
+                    .strip_prefix("chats/")
+            }),
+            _ => None,
+        };
+        let agent_id = chat
+            .and_then(|s| app.anyone(s.trim()))
+            .map(|m| m.record.agent_id.clone());
+        let broadcast = request.source.is_none() || delivered;
         index.0.push(Entry {
             id: id.clone(),
             device: device.into(),
             created: now,
             pending: true,
+            source: request.source.clone(),
+            sign_in,
+            delivered,
+            narrowed: false,
+            draft: draft && agent_id.is_some() && request.source.is_some(),
+            agent_id,
         });
         rows.push(row(COMMANDS, &id, &command)?);
-        commands.push((id, command));
+        commands.push((id, command, broadcast));
     }
     index.commit(&app, rows).await?;
     let mut pending = Vec::new();
-    for (id, command) in commands {
+    for (id, command, broadcast) in commands {
         let rx = (request.wait_ms > 0).then(|| {
             let (tx, rx) = oneshot::channel();
             waiters.insert(id, tx);
@@ -254,13 +337,28 @@ async fn enqueue(app: App, request: Dispatch, rollback: bool) -> Result<Vec<Pend
         ] {
             event[k] = command[k].clone();
         }
-        app.hub.ephemeral(event, now);
+        if broadcast {
+            app.hub.ephemeral(event, now);
+        }
         pending.push((public(command), rx));
     }
     Ok(pending)
 }
 
-pub(super) async fn dispatch(app: App, request: Dispatch, rollback: bool) -> Result<Value> {
+pub(super) async fn dispatch(
+    app: App,
+    request: Dispatch,
+    rollback: bool,
+    turn: Option<&str>,
+) -> Result<Value> {
+    if request.source.is_some()
+        && matches!(
+            request.action.as_str(),
+            "decision.resolve" | "decision.dismiss"
+        )
+    {
+        return crate::library::app_decision(&app, &request.action, &request.params, turn).await;
+    }
     let wait = Duration::from_millis(request.wait_ms.min(15_000));
     let pending = tokio::spawn(enqueue(app, request, rollback))
         .await
@@ -279,6 +377,140 @@ pub(super) async fn dispatch(app: App, request: Dispatch, rollback: bool) -> Res
     Ok(json!({"ok":true,"commands":commands}))
 }
 
+/// A pending read by the app delivers the commands, and only a later
+/// read may narrow an already delivered command to its explicit target.
+pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<Value> {
+    let _guard = app.client_control.writer.lock().await;
+    let mut index = Index::load(app).await?;
+    let mut device = device(app, device_id).await?;
+    if device.sign_in.as_ref().is_some_and(|id| id != &key) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "pending requires the receiving device",
+        ));
+    }
+    let mut rows = Vec::new();
+    if device.sign_in.is_none() {
+        device.sign_in = Some(key.clone());
+        rows.push(row(DEVICES, device_id, &device)?);
+    }
+    let mut commands = Vec::new();
+    let mut changed = false;
+    for e in index
+        .0
+        .iter_mut()
+        .filter(|e| e.pending && e.device == device_id)
+    {
+        let cmd = record(app, &e.id).await?;
+        if e.source.is_some() {
+            if e.sign_in.as_ref().is_some_and(|id| id != &key) {
+                continue;
+            }
+            if !e.delivered {
+                e.sign_in = Some(key.clone());
+                e.delivered = true;
+                changed = true;
+            } else if !e.narrowed
+                && ((cmd["action"] == "agent.prompt" && e.agent_id.is_some())
+                    || matches!(
+                        cmd["action"].as_str(),
+                        Some("decision.resolve" | "decision.dismiss")
+                    ) && cmd["params"]["id"].is_string())
+            {
+                e.narrowed = true;
+                changed = true;
+            }
+        }
+        commands.push(cmd);
+    }
+    if changed || !rows.is_empty() {
+        index.commit(app, rows).await?;
+    }
+    Ok(json!({"commands":commands}))
+}
+
+/// Snapshot at admission. A receipt for one command never changes another.
+/// Commands without a receipt retain the queue's existing one-day expiry.
+pub(super) async fn controls(app: &App, key: &str, path: &str) -> Result<attribution::Control> {
+    let _guard = app.client_control.writer.lock().await;
+    let index = Index::load(app).await?;
+    let mut result = attribution::Control::default();
+    if index
+        .0
+        .iter()
+        .any(|e| e.draft && e.delivered && e.sign_in.as_deref() == Some(key))
+    {
+        result.key = Some(key.to_owned());
+    }
+    for entry in index.0.iter().rev() {
+        let Some(sender) = &entry.source else {
+            continue;
+        };
+        if !entry.pending || !entry.delivered || entry.sign_in.as_deref() != Some(key) {
+            continue;
+        }
+        let cmd = record(app, &entry.id).await?;
+        if entry.narrowed && entry.agent_id.is_none() {
+            if let Some(id) = cmd["params"]["id"].as_str()
+                && path
+                    .strip_prefix("/decisions/")
+                    .and_then(|p| p.split('/').next())
+                    != Some(id)
+            {
+                continue;
+            }
+        }
+        let chat = entry.narrowed.then(|| entry.agent_id.clone()).flatten();
+        result.all |= chat.is_none();
+        let supplied = match cmd["action"].as_str() {
+            Some("agent.prompt") => cmd["params"]["prompt"].as_str(),
+            Some("composer.set" | "composer.send" | "composer.append") => {
+                cmd["params"]["text"].as_str()
+            }
+            _ => None,
+        };
+        result.commands.push((
+            entry.agent_id.clone(),
+            sender.clone(),
+            supplied.map(str::to_owned),
+        ));
+    }
+    Ok(result)
+}
+
+/// A completed pointer or keyboard command has no draft. A composer
+/// draft can only be consumed by matching words for its original agent.
+pub(super) async fn take_draft(
+    app: &App,
+    key: &str,
+    target: &str,
+    words: &str,
+) -> Result<Option<clarp_kernel::conversation::Sender>> {
+    let _guard = app.client_control.writer.lock().await;
+    let mut index = Index::load(app).await?;
+    let mut found = None;
+    for entry in index.0.iter_mut().rev().filter(|e| {
+        e.draft
+            && e.delivered
+            && e.sign_in.as_deref() == Some(key)
+            && e.agent_id.as_deref() == Some(target)
+    }) {
+        let command = record(app, &entry.id).await?;
+        if command["params"]["text"]
+            .as_str()
+            .is_some_and(|s| s.trim() == words.trim())
+        {
+            entry.draft = false;
+            found = entry.source.clone();
+            break;
+        }
+    }
+    if found.is_some() {
+        index.commit(app, vec![]).await?;
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +524,12 @@ mod tests {
                     device: "d".into(),
                     created: i as i64,
                     pending: i < 2,
+                    source: None,
+                    sign_in: None,
+                    delivered: false,
+                    narrowed: false,
+                    draft: false,
+                    agent_id: None,
                 })
                 .collect(),
         );

@@ -198,8 +198,9 @@ async fn retry(
         return ApiError::new(StatusCode::CONFLICT, why).into_response();
     }
     let own_app = crate::voice::thinker::own_app(&app, &principal, &headers);
-    let in_person = message.in_person && own_app.is_some();
-    let by_a_tool = message.by_a_tool || principal.is_agent_request(&headers);
+    let driven = crate::client_control::driven_chat(&member.record.agent_id);
+    let in_person = message.in_person && own_app.is_some() && !driven;
+    let by_a_tool = message.by_a_tool || principal.is_agent_request(&headers) || driven;
     let now = app.clock.now_ms();
     if at_ms.is_some_and(|at| at > now + FURTHEST_MS) {
         return bad("at_ms is more than a week ahead");
