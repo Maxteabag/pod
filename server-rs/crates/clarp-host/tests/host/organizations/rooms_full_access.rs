@@ -65,7 +65,7 @@ prompt = open(args[args.index("--prompt-file") + 1]).read() if "--prompt-file" i
 def emit(**event):
     print(json.dumps(event), flush=True)
 emit(type="turn_started", sessionId=sid)
-if "room-preempt-probe" in prompt:
+if "room-preempt-probe" in prompt and not (root / "bob-working").exists():
     (root / "bob-working").touch()
     time.sleep(120)
     raise SystemExit(0)
@@ -225,6 +225,9 @@ fn full_access_non_steerable_turn_makes_way_for_owner_and_notes_unanswered_room(
         alpha.messages(&room_id)
     );
     host.post("/stop", json!({ "session": "agent-alice" }));
+    wait_for("stopped agent idle before teardown", || {
+        host.get("/agents/agent-alice")["busy"] == false
+    });
 }
 
 #[test]
@@ -602,7 +605,10 @@ fn full_access_parked_on_account_limit_is_cancelled_on_disable_and_on_restart() 
     );
     assert_eq!(status, 200, "{off}");
     wait_for("parked room turn cancelled on disable", || {
-        host.get("/agents/agent-alice")["live_activity"].is_null()
+        let row = host.get("/agents/agent-alice");
+        row["busy"] == false
+            && row["availability"]["state"] == "ok"
+            && row["live_activity"]["waits_for"].is_null()
     });
     std::fs::write(&ready_path, "owner-ok-1").unwrap();
     let (status, switched) = host.ask(
@@ -653,7 +659,10 @@ fn full_access_parked_on_account_limit_is_cancelled_on_disable_and_on_restart() 
     host.kill();
     host = start_host();
     wait_for("parked room turn cancelled on Host restart", || {
-        host.get("/agents/agent-alice")["live_activity"].is_null()
+        let row = host.get("/agents/agent-alice");
+        row["busy"] == false
+            && row["availability"]["state"] == "ok"
+            && row["live_activity"]["waits_for"].is_null()
             && has_not_posted_line(&host, "agent-alice", "restart")
     });
     std::fs::write(&ready_path, "owner-ok-2").unwrap();
