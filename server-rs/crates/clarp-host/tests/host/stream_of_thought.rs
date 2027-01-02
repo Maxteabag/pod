@@ -473,6 +473,209 @@ fn what_cannot_be_undone_waits_for_the_users_own_tap() {
     assert_eq!(sent, [("chat.delete".to_owned(), chat)]);
 }
 
+/// A recording on a phone that the user paired, and the app there.
+struct OnPhone {
+    host: Host,
+    key: String,
+    agent: String,
+    recording: String,
+    stage: Stage,
+}
+
+/// A card: its artifact, and its decision.
+type Card = (String, String);
+
+impl OnPhone {
+    fn new(name: &str) -> Self {
+        let stage = Stage::new(name);
+        let host = stage.start();
+        let agent = host.new_agent("Harbor");
+        let (key, _) = pair(&host, "Test phone", "full");
+        let told = host.ask_as(&key, "POST", "/client-control/state", Some(&Self::state()));
+        assert_eq!(told.0, 200, "{}", told.1);
+        let recording = record(&host, name);
+        Self {
+            host,
+            key,
+            agent,
+            recording,
+            stage,
+        }
+    }
+
+    fn state() -> Value {
+        let mut state = phone_state();
+        for id in [
+            "decision.resolve",
+            "decision.dismiss",
+            "agent.prompt",
+            "window.pointer",
+        ] {
+            let command = json!({"id": id, "category": "test", "description": id, "params_schema": {}, "available": true});
+            state["commands"].as_array_mut().unwrap().push(command);
+        }
+        state
+    }
+
+    /// The user says something, and the Live Agent wants `what`. Answers the action.
+    fn wants(&self, seq: u32, what: &str, params: &Value) -> Value {
+        self.stage.answers(&[&wants(what, params, seq, false)]);
+        let words = json!([{"seq": seq, "text": "Yes, do that."}]);
+        let said = json!({"segments": words, "phone_state": Self::state()});
+        let path = format!("{}/pauses", live_path(&self.recording));
+        let (code, heard) = self.host.ask_as(&self.key, "POST", &path, Some(&said));
+        assert_eq!(code, 200, "{heard}");
+        heard["actions"].as_array().unwrap().last().unwrap().clone()
+    }
+
+    /// A tap on an action in the app.
+    fn tap(&self, action: &Value, tap: &str, headers: &[(&str, &str)]) -> Value {
+        let action = action["id"].as_str().unwrap();
+        let path = format!("{}/actions/{action}/{tap}", live_path(&self.recording));
+        let answered = fetch(&self.host, &self.key, "POST", &path, headers, b"");
+        assert_eq!(answered.status, 200, "{}", answered.text());
+        serde_json::from_slice(&answered.body).unwrap()
+    }
+
+    fn pending(&self) -> Value {
+        let path = format!("/client-control/devices/{PHONE}/pending");
+        let (code, waits) = self.host.ask_as(&self.key, "GET", &path, None);
+        assert_eq!(code, 200, "{waits}");
+        waits["commands"][0].clone()
+    }
+
+    fn receipt(&self, command: &Value) {
+        let id = command["command_id"].as_str().unwrap();
+        let path = format!("/client-control/commands/{id}/receipt");
+        let done = json!({"device_id": PHONE, "status": "applied", "result": {}});
+        let (code, kept) = self.host.ask_as(&self.key, "POST", &path, Some(&done));
+        assert_eq!(code, 200, "{kept}");
+    }
+
+    /// Runs `ask`, for which the Host has the app do something. The app takes the command, does
+    /// `act` and says that it is done.
+    fn does<T: Send>(&self, ask: impl FnOnce() -> T + Send, act: impl FnOnce(&Value)) -> T {
+        std::thread::scope(|scope| {
+            let asked = scope.spawn(ask);
+            let mut command = Value::Null;
+            wait_for("the command", || {
+                command = self.pending();
+                command.is_object()
+            });
+            act(&command);
+            self.receipt(&command);
+            asked.join().unwrap()
+        })
+    }
+
+    fn card(&self) -> Card {
+        let asked = json!({"session": self.agent, "question": "Sell the boat?"});
+        let (code, made) = self.host.ask("POST", "/decisions", Some(&asked));
+        assert_eq!(code, 201, "{made}");
+        let id = |value: &Value| value.as_str().unwrap().to_owned();
+        let card = &made["artifact"];
+        (
+            id(&card["artifact_id"]),
+            id(&card["decision"]["decision_id"]),
+        )
+    }
+
+    fn standing(&self, card: &Card) -> Value {
+        self.host.get(&format!("/artifacts/{}", card.0))["artifact"]["decision"].clone()
+    }
+
+    /// What the app sends where the user answers a card in it: `resolve` or `dismiss`.
+    fn answers(&self, card: &Card, how: &str) -> u16 {
+        let path = format!("/decisions/{}/{how}", card.1);
+        let yes = json!({"expected_revision": 1, "choice": "accepted"});
+        self.host.ask_as(&self.key, "POST", &path, Some(&yes)).0
+    }
+}
+
+#[test]
+fn the_users_yes_to_a_suggested_answer_is_their_own_answer_to_the_card() {
+    let on = OnPhone::new("sot-card");
+    for (seq, what, how, status) in [
+        (0, "decision.resolve", "resolve", "accepted"),
+        (1, "decision.dismiss", "dismiss", "cancelled"),
+    ] {
+        let card = on.card();
+        let params = json!({"id": card.1, "option_id": "accepted"});
+        let action = on.wants(seq, what, &params);
+        assert_eq!(action["status"], "waiting", "{action}");
+        let done = on.does(
+            || on.tap(&action, "confirm", &[]),
+            |command| {
+                assert_eq!(command["action"], what);
+                assert_eq!(command["params"], params);
+                assert_eq!(on.answers(&card, how), 200);
+            },
+        );
+        assert_eq!(done["status"], "applied", "{done}");
+        let card = on.standing(&card);
+        assert_eq!(card["status"], status, "{card}");
+        assert_eq!(card["resolved_by"], "user", "{card}");
+    }
+}
+
+#[test]
+fn a_yes_while_an_agent_uses_the_app_answers_no_card() {
+    let on = OnPhone::new("sot-driven");
+    let card = on.card();
+    let yes = json!({"id": card.1, "option_id": "accepted"});
+    let refused = |done: &Value| {
+        assert_eq!(done["status"], "failed", "{done}");
+        let why = done["error"].as_str().unwrap();
+        assert!(why.contains("answer the card itself"), "{why}");
+        assert_eq!(on.standing(&card)["status"], "pending");
+    };
+    // The app says so.
+    let action = on.wants(0, "decision.resolve", &yes);
+    refused(&on.tap(&action, "confirm", &[("x-pod-agent-action", "1")]));
+    // Or it has not said yet that it is done with what an agent had it do.
+    let action = on.wants(1, "decision.resolve", &yes);
+    let pointer = json!({"target": PHONE, "action": "window.pointer", "params": {}});
+    let tools = clarp_host::tool_token(OWNER);
+    let sent = on
+        .host
+        .ask_as(&tools, "POST", "/client-control/commands", Some(&pointer));
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    let command = on.pending();
+    refused(&on.tap(&action, "confirm", &[]));
+    on.receipt(&command);
+    assert_eq!(on.answers(&card, "resolve"), 200);
+}
+
+#[test]
+fn what_the_live_agent_does_by_itself_and_takes_back_is_not_done_by_the_user() {
+    let on = OnPhone::new("sot-by-itself");
+    let card = on.card();
+    let not_the_users = |_: &Value| assert_eq!(on.answers(&card, "resolve"), 403);
+    let theme = json!({"key": "appearance.theme", "value": "harbor-dark"});
+    let dark = on.does(|| on.wants(0, "setting.set", &theme), not_the_users);
+    assert_eq!(dark["status"], "applied", "{dark}");
+    let light = on.does(|| on.tap(&dark, "undo", &[]), not_the_users);
+    assert_eq!(light["status"], "undone", "{light}");
+    assert_eq!(on.answers(&card, "resolve"), 200);
+}
+
+#[test]
+fn a_message_the_user_lets_through_stays_the_live_agents() {
+    let on = OnPhone::new("sot-message");
+    let card = on.card();
+    let prompt = json!({"session": on.agent, "prompt": "Sell the boat"});
+    let action = on.wants(0, "agent.prompt", &prompt);
+    let sent = on.does(
+        || on.tap(&action, "confirm", &[]),
+        |command| {
+            assert_eq!(command["action"], "agent.prompt");
+            assert_eq!(on.answers(&card, "resolve"), 403);
+        },
+    );
+    assert_eq!(sent["status"], "applied", "{sent}");
+    assert_eq!(on.answers(&card, "resolve"), 200);
+}
+
 #[test]
 fn an_agent_switches_dismisses_and_takes_back_in_its_own_name() {
     let stage = Stage::new("sot-agent-acts");

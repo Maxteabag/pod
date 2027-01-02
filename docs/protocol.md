@@ -6650,6 +6650,8 @@ With `agent_all_settings` (Host 342) an agent switches it, and dismisses or undo
   came with the feature `live_agent_inspector` (contract 334).
 - `POST /recordings/sessions/{id}/live-agent/actions/{action_id}/{confirm|dismiss|undo}` is a tap and
   answers the action. The same tap twice acts once. A tap the action is past is `409` with `error` and `action`.
+  A `confirm` of `decision.resolve` or `decision.dismiss` is the user's answer to that card only from an app the
+  user paired themselves, and not while an agent is using it: otherwise the action is `failed` and the card stays open.
 
 A pause is answered when the models have decided and the actions are done, which takes as long as the owner's
 Fast Janitor Default takes to listen (20 seconds at most), where it wakes the other as long as the Deep one takes

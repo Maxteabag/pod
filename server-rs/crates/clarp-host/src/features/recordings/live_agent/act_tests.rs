@@ -366,7 +366,7 @@ async fn what_was_picked_up_is_not_its_users_word() {
         decided_at_ms: 0,
         changed_at_ms: 0,
     };
-    let done = run(&host.app, "rec-1", "phone", &action, &phone()).await;
+    let done = run(&host.app, "rec-1", "phone", &action, &phone(), false).await;
     assert_eq!(done.error, None);
     host.works_on("agent-wren", "u-live-one").await;
     let token = host.turn_of("agent-wren").await;

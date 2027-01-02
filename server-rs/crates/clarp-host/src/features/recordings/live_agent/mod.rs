@@ -536,7 +536,7 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
                 // The previous values needed for undo may no longer be available.
                 act::Done::failed("the phone state changed")
             } else {
-                act::run(app, id, &live.device_id, &action, &current).await
+                act::run(app, id, &live.device_id, &action, &current, false).await
             };
             changed(app, action, done).await?;
         }
@@ -632,15 +632,24 @@ async fn answer(
     if !taken {
         return Ok(Json(json!(action)));
     }
-    let done = tokio::spawn(async move { tapped(&app, &id, &live.device_id, action).await });
+    // Asked before the task begins: whether an agent is using this app is only known in the request.
+    let by_hand = principal.connector_owner(&app);
+    let done =
+        tokio::spawn(async move { tapped(&app, &id, &live.device_id, action, by_hand).await });
     done.await.map_err(disk)?.map(|action| Json(json!(action)))
 }
 
-async fn tapped(app: &App, id: &str, device: &str, mut action: Action) -> Answer<Action> {
+async fn tapped(
+    app: &App,
+    id: &str,
+    device: &str,
+    mut action: Action,
+    by_hand: bool,
+) -> Answer<Action> {
     let action = match (action.status, action.undo.clone()) {
         (Status::Doing, _) => {
             let phone = phone_of(app, device).await?;
-            let done = act::run(app, id, device, &action, &phone).await;
+            let done = act::run(app, id, device, &action, &phone, by_hand).await;
             changed(app, action, done).await?
         }
         (Status::Undoing, Some(undo)) => match act::undo(app, device, &undo).await {

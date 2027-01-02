@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 /// How long a phone is waited for before its command counts as queued.
 const PHONE_ANSWERS_WITHIN_MS: u64 = 5_000;
+const NOT_BY_HAND: &str = "an agent paired this app or is using it: answer the card itself";
 const ACTOR: &str = "live-agent";
 
 pub(super) const MESSAGE: &str = "agent.message";
@@ -74,6 +75,12 @@ fn always_asks(action: &str) -> bool {
                     | "send"
             )
         })
+}
+
+/// Whether an action answers a card. The user's yes to it is the answer, and the app gives it as
+/// theirs. Whatever else they say yes to stays the Live Agent's: it wrote the words.
+fn answers_a_card(action: &str) -> bool {
+    matches!(action, "decision.resolve" | "decision.dismiss")
 }
 
 fn declared_reversible(action: &str, phone: &Value) -> bool {
@@ -386,13 +393,14 @@ fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 
 /// Does an action of the recording `recording` on `device`. `phone` is what the app last said of
-/// itself: where it was before.
+/// itself: where it was before. `by_hand` where the user said yes to it in their own app.
 pub(super) async fn run(
     app: &App,
     recording: &str,
     device: &str,
     action: &Action,
     phone: &Value,
+    by_hand: bool,
 ) -> Done {
     let done = match action.what.as_str() {
         MESSAGE => message(app, recording, device, action, phone).await,
@@ -402,6 +410,10 @@ pub(super) async fn run(
         what => {
             if protected_chat(app, device, what, &action.params, phone) {
                 return Done::failed("chat unavailable to the Live Agent");
+            }
+            let answer = answers_a_card(what);
+            if answer && !by_hand {
+                return Done::failed(NOT_BY_HAND);
             }
             let mut undo = way_back(what, &action.params, phone).flatten();
             if what == "recording.rename"
@@ -415,7 +427,7 @@ pub(super) async fn run(
                     params: json!({"id":id, "title":clip.title}),
                 });
             }
-            command(app, device, what, &action.params, undo).await
+            command(app, device, what, &action.params, undo, answer).await
         }
     };
     done.unwrap_or_else(Done::failed)
@@ -603,12 +615,14 @@ async fn command(
     what: &str,
     params: &Value,
     undo: Option<Undo>,
+    by_the_user: bool,
 ) -> Result<Done, String> {
     let sent = crate::client_control::run(
         app,
         device,
         (what, params.clone()),
         ACTOR,
+        by_the_user,
         PHONE_ANSWERS_WITHIN_MS,
     )
     .await
@@ -679,7 +693,7 @@ pub(super) async fn undo(app: &App, device: &str, undo: &Undo) -> Result<(), Str
                     return Err("reopen the original chat before undoing".to_owned());
                 }
             }
-            let done = command(app, device, what, &undo.params, None).await?;
+            let done = command(app, device, what, &undo.params, None, false).await?;
             match done.status {
                 Status::Applied => Ok(()),
                 Status::Queued => Err("the app has not answered yet".to_owned()),
