@@ -189,13 +189,34 @@ impl Read<'_> {
 
     fn row_tag(&self, row: &Value) -> Option<String> {
         let bytes = serde_json::to_vec(row).ok()?;
-        let caller = crate::tagged::Caller {
-            reader: self.reader.clone(),
-            limited: self.limited,
-        };
-        let tag = crate::tagged::tag_and_exact_ignoring_clock(&caller, &bytes).0;
-        Some(self.digest("card", tag.as_bytes()))
+        Some(self.digest("card", &stable_row(row, &bytes)?))
     }
+}
+
+// Only the plan clock and its item timers tick without a write. Fields with
+// those names inside the author's payload are ordinary, meaningful content.
+fn stable_row<'a>(row: &Value, encoded: &'a [u8]) -> Option<std::borrow::Cow<'a, [u8]>> {
+    if !row["plan"].is_object() {
+        return Some(std::borrow::Cow::Borrowed(encoded));
+    }
+    let mut value = row.clone();
+    let plan = value.get_mut("plan")?.as_object_mut()?;
+    plan.remove("server_now");
+    if let Some(items) = plan.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items {
+            let fields = item.as_object_mut()?;
+            fields.remove("elapsed_ms");
+            for sub in fields
+                .get_mut("subtasks")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                sub.as_object_mut()?.remove("elapsed_ms");
+            }
+        }
+    }
+    serde_json::to_vec(&value).ok().map(std::borrow::Cow::Owned)
 }
 
 pub(in crate::library) async fn read(

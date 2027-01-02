@@ -166,21 +166,20 @@ impl Read<'_> {
     }
 
     async fn recent(&self, fleet: &Fleet, page: &PageRequest) -> Option<Value> {
-        let candidates = fleet
-            .0
-            .iter()
-            .filter(|(m, _)| !m.record.is_janitor)
-            .flat_map(|(member, view)| {
-                view.books
-                    .artifacts
-                    .artifacts()
-                    .filter(|a| {
-                        artifact_is_listed(a)
-                            && (a.in_custom_library() || member.record.archived_at_ms.is_none())
-                    })
-                    .map(move |a| (a.updated_at, a.artifact_id.as_str(), (member, view, a)))
-            });
-        self.window("recent", page, candidates, |(m, v, a)| {
+        let mut candidates = Vec::new();
+        for (member, view) in &fleet.0 {
+            if member.record.is_janitor {
+                continue;
+            }
+            for a in view.books.artifacts.artifacts() {
+                if artifact_is_listed(a)
+                    && (a.in_custom_library() || member.record.archived_at_ms.is_none())
+                {
+                    candidates.push((a.updated_at, a.artifact_id.as_str(), (member, view, a)));
+                }
+            }
+        }
+        self.window("recent", page, candidates.into_iter(), |(m, v, a)| {
             PreparedArtifact::of(m, v, a.for_side(side_of(&self.reader)))
         })
         .await
@@ -266,12 +265,9 @@ impl Read<'_> {
                 return None;
             }
             let encoded = serde_json::to_vec(row).ok()?;
-            let caller = crate::tagged::Caller {
-                reader: self.reader.clone(),
-                limited: self.limited,
-            };
-            let tag = crate::tagged::tag_and_exact_ignoring_clock(&caller, &encoded).0;
-            digest.update(tag.as_bytes());
+            let stable = stable_row(row, &encoded)?;
+            digest.update((stable.len() as u64).to_be_bytes());
+            digest.update(&stable);
             bytes += encoded.len();
             rows.push(encoded);
         }
