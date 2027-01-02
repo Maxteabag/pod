@@ -105,7 +105,7 @@ async fn a_change_in_a_room_is_spoken_of_there() {
     );
     let note = scene.noted(1).await;
     for part in [
-        "It said in the room \"shared\":",
+        "It said in the room “shared”:",
         "> @agent-bob there is a plan now.",
         "> Friday.",
     ] {

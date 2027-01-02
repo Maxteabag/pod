@@ -31,7 +31,7 @@ use crate::org::rooms::mind::Mind;
 use crate::org::rooms::turn::{At, Behind, Part, mentioned, talk};
 use crate::org::rooms::{self, Post, Seat};
 use crate::org::routes::beside;
-use crate::org::says::{Came, LOOK_TWICE, in_quotes};
+use crate::org::says::{Came, LOOK_TWICE, Somebody, everybody, in_quotes};
 use crate::org::server::{OrgRefusal, SIGN_IN_REFUSED};
 
 /// What the organization calls the transcript of a call.
@@ -141,8 +141,9 @@ struct News {
 /// Something new, as the agent's owner knows it.
 enum Of {
     /// An artifact, by what it is called, at this revision, and who made that.
-    Artifact(String, u64, InBoth),
-    Call,
+    Artifact(String, u64, Somebody),
+    /// A call, and who spoke in it.
+    Call(Vec<Somebody>),
 }
 
 impl Of {
@@ -151,7 +152,18 @@ impl Of {
             Self::Artifact(called, revision, _) => {
                 format!("{}, revision {revision}", in_quotes(called).en)
             }
-            Self::Call => "the transcript of a call".to_owned(),
+            Self::Call(_) => "the transcript of a call".to_owned(),
+        }
+    }
+
+    /// Whose words it has.
+    fn by(&self) -> InBoth {
+        match self {
+            Self::Artifact(_, _, who) => who.surely(),
+            Self::Call(speakers) => {
+                let speakers: Vec<InBoth> = speakers.iter().map(Somebody::surely).collect();
+                everybody(&speakers)
+            }
         }
     }
 
@@ -161,7 +173,7 @@ impl Of {
                 artifact: Some(called),
                 who,
             },
-            Self::Call => Came::Call,
+            Self::Call(_) => Came::Call,
         }
     }
 }
@@ -414,9 +426,10 @@ impl Now {
             of: Of::Artifact(
                 there["title"].as_str().unwrap_or_default().to_owned(),
                 revision,
-                made.last()
-                    .map(|made| writers.said(&made.by))
-                    .unwrap_or_default(),
+                made.last().map_or_else(
+                    || Somebody::new("", None, Outside::Guest),
+                    |made| writers.somebody(&made.by),
+                ),
             ),
             artifact_id: id.to_owned(),
             kept: self.entry_at("", id, &there),
@@ -467,11 +480,14 @@ impl Now {
             .map(|speaker| text(speaker, "user_id"))
             .collect();
         let writers = Writers::of(&self.org, ids).await?;
-        let named = |speaker: &Value| {
+        let of = |speaker: &Value| {
             let from = writers.from(&text(speaker, "user_id"));
-            made_by(&text(speaker, "display_name"), None, from)
+            (text(speaker, "display_name"), from)
         };
+        let speakers: Vec<(String, Outside)> = speakers.iter().map(of).collect();
+        let named = |(name, from): &(String, Outside)| made_by(name, None, *from);
         let names: Vec<String> = speakers.iter().map(named).collect();
+        let somebody = |(name, from): &(String, Outside)| Somebody::new(name, None, *from);
         let rooms = self.rooms(app, &there).await?;
         let transcript = artifacts::in_words(app, &self.org, rooms, &id, &there).await?;
         let asked = Call {
@@ -486,7 +502,7 @@ impl Now {
         let news = News {
             named: self.named(more, ""),
             what: format!("the transcript of the call {call_id}"),
-            of: Of::Call,
+            of: Of::Call(speakers.iter().map(somebody).collect()),
             asked: asked.in_words(),
             who: names.join(", "),
             from: writers.least(),
@@ -643,13 +659,14 @@ impl Now {
                 None => return Ok(()),
             },
         };
+        let by = news.of.by();
         let note = Note {
             org_id: &self.of.org_id,
             org: app.org.called(&self.of.org_id),
             named: &news.named,
             what: &news.what,
             called: &news.of.words(),
-            who: &news.who,
+            by: &by.en,
             said,
             done: &done,
         };

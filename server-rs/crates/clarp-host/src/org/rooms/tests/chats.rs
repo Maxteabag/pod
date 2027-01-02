@@ -116,11 +116,11 @@ async fn an_agent_asks_to_write_to_somebody_and_sits_down_once_its_owner_says_ye
     assert!(!scene.told(LATE).await.contains("let you into"));
     // Its owner did not write that, and sees none of its ids and commands: a line of their own
     // says it, with names.
-    let line = "You let agent-alice into the chat with Carol.";
+    let line = "You let agent-alice into the chat with “Carol”.";
     let said = json!({
         "key": "org.let_in",
         "params": { "agent": HERS, "person": "Carol" },
-        "text": { "en": line, "nb": "Du slapp agent-alice inn i chatten med Carol." },
+        "text": { "en": line, "nb": "Du slapp agent-alice inn i chatten med «Carol»." },
     });
     assert_eq!(
         scene.host.lines(HERS).await,

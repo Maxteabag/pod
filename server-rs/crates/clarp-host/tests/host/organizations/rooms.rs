@@ -369,7 +369,7 @@ fn what_a_room_wants_done_is_done_once_the_owner_says_so_and_not_before() {
         question.contains("run_shell") && question.contains(&wanted),
         "{question}"
     );
-    assert!(question.contains("Bob's agent “agent-bob”"), "{question}");
+    assert!(question.contains("“Bob”'s agent “agent-bob”"), "{question}");
 
     // Her agent cannot say yes to it, in its own name or in hers.
     let card = cards[0]["decision_id"].as_str().unwrap();

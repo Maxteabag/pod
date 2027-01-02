@@ -13,7 +13,7 @@ use clarp_kernel::turn_error::Said;
 use clarp_org::{plain_name, quoted};
 use serde_json::{Value, json};
 
-use super::{an_artifact, an_org, both, in_quotes, name};
+use super::{a_colleague, a_name, an_artifact, an_org, both, in_quotes, name};
 use crate::edge::App;
 
 /// Whom an agent works for.
@@ -388,7 +388,7 @@ pub(crate) type People = BTreeMap<String, Person>;
 
 /// How somebody is told of.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Told {
+pub(super) enum Told {
     /// On a card, where the owner has to know for sure who it is.
     Surely,
     /// Elsewhere ([`ByName`]): a name there, and never how somebody is reached.
@@ -416,7 +416,7 @@ impl Readers<'_> {
         let person = self.people.get(user_id);
         if told == Told::ByName {
             let called = person.and_then(|person| self.own_name(person));
-            return called.map_or_else(|| Said::new("a colleague", "en kollega"), in_quotes);
+            return called.map_or_else(a_colleague, in_quotes);
         }
         let address = person.and_then(|person| person.address.as_deref());
         let sure = address.filter(|address| plain_name(address) == **address);
@@ -429,7 +429,7 @@ impl Readers<'_> {
 
     /// What somebody is called, where nobody else goes by it and it is no address.
     fn own_name<'p>(&self, person: &'p Person) -> Option<&'p str> {
-        let name = person.name.as_deref().filter(|name| !name.contains('@'))?;
+        let name = person.name.as_deref().and_then(a_name)?;
         let called = self.people.values().filter_map(|one| one.name.as_deref());
         let same = called.filter(|other| alike(other) == alike(name)).count();
         (same == 1 && !person.namesake).then_some(name)

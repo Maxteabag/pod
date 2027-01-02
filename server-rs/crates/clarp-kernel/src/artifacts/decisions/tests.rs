@@ -179,7 +179,8 @@ fn what_tells_the_user_of_a_card_reads_it_by_name() {
             by_name().question.en.as_str(),
             by_name().context.en.as_str(),
         ),
-        // One without such words tells how nobody is reached: it is read as it stands.
+        // One without such words is read as it stands: it tells how nobody is reached, or it was
+        // asked before there were any.
         (
             &plain,
             plain.question.as_str().unwrap(),

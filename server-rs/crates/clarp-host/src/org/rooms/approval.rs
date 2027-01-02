@@ -21,7 +21,7 @@ use crate::edge::App;
 use crate::fleet::Member;
 use crate::library::{self, Want};
 use crate::org::audit::{self, Entry};
-use crate::org::says::{Came, LOOK_TWICE, came_up};
+use crate::org::says::{Came, CameUp, LOOK_TWICE, came_up};
 
 /// What the payload of a card says under it that came out of a room: where from.
 pub(crate) const ROOM: &str = "org_room";
@@ -149,11 +149,13 @@ impl<'a> Cause<'a> {
             question: format!("{}\n\n{wanted}", self.question),
             context: self.context.clone(),
         };
+        let CameUp { card, by_name } = came_up(persona, org, &self.came, &wanted, self.suspect);
         Ask {
             payload: Some(Map::from_iter([((*under).to_string(), named.clone())]).into()),
             reference_id: self.reference_id.clone(),
             from_room: true,
-            ..came_up(persona, org, &self.came, &wanted, self.suspect).ask(told)
+            by_name,
+            ..card.ask(told)
         }
     }
 

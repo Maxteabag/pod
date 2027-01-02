@@ -25,6 +25,7 @@ use super::settings::{self, Settings};
 use super::{OrgState, PolicyBundle, artifacts, policy};
 use crate::config::{EffectiveGateway, GatewayConfig, HostMode};
 
+mod called;
 mod entrance;
 mod known;
 mod sign_in;
@@ -477,13 +478,6 @@ impl Orgs {
             let own = self.0.started_for.get()?;
             (self.0.host.org_id().as_deref() == Some(org_id)).then(|| own.clone())
         })
-    }
-
-    /// What an organization is called, for the owner of this computer to read: its id says nothing
-    /// to them.
-    pub(crate) fn called(&self, org_id: &str) -> Option<String> {
-        let name = self.reach(org_id).map(|member| member.joined().org_name);
-        name.filter(|name| !name.trim().is_empty())
     }
 
     /// Every organization this computer belongs to, the one the Host was started for first.

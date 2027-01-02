@@ -281,8 +281,8 @@ async fn the_owners_yes_gives_the_agent_what_the_card_says_and_no_more() {
     assert_eq!(
         (&cards[0]["title"], &card["question"]),
         (
-            &json!("Bob asks agent-alice for something in shared"),
-            &json!("Have agent-alice do this for Bob?\n\n> run_shell\n> make release")
+            &json!("“Bob” asks agent-alice for something in “shared”"),
+            &json!("Have agent-alice do this for “Bob”?\n\n> run_shell\n> make release")
         )
     );
     // The owner reads where that was. The ids and the command are for the agent.
@@ -297,7 +297,7 @@ async fn the_owners_yes_gives_the_agent_what_the_card_says_and_no_more() {
     );
     assert_eq!(
         card["said"]["question"]["nb"],
-        "Skal agent-alice gjøre dette for Bob?\n\n> run_shell\n> make release"
+        "Skal agent-alice gjøre dette for «Bob»?\n\n> run_shell\n> make release"
     );
     assert_eq!(cards[0]["payload"]["org_room"]["message_id"], asked["id"]);
     // Whoever has something waiting asks for nothing more.

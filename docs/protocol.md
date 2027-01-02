@@ -762,8 +762,8 @@ Rules:
     "key": "org.let_in",
     "params": { "agent": "Otto", "person": "Anna" },
     "text": {
-      "en": "You let Otto into the chat with Anna.",
-      "nb": "Du slapp Otto inn i chatten med Anna."
+      "en": "You let Otto into the chat with “Anna”.",
+      "nb": "Du slapp Otto inn i chatten med «Anna»."
     }
   }
   ```
@@ -771,7 +771,8 @@ Rules:
   An app says it from its own catalog by `key` and `params`, and takes `text` where it has no words
   for the key in that language, or where a param that its words use is empty, as it does with
   [turn errors](turn-errors.md#the-error-object). A param is a name as others gave it: show it as
-  plain text. The keys are `org.let_in` (`agent`, `person`), from contract 378 `org.not_let_in`
+  plain text, and marked as a name, as `text` has the names of other people, their agents and rooms in
+  quotation marks. The keys are `org.let_in` (`agent`, `person`), from contract 378 `org.not_let_in`
   and `org.request_gone` (`agent`, `person`: empty where it is not known), `org.readers_not_done`,
   `org.readers_partly_done`, `org.ending_not_done` and `org.ending_partly_done` (`artifact`),
   `org.profile_not_done` and `org.profile_partly_done` (`org`), `org.move_not_done` and
@@ -4557,8 +4558,10 @@ An app shows these five texts in its user's language, and the English for a lang
 there. They are whole: no words of the app's own are needed. `title` and the row's `question`,
 `context`, `yes_label` and `no_label` hold the English, for an app that knows nothing of `said`.
 Names are as others gave them, and `question` and `context` may quote what others wrote, each line
-behind `> `: show all of it as plain text. `key` is what kind of a card it is, with its names in
-`params` (empty where a name is not known): `org.ask.take_in` and `org.ask.take_out` (`asker`,
+behind `> `: show all of it as plain text. Other people, their agents and rooms have their names in
+quotation marks. Somebody who gave no name goes by their address: `question` and `context` tell it, and
+`title` says "a colleague". `key` is what kind of a card it is, with its names in `params` (bare, and
+empty where a name is not known): `org.ask.take_in` and `org.ask.take_out` (`asker`,
 `agent`, `from`, `to`, where an empty one is the owner alone), `agent.ask.reader` (`asker`, `reader`,
 `agent`, `org`), `org.ask.end_sharing`, `org.ask.do_without`, `org.ask.remove` and
 `org.ask.change_readers` (`asker`, `artifact`, `org`),

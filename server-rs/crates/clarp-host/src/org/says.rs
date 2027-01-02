@@ -19,7 +19,7 @@ pub(crate) use asked::{
     People, Person, Pictured, Place, Profile, Readers, alike, changes_profile, changes_readers,
     changes_readers_by_name, does_without, ends_sharing, moves, named, reads, removes,
 };
-pub(crate) use from_there::{Came, LOOK_TWICE, came_up, somebody};
+pub(crate) use from_there::{Came, CameUp, LOOK_TWICE, Somebody, came_up, everybody};
 
 /// A name as it is filled in. Empty: it is not known here.
 fn name(called: Option<&str>) -> String {
@@ -43,6 +43,17 @@ fn unquoted(text: &str) -> String {
 pub(crate) fn in_quotes(called: &str) -> Said {
     let called = unquoted(&plain_name(called));
     Said::new(format!("“{called}”"), format!("«{called}»"))
+}
+
+/// What somebody calls themselves, where it is a name: whoever gave none goes by the address they
+/// were let in by.
+fn a_name(called: &str) -> Option<&str> {
+    Some(called).filter(|called| !called.contains('@') && !called.trim().is_empty())
+}
+
+/// Somebody whose name is not told.
+fn a_colleague() -> Said {
+    Said::new("a colleague", "en kollega")
 }
 
 /// An artifact in the middle of a sentence.
@@ -151,10 +162,13 @@ fn about_a_chat(
     let (agent, person) = (plain_name(agent), name(person));
     let chat = match person.as_str() {
         "" => Said::new("the chat it asked for", "chatten den ba om"),
-        person => Said::new(
-            format!("the chat with {person}"),
-            format!("chatten med {person}"),
-        ),
+        person => {
+            let person = in_quotes(person);
+            Said::new(
+                format!("the chat with {}", person.en),
+                format!("chatten med {}", person.nb),
+            )
+        }
     };
     Line {
         key,
@@ -250,15 +264,15 @@ mod tests {
     #[test]
     fn a_line_says_who_was_let_in_to_whom_in_both_languages() {
         let line = let_in("Otto", Some("Anna"));
-        assert_eq!(line.text(), "You let Otto into the chat with Anna.");
+        assert_eq!(line.text(), "You let Otto into the chat with “Anna”.");
         assert_eq!(
             line.said(),
             json!({
                 "key": "org.let_in",
                 "params": { "agent": "Otto", "person": "Anna" },
                 "text": {
-                    "en": "You let Otto into the chat with Anna.",
-                    "nb": "Du slapp Otto inn i chatten med Anna.",
+                    "en": "You let Otto into the chat with “Anna”.",
+                    "nb": "Du slapp Otto inn i chatten med «Anna».",
                 },
             })
         );
@@ -276,14 +290,14 @@ mod tests {
             (
                 End::Refused,
                 "org.not_let_in",
-                "You did not let Otto into the chat with Anna.",
-                "Du slapp ikke Otto inn i chatten med Anna.",
+                "You did not let Otto into the chat with “Anna”.",
+                "Du slapp ikke Otto inn i chatten med «Anna».",
             ),
             (
                 End::Gone,
                 "org.request_gone",
-                "Otto no longer asks to come into the chat with Anna.",
-                "Otto ber ikke lenger om å komme inn i chatten med Anna.",
+                "Otto no longer asks to come into the chat with “Anna”.",
+                "Otto ber ikke lenger om å komme inn i chatten med «Anna».",
             ),
         ] {
             let said = json!({

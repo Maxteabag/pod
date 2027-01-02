@@ -279,7 +279,7 @@ impl CapabilityProfile {
 }
 
 /// The longest a name from a room is shown.
-const NAME_CHARS: usize = 80;
+pub const NAME_CHARS: usize = 80;
 
 /// Whether a character is only there to change how text is shown, or to hide some of it: line
 /// and paragraph marks, writing-direction overrides, tag characters and the like.

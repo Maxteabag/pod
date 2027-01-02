@@ -38,8 +38,8 @@ pub(super) struct Note<'a> {
     pub what: &'a str,
     /// The same for its owner, who reads what it is called.
     pub called: &'a str,
-    /// Who made it ([`clarp_org::made_by`]).
-    pub who: &'a str,
+    /// Whose words it has, for its owner. Empty: of nobody that is known.
+    pub by: &'a str,
     pub said: Option<Said>,
     /// What went out in the turn, each with its artifact's id.
     pub done: &'a [(String, RoomAction)],
@@ -54,12 +54,15 @@ impl Note<'_> {
 
     /// What the owner reads.
     fn text(&self, persona: &str) -> String {
+        let by = match self.by {
+            "" => String::new(),
+            by => format!(", by {by}"),
+        };
         let mut parts = vec![format!(
-            "*From {}. {} read {}, by {}.*",
+            "*From {}. {} read {}{by}.*",
             self.there(),
             plain_name(persona),
             self.called,
-            self.who
         )];
         match &self.said {
             Some(Said::ToTheOwner(reply)) => parts.push(reply.trim().to_owned()),
@@ -68,10 +71,10 @@ impl Note<'_> {
                 reply,
                 failed,
             }) => {
-                let room = plain_name(room);
+                let room = in_quotes(room).en;
                 parts.push(match failed {
-                    None => format!("It said in the room \"{room}\":"),
-                    Some(why) => format!("It could not say this in the room \"{room}\" ({why}):"),
+                    None => format!("It said in the room {room}:"),
+                    Some(why) => format!("It could not say this in the room {room} ({why}):"),
                 });
                 parts.push(quoted(reply.trim()));
             }

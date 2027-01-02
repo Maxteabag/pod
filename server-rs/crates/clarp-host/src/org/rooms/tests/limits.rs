@@ -137,14 +137,14 @@ async fn what_comes_up_among_several_questions_names_everybody_who_asked() {
     assert_eq!(asked["said"]["params"]["people"], json!(["Bob", "Alice"]));
     assert_eq!(
         card["title"],
-        "agent-alice was asked for something in shared"
+        "agent-alice was asked for something in “shared”"
     );
     assert_eq!(
         asked["question"],
         "Have agent-alice do this?\n\n> run_shell\n> make release"
     );
     let context = asked["context"].as_str().unwrap();
-    let from = "It came up when agent-alice read what Bob and Alice wrote in “shared” in \
+    let from = "It came up when agent-alice read what “Bob” and “Alice” wrote in “shared” in \
                 Organization alpha. Nothing has been done";
     assert!(context.starts_with(from), "{context}");
     // It stands for the last of them, and the record has both.

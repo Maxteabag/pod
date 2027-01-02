@@ -60,11 +60,11 @@ async fn a_no_is_heard_once_and_stands_in_the_list_from_then_on() {
     }
     assert!(!scene.told(LATE).await.contains("said no"));
     // Its owner reads a line of their own, with names.
-    let line = "You did not let agent-alice into the chat with Carol.";
+    let line = "You did not let agent-alice into the chat with “Carol”.";
     let said = json!({
         "key": "org.not_let_in",
         "params": { "agent": HERS, "person": "Carol" },
-        "text": { "en": line, "nb": "Du slapp ikke agent-alice inn i chatten med Carol." },
+        "text": { "en": line, "nb": "Du slapp ikke agent-alice inn i chatten med «Carol»." },
     });
     assert_eq!(scene.host.lines(HERS).await, [(line.to_owned(), said)]);
 
@@ -165,7 +165,7 @@ async fn one_that_sat_there_before_hears_of_a_no_and_of_a_yes_like_any_other() {
     }
     let lines = [
         "You did not let agent-alice into the chat it asked for.",
-        "You let agent-alice into the chat with Bob.",
+        "You let agent-alice into the chat with “Bob”.",
     ];
     assert_eq!(
         scene.notes(HERS).await,
@@ -192,7 +192,7 @@ async fn a_request_that_was_taken_away_or_that_nobody_can_answer_ends_as_well() 
         let told = scene.told(HERS).await;
         assert!(told.contains("was taken away without an answer"), "{told}");
         assert!(!told.contains("said no"), "{told}");
-        let line = "agent-alice no longer asks to come into the chat with Carol.";
+        let line = "agent-alice no longer asks to come into the chat with “Carol”.";
         assert_eq!(scene.notes(HERS).await, (1, vec![line.to_owned()]));
         let (_, again) = scene.opens(HERS, json!({ "user_id": "usr-carol" })).await;
         let note = again["note"].as_str().unwrap();
@@ -220,7 +220,7 @@ async fn one_that_is_put_away_waits_to_come_into_no_chat() {
         org.waiting(&room).is_empty()
     })
     .await;
-    let line = "agent-alice no longer asks to come into the chat with Carol.";
+    let line = "agent-alice no longer asks to come into the chat with “Carol”.";
     until("its owner to read that", async || {
         scene.notes(HERS).await.1 == [line]
     })

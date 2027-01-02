@@ -5,12 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use clarp_kernel::artifacts::history::InOrg;
-use clarp_kernel::turn_error::Said;
 use clarp_org::{Outside, made_by};
 
 use crate::org::members::Membership;
 use crate::org::routes::beside;
-use crate::org::says::somebody;
+use crate::org::says::Somebody;
 use crate::org::server::OrgRefusal;
 
 /// By their ids there, as the organization knows them.
@@ -53,10 +52,10 @@ impl Writers {
         )
     }
 
-    /// The same for the owner to read.
-    pub(super) fn said(&self, made: &InOrg) -> Said {
+    /// The same for the owner, who is told of them in other words.
+    pub(super) fn somebody(&self, made: &InOrg) -> Somebody {
         let agent = Some(made.agent.as_str());
-        somebody(&made.name, agent, self.from(&made.user_id))
+        Somebody::new(&made.name, agent, self.from(&made.user_id))
     }
 
     /// The least trusted of them. Nobody at all is a guest.

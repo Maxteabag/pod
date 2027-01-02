@@ -341,6 +341,11 @@ impl OrgServer {
         id
     }
 
+    /// What the organization is called from now on.
+    pub fn goes_by_name(&self, name: &str) {
+        name.clone_into(&mut self.state().name);
+    }
+
     /// Has this person go by another name, as anybody may.
     pub fn called(&self, person: &str, name: &str) {
         let mut state = self.state();

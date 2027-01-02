@@ -1,4 +1,14 @@
+use clarp_kernel::artifacts::voice_match;
+
 use super::*;
+
+/// What the model is given to match. It reads the card as the one does that reads it aloud: with the
+/// names of people, and not with how they are reached.
+fn asked(card: &Artifact, said: &str, commands: Option<&Value>) -> Option<String> {
+    let read = card.for_side(Side::Narrator);
+    let asked = read.decision.as_ref()?;
+    Some(voice_match::input(asked, said, commands).to_string())
+}
 
 /// Match the supplied words without answering the decision.
 pub(super) async fn spoken(
@@ -11,14 +21,11 @@ pub(super) async fn spoken(
         return Err(refused(StatusCode::BAD_REQUEST, "text must be a string"));
     };
     use crate::features::janitor_defaults::{self, Tier};
-    use clarp_kernel::artifacts::voice_match;
     let (holder, view) = decision_holder(app, decision_id, reader).await?;
-    let decision = view
-        .books
-        .artifacts
-        .of_decision(decision_id)
-        .and_then(|artifact| artifact.decision.as_ref());
-    let Some(decision) = decision else {
+    let card = view.books.artifacts.of_decision(decision_id);
+    let decision = card.and_then(|card| card.decision.as_ref());
+    let asked = card.and_then(|card| asked(card, text, data.get("commands")));
+    let (Some(decision), Some(asked)) = (decision, asked) else {
         return Err(refused(StatusCode::CONFLICT, "decision not found"));
     };
     if !decision.open(app.clock.now_ms()) {
@@ -40,7 +47,7 @@ pub(super) async fn spoken(
     let named = |word: String| Some(word).filter(|s| !s.is_empty());
     let reading = clarp_backend::Reading {
         instructions: voice_match::INSTRUCTIONS.into(),
-        asked: voice_match::input(decision, text, data.get("commands")).to_string(),
+        asked,
         schema: voice_match::SCHEMA.into(),
         model: named(fast.model),
         effort: named(fast.effort),
@@ -81,4 +88,29 @@ pub(super) async fn spoken(
         ));
     }
     Ok(proposal)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::janitors::reading::tests::{book_of, goes_by_name, of_somebody};
+
+    #[test]
+    fn what_was_said_is_matched_with_the_names_on_a_card_and_with_no_address() {
+        let (book, card) = book_of(&of_somebody());
+        let decision = card.decision.as_ref().unwrap();
+        let card = book.of_decision(&decision.decision_id).unwrap();
+        let read = asked(card, "yes, let them", None).unwrap();
+        goes_by_name(&read);
+        let read: Value = serde_json::from_str(&read).unwrap();
+        assert_eq!(
+            (&read["type"], &read["yes_label"], &read["transcript"]),
+            (
+                &json!("approval"),
+                &json!("Change"),
+                &json!("yes, let them")
+            )
+        );
+    }
 }
