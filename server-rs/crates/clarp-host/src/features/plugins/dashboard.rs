@@ -34,6 +34,8 @@ pub(super) struct Published {
     pub state: Value,
     #[serde(default)]
     hidden_at: BTreeMap<String, i64>,
+    #[serde(default)]
+    published_usage: Vec<(i64, Option<u64>)>,
     pub previous_timer: bool,
     pub switching: bool,
 }
@@ -107,7 +109,17 @@ pub(super) async fn render(
                 .map(|(k, t)| (k.clone(), *t)),
         );
     }
+    // Buttons redraw an existing publication. Only a completed review
+    // contributes a receipt, together with its validated page.
+    let mut published_usage = previous
+        .map(|p| p.published_usage.clone())
+        .unwrap_or_default();
+    published_usage.retain(|(when, _)| *when >= since);
+    if action.is_none() {
+        published_usage.push((at, s.memory.review.tokens));
+    }
     let input = json!({
+        "published_usage":published_usage,
         "notebook":s.memory.notebook,
         "review":s.memory.review,
         "session_times":s.memory.times.iter().filter(|(key,_)|key.starts_with("origin-")).map(|(_,at)|*at).collect::<Vec<_>>(),
@@ -153,6 +165,7 @@ pub(super) async fn render(
     }
     Ok(Published {
         visible: true,
+        published_usage,
         id: job.id.clone(),
         digest: b.digest.clone(),
         token,

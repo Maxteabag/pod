@@ -56,14 +56,15 @@ with the current revision. The old page remains until the rebuild succeeds
 unless its access has changed. The 24 and 72 hour views
 share one briefing with a summary, counts, urgency and Needs you, Moving,
 Shipped and Personal sections. An open page reloads the saved view every minute.
-The last section compares reported tokens across the successful parts of
-the latest published Pulse review with the total recorded by module janitors
-in the selected window. This ratio compares different periods. The historical
+The last section compares the reported input and output tokens of published
+Pulse reviews with the totals recorded by module janitors during the same
+selected window. Redrawing a page records no extra usage. A missing receipt
+makes the corresponding total unavailable. The historical
 code estimate is fixed. Missing usage appears as unavailable. The owner’s
 generator queries only the count and token sum from janitor_runs in read-only
 mode. It gives no database records to the model. Sessions count contributing
 conversations in the window. Compaction is the ratio of original message
-characters to the review input JSON characters. No phrase or agent-name
+characters to the review input JSON characters when that ratio is at least one. No phrase or agent-name
 rules silence ticks. The model can describe routine activity in referenced
 notebook items. Up to three visible examples appear under Filtered Routine Noise.
 Only the owner can change the installed schedule, model or enabled state. Use the time buttons without another model call.

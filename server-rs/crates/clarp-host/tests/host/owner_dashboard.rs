@@ -229,6 +229,22 @@ esac
             .contains("Lighting ready")
     });
     let page = host.get(path);
+    let total = |p: &Value| {
+        p["spec"]["sections"].as_array().unwrap().last().unwrap()["blocks"][0]["items"][0]["value"]
+            .clone()
+    };
+    let before_switch = total(&page);
+    assert!(
+        before_switch
+            .as_str()
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            >= 4
+    );
     assert!(page["spec"].to_string().contains(&session));
     assert!(!page["spec"].to_string().contains("Older item"));
     assert!(!page["spec"].to_string().contains(&departed));
@@ -243,6 +259,7 @@ esac
         json!({"action":"window","payload":switch["payload"]}),
     );
     let page = host.get(path);
+    assert_eq!(before_switch, total(&page));
     assert!(
         page["spec"]["header"]["subtitle"]
             .as_str()

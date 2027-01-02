@@ -82,7 +82,7 @@ if os.environ.get("CLARP_DATA_DIR"):
         db = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.2)
         try:
             runs, old = db.execute(
-                "SELECT count(*), coalesce(sum(tokens),0) FROM janitor_runs WHERE at_ms BETWEEN ? AND ?",
+                "SELECT count(*), CASE WHEN count(tokens)=count(*) THEN coalesce(sum(tokens),0) END FROM janitor_runs WHERE at_ms BETWEEN ? AND ?",
                 (start, data["now_ms"])).fetchone()
         finally:
             db.close()
@@ -90,21 +90,22 @@ if os.environ.get("CLARP_DATA_DIR"):
         pass
 
 review = data.get("review", {})
-tokens = review.get("tokens")
+receipts = [n for at,n in data.get("published_usage", []) if start <= at <= data["now_ms"]]
+tokens = sum(receipts) if receipts and None not in receipts else None
 passes = review.get("passes", 0)
 ratio = f"{old / tokens:.2f}×" if old and tokens else "—"
 def amount(n):
     return f"{n:,} tokens" if n is not None else "Unavailable"
 
 metrics = {"type":"metrics", "columns":2, "items":[
-    {"label":"Pulse · last review", "value":amount(tokens),
-     "delta":f"{passes} pass" + ("" if passes == 1 else "es")},
+    {"label":f"Pulse · {hours}h", "value":amount(tokens),
+     "delta":f"Latest review · {passes} pass" + ("" if passes == 1 else "es")},
     {"label":f"Old Janitors · {hours}h", "value":amount(old),
      "delta":f"{runs:,} runs" if runs is not None else "—"}]}
-metrics["items"][1]["delta"] += f" · {ratio} last review"
+metrics["items"][1]["delta"] += f" · {ratio} Pulse"
 sessions = sum(t >= start for t in data.get("session_times", []))
 size = review.get("input_chars", 0)
-compression = f"{review['characters']/size:.2f}×" if size else "—"
+compression = f"{review['characters']/size:.2f}×" if size and review["characters"] >= size else "—"
 labels = [review.get("model") or "Provider default",
           f"{sessions} session" + ("" if sessions == 1 else "s"),
           "0 ticks silenced before review", f"{compression} compacted"]
