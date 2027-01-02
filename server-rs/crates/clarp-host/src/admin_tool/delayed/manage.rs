@@ -1,5 +1,6 @@
-//! The owner can inspect every pending delivery. A turn sees its own timers
-//! only. A preview identifies the message without exposing a caller token or peer address.
+//! Personal turns see personal reminders in scope. An organization turn
+//! can still manage just its own. Neither list includes a token or peer address.
+use crate::bound_privacy::{Reader, may_read};
 
 use super::{App, KIND, Pending, ToolAnswer, ToolCall};
 use serde_json::{Value, json};
@@ -15,26 +16,62 @@ pub(crate) async fn control(
         .get(crate::turn_identity::TURN_ENV)
         .map(String::as_str);
     let caller = match crate::turn_identity::presented(app, token).await {
-        Ok(Some(caller)) => Some(caller.record.agent_id.clone()),
-        Ok(None) if owner_token => None,
+        Ok(Some(caller)) => Reader::agent(&caller.record),
+        Ok(None) if owner_token => Reader::Owner,
         _ => return ToolAnswer::said(4, "A verified agent turn or owner is required"),
     };
     if let Some(key) = cancel {
-        return remove(app, caller.as_deref(), key).await;
+        return remove(app, &caller, key).await;
     }
-    match list(app, caller.as_deref(), None).await {
+    match list(app, &caller, None).await {
         Ok(rows) => crate::admin_tool::shown(&rows),
         Err(why) => ToolAnswer::said(1, why),
     }
 }
 
-fn allowed(caller: Option<&str>, pending: &Pending) -> bool {
-    caller.is_none_or(|id| pending.turn.as_ref().is_some_and(|(own, _)| own == id))
+pub(super) fn personal(by: &Reader) -> bool {
+    matches!(by, Reader::Owner | Reader::Agent { org_id: None, .. })
 }
 
-pub(super) async fn remove(app: &App, caller: Option<&str>, key: &str) -> ToolAnswer {
-    if caller.is_none() && key.starts_with("clarp-prompt-") {
-        return super::legacy::cancel(app, key).await;
+fn allowed(app: &App, by: &Reader, pending: &Pending) -> bool {
+    if *by == Reader::Owner
+        || pending
+            .turn
+            .as_ref()
+            .is_some_and(|(id, _)| Some(id.as_str()) == by.agent_id())
+    {
+        return true;
+    }
+    if !personal(by) {
+        return false;
+    }
+    let directory = app.fleet.directory();
+    // The origin can be a sender named by the terminal. A recorded
+    // agent ID must still refer to a readable personal agent.
+    let visible = |id: &str| {
+        directory
+            .by_id(id)
+            .is_some_and(|m| m.record.org_id.is_none() && may_read(by, &m.record))
+    };
+    pending.origin_id().is_none_or(visible) && pending.target.as_deref().is_none_or(visible)
+}
+
+pub(super) fn legacy_allowed(app: &App, by: &Reader, row: &Value) -> bool {
+    if *by == Reader::Owner {
+        return true;
+    }
+    let visible = |name: &str| {
+        app.anyone(name)
+            .is_none_or(|m| m.record.org_id.is_none() && may_read(by, &m.record))
+    };
+    personal(by)
+        && row["from"].as_str().is_none_or(visible)
+        && (row["remote"] == true || row["to"].as_str().is_none_or(visible))
+}
+
+pub(super) async fn remove(app: &App, caller: &Reader, key: &str) -> ToolAnswer {
+    if personal(caller) && key.starts_with("clarp-prompt-") {
+        return super::legacy::cancel(app, caller, key).await;
     }
     if !key
         .strip_prefix("clarp-admin-")
@@ -51,7 +88,7 @@ pub(super) async fn remove(app: &App, caller: Option<&str>, key: &str) -> ToolAn
     let Some(pending) = stored
         .as_deref()
         .and_then(|bytes| serde_json::from_slice::<Pending>(bytes).ok())
-        .filter(|p| allowed(caller, p))
+        .filter(|p| allowed(app, caller, p))
     else {
         return ToolAnswer::said(4, "Scheduled prompt not found");
     };
@@ -61,6 +98,14 @@ pub(super) async fn remove(app: &App, caller: Option<&str>, key: &str) -> ToolAn
     if app.fleet.keep(KIND, key.to_owned(), None).await.is_err() {
         return ToolAnswer::said(1, "Could not remove scheduled prompt");
     }
+    drop(sending);
+    crate::admin_tool::activity::note(
+        app,
+        caller,
+        "prompt cancel",
+        pending.origin_id().or(pending.target.as_deref()),
+    )
+    .await;
     pending.changed(app);
     app.schedules.prompt_wake.notify_one();
     crate::admin_tool::shown(&json!({"removed":key}))
@@ -68,7 +113,7 @@ pub(super) async fn remove(app: &App, caller: Option<&str>, key: &str) -> ToolAn
 
 pub(super) async fn list(
     app: &App,
-    caller: Option<&str>,
+    caller: &Reader,
     profile: Option<&str>,
 ) -> Result<Value, &'static str> {
     let rows = match app.fleet.kept_all(KIND).await {
@@ -81,7 +126,7 @@ pub(super) async fn list(
         let Ok(pending) = serde_json::from_slice::<Pending>(&bytes) else {
             continue;
         };
-        if allowed(caller, &pending) {
+        if allowed(app, caller, &pending) {
             // Apply the profile filter to stable IDs on new records. A
             // deleted sender's words never follow a recycled session.
             let profile_id = pending.origin_id().or(pending.target.as_deref());
@@ -103,13 +148,13 @@ pub(super) async fn list(
                 .origin_id()
                 .and_then(|id| crate::coordination::session_of(app, id));
             prompts.push(json!({"id":key, "due_ms":pending.due_ms,
-                "from":from,"origin":pending.options.get("--origin"),"legacy":false,"remote":pending.target.is_none(),"to":pending.recipient(), "preview":pending.preview(),
+                "from":from,"sender_verified":pending.turn.is_some(),"origin":pending.options.get("--origin"),"legacy":false,"remote":pending.target.is_none(),"to":pending.recipient(), "preview":pending.preview(),
                 "status":status, "reason":pending.failure.as_deref().or(pending.retry_reason.as_deref())}));
         }
     }
     drop(sending);
-    let warning = if caller.is_none() {
-        super::legacy::append(&mut prompts).await
+    let warning = if personal(caller) {
+        super::legacy::append(app, caller, &mut prompts).await
     } else {
         None
     };

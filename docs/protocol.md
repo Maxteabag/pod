@@ -6617,7 +6617,10 @@ Each row has a stable `id`, a UTC deadline in milliseconds (`due_ms`), nullable
 plus an ellipsis if cut, `status` (pending, sending or failed), and nullable
 `reason`. These are the sender's outgoing messages. A local wake without a
 sender appears under its recipient. The owner can inspect earlier Linux timers.
-A verified agent can read and cancel only messages it scheduled in its own turns.
+From contract 387 a personal agent can also manage other readable personal
+one-offs. Check `sender_verified` and identify the timer by ID. Older timers
+have no verified sender and may omit the preview. Organization agents still
+manage only their own one-offs.
 
 On iPhone, combine these with the profile's existing repeating schedules, sorted
 by the next due time, soonest first. Mark one-offs “Once”, show the recipient,
