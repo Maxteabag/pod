@@ -140,9 +140,12 @@ fn number(shown: &Value) -> u64 {
 
 /// Who made a revision in the organization its artifact was shared with, and its number there.
 fn in_org(shown: &Value) -> Option<InOrg> {
-    // The link it had there does not come along, so neither does which artifact it was.
+    // Which artifact it was there is said only where its link comes along.
+    let artifact_id = text(shown, "org_artifact_id");
     let org = InOrg {
-        artifact_id: String::new(),
+        artifact_id: Some(artifact_id)
+            .filter(|id| valid_id(id))
+            .unwrap_or_default(),
         revision: shown
             .get("org_revision")
             .and_then(Value::as_u64)
@@ -358,8 +361,8 @@ impl ArtifactBook {
             taken_back: Vec::new(),
             // Only this Host's own proof of a turn names one: none for what came.
             source_trace_id: String::new(),
-            // Where it was shared is that Host's to keep up to date: this one may belong to no
-            // organization at all.
+            // Where it was shared is that Host's to keep up to date until the agent lives here, and
+            // this one may belong to no organization at all.
             org_sync: None,
             share_links: None,
             from_outside: None,

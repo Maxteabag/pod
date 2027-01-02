@@ -117,8 +117,27 @@ pub(super) fn connected(app: &App, id: &str) -> bool {
 #[derive(Default)]
 pub(super) struct Control {
     pub all: bool,
+    pub marked_only: bool,
     pub key: Option<String>,
     pub commands: Vec<(Option<String>, Sender, Option<String>)>,
+    /// The agent that has the app do this, where it is known which one that is.
+    by: Option<Reader>,
+}
+
+impl Control {
+    /// Finds out which agent has the app do this. None is named where a command does not say whose
+    /// it is, where they are from more than one, and where that one is not on this computer any
+    /// more: nobody can tell then what it may do.
+    fn named(mut self, app: &App) -> Self {
+        let mut ids = self.commands.iter().map(|(_, sender, _)| &sender.agent_id);
+        let first = ids.next().filter(|_| self.all);
+        if let Some(id) = first.filter(|first| ids.all(|id| id == *first)) {
+            let directory = app.fleet.directory();
+            let agent = directory.by_id(id);
+            self.by = agent.map(|agent| Reader::agent(&agent.record));
+        }
+        self
+    }
 }
 
 tokio::task_local! {static ACTIVE:Control;}
@@ -129,14 +148,23 @@ pub(crate) fn controlled() -> bool {
     ACTIVE.try_with(|v| v.all).unwrap_or(false)
 }
 
-/// Does this as a request does it that an app marks as an agent's.
+/// Does this as a request does it that an app marks as an agent's, while it is at work on a command
+/// of each of the agents with these ids.
 #[cfg(test)]
-pub(crate) async fn driven<T>(work: impl Future<Output = T>) -> T {
+pub(crate) async fn driven<T>(app: &App, by: &[&str], work: impl Future<Output = T>) -> T {
+    let command = |agent_id: &&str| {
+        let by = Sender {
+            agent_id: (*agent_id).to_owned(),
+            ..Sender::default()
+        };
+        (None, by, None)
+    };
     let marked = Control {
         all: true,
+        commands: by.iter().map(command).collect(),
         ..Control::default()
     };
-    ACTIVE.scope(marked, work).await
+    ACTIVE.scope(marked.named(app), work).await
 }
 
 /// A positive attribution needs the command's actual words. An unmatched
@@ -192,35 +220,50 @@ pub(crate) fn driven_chat(id: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn driving_agent() -> Option<String> {
-    ACTIVE
-        .try_with(|v| {
-            v.commands.iter().find_map(|(target, s, _)| {
-                ((v.all || target.is_none()) && !s.agent_id.is_empty()).then(|| s.agent_id.clone())
-            })
-        })
-        .ok()
-        .flatten()
+/// The agent that has the app do this, where it is known which one that is.
+fn driving_agent() -> Option<Reader> {
+    ACTIVE.try_with(|v| v.by.clone()).ok().flatten()
 }
 
 /// Who does what this reader asks for. Phone controls cannot lend their device authority to an
-/// agent: where one has an app do something, it is the agent. A marked action without a current
-/// command uses an ordinary personal chat only as the place to hold the Host's card, never to
-/// authorize it.
+/// agent: where one has an app do something, it is the agent. Where nobody knows which one that is
+/// ([`nameless`]) an ordinary personal chat is used only as the place to hold the Host's card, never
+/// to authorize anything.
 pub(crate) fn who_acts(app: &App, reader: &Reader) -> Reader {
     if *reader != Reader::Owner || !controlled() {
         return reader.clone();
     }
+    if let Some(agent) = driving_agent() {
+        return agent;
+    }
     let directory = app.fleet.directory();
-    let issuer = driving_agent();
-    let issuer = issuer.as_deref().and_then(|id| directory.member_by_id(id));
-    let seat = issuer.or_else(|| {
-        directory
-            .members
-            .iter()
-            .find(|m| m.record.org_id.is_none() && !m.record.bound() && !m.record.is_janitor)
-    });
+    let seat = directory
+        .members
+        .iter()
+        .find(|m| m.record.org_id.is_none() && !m.record.bound() && !m.record.is_janitor);
     seat.map_or(Reader::Unknown, |m| Reader::agent(&m.record))
+}
+
+/// Who drives the app when an agent controls it: that exact agent when every active app-wide
+/// command belongs to one known agent, and otherwise `Reader::Unknown`.
+pub(crate) fn driving_reader(app: &App) -> Option<Reader> {
+    if !controlled() {
+        return None;
+    }
+    let id = ACTIVE
+        .try_with(|v| {
+            if v.marked_only {
+                return None;
+            }
+            let mut ids = v.commands.iter().map(|(_, s, _)| s.agent_id.as_str());
+            let first = ids.next().filter(|id| !id.is_empty())?;
+            ids.all(|other| other == first).then(|| first.to_owned())
+        })
+        .ok()
+        .flatten();
+    let directory = app.fleet.directory();
+    let issuer = id.as_deref().and_then(|id| directory.by_id(id));
+    Some(issuer.map_or(Reader::Unknown, |m| Reader::agent(&m.record)))
 }
 
 /// What asks is called on a card where an app says only that an agent uses it: the card stands in
@@ -241,10 +284,11 @@ pub(crate) async fn scope_request(
     let marked = headers.contains_key("x-pod-agent-action");
     let path = request.uri().path();
     let mut state = Control::default();
-    if !matches!(
+    if (!matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD
-    ) && (!path.starts_with("/client-control/") || path == "/client-control/commands")
+    ) || path == "/hotseat/desk")
+        && (!path.starts_with("/client-control/") || path == "/client-control/commands")
         && let Some(id) = sign_in(principal, headers)
     {
         state = match queue::controls(app, &id, path).await {
@@ -260,6 +304,7 @@ pub(crate) async fn scope_request(
             }
         };
     }
+    state.marked_only = marked && !state.all;
     state.all |= marked;
-    ACTIVE.scope(state, next.run(request)).await
+    ACTIVE.scope(state.named(app), next.run(request)).await
 }

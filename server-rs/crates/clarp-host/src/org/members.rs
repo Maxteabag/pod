@@ -22,7 +22,7 @@ use super::artifacts::Shelf;
 use super::lately::Lately;
 use super::server::{Card, OrgRefusal, Server};
 use super::settings::{self, Settings};
-use super::{OrgState, PolicyBundle, artifacts, policy};
+use super::{OrgState, PolicyBundle, artifacts, left, policy};
 use crate::config::{EffectiveGateway, GatewayConfig, HostMode};
 
 mod called;
@@ -88,6 +88,8 @@ pub(crate) struct Membership {
     card: Mutex<Option<(Instant, Card)>>,
     /// What the owner decides for themselves in it.
     pub(super) settings: RwLock<Settings>,
+    /// What `/v1/me` says for `settings.before_sharing` (`Some(true)` = clean, `Some(false)` = keep).
+    pub(super) before_sharing: RwLock<Option<bool>>,
     /// What is known here of the artifacts there: where each one is, and never what it says.
     pub(super) shelf: Shelf,
     /// What was heard of it lately. Whoever waits for more is told when there is.
@@ -114,6 +116,7 @@ impl Membership {
             policy_thread: OnceLock::new(),
             card: Mutex::default(),
             settings: RwLock::new(settings),
+            before_sharing: RwLock::new(None),
             shelf: Shelf::default(),
             lately: watch::Sender::new(Lately::from(heard)),
             entrance: Arc::new(entrance),
@@ -633,6 +636,9 @@ impl Orgs {
         let member = self.membership(joined);
         self.write().insert(org_id.clone(), member.clone());
         drop(one);
+        if let Some(folder) = self.folder(&org_id) {
+            left::forget(&folder);
+        }
         self.watch_policy(member.clone());
         self.0.listeners.reached(&org_id);
         Ok(member)
@@ -645,6 +651,7 @@ impl Orgs {
         let Some(member) = self.member(org_id) else {
             return Ok(None);
         };
+        let name = self.called(org_id);
         self.keep(&one, |file| {
             file.orgs.remove(org_id);
         })?;
@@ -662,6 +669,9 @@ impl Orgs {
             artifacts::forget(&folder);
             super::listener::forget(&folder);
             entrance::forget(&folder);
+            if let Some(name) = name {
+                left::is_called(&folder, name);
+            }
         }
         Ok(Some(member))
     }

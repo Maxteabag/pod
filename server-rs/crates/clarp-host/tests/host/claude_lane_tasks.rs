@@ -132,9 +132,8 @@ impl World {
                 "toolUseResult":{"backgroundTaskId":format!("{tool}-task")}}),
         ]);
         wait_for("the command to run", || {
-            self.job(tool)["progress_text"].is_string()
+            self.job(tool)["status"] == "running"
         });
-        self.runs(&[tool]);
     }
 
     fn ends(&self, tool: &str, how: &str) {

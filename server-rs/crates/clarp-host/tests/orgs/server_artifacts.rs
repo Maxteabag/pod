@@ -91,6 +91,18 @@ pub(super) enum To {
 pub(super) struct By<'a> {
     pub(super) person: &'a str,
     pub(super) host: bool,
+    /// What that Host is known by. `None`: it is the last one they signed in.
+    pub(super) host_id: Option<&'a str>,
+}
+
+impl<'a> By<'a> {
+    pub(super) fn of(person: &'a str, host: bool) -> Self {
+        Self {
+            person,
+            host,
+            host_id: None,
+        }
+    }
 }
 
 fn conflict(now: u64, places: &[&str]) -> Refused {
@@ -396,6 +408,32 @@ impl State {
                 id: last.unwrap_or(0),
                 data,
             });
+        }
+    }
+
+    /// The name that a computer gives this, where the server takes one. What a Host sends has names
+    /// of its own, apart from its owner's.
+    fn name_of(&self, by: By<'_>, asked: &Value) -> Option<(String, bool, String)> {
+        let name = asked["client_artifact_id"].as_str();
+        let name = name.filter(|_| !self.before_names)?;
+        Some((by.person.to_owned(), by.host, name.to_owned()))
+    }
+
+    /// What was made of this name before, as it is now.
+    pub(super) fn named(&self, by: By<'_>, asked: &Value) -> Result<Option<Value>, Refused> {
+        let name = self.name_of(by, asked);
+        let Some(id) = name.and_then(|name| self.artifact_names.get(&name)) else {
+            return Ok(None);
+        };
+        let gone = || refused(404, "artifact_not_found");
+        let now = self.artifacts.get(id).ok_or_else(gone)?.now().clone();
+        Ok(Some(self.described(by.person, now)))
+    }
+
+    pub(super) fn names(&mut self, by: By<'_>, asked: &Value, made: &Value) {
+        if let Some(name) = self.name_of(by, asked) {
+            let id = made["id"].as_str().unwrap().to_owned();
+            self.artifact_names.insert(name, id);
         }
     }
 
@@ -760,7 +798,7 @@ impl OrgServer {
     /// publishes it.
     pub fn publishes(&self, person: &str, made: Value) -> Value {
         let host = !made["updated_by_agent"].is_null();
-        let made = self.state().publish(By { person, host }, &made);
+        let made = self.state().publish(By::of(person, host), &made);
         self.told();
         made.unwrap_or_else(|why| panic!("{}", why.1))
     }
@@ -773,10 +811,7 @@ impl OrgServer {
             (kept.room().unwrap().to_owned(), kept.now().clone())
         };
         let copy = json!({ "title": there["title"], "content": there["content"], "scope": "org" });
-        let by = By {
-            person,
-            host: false,
-        };
+        let by = By::of(person, false);
         let copy = state
             .publish(by, &copy)
             .unwrap_or_else(|why| panic!("{}", why.1));
@@ -813,7 +848,7 @@ impl OrgServer {
             let mut state = self.state();
             let now = state.artifacts[id].now()["revision"].as_u64();
             let host = !change["updated_by_agent"].is_null();
-            state.revise(By { person, host }, id, &change, now)
+            state.revise(By::of(person, host), id, &change, now)
         };
         self.told();
         done.unwrap_or_else(|why| panic!("{}", why.1))
@@ -829,13 +864,7 @@ impl OrgServer {
 
     /// Has an artifact be gone.
     pub fn removes(&self, person: &str, id: &str) {
-        let done = self.state().removes(
-            By {
-                person,
-                host: false,
-            },
-            id,
-        );
+        let done = self.state().removes(By::of(person, false), id);
         self.told();
         done.unwrap_or_else(|why| panic!("{}", why.1));
     }
@@ -893,8 +922,14 @@ impl OrgServer {
         self.state().before_pages = is;
     }
 
+    /// Has it be a server from before a computer gave what it sends a name.
+    pub fn before_names(&self) {
+        self.state().before_names = true;
+    }
+
     /// Has it be a server from before artifacts were shared by reference.
     pub fn before_refs(&self) {
+        self.before_names();
         self.state().before_refs = true;
     }
 }

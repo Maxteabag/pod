@@ -1,12 +1,19 @@
 use std::collections::HashSet;
 
 use clarp_core::protocol::{Agent, display_name};
+use clarp_net::by_agent;
 
 use crate::{Change, Engine, Message};
 
 impl Engine {
-    /// Applies everything that arrived since the last pump.
+    /// Applies everything that arrived since the last pump. That is never the
+    /// doing of the agent whose command is carried out meanwhile: what goes on
+    /// here for an agent was kept as an agent's.
     pub fn pump(&mut self) -> Vec<Change> {
+        by_agent::acting(false, || self.take_in())
+    }
+
+    fn take_in(&mut self) -> Vec<Change> {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
                 Message::Edge(update) => self.edge_update(update),

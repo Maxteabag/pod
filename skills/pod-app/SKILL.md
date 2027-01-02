@@ -31,6 +31,8 @@ with each command who it is from. `history` and the answer to a command show
 the same: `by_agent` is your name, and `turn` is `owner` where your user had
 asked for it in the turn you sent it from, otherwise `person`. Both are null
 for a command of the user’s own.
+What was written for a chat you may not read stands there as
+`private chat, not shown`; what you wrote yourself you see.
 
 An agent answering a decision in chat must quote the user’s later message
 in that chat or its own readable chat. Use `pod-app do decision.resolve
@@ -53,6 +55,33 @@ pod-app do open.artifact --params '{"id":"ARTIFACT_ID"}' --device ID --wait-ms 5
 Use `do` with **any** advertised ID and a JSON object matching its `params_schema`. New client commands work immediately. Read `available` and `disabled_reason` for context. The client decides at execution time and returns the receipt. To queue an unlisted ID for a v2 client, add `--force` to `do`. A group dispatch requires every target to support the ID. Select one device for platform-specific commands.
 
 `commands` and `ui` return the last report even offline. Check `devices` for freshness. Schema includes `device_commands` and `ui` for the most recently seen online device matching the selector. UI can include the active sheet, chat and item, draft, search, tabs, Theme Studio and focus. Treat drafts as private. Check the active chat before sending. `composer get` reads the reported text. A missing UI or draft returns null.
+
+### Use the page in front
+
+On Hosts advertising `client_control_page_words` (contract 400), use any page of an app that lists `ui.row_open` in
+`commands` by what stands there. Prefer a command of its own where there is one: it does not depend on what is open.
+
+```text
+ui show                       where the app is, and every button, switch, field and text there by name
+ui press ROW                  also answers a question or picks from a menu
+ui switch ROW [on|off]
+ui adjust ROW up|down
+ui type ROW TEXT              replaces what stands in the field
+ui menu ROW [ITEM]            without ITEM it opens the row's menu
+ui scroll down|up | ui back
+```
+
+Each waits for the app and prints the page as it is then, so look at that before the next step. Name a row as it is
+printed, or by how that begins. The list in front is meant; `--surface ID` names another one. With `--json` the page is in
+`.commands[0].result.ui`.
+
+`failed: ambiguous` lists the rows that fit. `ask_user` means that your user's yes is missing: ask them first.
+`use_decision_command` means that the button answers a decision card, which only your user's own words do: see "Whose
+words reach the Host". `use_composer_command` means a field whose text goes to an agent as your user's own: write a
+chat's message with `pod-app composer set`, or send it with `agent.prompt`. `expired` means that the app did not
+answer in time and will not do it later. Exit status 3 means that the app has not answered yet. A password or a code
+reads `hidden`, and what another person wrote is not shown. A chat that you may not read is `private chat, not shown`.
+Nobody else can read later what the page said or what you typed.
 
 ### Desktop Host workspaces
 

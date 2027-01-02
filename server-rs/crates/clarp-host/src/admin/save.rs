@@ -188,6 +188,7 @@ fn fetch(host: &Called<'_>, file: &Saved, into: &Path) -> Result<Fetched, String
         Some(value.trim().to_owned())
     };
     let promised = field("etag").map(|tag| tag.trim_matches('"').to_owned());
+    let length = field("content-length").and_then(|said| said.parse::<u64>().ok());
     let content_type = field(SAID_TO_BE).unwrap_or_default();
     let content_type = plain_type(&content_type).to_owned();
     let not_whole = || {
@@ -212,7 +213,11 @@ fn fetch(host: &Called<'_>, file: &Saved, into: &Path) -> Result<Fetched, String
         to.write_all(&piece[..read]).map_err(not_written)?;
     }
     let sha256 = format!("{:x}", digest.finalize());
-    if promised.as_deref() != Some(sha256.as_str()) {
+    let is_whole = match file.given_on {
+        true => length == Some(size_bytes),
+        false => promised.as_deref() == Some(sha256.as_str()),
+    };
+    if !is_whole {
         return Err(not_whole());
     }
     Ok(Fetched {

@@ -24,6 +24,10 @@ pub(in crate::edge) struct ImportRequest {
     /// it, with its picture in base64.
     #[serde(default)]
     pub(super) portraits: Vec<Value>,
+    /// What it has in its organizations, as `GET /agents/places` gave it. Its own Host gives it
+    /// once more when it has let go of the agent.
+    #[serde(default)]
+    pub(super) along: Value,
 }
 
 /// An artifact that comes with an agent.
@@ -81,8 +85,13 @@ fn still_of(app: &App, agent: &Value) -> Result<Option<String>, ApiError> {
 /// session, which its next turn here continues.
 pub(in crate::edge) async fn import_agent(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(request): Json<ImportRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    if !request.along.is_null() {
+        crate::agent_moved::whoever_moves(&app, &principal, &headers).await?;
+    }
     crate::admin::movable(&request.agent)
         .map_err(|why| ApiError::new(StatusCode::CONFLICT, why))?;
     let field = |name: &str| request.agent[name].as_str().unwrap_or("").to_string();
@@ -283,6 +292,8 @@ pub(in crate::edge) async fn import_agent(
             return Err(not_to_stay(&app.fleet, session, failed, ApiError::from).await);
         }
     };
+    let along = serde_json::from_value(request.along).unwrap_or_default();
+    crate::org::rooms::moves::is_copied(&app, &agent_id, along).await?;
     // The actor put the move hold in the same journal append as the conversation.
     let mut answer = json!({
         "ok": true,

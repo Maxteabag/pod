@@ -164,7 +164,7 @@ fn begin<T: Send + 'static>(
     cancel_step(window);
     note(window, &status);
     set_managed_busy(window, true);
-    let by = crate::control::acting();
+    let by = crate::control::who();
     let task = runtime.spawn(async move {
         let result = work.await;
         let _ = slint::invoke_from_event_loop(move || {

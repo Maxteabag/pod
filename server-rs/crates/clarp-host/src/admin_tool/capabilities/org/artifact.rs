@@ -164,6 +164,7 @@ pub(super) fn to_save(rest: &[String], address: &str, artifact: &Value) -> ToolA
     let file = |media_id: &str| Saved {
         media_id: media_id.to_owned(),
         path: format!("{address}/media/{}", path_segment(media_id)),
+        given_on: false,
     };
     ToolAnswer {
         save: Some(Box::new(Save {

@@ -771,6 +771,7 @@ impl Audio {
     /// and sends a recording in progress.
     pub fn toggle_recording_for_session(&mut self, session: &str) {
         if self.recording {
+            self.dictations.end();
             self.stop_recording();
             return;
         }

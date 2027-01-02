@@ -1,5 +1,6 @@
 //! What the others in an organization see of a person. An agent shows its owner a picture, and the
-//! organization is brought that very one once they have said yes.
+//! organization is brought that very one once they have said yes. Where they told it to do
+//! that themselves, they have said it already.
 
 use std::io::Cursor;
 
@@ -40,11 +41,13 @@ fn a_person_is_seen_with_the_picture_that_their_agent_showed_them() {
     let alice = Computer::new("people-picture");
     let person = alpha.person("alice", "member");
     joins(&alice, &alpha, &person);
-    alice.agent("agent-alice", Some(ALPHA));
+    for agent in ["agent-alice", "agent-second"] {
+        alice.agent(agent, Some(ALPHA));
+    }
 
     let taken = photo(&alice);
     let sets = ["pod-admin", "org", "profile", "set", "--avatar", &taken];
-    let asked = alice.run("agent-alice", &sets).done();
+    let asked = alice.passes_on("agent-second", "agent-alice", &sets).done();
     assert_eq!(asked["changed"], false, "{asked}");
     let cards = alice.cards("agent-alice");
     assert_eq!((cards.len(), alpha.picture(&person)), (1, None));
@@ -62,4 +65,10 @@ fn a_person_is_seen_with_the_picture_that_their_agent_showed_them() {
     let none = none.done();
     assert_eq!(none["profile"]["has_avatar"], false, "{none}");
     assert_eq!(alpha.picture(&person), None);
+
+    // Nor does an agent that they tell to do it.
+    let set = alice.run("agent-alice", &sets).done();
+    assert_eq!(set["changed"], true, "{set}");
+    assert!(alpha.picture(&person).unwrap() == shown);
+    assert!(alice.cards("agent-alice").is_empty());
 }

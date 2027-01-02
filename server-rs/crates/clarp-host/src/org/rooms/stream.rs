@@ -198,11 +198,16 @@ fn looked_at(
     Ok((room, places))
 }
 
-/// A room of this member's, as its server lists it.
-pub(super) fn room(server: &Server, room_id: &str) -> Result<Option<Value>, OrgRefusal> {
+/// The rooms of this member, as its server lists them.
+pub(super) fn rooms(server: &Server) -> Result<Vec<Value>, OrgRefusal> {
     let said = server.get("/v1/rooms")?;
-    let rooms = said["rooms"].as_array().cloned().unwrap_or_default();
-    Ok(rooms.into_iter().find(|room| room["room_id"] == room_id))
+    Ok(said["rooms"].as_array().cloned().unwrap_or_default())
+}
+
+/// One of them.
+pub(super) fn room(server: &Server, room_id: &str) -> Result<Option<Value>, OrgRefusal> {
+    let mut rooms = rooms(server)?.into_iter();
+    Ok(rooms.find(|room| room["room_id"] == room_id))
 }
 
 impl Hearing {
@@ -279,8 +284,15 @@ impl Hearing {
         let joined = self.member.joined();
         for seat in seats_in(app, &joined.org_id, &self.room_id).await? {
             let key = seat.key();
-            if app.org.rooms().turns.goes_on(&key) {
+            let turns = &app.org.rooms().turns;
+            if turns.goes_on(&key) {
                 continue;
+            }
+            // It is not asked again what it has read. While that cannot be written down nobody here
+            // is asked anything.
+            if let Some(upto) = turns.has_in_mind(&key) {
+                change(app, &key, |seat| seat.memory.has_read(upto)).await?;
+                turns.is_written_down(&key);
             }
             // Read after that: what a turn has read is taken out before the turn is over.
             let Some(seat) = held_seat(app, &key).await? else {
@@ -360,13 +372,14 @@ impl Hearing {
     /// The room was halted at its server: who sits here says nothing more until it goes on.
     async fn halted(&self, app: &App, seat: &Seat, ts_ms: i64) {
         let key = seat.key();
-        app.org.rooms().turns.halt(&key);
         let stopped = change(app, &key, |seat| {
             let went_on = seat.memory.stopped.is_none();
             seat.memory.stop(StoppedBy::Room, ts_ms);
             went_on
         });
         let stopped = stopped.await;
+        super::full_access::withdraw_waiting(app, &seat.org_id, Some(&key)).await;
+        app.org.rooms().turns.halt(&key);
         // Halted after it was written down: what is woken in between finds the seat halted.
         follow::halted(app, seat);
         match stopped {

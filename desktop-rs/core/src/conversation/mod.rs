@@ -363,7 +363,9 @@ impl Conversation {
                 && (self.conversation_id.is_empty() || next_id != self.conversation_id));
         if replaces {
             let rows = turns.iter().map(|object| Message::from_json(object)).collect();
-            let same_chat = !next_id.is_empty() && next_id == self.conversation_id && !self.needs_fresh_log();
+            // What was written before the first read was written in this one.
+            let first = self.conversation_id.is_empty();
+            let same_chat = !next_id.is_empty() && (first || next_id == self.conversation_id) && !self.needs_fresh_log();
             self.replace_rows(rows, same_chat);
         } else if kind == LoadKind::Older {
             self.prepend_rows(turns.iter().map(|object| Message::from_json(object)).collect());

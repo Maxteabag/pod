@@ -4,6 +4,10 @@
 //! that reaches it where it is. Its requests to come into chats are withdrawn whoever did it: it
 //! would sit there for nobody. Taken back, it asks again where it has to, and looks at what is new
 //! in what it follows.
+//!
+//! Whoever is put away lies closed once this Host has started again. What it still asks is read
+//! from its log then and shown, and it is opened only for the answer, or to withdraw what a Host
+//! that stopped had not withdrawn yet: until that is done, its owner can see it.
 
 use std::collections::HashMap;
 
@@ -16,6 +20,7 @@ use serde_json::{Map, json};
 
 use super::decide;
 use crate::edge::App;
+use crate::fleet::decision_index::OpenQuestion;
 use crate::fleet::{AgentRecord, Directory, Member};
 use crate::kept::{Key, Kind, fits};
 use crate::org::{rooms, says};
@@ -87,6 +92,7 @@ impl Left {
 pub fn start(app: &App) {
     let (app, mut agents) = (app.clone(), app.fleet.followed());
     tokio::spawn(async move {
+        show_closed(&app).await;
         // Requests to come into chats, and questions.
         let (mut chats, mut cards) = (Left::default(), Left::default());
         let mut from = None;
@@ -132,9 +138,79 @@ pub fn start(app: &App) {
     });
 }
 
+/// Shows what those who lie closed still ask, where it was asked since a Host writes down when. What
+/// was left open before is shown once its agent is opened, and what its owner put one away with is
+/// withdrawn.
+async fn show_closed(app: &App) {
+    let open = match app.fleet.open_questions().await {
+        Ok(open) => open,
+        Err(why) => {
+            eprintln!(
+                "clarp-host: what agents that lie closed still ask cannot be shown: {}",
+                why.0
+            );
+            return;
+        }
+    };
+    let mut asked: HashMap<String, Vec<String>> = HashMap::new();
+    for one in open.into_iter().filter(|one| one.asked_at.is_some()) {
+        asked.entry(one.agent_id).or_default().push(one.artifact_id);
+    }
+    let directory = app.fleet.directory();
+    for (agent_id, cards) in asked {
+        let member = directory.member_by_id(&agent_id);
+        let Some(member) = member.filter(|member| member.record.archived_at_ms.is_some()) else {
+            continue;
+        };
+        let closed = member.clone();
+        let read = move || {
+            let agent = &closed.agent;
+            agent.read_if_dormant(|log| clarp_actor::artifacts_named(log, &cards))
+        };
+        let read = match tokio::task::spawn_blocking(read).await {
+            // Somebody has opened it meanwhile, and it shows all that it has.
+            Ok(None) => continue,
+            Ok(Some(read)) => read,
+            Err(why) => Err(why.to_string()),
+        };
+        let record = &member.record;
+        match read {
+            Ok(mut cards) => {
+                let withdrawn = record.archived_at_ms.filter(|_| by_its_owner(record));
+                cards.retain(|card| withdrawn.is_none_or(|since| card.created_at > since));
+                if !cards.is_empty() {
+                    member.agent.shows_unopened(cards, app.clock.now_ms());
+                }
+            }
+            Err(why) => eprintln!(
+                "clarp-host: what agent {} still asks cannot be read: {why}",
+                record.session
+            ),
+        }
+    }
+}
+
 /// Withdraws what this agent had asked when it was put away. Answers whether that is done.
 async fn withdraw(app: &App, member: &Member, since: i64) -> bool {
-    // What one asked that nobody has opened since this Host started is shown to nobody either.
+    if member.agent.books_if_loaded().is_none() {
+        // One that lies closed is opened only where that leaves something to be withdrawn.
+        let Ok(open) = app.fleet.open_questions().await else {
+            return false;
+        };
+        let of_it = |one: &OpenQuestion| {
+            one.agent_id == member.record.agent_id && one.asked_at.is_none_or(|at| at <= since)
+        };
+        if !open.iter().any(of_it) {
+            return true;
+        }
+        if let Err(why) = member.agent.queue().await {
+            eprintln!(
+                "clarp-host: what agent {} asked before it was put away could not be withdrawn: {}",
+                member.record.session, why.0
+            );
+            return true;
+        }
+    }
     let Some(books) = member.agent.books_if_loaded() else {
         return false;
     };
@@ -336,6 +412,55 @@ mod tests {
             archives(&host, ONE, true).await;
             until("the other one to go", async || open(&host).await.is_empty()).await;
         }
+    }
+
+    /// Nobody is opened for that. What its owner put one away with is still to be withdrawn, and a
+    /// start does not show it first.
+    #[tokio::test]
+    async fn a_start_shows_what_those_ask_that_lie_closed() {
+        let mut host = host("put-away-closed").await;
+        for (agent, by) in [(ONE, ArchivedBy::owner()), (OTHER, ArchivedBy::host())] {
+            asks(&host, agent, json!({ "question": format!("{agent}?") })).await;
+            archives_as(&host, agent, true, by).await;
+        }
+        let (app, _unopened) = host.starts_again(false);
+        host.app = app;
+        assert!(open(&host).await.is_empty());
+        show_closed(&host.app).await;
+        assert_eq!(open(&host).await, ["agent-two?"]);
+        for agent in [ONE, OTHER] {
+            let member = host.app.member(agent).unwrap();
+            assert!(member.agent.is_dormant(), "{agent}");
+        }
+    }
+
+    /// Somebody else may be at the log of such an agent just then.
+    #[tokio::test]
+    async fn a_start_waits_for_whoever_is_at_a_closed_agents_log() {
+        let mut host = host("put-away-busy").await;
+        asks(&host, ONE, json!({ "question": "Ship it?" })).await;
+        archives_as(&host, ONE, true, ArchivedBy::host()).await;
+        let (app, _unopened) = host.starts_again(false);
+        host.app = app;
+        let (comes, came) = std::sync::mpsc::channel();
+        let (lets_go, goes) = std::sync::mpsc::channel::<()>();
+        let closed = host.app.member(ONE).unwrap();
+        let reader = std::thread::spawn(move || {
+            closed.agent.read_if_dormant(|_| {
+                comes.send(()).unwrap();
+                goes.recv().unwrap();
+                Ok(())
+            })
+        });
+        came.recv().unwrap();
+        let app = host.app.clone();
+        let start = tokio::spawn(async move { show_closed(&app).await });
+        settled().await;
+        assert!(!start.is_finished());
+        lets_go.send(()).unwrap();
+        start.await.unwrap();
+        reader.join().unwrap().unwrap().unwrap();
+        assert_eq!(open(&host).await, ["Ship it?"]);
     }
 
     #[tokio::test]

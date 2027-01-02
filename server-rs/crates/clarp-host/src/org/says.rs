@@ -7,11 +7,15 @@
 //! (feature `host_words`, as `docs/turn-errors.md` has it for a turn that failed).
 
 mod asked;
+mod belonging;
+mod calls;
 mod from_there;
 mod handed_on;
+mod settings;
 
 use clarp_kernel::turn_error::Said;
 use clarp_org::plain_name;
+use clarp_privacy::policy::{Belonging, CallPart};
 use serde_json::{Value, json};
 
 use super::rooms::End;
@@ -20,8 +24,13 @@ pub(crate) use asked::{
     People, Person, Pictured, Place, Profile, Readers, alike, changes_profile, changes_readers,
     changes_readers_by_name, does_without, ends_sharing, moves, named, reads, removes,
 };
+pub(crate) use belonging::{invites, joins, leaves};
+pub(crate) use calls::deletes_of_a_call;
 pub(crate) use from_there::{Came, CameUp, LOOK_TWICE, Somebody, came_up, everybody};
 pub(crate) use handed_on::HandedOn;
+pub(crate) use settings::{
+    NotPosted, changes_settings, room_not_posted, subscription_not_finished,
+};
 
 /// A name as it is filled in. Empty: it is not known here.
 fn name(called: Option<&str>) -> String {
@@ -202,9 +211,55 @@ pub(crate) enum Approved {
     Profile { org: Option<String> },
     /// That an agent works for somebody else.
     Move { agent: String, to: Place },
+    /// That this of a call with somebody is there no more.
+    OfACall { part: CallPart, with: String },
+    /// That this computer joins an organization or leaves it, or that somebody is invited there.
+    /// `org`: what it is called, where that is known here.
+    Belonging {
+        what: Belonging,
+        org: Option<String>,
+    },
+    /// A change of the owner's settings for this organization on this Host.
+    Settings { org: Option<String> },
 }
 
 impl Approved {
+    /// It is done, as the owner reads it in the agent's chat. `None`: they see that elsewhere.
+    pub(super) fn done(&self) -> Option<Line> {
+        let Self::Belonging { what, org } = self else {
+            return None;
+        };
+        let there = an_org(org.as_deref());
+        let (key, text) = match what {
+            Belonging::Join { .. } => (
+                "org.joined",
+                Said::new(
+                    format!("This computer belongs to {} now.", there.en),
+                    format!("Denne datamaskinen er med i {} nå.", there.nb),
+                ),
+            ),
+            Belonging::Leave { .. } => (
+                "org.left",
+                Said::new(
+                    format!("This computer has left {}.", there.en),
+                    format!("Denne datamaskinen har gått ut av {}.", there.nb),
+                ),
+            ),
+            Belonging::Invite { asked, .. } => {
+                let who = asked["email"].as_str().unwrap_or_default();
+                (
+                    "org.invited",
+                    Said::new(
+                        format!("{who} is invited to {}.", there.en),
+                        format!("{who} er invitert til {}.", there.nb),
+                    ),
+                )
+            }
+        };
+        let params = json!({ "org": name(org.as_deref()) });
+        Some(Line { key, params, text })
+    }
+
     /// It was not done. `partly`: some of it was.
     pub(super) fn not_done(&self, partly: bool) -> Line {
         let (keys, params, what) = match self {
@@ -260,6 +315,47 @@ impl Approved {
                     Said::new(
                         format!("having {agent} work {}", works.en),
                         format!("å la {agent} arbeide {}", works.nb),
+                    ),
+                )
+            }
+            Self::OfACall { part, with } => {
+                let it = calls::deleting(*part, with);
+                (
+                    ["org.call_not_done", "org.call_not_done"],
+                    json!({ "person": name(a_name(with)) }),
+                    Said::new(format!("deleting {}", it.en), format!("å slette {}", it.nb)),
+                )
+            }
+            Self::Belonging { what, org } => {
+                let there = an_org(org.as_deref());
+                let (key, said) = match what {
+                    Belonging::Join { url, .. } => {
+                        let place = super::belonging::place(url);
+                        let en = format!("joining the organization at {place}");
+                        let nb = format!("å bli med i organisasjonen på {place}");
+                        ("org.join_not_done", Said::new(en, nb))
+                    }
+                    Belonging::Leave { .. } => {
+                        let en = format!("leaving {}", there.en);
+                        let nb = format!("å gå ut av {}", there.nb);
+                        ("org.leave_not_done", Said::new(en, nb))
+                    }
+                    Belonging::Invite { .. } => {
+                        let en = format!("inviting somebody to {}", there.en);
+                        let nb = format!("å invitere noen til {}", there.nb);
+                        ("org.invite_not_done", Said::new(en, nb))
+                    }
+                };
+                ([key, key], json!({ "org": name(org.as_deref()) }), said)
+            }
+            Self::Settings { org } => {
+                let there = an_org(org.as_deref());
+                (
+                    ["org.settings_not_done", "org.settings_partly_done"],
+                    json!({ "org": name(org.as_deref()) }),
+                    Said::new(
+                        format!("changing your settings for {}", there.en),
+                        format!("å endre innstillingene dine for {}", there.nb),
                     ),
                 )
             }

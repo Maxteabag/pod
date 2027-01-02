@@ -82,16 +82,18 @@ It reads, writes to agents, sends them files, answers what they ask and shares w
 device does. What an agent would ask its user for it does not do before their yes:
 
 - It makes and ends no [link](#sharing-with-a-link-share_links), and shares nothing with an organization that
-  came by one.
+  came by one or that an agent with a model provider of its own made.
 - It does not change who reads something at an organization, and ends nothing there.
 - It does not change what the user decided for an organization (`PATCH /orgs/{org_id}/settings`) or which one an
   agent works for (`POST /agent-org`). It lets nobody read an agent that is kept apart, and does not change the
   provider of one that is bound to it (`POST /agent-provider`, and `POST /agents` with `replace_sid`). It raises
   and lifts no limit on how often agents answer (`…/limit`). A lower one it sets.
 - What is written or said on it is not the user's word where an agent needs that to do one of these.
-- It changes no connectors, answers no card that the Host itself puts, and neither lists nor removes the files
-  that were sent (`/uploads`). This holds for a device that an agent paired before contract 395 too. That one
-  does all the rest as it always did, and sends files as well.
+- It changes no connectors, says yes to no card that the Host itself puts, and neither lists nor removes the
+  files that were sent (`/uploads`). It has nothing go along with an agent that moves to another Host
+  (`GET /agents/places`, and `hosts` and `along` in `POST /agent-moved` and `POST /agents/import`). This holds
+  for a device that an agent paired before contract 395 too. That one does all the rest as it always did, and
+  sends files as well.
 
 Each of these is answered with `403 {"error": "device_unconfirmed", "message", "device_id"}`. An app shows the
 `message`: it says where to say yes. Nothing that was refused is done by itself later, so the user tries again.
@@ -1710,6 +1712,11 @@ withdrawn whoever puts it away, each with a line of its own (`org.request_gone`)
 nothing of either, and taking it back brings none of them back. What it asks while it is away stands:
 its owner wrote to it there.
 
+The open decisions of an agent that is away are in `GET /attention` after each start of the Host,
+and the agent is not opened for that: an answer opens it. One that was asked while an older Host ran
+is there only once something has opened the agent since the start, such as its chat being read, and
+on an older Host that holds for all of them.
+
 In the rooms and chats of an organization an agent that is away keeps its seats, and answers nobody.
 The seats go on with what is said there: a `/stop` holds also once it is taken back, and what it was
 asked meanwhile is not answered then. What came meanwhile of what it follows there is looked at as
@@ -2490,6 +2497,48 @@ queued, are not dispatched, and run in their order when the move is taken back. 
 running when the mark is set is not cut. Snapshot rows carry `moved`: `{"to": {"host", "id"}, "at"}`, or `null`; an `agent-roster`
 event with `kind: agent-moved` follows each change.
 
+**What such an agent has in its organizations goes along** (feature `agent_places`, contract 397): where it
+sits with what it remembers of each room, what it asked to come into, what it follows, how much its
+owner lets it answer there and how often what it follows may wake it, and where it shares what it
+made. Nobody is asked again, but where an organization runs the Host it goes to (below). What it was
+asked is answered once, by the Host that it lives on, and a shared artifact stays one and the same.
+Whoever moves the agent asks both Hosts for it, as `clarp-host import` does:
+
+- `GET /agents/places?session=` answers `at`, what the Host is known by at the organizations that the
+  agent works for, `{org_id: {name, user_id, host_id}}`, and `along`, what the agent has there. `along`
+  is for the other Host alone: it is handed on as it is, and may change with any release. Of an agent
+  that moved away it is what went along, and `stays` is what stayed. Without `session` it answers `at`
+  for all organizations of the Host.
+- `POST /agent-moved` at the Host that the agent leaves takes two more fields: `hosts`,
+  `{org_id: host_id}`, what the other Host is known by at each organization that both are in as the
+  same person, and `along`, what that one has of the agent already. The answer then has `places`:
+  `along`, what this Host let go of; `waits`, `[{org_id, room_id, room, asked}]`, the chats whose server
+  could not be told yet, which this Host goes on telling by itself, also after a restart; `asks`, the
+  same rows, for the chats whose owner is asked first; and `stays`, the same rows with `why`, for the
+  chats that cannot go: `host_not_found`, `seat_exists`, or `seat_moves_unknown` where the server
+  hands no places over.
+- `POST /agent-moved` with `moved_to: null` and that `along` at the Host it goes to makes it the
+  agent's there. A chat between two people is the agent's there as soon as its server says so.
+
+The way back is the same two calls the other way round, and either one can be repeated. An
+organization's server hands a place over between Hosts of one and the same member only, which it
+checks itself, and only where it has `seat_moves` among its capabilities. In what stays where it was
+the agent is quiet, as said above. These fields and this route are the owner's own, and so is `along` in
+`POST /agents/import`, which a copy of the agent is made with there: an agent, in whatever turn and by
+whatever app, and a request with the agents' tools' token are answered `403`. So is a
+[device that an agent paired](#a-device-that-an-agent-paired) before its user has said that it is theirs,
+with `device_unconfirmed`, and they are asked.
+
+**Where an organization runs the Host that it goes to**, its administrators can read there what the
+agent reads. So the organization's server asks the agent's owner for each chat between two people
+that it sits in (`asks`), as for any agent that wants to come into one, and the agent is quiet there
+until they answer. With a yes it goes on as it was, with what it remembers and follows, and with
+what it was asked meanwhile; nothing is said to it of the yes. Where they let it read less than
+before, it answers nothing from before that. With a no it sits there no more, and is told so once.
+What it had only asked to come into goes along as it is, because that question names who runs the
+Host. On the way back nobody is asked. Whoever moves it says so before they do: such a Host has
+`managed_pod_v1` among its features.
+
 ### 6. Voice
 
 **In:** `POST /transcribe` with the audio body (`Content-Type` of the
@@ -2551,6 +2600,19 @@ A janitor that writes down a recording names itself in `X-Transcription-Session`
 janitor's own languages, or the Host's. It is nothing the user said to an agent: no agent that
 waits to speak takes it for an answer, and the Host keeps neither the clip nor its words, but for
 the answer a clip with an `X-Transcription-ID` is given again when it is sent again.
+
+**What an agent sends** (with the tools' token, or with a turn in `X-Clarp-Turn`) is a recording that it has, and
+nothing that its user says. It is heard as the agent that `X-Transcription-Session` names, or else as the one
+whose turn it shows, with that agent's languages and engines and by its rules, and never as the chat that somebody
+has open. An agent that is kept off cloud speech is heard as itself whomever it names, and so is one that works for
+an organization, unless whom it names works there too. Without a turn and a name it
+is heard as nobody's, with the Host's engines. Where an agent works for an organization or is kept off cloud speech,
+a clip that shows no turn may be from that one: it is refused with `403 {"error": "verified_turn_required",
+"message"}`, whatever it names but a janitor. The Host keeps nothing of such a clip, as of a janitor's: not the
+sound, not the words, no line on the voice timeline and no vocabulary run, and no chat is told that another engine
+had to hear it. The answer has `stt` with `effective_engine`, `backup_for`, `speaker_segments` and `timed_segments`.
+A clip of a call (`X-Clarp-Call-Id`) is the call's, whoever sends it. Where an organization that manages the
+computer has a say in speech, no agent has anything transcribed (`organization_managed`).
 
 In a group call (feature `call_transcription_policy`), a clip captured for a
 participant also sends `X-Clarp-Call-Id: <call_id>` and
@@ -4696,7 +4758,11 @@ is not known which), `org.ask.after_change` (`agent`, `org`, `artifact`) and `or
 `org`). One about [a link](#sharing-with-a-link-share_links) is `link.ask` (`asker`, `artifact`, `to`:
 whom it is for in the agent's words, or empty), and one about [a device that an agent
 paired](#a-device-that-an-agent-paired) is `device.confirm` (`device`, and `agent`, which is null where it is not
-known).
+known). `org.ask.delete_recording` and `org.ask.delete_transcript` (`asker`, `person`: whom the call was with,
+and `at`) are about what is left of a call. `org.ask.join` (`asker`, `place`, and `invitation`: whether the
+owner becomes a member by it), `org.ask.leave` (`asker`, `org`, and `release`: whether the agents that work for
+it are the owner's own then, null where none does) and `org.ask.invite` (`asker`, `org`, `email`, `role`,
+`groups`, and `rooms`, where an empty one is a room that the owner is not in) are about belonging to one.
 
 An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
 list or a search, in `GET /attention`, and in the answer to what it does with it. There `title`,
@@ -5949,6 +6015,11 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   answered its own organization alone. `host_id` is what the organization calls this computer: an app names it
   where it lets an agent of this computer into a chat. It is `null` until this computer has learned it: one that
   an earlier Host joined, or that was started for its organization, does so once it is connected there.
+  Beside them, `left: [{org_id, name, agents: [session]}]` are those that this computer has left while agents
+  here work for them (feature `orgs_left`). Such an agent runs no turn, and `POST /agent-org` with
+  `org_id: null` makes it the owner's own without that organization's server; the row goes with the last of
+  them. `name` is what it was called here, or `null` where that is not known any more: it is called "an
+  organization you left" then, and never by its id. An organization's agent is told nothing of them.
 - `POST /orgs`: joins one, and answers `201 {ok, org}`. The body has `link`, an invitation
   (`pod://org-join?org_id=…&code=…&url=…`, or the page its server has for it,
   `https://…/join#org_id=…&code=…`; a code that stands before the `#` was read on its way and is not
@@ -5957,10 +6028,18 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   (`pod_ht_…`). `org_id` may be named to be sure of it, and `host_name` is what the server calls this
   computer (`Pod Host`, unless it is said). The address and the public key are pinned: joining the
   same `org_id` elsewhere is `409 org_id_taken`. Also `400 invalid_invitation`, `409 org_mismatch`,
-  `409 host_is_managed`.
-- `DELETE /orgs/{org_id}`: leaves it. `{ok, org_id, signed_out_there, agents_still_bound, note?}`. With
-  `signed_out_there: false` this computer's sign-in may be there still, and the `note` says who ends it. Its
-  agents stay bound and run nothing until it is joined again or they are unbound; their seats in its
+  `409 host_is_managed`. Who takes an invitation agrees that calls there are recorded. An app shows that text
+  before the tap. An agent is answered `202 {ok, asked, note}`: its owner reads the text on a card, and this
+  computer joins after their yes. With another sign-in, whose owner is a member already, an agent joins at once
+  in [the owner's own turn](#the-line-between-them), and asks on a card in any other.
+- `DELETE /orgs/{org_id}?agents=release|keep`: leaves it. `{ok, org_id, signed_out_there, agents_released,
+  agents_still_bound, asked?, note?}`. With `signed_out_there: false` this computer's sign-in may be there
+  still, and the `note` says who ends it. `agents` says what becomes of those that work for it (feature
+  `orgs_left`). With `release` they are the owner's own from then on, and the owner's other agents can read what
+  was said with them: an app says so before the tap. With `keep`, and where nothing is said, they stay bound
+  and run nothing until it is joined again or they are unbound. All of it is done at once for the owner, and
+  for an agent that does it in the owner's own turn. Any other agent asks them on a card that says both
+  (`{ok, asked, note}`), and nothing is left before their yes. Their seats in its
   rooms are gone. What they wrote into others' artifacts and was not sent yet is its owner's from then on, as an
   artifact here. Where that cannot be kept, it is `503 not_kept`, and nothing is left.
 - An organization's server may refuse this computer's sign-in. Whatever asks it is then `409
@@ -5970,18 +6049,54 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   All of it goes on once the organization is joined again, or its server takes the same sign-in after all.
 - `POST /orgs/{org_id}/invites` `{email, display_name, role, groups, room_ids, ttl_seconds}`: `201`
   with what the server answers and a `join_url` that also says where the organization is. Needs a
-  computer that joined with an invitation or a renewable sign-in (`can_invite`).
+  computer that joined with an invitation or a renewable sign-in (`can_invite`). An agent does it at once in the
+  owner's own turn. In any other it is answered `202 {ok, asked, note}`, and is given the invitation after the
+  owner's yes. The card names whom it is for, by name and address, what they come as, and each group and room
+  that they come into. `groups` and `room_ids` are lists (otherwise `400 invalid_request`).
 - `GET /orgs/{org_id}/settings`: what the owner decides for themselves there, where the policy leaves it to
-  them. `{ok, org_id, scrub_contact_info, personal_agent_read}` is what holds now, `chosen` what the owner
-  chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}` and
-  `decided_by` who decides each (`organization` or `owner`). `scrub_contact_info` takes e-mail addresses and
-  phone numbers out of what goes there from this computer, what the owner shares and what their agents say,
-  write and share; `personal_agent_read` lets agents of the owner's own read what
-  is published for the whole organization or a group, as quoted data, and nothing of a chat. Where the policy
-  leaves them to the owner and nothing was chosen, the first is off and the second is on. `PATCH` changes
-  either, for the owner in person alone (`403 owner_only`). What the policy decides is `409
-  org_policy_forbids`; a policy that says nothing decides it, the strict way, and one that changes holds at
-  once.
+  them (`org_owner_settings`, Rust Host contract 399). `{ok, org_id, scrub_contact_info, scrub_secrets,
+  personal_agent_read, room_full_access?, org_agents_reach_owner?}` is what holds now, `chosen` what the
+  owner chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}`
+  and `decided_by` who decides each (`organization` or `owner`).
+  - `scrub_contact_info` (default `false` where `contact_details` is `owner_decides`) takes e-mail addresses
+    and phone numbers out of what goes there from this computer, what the owner shares and what their agents
+    say, write and share.
+  - `scrub_secrets` (default `true`; follows `/v1/me` `settings.before_sharing` while unset locally, with
+    `chosen.scrub_secrets: null`, and updates on `me_updated` `change: "settings"` without overwriting an
+    explicit local choice) takes known kinds of keys, tokens, invitations and home paths out of what goes
+    there. Turning it off leaves contact details governed independently by `contact_details` and
+    `scrub_contact_info`.
+  - `personal_agent_read` (default `true` where the policy leaves it to the owner) lets agents of the owner's
+    own read what is published for the whole organization or a group, as quoted data, and nothing of a chat.
+  - `room_full_access` (default `false`; omitted on a managed Host) lets turns started by a teammate's
+    message in a room or chat run in the agent's own conversation with its full files, accounts and tools,
+    and lifts `no_room_sandbox` when seating agents there; external guests stay sandboxed, and
+    `GET /orgs/{org_id}/shield` reflects the active `room_peer` capabilities. If another message (such as the
+    owner's own message) enters a running full-access turn, only what the agent wrote before that message
+    entered may be posted to the room; otherwise nothing is posted and a quiet line (`org.room_not_posted`,
+    or `org.subscription_not_finished` for a subscription without a room) tells the owner. Turning
+    `room_full_access` off, halting a room, or unseating an agent immediately withdraws any queued
+    full-access turn and cancels one waiting without a running process (parked for an account limit,
+    network or retry, or held before launch) without pausing the owner's mailbox; a turn whose process is
+    already running finishes as it does elsewhere without posting to the room. Across a Host restart, any
+    queued, parked or unlaunched full-access turn is withdrawn or cancelled at startup before it can run
+    and a quiet line (`reason: "restart"`) tells the owner; a turn whose process survives the restart
+    continues running with that line and posts nothing to the room.
+  - `org_agents_reach_owner` (default `false`; omitted on a managed Host) lets agents of this organization
+    reach the owner's own resources on this computer — location (`/location*`), calendar (`/calendar*`),
+    recordings (`/recordings*`, `pod-recordings`), personal connected accounts (`/connectors*`), and the
+    owner's personal agents (respecting provider bindings) — while keeping other organizations, the owner's
+    app, device pairing, backups, plugins, owner dashboards, Oracle, and Host-wide settings closed
+    (`403 other_organization`).
+  `PATCH` changes any of these. The owner in person (from an own confirmed device or local terminal; an
+  unconfirmed or agent-paired device is refused with `403 device_unconfirmed`), or a verified agent of the
+  organization or personal agent in the owner's own turn, applies the change at once (withdrawing matching
+  pending cards). An agent acting outside the owner's own turn — or through an owner's app (`client_control`
+  / `X-Pod-Agent-Action`) — raises an owner-approval card (`asked`, `said.key` `org.ask.change_settings`,
+  accepted only by the owner in person). What the policy decides is `409 org_policy_forbids`;
+  `room_full_access` and `org_agents_reach_owner` on a managed Host are `409 host_is_managed`; unverified
+  callers are `403 owner_only`; a policy that says nothing decides it the strict way, and one that changes
+  holds at once.
 - `POST /agent-org` `{session, org_id}`: which organization an agent works for, `null` for the owner
   alone. Its helpers move with it, and so does its conversation. `{ok, session, org_id, moved}`. An
   agent that asks for a move that would open a conversation to other readers is answered with `asked`,
@@ -6004,11 +6119,13 @@ changes or runs a dashboard from across the line. In a group call with agents of
 told who is there, and of what was said only its own.
 
 Refused to an organization's agent as well, since it is done as the owner or over every agent here:
-`/client-control/*`, `/controller-actions*`, `/devices*`, `/oracle*`, `/paired-devices*`,
-`POST /pairing/issue`, `GET /peers/snapshot` and `/remote-action`; and changes of `/calls*`,
-`/intentions*`, `/janitor-policy`, `/janitor-runs*`, `/janitors*`, `/modules*`, `/peers*` and
-`POST /agents/import`. It can still ring the owner, as itself (`POST /calls/ring`). Its messages stay
-on this Host.
+`/backend-auth*`, `/client-control/*`, `/controller-actions*`, `/devices*`, `/functions*`,
+`/harness-providers*`, `/oracle*`, `/paired-devices*`, `POST /pairing/issue`, `GET /peers/snapshot`,
+`/plugins*`, `/remote-action`, and changes of `/calls*`, `/intentions*`, `/janitor-policy`,
+`/janitor-runs*`, `/janitors*`, `/modules*`, `/peers*` and `POST /agents/import`. Also refused unless
+the owner enabled `org_agents_reach_owner` for that organization on a personal Host: `/calendar*`,
+`/location*`, personal connected accounts (`/connectors*`), and owner recordings (`/recordings*`). It
+can still ring the owner, as itself (`POST /calls/ring`). Its messages stay on this Host.
 
 This is a line in what the Host answers. Agents run as the owner's user on the computer, as before.
 The Host knows an agent by the turn its tools present; a terminal opened on an organization's agent
@@ -6037,6 +6154,12 @@ assistant made of their words, and a helper's turn is begun by an agent. What th
 a turn, a page, a file or what stands in a room, is not put into it: the turn stays the owner's, and the words
 it read are still nobody's order. Once something is done, in that turn or by the owner in an app, a card that
 still asks for the same is withdrawn.
+
+**Whatever an agent does in its owner's place** at an organization is done there under the agent's name and with
+whether they told it to: joining, leaving, an invitation, the profile, and what is left of a call. An organization
+whose server does not say `acts_by_agent` would take it for the owner's own act. So an agent is refused all of it
+there but for leaving (`409 org_server_outdated`), before anybody is asked and before anything is sent. What the
+owner does themselves works with every server.
 
 ### Rooms
 
@@ -6126,12 +6249,18 @@ agent's answer has a `note` that others wrote it.
   status, groups}], next_after}`, those whose name holds `q` where it is given. `next_after` is the `after` of the
   next page, and `null` on the last. `GET …/members/{user_id}`: `{org_id, member}`. The other routes take the
   `user_id`. E-mail addresses are not told.
+- `GET /orgs/{org_id}/members/{user_id}/hosts` (feature `org_member_hosts`, contract 398): `{org_id, user_id, hosts:
+  [{host_id, name, managed, let_in_by}]}`, the computers that somebody is signed in with there. `DELETE
+  …/hosts/{host_id}` signs one of them out: `{ok, org_id, user_id, host_id}`. Both are for an administrator there,
+  with their own sign-in (`403 forbidden` and `403 owner_required` are the server's words), and for an agent in
+  [its owner's own turn](#the-line-between-them) (`403 owner_only` in any other). Also `404 host_not_found`.
 - `GET /orgs/{org_id}/profile`: `{org_id, profile, can_change}`: what the owner is called there, what they say of
   themselves, and whether the others see a picture of them (`has_avatar`). `PATCH` `{display_name, bio,
   avatar_base64 | remove_avatar}` changes what is named: `{ok, org_id, changed, profile, taken_out}`. `bio` has as
   many characters at most as the organization's server says, and 280 where it says none (`400 invalid_bio`). The owner
-  does it at once. An agent asks them on a card that shows both, the text now and the text after a yes (`asked`,
-  `note`), and the yes counts for the profile that it showed alone. It takes the owner's own sign-in:
+  does it at once, and so does an agent in their own turn. In any other it asks them on a card that shows both, the
+  text now and the text after a yes (`asked`, `note`), and the yes counts for the profile that it showed alone. It
+  takes the owner's own sign-in:
   `can_change` is `false`, and a change `409 no_member_sign_in`, where the organization was joined with a Host's.
 - **The picture** is a JPEG, PNG or WebP file in `avatar_base64`, with at most 40 megapixels; a request has at most
   16 MiB, so a larger photo is made smaller first, as `pod-admin org profile set --avatar FILE` does. The upright
@@ -6194,8 +6323,29 @@ its `history` is `new`. No Host calls anybody, answers, or hears that it rings.
   the organization does. `GET /orgs/{org_id}/calls/{call_id}?room_id=`: `{org_id, call}`.
 - `GET /orgs/{org_id}/calls/{call_id}/transcript?format=md|json`: what was said, where both had it written down:
   `{org_id, call_id, room_id, artifact_id, state, started_at, duration_ms, speakers, content}`, with `content` in
-  Markdown. With `json` it has `segments` `[{speaker, start_ms, end_ms, language, text}]` and `gaps` in its place.
+  Markdown. With `json` it has `segments` `[{speaker, start_ms, end_ms, language, text}]` and `gaps` in its place, and
+  `text`: what was added as one text, without who said what (`segments` is empty then), or else `null`.
   `state` is `ready`, or `partial` where some of it is missing.
+- **The recording** (feature `org_call_recordings`, contract 396; where the organization's server says
+  `call_recordings` on its card, otherwise `409 org_server_outdated`). A call where both wanted it is recorded there,
+  and nobody writes it out by itself. The `call` has `recorded`, `recording` (`null`, or `{state, expires_at,
+  size_bytes, deleted_by, gaps}` with `state` `processing`, `ready`, `deleted` or `failed`) and
+  `transcript_posted_by` (`{user_id, agent_name}`). `expires_at` is the day it goes: take it from there.
+  `GET /orgs/{org_id}/calls/{call_id}/recording?speaker=USER` gives the sound as it comes from the organization,
+  `audio/flac`, both of them in one or one of them alone, and takes `Range`, `If-Range`, `If-None-Match` and `HEAD`.
+  The Host keeps no copy of it, and neither should an app once the recording is gone. `409 recording_processing`, `404
+  recording_not_found`, `410 recording_deleted`.
+- **A text for it.** `PUT …/calls/{call_id}/transcript` with `{text}` (Markdown) or `{segments: [{speaker, start_ms,
+  end_ms, language?, text}]}` adds one: `{ok, org_id, call, taken_out}`. Keys go out of it as out of everything that
+  leaves this computer, and contact details as the organization has it. The first text stands: `409 transcript_exists`
+  has `posted_by`. Whoever added it corrects it in the same way. An agent needs no more for this than to read the chat.
+- **Taking it away.** `DELETE …/recording` and `DELETE …/transcript`, each for both people, and the other one stays. An
+  agent does it in a turn of its owner's own, and otherwise asks them on a card (`asked`, with `deleted: false`;
+  `said.key` `org.ask.delete_recording` or `org.ask.delete_transcript`). The owner does it in the organization's own
+  app: from here it is `403 person_required`.
+- What an agent does of this stands at the organization under its name. A server that does not say `acts_by_agent`
+  would take it for the owner's own act, so it is asked for nothing then (`409 org_server_outdated`), and neither is
+  any where this computer does not know which agent asks (`409 agent_name_required`).
 
 Refusals: `400 session_required`, `400 text_required`, `400 invalid_peer`, `400 invalid_paging`, `400
 invalid_history`, `400 invalid_display_name`, `400 invalid_bio`, `403 agent_seat_required`, `403 guest_forbidden`,
@@ -6415,14 +6565,14 @@ agent's own change that had not got through becomes an artifact of its own. Wher
 deleted or works for the organization no more, it becomes its owner's: an artifact whose `reference_id` begins
 with `org-kept:`, in a chat they see, which no agent reads.
 
-**What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths,
-always; e-mail addresses and phone numbers unless the organization leaves that to its members and the owner
-keeps them (`GET /orgs/{org_id}/settings`). That holds for everything that goes there, whether the owner or an
-agent wrote it. Passwords are not known, and nothing
+**What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths unless
+the owner turned `scrub_secrets` off (`GET /orgs/{org_id}/settings`, contract 399); e-mail addresses and
+phone numbers unless the organization leaves that to its members and the owner keeps them. That holds for
+everything that goes there, whether the owner or an agent wrote it. Passwords are not known, and nothing
 in a picture, a recording or a PDF is looked at. `taken_out` `{count, kinds, by_kind?}` tells it, and the own
 text stays as it was written. The `kinds` are `private_key`, `bearer_token`, `org_token`, `api_secret_key`,
-`github_token`, `slack_token`, `aws_access_key`, `org_invitation` (a link that lets somebody into an
-organization, or a device into this Host), `local_home_path`, `email_address` and `international_phone`;
+`github_token`, `slack_token`, `aws_access_key`, `org_invitation` (a link that lets somebody or a device into
+an organization, or a device into this Host), `local_home_path`, `email_address` and `international_phone`;
 an app shows one it does not know as something else that was private. `by_kind` says how many there were of each
 (`{"email_address": 2, "org_token": 1}`). It is left out where that is not known: of what was shared by an older
 Host. Where contact details are taken out and somebody changes an artifact, those that stand in the revision they
@@ -6444,8 +6594,9 @@ was after a restart. Two ways lead from there to an agent.
 **It waits, in a turn of its owner's.** `GET /orgs/{org_id}/changes?artifact_id=|room_id=|scope=&after=&wait=`
 answers `{org_id, changes, at, missed, listening}`, as soon as something happened or after `wait` seconds
 (25 at most). A row is `{change, at}` with ids and numbers: `created` and `updated` (`artifact_id`,
-`revision`, `updated_by`, `room_id`), `access` and `gone` (`artifact_id`), `message` (`room_id`, `seq`) and
-`transcript` (`room_id`, `call_id`). No title, name or word of anybody's is in it. Ask again with `after` =
+`revision`, `updated_by`, `room_id`), `access` and `gone` (`artifact_id`), `message` (`room_id`, `seq`), and
+`transcript` and `recording` (`room_id`, `call_id`): something is new about the text of a call, or about its
+recording. No title, name or word of anybody's is in it. Ask again with `after` =
 `at`; `missed` says that something before it is not known here any more, which `pull` then finds.
 
 **It follows something, and is woken.** `POST /orgs/{org_id}/subscriptions` `{artifact_id | room_id | scope,
@@ -6950,6 +7101,66 @@ what the caller calls itself, and a script can say `user` there.
 A Host without this feature sends neither field. A field that is missing is not `null`: it says nothing of who sent the
 command. Take every command of such a Host as an agent's whose turn is not known. Tell the two apart by the feature.
 
+### The page an app shows: `result.ui` (feature `client_control_page_words`, Rust Host contract 400)
+
+An app can tell what is on its page, so that an agent uses it by what stands there. It does so in `result.ui` of a
+receipt, also of one that failed. `state.refresh` presses nothing and answers with the page. `ui.surfaces` has the lists
+in front, the front one first:
+
+- `id`, and `rows`: the name of each thing that can be pressed or read.
+- `about`, by the name of a row: its `kind` (`button`, `switch`, `field` or `text`), its `value`, the `actions` of its own
+  menu, and `off: true` where it cannot be pressed now.
+- `page`: where the user is, from the outside in. `question`: the `title` and `rows` of what lies on top. `session`: whose
+  chat is in front or lies under it, and `""` where the page is of no chat. An app that leaves it out cannot say.
+  Say `""` only where the page can show no chat's words: a page of a file or a form names the chat that it is of, or none.
+
+`ui.row_open`, `ui.row_toggle` (`on`), `ui.row_adjust` (`delta`), `ui.row_write` (`text`), `ui.row_menu` (`title`) and
+`ui.scroll` (`delta`) take `surface` and, but for the last, `row`. A row is named as it is in `rows`, or by how that begins.
+An app lists in its catalog which of them it knows. `error` in the receipt: `not_found`, `ambiguous` (`result.fits` names
+the rows), `off`, `covered`, `not_on_screen`, `ask_user`, `not_allowed`, `use_decision_command`, `use_composer_command`
+or `private_chat`. `error` and `result.message` have no words of the page.
+
+What stands in some fields is sent as the user's own words. An app does not let `ui.row_write` fill them. For a field
+whose text goes to an agent, as the message of a chat, it answers `use_composer_command` (`composer.set`,
+`composer.append` and `composer.send`, or `agent.prompt`: of these the Host knows who wrote it), and for the answer of a
+decision or a form `use_decision_command`.
+
+A `ui.*` command is for the page that is there now. It has `expires_at_ms`, the end of `wait_ms` (15 s without one). Then
+it is over, with `error` `expired`: an app that comes back later is not told of it, and its receipt gets `409`. The app
+does not begin one after that time: where its clock says that it has passed, it asks what still waits.
+
+A caller may not be allowed to read every chat. Its `ui.*` command then has `withheld`, the sessions that it may not read.
+The app answers `private_chat`, and presses nothing, where the page in front is of one of these, or where it cannot say of
+which chat it is. A session that the app does not know counts as one of these. `keyboard.perform` has `withheld` too, for
+the same: a key can press what is in front. A key that only leads to another page may still do so.
+
+Those words are for the caller that waits for the receipt (`wait_ms`), and for no other:
+
+- The Host does not keep `result.ui` and `result.fits`, and of a `ui.*` command nothing of `result`. Of its `params` it
+  shows and keeps only `surface`, `on` and `delta`. `GET /client-control/history`,
+  `GET /client-control/commands/{command_id}` and the answer to the receipt say what was done on which page and whether it
+  worked. Only the app is told the whole command, in its event and when it fetches what waits. A receipt of a
+  `state.refresh` that comes after `wait_ms` is kept without the page: ask again.
+- A caller that may not read the chat in `session` gets that surface with `private chat, not shown` as its `page` and its
+  only row. Where that is the surface that its command named, or the front one where that is not there, it gets no
+  `result.fits` and no `result.message`, and for a press that failed the one `error` `private_chat`. The same goes for a
+  surface without `session`, for a caller that may not read every chat: leave it out where the page can show
+  several chats, as a list beside an open one does. In a state it is the chat in front (`ui.active_chat`, or
+  `active_chat`, `ui.route` or `active_route`) that decides, also for `ui.composer_text`, in every route that gives a
+  state out. In an answer that is the draft of `ui.active_chat`.
+- What an agent has an app write, as the `text` of `composer.send` or the `prompt` of `agent.prompt`, is for that agent and
+  for who may read the chat. Only `agent.prompt` and `recording.send` name their chat. Of any other command a caller that
+  may not read every chat is told numbers, switches, settings, and the names of things (`id`, `session`, `route` and the
+  like). In place of other text it gets `private chat, not shown`, and then no `result` and the one `error`
+  `private_chat`. That goes for the history, one command, what waits and the answer to a receipt. The app is told all.
+  The text of `org.dm.send` goes to a person: it is told only to who sent it and to the user.
+- A caller that may not read every chat gets `private chat, not shown` for `ui.search_query` and for the `title` of what
+  plays, in `ui.audio_playback` and in the answer to `audio.status`: no app says which chat that is of.
+- A state is kept, and every agent can read it. An app puts no words of a page there: of `ui.surfaces` the Host keeps
+  neither `about` nor `page` nor `question`, and `rows` is for names of the app's own.
+
+An app sends what its page says only to a Host with this feature: an older one keeps it, where every agent can read it.
+
 ### App command attribution
 
 On a send, decision answer or dismissal, form submission, or turn retry, set
@@ -6965,8 +7176,12 @@ published to a connected device or fetched by the device. Each command
 keeps its own delivery state through restarts. On a later fetch only a
 command naming the target chat or decision can narrow to that target.
 Controls without a target stay in effect until the app acknowledges that
-command or its normal one-day lifetime ends. A new pairing made by the user can register the same installation again.
-Its open commands move with it and still need their receipts. An app paired
+command or its normal one-day lifetime ends; a delivered `ui.*` press that
+expires without a receipt keeps the app marked for 60 seconds after
+`expires_at_ms`, or until its receipt arrives (which still answers `409`).
+A new pairing made by the user can register the same installation again.
+Its open commands (and any expired `ui.*` press still inside that 60-second
+window) move with it and still need their receipts. An app paired
 by an agent can report state, fetch commands and send receipts for its own
 installation. Pairing through an agent alone does not mark ordinary messages
 and card answers as app commands. Operations requiring the user's own
@@ -6979,12 +7194,20 @@ also on requests to remove an organization's artifact or change its
 sharing. Those actions go to an owner confirmation card.
 
 What an agent asks the user for, it asks for where it has an app do it, too. `POST /agent-org`,
-`POST /agent-provider`, `PATCH /orgs/{org_id}/profile` and, for what came by a link,
-`POST /artifacts/{id}/share-to-org` answer with `asked` then. What no agent does is refused with the same
-`403`: `PATCH /orgs/{org_id}/settings`, a reader that is taken back, a limit on how often agents answer that
-is raised or lifted, and a link that is made or ended (`POST /artifacts/{id}/links`,
-`DELETE /artifacts/{id}/links/{link_id}`), for which an agent has its own command. Use the header on these
-requests as well.
+`POST /agent-provider`, `PATCH /orgs/{org_id}/profile`, `PATCH /orgs/{org_id}/settings` (contract 399)
+and, for what came by a link, `POST /artifacts/{id}/share-to-org` answer with `asked` then. What no agent
+does is refused with the same `403`: a reader that is taken back, a limit on how often agents answer that
+is raised or lifted, a link that is made or ended (`POST /artifacts/{id}/links`,
+`DELETE /artifacts/{id}/links/{link_id}`), for which an agent has its own command, and sharing what an agent
+with a model provider of its own made, which only the user in person does. Use the header on these requests as
+well.
+
+What an agent shares with an organization through an app is what it may share itself (`share-to-org`,
+`org-sync`): what was made on the other side of the line gets `403 other_organization`. The Host goes by the
+commands that the app is at work on. Which agent it is nobody can tell where the request has the header and the
+app no such command, where the commands are from more than one agent, and where that agent is not on the
+computer any more. While agents that work for an organization are on the computer beside the user's own, such a
+request gets `403 verified_turn_required`, and the agent uses its own command (`pod-admin org artifact share`).
 
 The app that owns a call keeps sending its speech while it is under
 control. The command still disqualifies those words as proof of consent.

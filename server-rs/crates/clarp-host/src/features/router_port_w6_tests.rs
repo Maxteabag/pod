@@ -82,12 +82,23 @@ async fn send_with_principal(
     principal: Principal,
     body: Option<&str>,
 ) -> (StatusCode, Value) {
+    send_with_principal_headers(router, method, uri, principal, &[], body).await
+}
+
+async fn send_with_principal_headers(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    principal: Principal,
+    headers: &[(&str, &str)],
+    body: Option<&str>,
+) -> (StatusCode, Value) {
     let req_body = body.map_or_else(Body::empty, |b| Body::from(b.to_owned()));
-    let mut request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .body(req_body)
-        .unwrap();
+    let mut builder = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let mut request = builder.body(req_body).unwrap();
     request.extensions_mut().insert(principal);
     let response = router.clone().oneshot(request).await.unwrap();
     let status = response.status();
@@ -642,6 +653,69 @@ async fn plans_router_mock_port_routes_validation_and_ledger() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body["ok"], true);
+}
+
+#[tokio::test]
+async fn plans_router_refuses_agent_driven_waive_and_unwaive() {
+    let app = plan_routes_for::<MockPlansPort>().with_state(MockPlansPort);
+    let paired = Principal::Device {
+        device_id: "dev-phone".into(),
+        scope: crate::pairing::Scope::Full,
+    };
+    let waive = r#"{"plan_id":"p-1","revision":0,"action":"waive","data":{"criterion_id":"c1","reason":"skip"}}"#;
+    let unwaive =
+        r#"{"plan_id":"p-1","revision":1,"action":"unwaive","data":{"criterion_id":"c1"}}"#;
+
+    for body in [waive, unwaive] {
+        for header in [("x-pod-agent-action", "1"), ("x-pod-agent-action", "")] {
+            let (st, reply) = send_with_principal_headers(
+                &app,
+                Method::POST,
+                "/task-plan/action",
+                paired.clone(),
+                &[header],
+                Some(body),
+            )
+            .await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{header:?} {reply}");
+            assert_eq!(reply["error"], crate::turn_identity::UNVERIFIED);
+        }
+
+        let (st, reply) = send_with_principal_headers(
+            &app,
+            Method::POST,
+            "/task-plan/action",
+            Principal::Administrator,
+            &[("x-pod-agent-action", "1")],
+            Some(body),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{reply}");
+        assert_eq!(reply["error"], crate::turn_identity::UNVERIFIED);
+
+        let (st, reply) = send_with_principal_headers(
+            &app,
+            Method::POST,
+            "/task-plan/action",
+            paired.clone(),
+            &[("x-clarp-peer", "peer-host")],
+            Some(body),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{reply}");
+        assert_eq!(reply["error"], crate::turn_identity::UNVERIFIED);
+
+        let (st, _) = send_with_principal_headers(
+            &app,
+            Method::POST,
+            "/task-plan/action",
+            paired.clone(),
+            &[],
+            Some(body),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+    }
 }
 
 // ---- 5. JanitorsPort mock & tests -----------------------------------------------------------

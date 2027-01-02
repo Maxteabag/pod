@@ -9,7 +9,8 @@
 //! never on the new one.
 //!
 //! One that was paired before they were asked is asked about only where it wants what no device that
-//! an agent paired may do: to change the connectors, or to answer a question of this Host's own.
+//! an agent paired may do: to change the connectors, to answer a question of this Host's own, or to
+//! have what an agent has at its organizations go along to another computer.
 
 use std::sync::Arc;
 

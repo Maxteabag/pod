@@ -149,6 +149,40 @@ fn a_cached_chat_still_says_why_a_turn_or_a_send_failed() {
 }
 
 #[test]
+fn a_saved_chat_remembers_whose_failed_message_it_was() {
+    let directory = std::env::temp_dir().join(format!("clarp-cache-senders-{}", std::process::id()));
+    let cache = TranscriptCache::new(&directory);
+    let mut original = Conversation::default();
+    original.open_session("rachel");
+    original.apply_log(&log(json!({"conversation_id": "c", "latest_revision": 0, "turns": []})), LoadKind::Tail);
+    for (id, agent) in [("agents", true), ("persons", false)] {
+        original.add_optimistic_for(id, "Send me", agent);
+        original.mark_delivery_failed(id);
+    }
+    // What the Host lists in between changes nothing about them.
+    let listed = log(json!({"conversation_id": "c", "latest_revision": 1, "turns": [
+        {"id": "a", "role": "assistant", "text": "Hello", "revision": 1}]}));
+    original.apply_log(&listed, LoadKind::Delta);
+
+    // Both ways a chat is written: the snapshot and the background writer.
+    cache.save("host", "snapshot", &original.cache_snapshot()).unwrap();
+    cache.writer("host").save_cache_data("rows", &original.cache_data()).unwrap();
+    let mut chats = vec![original];
+    for session in ["snapshot", "rows"] {
+        let mut restored = Conversation::default();
+        restored.open_session(session);
+        assert!(restored.restore_cache_snapshot(&cache.load("host", session)));
+        chats.push(restored);
+    }
+    for chat in chats {
+        assert!(chat.was_sent_for_agent("u-agents"));
+        assert!(!chat.was_sent_for_agent("u-persons"));
+        assert!(!chat.was_sent_for_agent("a") && !chat.was_sent_for_agent("nowhere"));
+    }
+    std::fs::remove_dir_all(directory).ok();
+}
+
+#[test]
 fn a_cached_chat_keeps_a_replys_versions_and_what_wrote_a_message() {
     let directory = std::env::temp_dir().join(format!("clarp-cache-edits-{}", std::process::id()));
     let cache = TranscriptCache::new(&directory);

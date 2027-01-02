@@ -145,6 +145,10 @@ pub(super) enum Ask {
         message_id: String,
         answer: Answer<TurnFate>,
     },
+    RoomReply {
+        message_id: String,
+        answer: Answer<clarp_actor::RoomReply>,
+    },
     /// What became of these messages of the user's at the agent's tool, by their ids.
     Became {
         message_ids: Vec<String>,
@@ -208,6 +212,11 @@ pub(super) enum Ask {
     },
     Withdraw {
         turn: TurnId,
+        by: String,
+        answer: Answer<(bool, QueueState)>,
+    },
+    WithdrawMessage {
+        message_id: String,
         by: String,
         answer: Answer<(bool, QueueState)>,
     },
@@ -592,6 +601,7 @@ impl Ask {
             Self::Experience { .. } => "Experience",
             Self::OpeningRow { .. } => "OpeningRow",
             Self::Fate { .. } => "Fate",
+            Self::RoomReply { .. } => "RoomReply",
             Self::Became { .. } => "Became",
             Self::UnrunRequest { .. } => "UnrunRequest",
             Self::Standing { .. } => "Standing",
@@ -604,6 +614,7 @@ impl Ask {
             Self::Import { .. } => "Import",
             Self::TakeUp { .. } => "TakeUp",
             Self::Withdraw { .. } => "Withdraw",
+            Self::WithdrawMessage { .. } => "WithdrawMessage",
             Self::SendNow { .. } => "SendNow",
             Self::TakeOver { .. } => "TakeOver",
             Self::Steer { .. } => "Steer",
@@ -691,6 +702,7 @@ impl Ask {
                 | Self::Queue { .. }
                 | Self::OpeningRow { .. }
                 | Self::Fate { .. }
+                | Self::RoomReply { .. }
                 | Self::Correctable { .. }
                 | Self::AnswersTheUser { .. }
                 | Self::Became { .. }

@@ -11,7 +11,7 @@ mod wire;
 pub use wire::wire;
 
 pub use instant::{
-    close_instant, instant_llm, instant_model_pill, is_instant_open, open_advanced_from_instant,
+    close_instant, instant_llm, instant_model_pill, instant_written, is_instant_open, open_advanced_from_instant,
     open_instant, pick_instant_folder, set_instant_backend, set_instant_effort,
     set_instant_model,
 };
@@ -34,6 +34,7 @@ use clarp_core::catalog::antigravity_label;
 use clarp_core::chat_key::Session;
 use clarp_core::tr;
 use clarp_engine::{Change, Engine};
+use clarp_net::by_agent;
 use clarp_presenter::launch::{self as presenter, HubState};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -561,7 +562,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
     let failed = !settled && !app.engine.borrow().launching();
     if is_instant_open() {
         let mut fallback_anonymous = None;
-        let mut dispatch: Option<(String, String)> = None;
+        let mut dispatch = None;
         let mut dirty = false;
         for change in changes {
             match change {
@@ -596,7 +597,9 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
         }
         let mut failed = failed && instant(|s| s.submitting);
         if let Some((backend, model, effort)) = fallback_anonymous {
-            failed = !app.engine.borrow_mut().start_anonymous_agent(&backend, &model, &effort);
+            failed = !by_agent::acting(instant(|s| s.started_for_agent), || {
+                app.engine.borrow_mut().start_anonymous_agent(&backend, &model, &effort)
+            });
         }
         if failed {
             instant_failed(app);

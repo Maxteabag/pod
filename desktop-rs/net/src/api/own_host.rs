@@ -18,8 +18,6 @@ use url::Url;
 use super::{ApiClient, JSON_ACCEPT, auth_headers_with_value};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// Says that an agent has this app ask, and not the person.
-const BY_AGENT: &str = "x-pod-agent-action";
 
 /// Why a Host did not do it. The address is in none of it: it names a room.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +103,7 @@ impl OwnHost {
         let url = resolve(&self.base, path).filter(|_| self.generation.load(Ordering::SeqCst) == self.made_at);
         let request = self.http.request(method, url.ok_or(HostRefusal::Unreachable)?).timeout(TIMEOUT);
         let request = request.headers(auth_headers_with_value(self.auth.as_ref(), JSON_ACCEPT));
-        let request = if by_agent { request.header(BY_AGENT, "1") } else { request };
+        let request = if by_agent { request.header(crate::by_agent::HEADER, "1") } else { request };
         let request = match body {
             Some(body) => request.header(CONTENT_TYPE, JSON_ACCEPT).body(body.to_string()),
             None => request,

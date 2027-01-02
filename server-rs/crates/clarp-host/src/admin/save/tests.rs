@@ -86,6 +86,7 @@ fn file(media_id: &str) -> Saved {
     Saved {
         media_id: media_id.to_owned(),
         path: format!("/orgs/org-alpha/artifacts/art_1/media/{media_id}"),
+        ..Saved::default()
     }
 }
 
@@ -212,6 +213,39 @@ fn a_file_that_does_not_come_whole_leaves_nothing() {
             "{:?}",
             names(folder.path())
         );
+    }
+}
+
+/// Of what it gives on while it comes, a Host says how long it is, and not what it comes to.
+#[test]
+fn what_the_host_gives_on_is_whole_where_as_much_came_as_was_to_come() {
+    for (promised, exit) in [(0, 0), (7, 1)] {
+        let (host, folder) = (
+            Host::gives(Given {
+                tag: "call_1.usr-bob".to_owned(),
+                kind: "audio/flac",
+                promised,
+                ..Given::default()
+            }),
+            Scratch::new("save-given-on"),
+        );
+        let asked = Save {
+            files: vec![Saved {
+                given_on: true,
+                ..file("call_1")
+            }],
+            ..to(&folder.path().join("call.flac"), &[])
+        };
+        let done = host.saves(&asked);
+        assert_eq!(done.exit, exit, "{done:?}");
+        if exit == 0 {
+            let said: Value = serde_json::from_str(&done.stdout).unwrap();
+            assert_eq!(said["files"][0]["content_type"], "audio/flac");
+            assert_eq!(names(folder.path()), ["call.flac"]);
+        } else {
+            assert!(done.stderr.contains("did not come whole"), "{done:?}");
+            assert!(names(folder.path()).is_empty());
+        }
     }
 }
 

@@ -414,6 +414,7 @@ impl App {
             return;
         };
         if crate::launch_view::is_instant_open() && self.active_id() == id {
+            crate::launch_view::instant_written(text);
             return;
         }
         self.engine.borrow_mut().set_draft(&chat, text);
@@ -475,6 +476,7 @@ impl App {
             pane.content.chat().cloned()
         };
         if crate::launch_view::is_instant_open() && self.active_id() == id {
+            crate::launch_view::instant_written(text);
             return;
         }
         let Some(chat) = chat else { return };

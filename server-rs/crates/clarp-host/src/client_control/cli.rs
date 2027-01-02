@@ -1,6 +1,7 @@
 mod audio;
 mod discovery;
 mod history;
+mod page;
 use crate::bound_privacy::Reader;
 mod wave2;
 use super::*;
@@ -26,6 +27,12 @@ const USAGE: &str = "pod-app [--device ID|ios|desktop|android|all] [--json] [--w
     During voice turns acknowledge before play, then stay silent.
   audio pause|resume|stop|status | audio seek SEC|--delta SEC | audio chapter INDEX|--next|--prev
   commands [--category NAME] [--search TEXT] | ui
+  ui show                     The page in front: where it is, and every button, switch and field by name.
+  ui press ROW | ui switch ROW [on|off] | ui adjust ROW up|down | ui type ROW TEXT
+  ui menu ROW [ITEM]          Without ITEM it opens the row's menu.
+  ui scroll down|up | ui back
+    Each answers with the page as it is then. Name a row as `ui show` does, or by how that begins.
+    The list in front is meant; --surface ID names another. They wait up to 15 s for the app.
   open artifact|decision|story|dashboard|media|goal ID | open settings SECTION
   composer get|clear|send [TEXT] | composer set|append TEXT
   chat list | chat search QUERY | chat new [NAME] [--backend B] [--model M] [--cwd PATH] [--persona P]
@@ -181,6 +188,7 @@ impl<'a> Args<'a> {
                 object(self.flags.remove("params").unwrap_or("{}"))?,
             ),
             ["rollback"] => ("preset.apply", json!({})),
+            ["ui", verb, rest @ ..] => return self.page(verb, rest),
             _ => return self.wave2(&words),
         };
         Ok((name.into(), params))
@@ -223,7 +231,7 @@ fn setting<'a>(state: &'a Value, key: &str) -> Result<&'a Value> {
     })
 }
 
-async fn inspect(app: &App, target: &str, args: &mut Args<'_>) -> Result<Value> {
+async fn inspect(app: &App, target: &str, args: &mut Args<'_>, readers: &LeftOut) -> Result<Value> {
     let words = args.words.as_slice();
     let (category, search) = if words == ["commands"] {
         (args.flags.remove("category"), args.flags.remove("search"))
@@ -231,7 +239,8 @@ async fn inspect(app: &App, target: &str, args: &mut Args<'_>) -> Result<Value> 
         (None, None)
     };
     let mut values = serde_json::Map::new();
-    for d in devices(app, target).await? {
+    for mut d in devices(app, target).await? {
+        screen::state_for(readers, &mut d["state"]);
         let s = &d["state"];
         let value = match words {
             ["state"] => {
@@ -269,17 +278,27 @@ async fn execute(
     args: &mut Args<'_>,
 ) -> Result<Value> {
     let device = args.flags.remove("device");
-    let wait_ms = args.number("wait-ms", 0u64)?;
-    let target = device.unwrap_or("all");
     let words = args.words.clone();
+    // What is on the page is in the app's answer and nowhere else.
+    let on_page = matches!(words.as_slice(), ["ui", _, ..]);
+    let wait_ms = args.number("wait-ms", if on_page { 15_000 } else { 0u64 })?;
+    let target = device.unwrap_or("all");
+    let readers = LeftOut::of(app, reader.clone());
     match words.as_slice() {
         ["audio", "find" | "list", rest @ ..] => return discovery::find(app, reader, args, rest),
         ["audio", "history", rest @ ..] => return history::read(app, reader, args, rest).await,
-        ["devices"] => return Ok(json!({"devices":devices(app,target).await?})),
-        ["schema"] => return schema::describe(app, target).await,
+        ["devices"] => {
+            let mut devices = devices(app, target).await?;
+            for device in &mut devices {
+                screen::state_for(&readers, &mut device["state"]);
+            }
+            return Ok(json!({ "devices": devices }));
+        }
+        ["schema"] => return schema::describe(app, target, &readers).await,
         ["theme", "list"] => return Ok(json!(schema::THEMES)),
         ["history"] => {
-            return queue::history(app, target, args.number("limit", 20usize)?, false).await;
+            let limit = args.number("limit", 20usize)?;
+            return queue::history(app, target, limit, false, &readers).await;
         }
         ["preset", "list"] => return presets(app).await,
         ["preset", "delete", name] => {
@@ -303,7 +322,7 @@ async fn execute(
             .and_then(|d| d["device_id"].as_str().map(str::to_owned))
             .ok_or_else(|| missing("no devices"))?,
     };
-    let (action, params) = match words.as_slice() {
+    let (action, mut params) = match words.as_slice() {
         ["state"]
         | ["commands"]
         | ["ui"]
@@ -312,7 +331,7 @@ async fn execute(
         | ["theme"]
         | ["theme", "get"]
         | ["host", "list"]
-        | ["menubar", "get"] => return inspect(app, &target, args).await,
+        | ["menubar", "get"] => return inspect(app, &target, args, &readers).await,
         ["snapshot"] => {
             args.done()?;
             return snapshot(app, &target).await;
@@ -351,6 +370,8 @@ async fn execute(
         ),
         _ => args.action()?,
     };
+    // How the answer is shown goes by them.
+    args.words.clone_from(&words);
     let force = matches!(words.as_slice(), ["do", _]) && args.number("force", false)?;
     args.done()?;
     let turn = call
@@ -366,21 +387,28 @@ async fn execute(
                 .find_map(|key| call.env.get(*key).cloned())
         })
         .unwrap_or_else(|| "pod-app".into());
-    queue::dispatch(
-        app.clone(),
-        Dispatch {
-            source: attribution::source(app, reader),
-            target,
+    let source = attribution::source(app, reader);
+    let ask = |action: String, params| {
+        let request = Dispatch {
+            source: source.clone(),
+            target: target.clone(),
             action,
             params,
-            actor,
+            actor: actor.clone(),
             wait_ms,
             force,
-        },
-        words == ["rollback"],
-        turn,
-    )
-    .await
+        };
+        let rollback = words == ["rollback"];
+        queue::dispatch(app.clone(), request, rollback, turn, &readers)
+    };
+    if on_page && page::wants_the_list_in_front(&action, &params) {
+        let shown = ask(page::SHOW.into(), json!({})).await?;
+        match page::in_front(&shown)? {
+            Some(surface) => params["surface"] = surface,
+            None => return Ok(shown),
+        }
+    }
+    ask(action, params).await
 }
 
 pub(crate) async fn tool(app: &App, call: &ToolCall, reader: &Reader) -> ToolAnswer {
@@ -415,12 +443,24 @@ pub(crate) async fn tool(app: &App, call: &ToolCall, reader: &Reader) -> ToolAns
                 discovery::display(&value)
             } else if matches!(args.words.as_slice(), ["audio", "history", ..]) {
                 history::display(&value, &TimeZone::system())
+            } else if matches!(args.words.as_slice(), ["ui", _, ..]) {
+                page::display(&value)
             } else if let Some(s) = value.as_str() {
                 s.into()
             } else {
                 format!("{value:#}")
             };
-            ToolAnswer::printed(i32::from(failed), shown)
+            // A page that the app has not told of yet is no step done, for a caller that goes on.
+            let waits = matches!(args.words.as_slice(), ["ui", _, ..])
+                && value["commands"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item["status"] == "pending"));
+            let exit = match (failed, waits) {
+                (true, _) => 1,
+                (_, true) => page::NO_ANSWER,
+                _ => 0,
+            };
+            ToolAnswer::printed(exit, shown)
         }
     }
 }
@@ -554,6 +594,29 @@ mod tests {
                 "oracle.start",
                 json!({"fresh":true,"contact":"alice"}),
             ),
+            (vec!["ui", "show"], "state.refresh", json!({})),
+            (vec!["ui", "back"], "nav.back", json!({})),
+            (
+                vec!["ui", "press", "Send", "--surface", "chat"],
+                "ui.row_open",
+                json!({"row":"Send","surface":"chat"}),
+            ),
+            (
+                vec!["ui", "switch", "Haptics", "off"],
+                "ui.row_toggle",
+                json!({"row":"Haptics","on":false}),
+            ),
+            (
+                vec!["ui", "type", "Name", "--", "--Ada"],
+                "ui.row_write",
+                json!({"row":"Name","text":"--Ada"}),
+            ),
+            (
+                vec!["ui", "menu", "ada", "Mute"],
+                "ui.row_menu",
+                json!({"row":"ada","title":"Mute"}),
+            ),
+            (vec!["ui", "scroll", "up"], "ui.scroll", json!({"delta":-1})),
             (
                 vec!["do", "custom", "--params", r#"{"a":1}"#],
                 "custom",
@@ -562,6 +625,7 @@ mod tests {
         ] {
             assert_eq!(action(&words).unwrap(), (name.into(), params), "{words:?}");
         }
+        assert!(action(&["ui", "switch", "Haptics", "maybe"]).is_err());
         assert!(action(&["patch", "false"]).is_err());
         assert!(action(&["audio", "speed", "NaN"]).is_err());
         assert!(action(&["nav", "chats", "--typo"]).is_err());

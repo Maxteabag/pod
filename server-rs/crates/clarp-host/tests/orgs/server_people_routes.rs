@@ -18,6 +18,7 @@ pub(super) fn routes() -> Router<Arc<World>> {
         .route("/v1/dms", get(chats).post(open_chat))
         .route("/v1/rooms/{id}/agents/request", post(ask_in))
         .route("/v1/rooms/{id}/agents/{seat}/working", post(works))
+        .route("/v1/rooms/{id}/agents/{seat}/move", post(moves))
         .route("/v1/rooms/{id}/calls", get(calls))
         .route("/v1/calls/{id}", get(call))
         .route("/v1/calls/{id}/transcript", get(transcript))
@@ -268,7 +269,7 @@ impl State {
         if self.rooms[room_id].kind != "dm" {
             return Err(refused(400, "dm_required"));
         }
-        let host = self.host_ids[by.person].clone();
+        let host = self.host_by(by).unwrap().to_owned();
         let is_its = |seat: &&Seat| seat.agent == agent && seat.host == host;
         let sits = self.seats.get(room_id).into_iter().flatten().find(is_its);
         if let Some(seat) = sits {
@@ -391,6 +392,22 @@ async fn works(
     let who = asks(&world, &headers)?;
     world.state().signs_work(who.by(), &id, (&seat, sign))?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// A place goes to another Host of the same person's.
+async fn moves(
+    In(world): In<Arc<World>>,
+    Path((id, seat)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(asked): Json<Value>,
+) -> Answer {
+    let who = asks(&world, &headers)?;
+    let to = (seat.as_str(), text(&asked, "host_id"));
+    let place = world.state().moves(who.by(), &id, to)?;
+    world.told();
+    // Where its owner is asked for another one, that is what the answer says.
+    let is_asked = place["state"] == "requested" && place["seat_id"] != seat.as_str();
+    done(if is_asked { 202 } else { 200 }, place)
 }
 
 // ---- calls ---------------------------------------------------------------------------------------

@@ -13,9 +13,11 @@ mod calls;
 mod chats;
 mod ended;
 mod files;
+pub(in crate::org) mod full_access;
 mod history;
 mod limit;
 pub(super) mod mind;
+pub(crate) mod moves;
 mod older;
 mod places;
 mod post;
@@ -36,8 +38,10 @@ use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(super) use calls::deleted as deleted_of_a_call;
 pub(super) use ended::End;
 pub(super) use limit::allows_more;
+pub(in crate::org) use mind::can_sit;
 pub(super) use post::Post;
 pub(crate) use routes::{routes, seated};
 pub(super) use sit::Wish;
@@ -66,6 +70,8 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[
     ended::KEPT,
     places::KEPT,
     limit::KEPT,
+    moves::KEPT_WENT,
+    moves::KEPT_CAME,
 ];
 
 /// An agent's place in a room, with what it remembers of it.
@@ -105,6 +111,14 @@ fn most_hops() -> u64 {
     DEFAULT_MAX_HOPS
 }
 
+/// A record as it is kept: of which kind, under which key, and what it says.
+type Row = (&'static str, String, Vec<u8>);
+
+fn row(kind: &'static str, key: String, it: &impl Serialize) -> Result<Row, Unavailable> {
+    let bytes = serde_json::to_vec(it).map_err(|why| Unavailable::new(why.to_string()))?;
+    Ok((kind, key, bytes))
+}
+
 impl Seat {
     pub(crate) fn key(&self) -> String {
         seat_key(&self.org_id, &self.room_id, &self.agent_id)
@@ -124,6 +138,8 @@ impl Seat {
         self.max_hops = room["max_hops"].as_u64().unwrap_or(self.max_hops);
         if let Some(let_in) = &let_in {
             self.memory.after_seq = self.memory.after_seq.max(let_in.after_seq);
+            // What it may not read is not answered either, where it was asked that before.
+            self.memory.has_read(let_in.after_seq);
         }
         self.let_in = let_in;
     }
@@ -185,6 +201,22 @@ pub(super) fn no_such_room() -> OrgRefusal {
 /// A room of this member's, as its server lists it to this computer. One that is not is refused.
 pub(super) fn known(server: &Server, room_id: &str) -> Result<Value, OrgRefusal> {
     stream::room(server, room_id)?.ok_or_else(no_such_room)
+}
+
+/// What each of these rooms is called. `None`: this member is not in it. Blocks.
+pub(super) fn called(
+    server: &Server,
+    room_ids: &[String],
+) -> Result<Vec<Option<String>>, OrgRefusal> {
+    if room_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rooms = stream::rooms(server)?;
+    let called = |id: &String| {
+        let room = rooms.iter().find(|room| room["room_id"] == **id)?;
+        room["name"].as_str().map(str::to_owned)
+    };
+    Ok(room_ids.iter().map(called).collect())
 }
 
 impl From<Unavailable> for OrgRefusal {
@@ -275,8 +307,8 @@ pub(super) async fn change<T>(
 }
 
 async fn keep(app: &App, seat: &Seat) -> Result<(), Unavailable> {
-    let bytes = serde_json::to_vec(seat).map_err(|why| Unavailable::new(why.to_string()))?;
-    app.fleet.keep(SEATS, seat.key(), Some(bytes)).await
+    let (kind, key, bytes) = row(SEATS, seat.key(), seat)?;
+    app.fleet.keep(kind, key, Some(bytes)).await
 }
 
 /// Who is let into this chat between two people is another than before, or, where none is named, of
@@ -321,13 +353,20 @@ async fn unseat(
         app.fleet.change_together(left, keys).await?;
         gone
     };
-    for seat in &gone {
-        bridge.turns.halt(&seat.key());
+    no_longer_sit(app, &gone).await?;
+    Ok(gone)
+}
+
+/// These seats are taken no more: what their agents were answering is over, with what the rooms
+/// still wanted of their owner and what was followed there.
+async fn no_longer_sit(app: &App, gone: &[Seat]) -> Result<(), Unavailable> {
+    for seat in gone {
+        full_access::withdraw_waiting(app, &seat.org_id, Some(&seat.key())).await;
+        app.org.rooms().turns.halt(&seat.key());
         let there = serde_json::json!({ "org_id": seat.org_id, "room_id": seat.room_id });
         approval::take_back(app, &seat.agent_id, approval::ROOM, there).await;
     }
-    follow::unseated(app, &gone).await?;
-    Ok(gone)
+    follow::unseated(app, gone).await
 }
 
 /// This computer left the organization: nobody sits in its rooms any more, waits to come into one,
@@ -337,6 +376,7 @@ pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
     ended::forget(app, |ended| ended.org_id == org_id).await?;
     unseat(app, Goes::Away, |seat| seat.org_id == org_id).await?;
     places::forget(app, org_id).await?;
+    moves::forget(app, org_id).await?;
     limit::forget(app, org_id).await?;
     follow::left(app, org_id).await?;
     audit::forget(app, org_id).await?;
@@ -409,7 +449,8 @@ async fn leaves(app: &App, agent_id: &str, of: impl Fn(&str) -> bool) -> Result<
         seat.agent_id == agent_id && of(&seat.org_id)
     });
     let sat = sat.await?.into_iter().map(|seat| seat.org_id);
-    for org_id in asked.chain(sat).collect::<BTreeSet<_>>() {
+    let came = moves::leaves(app, agent_id, &of).await?;
+    for org_id in asked.chain(sat).chain(came).collect::<BTreeSet<_>>() {
         if let Some(org) = app.org.reach(&org_id) {
             sit::let_in_meanwhile(app, &org, None);
         }
@@ -484,6 +525,8 @@ fn follow_rooms(app: &App, org_id: Option<String>) {
 pub(crate) struct Bridge {
     followed: Mutex<HashMap<(String, String), stream::Follower>>,
     turns: Turns,
+    signs: Arc<working::Signs>,
+    full_access: full_access::Waiting,
     unsure: post::Unsure,
     /// One change of a seat at a time.
     changing: tokio::sync::Mutex<()>,

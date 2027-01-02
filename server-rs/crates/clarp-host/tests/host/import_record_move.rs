@@ -35,6 +35,7 @@ fn exercise(source_kind: Source, take_back: bool) {
                 };
                 json!({"capabilities":{"features":features}})
             }
+            "/pairing/identity" => json!({"name":"Rust source","server_id":"source-id"}),
             "/agents/snapshot" => json!({"agents":[{
                 "agent_id":"move-agent-id","session":"mover","persona":"Mover",
                 "backend":"scripted","cwd":cwd,"busy":false,"moved":*source_mark.lock().unwrap()
@@ -60,6 +61,14 @@ fn exercise(source_kind: Source, take_back: bool) {
                 let mut mark = source_mark.lock().unwrap();
                 if body.get("moved_to") == Some(&Value::Null) {
                     assert_eq!(mark["to"], expected_target);
+                    // By then the copy there is marked as moved back.
+                    let snapshot = "/agents/snapshot";
+                    let here = fetch_at(&address, DESTINATION_TOKEN, "GET", snapshot, &[], b"");
+                    let here: Value = serde_json::from_slice(&here.body).unwrap();
+                    let mut agents = here["agents"].as_array().unwrap().iter();
+                    let here = agents.find(|agent| agent["session"] == "mover").unwrap();
+                    let back = json!({"host":"Rust source","id":"source-id"});
+                    assert_eq!(here["moved"]["to"], back);
                     *mark = Value::Null;
                 } else {
                     assert_eq!(body["moved_to"], expected_target);
@@ -216,7 +225,7 @@ fn exercise(source_kind: Source, take_back: bool) {
         let plan_id = plan["plan_id"].as_str().unwrap();
         let report = run(&["--back"]);
         assert!(
-            report.contains("mover is held here. What it did here since the move stays here."),
+            report.contains("mover is held here, and marked as moved back. What it did here since the move stays here."),
             "{report}"
         );
         assert!(
@@ -235,6 +244,14 @@ fn exercise(source_kind: Source, take_back: bool) {
             host.conversation("mover"),
             [said("assistant", "Moved history")]
         );
+        // Asked once more, and for the files, it is said where the agent lives.
+        for again in ["--back", "--files"] {
+            let report = run(&[again]);
+            assert!(
+                report.contains("mover lives on the Host Rust source"),
+                "{report}"
+            );
+        }
     }
     let posts = requests
         .lock()

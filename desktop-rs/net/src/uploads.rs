@@ -1,6 +1,7 @@
 //! Uploads are private to the issuing Host. Redirects are disabled.
 use clarp_core::endpoint::{normalize_base, resolve};
 use clarp_core::tr;
+use reqwest::header::HeaderMap;
 use reqwest::{Client, Method, Response};
 use serde::Deserialize;
 use std::{path::Path, time::Duration};
@@ -77,9 +78,14 @@ impl Uploads {
 
     async fn request(&self, method: Method, path: &str) -> Result<Response, ()> {
         let url = resolve(&self.base, path).ok_or(())?;
+        let mut headers = HeaderMap::new();
+        if method != Method::GET {
+            crate::by_agent::mark(&mut headers);
+        }
         let res = self
             .client
             .request(method, url)
+            .headers(headers)
             .send()
             .await
             .map_err(|e| eprintln!("Uploads: {path}: {}", e.without_url()))?;

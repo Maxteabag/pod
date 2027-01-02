@@ -381,6 +381,9 @@ impl Fleet {
                 Ask::DecisionAgents { lookup, answer } => {
                     let _ = answer.send(Ok(decisions.agents(&lookup)));
                 }
+                Ask::OpenQuestions { answer } => {
+                    let _ = answer.send(Ok(decisions.open_questions()));
+                }
                 Ask::DeferDelivery {
                     reminders,
                     order,

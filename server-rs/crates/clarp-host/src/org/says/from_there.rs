@@ -9,7 +9,7 @@ use clarp_kernel::turn_error::Said;
 use clarp_org::{Outside, RoomMessage, plain_name};
 use serde_json::json;
 
-use super::asked::{Told, joined, labels};
+use super::asked::{Told, joined, labels, listed};
 use super::{a_colleague, a_name, an_artifact, an_org, both, in_quotes, name};
 
 /// What a turn read, in which something came up that only the owner can allow.
@@ -241,15 +241,7 @@ pub(crate) fn everybody(people: &[Said]) -> Said {
         0 => {}
         more => all.push(Said::new(format!("{more} more"), format!("{more} til"))),
     }
-    let last = all.pop().unwrap_or_default();
-    let before = joined(&all.iter().collect::<Vec<_>>(), ", ");
-    match all.is_empty() {
-        true => last,
-        false => Said::new(
-            format!("{} and {}", before.en, last.en),
-            format!("{} og {}", before.nb, last.nb),
-        ),
-    }
+    listed(&all)
 }
 
 /// Somebody wrote to it.

@@ -5,12 +5,20 @@ use std::time::Duration;
 use clarp_core::chat_key::Session;
 use clarp_core::panes::Content;
 use clarp_core::tr;
-use clarp_engine::Engine;
+use clarp_engine::{Engine, keeps_some};
+use clarp_net::by_agent;
 use clarp_presenter::launch as presenter;
 use slint::ComponentHandle;
 
 use crate::{App, AppWindow, LaunchHub, pump_now};
 use super::{HUB, close_hub, hub, open_hub, overlay_is, show, strings};
+
+/// What was written for a new chat, until that chat is there.
+pub(super) struct Prompt {
+    pub(super) text: String,
+    /// An agent wrote it, or had the app send it.
+    agents: bool,
+}
 
 #[derive(Default)]
 pub(super) struct InstantState {
@@ -22,8 +30,14 @@ pub(super) struct InstantState {
     pub(super) directory: String,
     pub(super) persona: String,
     pub(super) prior_pane: Option<(String, Content)>,
-    pub(super) pending_prompt: Option<String>,
+    pub(super) pending_prompt: Option<Prompt>,
     pub(super) error: String,
+    /// What stands in the composer.
+    written: String,
+    /// An agent wrote in it, and some of that may still be there.
+    agents: bool,
+    /// An agent had the app start the chat.
+    pub(super) started_for_agent: bool,
 }
 
 thread_local! {
@@ -36,6 +50,14 @@ pub(super) fn instant<R>(act: impl FnOnce(&mut InstantState) -> R) -> R {
 
 pub fn is_instant_open() -> bool {
     instant(|s| s.open)
+}
+
+/// The canvas's composer now says this. It is nobody's draft yet.
+pub fn instant_written(text: &str) {
+    instant(|s| {
+        s.agents = !text.is_empty() && (by_agent::acts() || s.agents && keeps_some(&s.written, text));
+        text.clone_into(&mut s.written);
+    });
 }
 
 pub fn instant_llm(engine: &Engine) -> (String, String, String) {
@@ -279,7 +301,8 @@ pub(super) fn instant_submit(app: &Rc<App>, window: &AppWindow, raw_text: &str) 
         if s.backend.is_empty() {
             s.backend = presenter::default_backend_for(&*app.engine.borrow());
         }
-        s.pending_prompt = Some(prompt.clone());
+        s.started_for_agent = by_agent::acts();
+        s.pending_prompt = Some(Prompt { text: prompt.clone(), agents: s.started_for_agent || s.agents });
         s.error.clear();
         (
             s.backend.clone(),
@@ -327,7 +350,7 @@ pub(super) fn instant_failed(app: &App) {
     });
 }
 
-pub(super) fn dispatch_pending_instant_prompt(app: &App, session: String, prompt: String) {
+pub(super) fn dispatch_pending_instant_prompt(app: &App, session: String, prompt: Prompt) {
     let server = app.engine.borrow().server_id().to_owned();
     let address = app.engine.borrow().base_url().to_owned();
     slint::Timer::single_shot(Duration::ZERO, move || {
@@ -338,13 +361,10 @@ pub(super) fn dispatch_pending_instant_prompt(app: &App, session: String, prompt
                     return;
                 }
             }
-            let sent = app.engine.borrow_mut().send_composer_with_mode(
-                &Session::new(&session),
-                &Session::new(&session),
-                &prompt,
-                false,
-                None,
-            );
+            let chat = Session::new(&session);
+            let sent = by_agent::acting(prompt.agents, || {
+                app.engine.borrow_mut().send_composer_with_mode(&chat, &chat, &prompt.text, false, None)
+            });
             if sent {
                 app.replace_draft(&Session::new(&session), "", None);
                 let pane = app.active_id();
@@ -354,4 +374,24 @@ pub(super) fn dispatch_pending_instant_prompt(app: &App, session: String, prompt
             crate::mention_view::sync_model_pill(app, window);
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_an_agent_wrote_for_a_new_chat_is_its_own_until_nothing_is_left() {
+        let agents = || instant(|s| s.agents);
+        by_agent::acting(true, || instant_written("Plan the week"));
+        instant_written("Plan the week, please");
+        assert!(agents());
+        instant_written("");
+        instant_written("My own words");
+        assert!(!agents());
+        by_agent::acting(true, || instant_written("My own words, and more"));
+        assert!(agents());
+        instant_written("Not that");
+        assert!(!agents());
+    }
 }

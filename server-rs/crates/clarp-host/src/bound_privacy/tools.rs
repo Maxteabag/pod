@@ -27,6 +27,21 @@ pub fn withheld_message(sender: &AgentRecord, recipient: &AgentRecord) -> Option
     clarp_privacy::withheld_message(&sender.as_agent_privacy(), &recipient.as_agent_privacy())
 }
 
+/// Like [`withheld_message`], taking the Host's `org_agents_reach_owner` setting into account so
+/// an organization's agent allowed to reach the owner delivers its words to personal agents.
+pub(crate) fn withheld_message_in(
+    app: &App,
+    sender: &AgentRecord,
+    recipient: &AgentRecord,
+) -> Option<String> {
+    let sender_reader = super::reader_of_agent(app, sender);
+    clarp_privacy::withheld_message_from(
+        &sender_reader,
+        &sender.as_agent_privacy(),
+        &recipient.as_agent_privacy(),
+    )
+}
+
 /// The refusal of a tool's read about a withheld agent: one named by its session or id, by a
 /// goal of its, or by an artifact it made. `None` where the call reads no such agent. One across
 /// the line between organizations is not acted on either ([`super::crossing`]).

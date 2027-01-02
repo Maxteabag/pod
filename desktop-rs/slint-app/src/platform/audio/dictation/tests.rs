@@ -67,6 +67,26 @@ fn notice(d: &mut Dictations, tag: &str, route: Route) -> Option<String> {
     d.take(tag, |_| Some(route), |_, _| panic!("unexpected upload")).map(|said| said.target)
 }
 
+/// Whoever ends a recording sends it. Where it ends by itself, it is the
+/// doing of whoever began it.
+#[test]
+fn what_was_dictated_is_sent_by_whoever_ended_it() {
+    for (begun, ended, sent) in [
+        (true, Some(true), true), (true, Some(false), false), (false, Some(true), true),
+        (false, Some(false), false), (true, None, true), (false, None, false),
+    ] {
+        let mut d = Dictations { recording: "one".into(), ..Default::default() };
+        by_agent::acting(begun, || d.capture("x", Some(primary("A"))));
+        if let Some(ended) = ended {
+            by_agent::acting(ended, || d.end());
+        }
+        d.recording.clear();
+        ready(&mut d, "x", "one");
+        let said = d.take("one", |_| Some(primary("A")), |_, _| {}).unwrap();
+        assert_eq!(said.agents, sent, "begun by an agent: {begun}, ended by one: {ended:?}");
+    }
+}
+
 #[test]
 fn an_unidentified_engine_or_absent_peer_cannot_supply_a_destination() {
     let engine = engine();

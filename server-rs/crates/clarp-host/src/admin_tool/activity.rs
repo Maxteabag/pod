@@ -49,6 +49,11 @@ pub(crate) async fn item(
             agent_id,
             org_id: None,
             ..
+        }
+        | Reader::Agent {
+            agent_id,
+            reaches_owner: true,
+            ..
         } => {
             let Some(name) = crate::coordination::session_of(app, agent_id) else {
                 return;

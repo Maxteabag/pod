@@ -29,10 +29,11 @@ use std::time::{Duration, Instant};
 use clarp_org::follow::{Following, Hears, To};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::sync::Notify;
+use tokio::sync::{MutexGuard, Notify};
 use tokio::task::AbortHandle;
 
 pub(crate) use changes::WAIT_MOST;
+pub(super) use limit::Limit;
 pub(super) use routes::routes;
 pub(super) use shown::Shown;
 use turn::Look;
@@ -93,7 +94,7 @@ impl Subscription {
         }
     }
 
-    fn is_of(&self, seat: &Seat) -> bool {
+    pub(super) fn is_of(&self, seat: &Seat) -> bool {
         self.org_id == seat.org_id
             && self.agent_id == seat.agent_id
             && matches!(&self.to, To::Room(room_id) if *room_id == seat.room_id)
@@ -127,7 +128,7 @@ impl Subscription {
 // ---- as they are kept ----------------------------------------------------------------------------
 
 /// Everything the agents of this computer follow.
-async fn all(app: &App) -> Result<Vec<Subscription>, Unavailable> {
+pub(super) async fn all(app: &App) -> Result<Vec<Subscription>, Unavailable> {
     let kept = app.fleet.kept_listed(KIND).await?;
     let read = |(_, bytes): (String, Vec<u8>)| serde_json::from_slice(&bytes).ok();
     Ok(kept.into_iter().filter_map(read).collect())
@@ -206,9 +207,8 @@ async fn end(
     };
     for of in &gone {
         follows.halt(&of.id);
-        let from = json!({ "subscription_id": of.id });
-        approval::take_back(app, &of.agent_id, approval::CHANGE, from).await;
     }
+    ask_no_more(app, &gone).await;
     Ok(gone)
 }
 
@@ -235,6 +235,44 @@ pub(super) async fn unseated(app: &App, seats: &[Seat]) -> Result<(), Unavailabl
     end(app, |of| seats.iter().any(|seat| of.is_of(seat)))
         .await
         .map(|_| ())
+}
+
+/// Nothing more is looked at for this agent, which nothing wakes here now. What it follows stays as
+/// it is for as long as the lock on it is held.
+pub(super) async fn at_rest<'a>(
+    app: &'a App,
+    agent_id: &str,
+) -> Result<MutexGuard<'a, ()>, Unavailable> {
+    let follows = app.org.follows();
+    for of in all(app).await?.iter().filter(|of| of.agent_id == agent_id) {
+        follows.halt(&of.id);
+    }
+    Ok(follows.changing.lock().await)
+}
+
+/// These are followed here no more: what they still wanted of the owner is asked no longer.
+pub(super) async fn ask_no_more(app: &App, those: &[Subscription]) {
+    for of in those {
+        let from = json!({ "subscription_id": of.id });
+        approval::take_back(app, &of.agent_id, approval::CHANGE, from).await;
+    }
+}
+
+/// What owners set for all that their agents here follow.
+pub(super) async fn limits(app: &App) -> Result<Vec<Limit>, Unavailable> {
+    limit::all(app).await
+}
+
+/// Those of these limits whose agent has none of its own here yet. Nobody sets one for as long as
+/// the lock is held.
+pub(super) async fn not_set_yet<'a>(
+    app: &'a App,
+    limits: &[Limit],
+) -> Result<(Vec<Limit>, MutexGuard<'a, ()>), Unavailable> {
+    let one = app.org.follows().changing.lock().await;
+    let here = limit::all(app).await?;
+    let is_new = |limit: &&Limit| here.iter().all(|set| !set.is_for_the_same_as(limit));
+    Ok((limits.iter().filter(is_new).cloned().collect(), one))
 }
 
 /// What the agent of this seat follows of its room, where it does.

@@ -592,6 +592,9 @@ pub struct Message {
     /// The Host's one-line reason for a failed send of this client, shown on
     /// its bubble; local only (CLIENT-SEND-500).
     pub delivery_error: String,
+    /// An agent had this app send it: local only. It is kept with a failed
+    /// one, so that it is sent again as what it was.
+    pub sent_for_agent: bool,
     /// F4 (`send_delivery_state`): this user send's delivery state from its own
     /// receipt (`pending_launch`, `stopped`, `handed_over`); empty = unknown.
     pub send_state: String,
@@ -678,6 +681,7 @@ impl Message {
                 .and_then(crate::turn_error::TurnError::from_json),
             delivery_failed: json::boolean(object, "delivery_failed"),
             delivery_error: s("delivery_error"),
+            sent_for_agent: json::boolean(object, "sent_for_agent"),
             send_state: send_state(object),
             tools: json::array(object, "tools"),
             display_cells: json::array(object, "display_cells"),

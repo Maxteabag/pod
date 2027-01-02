@@ -2,6 +2,7 @@
 //! they let into it, and the transcripts of calls.
 
 use super::artifacts::{By, To};
+use super::routes::recordings::Recording;
 use super::*;
 
 /// An agent that one of the two let in, as it runs on this Host of theirs.
@@ -17,6 +18,8 @@ pub(super) struct Seat {
     /// From when on it reads what is put into the chat.
     from_ms: i64,
     created_at: i64,
+    /// Since when it is on its way to another Host, until that one says that it is there.
+    moving_since: Option<i64>,
 }
 
 impl Seat {
@@ -36,13 +39,18 @@ pub(super) struct Since {
 
 /// A call that is over.
 pub(super) struct Call {
-    room: String,
+    pub(super) room: String,
     /// Who called, and who was called.
-    people: Vec<String>,
+    pub(super) people: Vec<String>,
     /// When it was, by the server's clock.
     at: i64,
     /// What was written down of it: the artifact, and whether that is all that was said.
-    transcript: Option<(String, String)>,
+    pub(super) transcript: Option<(String, String)>,
+    pub(super) recording: Option<Recording>,
+    /// Who wrote it down, and the agent that did it for them.
+    pub(super) posted_by: Option<(String, Option<String>)>,
+    /// Whether they did not say who said what.
+    pub(super) in_one: bool,
 }
 
 impl State {
@@ -52,16 +60,21 @@ impl State {
             .is_some_and(|room| room.kind == "dm")
     }
 
-    /// The agents of this person's Host that sit in a chat.
-    fn seats_of(&self, person: &str, room_id: &str) -> impl Iterator<Item = &Seat> {
-        let host = self.host_ids.get(person);
+    /// What the Host is known by that somebody asks with, or that they signed in last.
+    pub(super) fn host_by<'a>(&'a self, by: By<'a>) -> Option<&'a str> {
+        let last = || self.host_ids.get(by.person).map(String::as_str);
+        by.host_id.or_else(last)
+    }
+
+    /// The agents of this Host that sit in a chat.
+    fn seats_of<'a>(&'a self, by: By<'a>, room_id: &str) -> impl Iterator<Item = &'a Seat> {
+        let host = self.host_by(by);
         let seats = self.seats.get(room_id).into_iter().flatten();
-        seats.filter(move |seat| Some(&seat.host) == host)
+        seats.filter(move |seat| Some(seat.host.as_str()) == host)
     }
 
     fn sits(&self, by: By<'_>, room_id: &str, agent: &str) -> bool {
-        self.seats_of(by.person, room_id)
-            .any(|seat| seat.agent == agent)
+        self.seats_of(by, room_id).any(|seat| seat.agent == agent)
     }
 
     /// Whether somebody may enter a room by what they ask with, and what they see of it. A Host
@@ -72,7 +85,7 @@ impl State {
         if !by.host || self.before_chats || !self.is_chat(room_id) {
             return Ok(Since::default());
         }
-        let seats = self.seats_of(by.person, room_id);
+        let seats = self.seats_of(by, room_id);
         let since = seats.map(|seat| Since {
             seq: seat.from_seq,
             ms: seat.from_ms,
@@ -187,12 +200,12 @@ impl State {
         json!({
             "seat_id": seat.id, "room_id": room_id, "owner_user_id": seat.owner,
             "owner_display_name": self.people[&seat.owner].name, "host_id": seat.host,
-            "host_managed": false, "agent_name": seat.agent, "history": seat.history,
+            "host_managed": self.runs.contains(&seat.host), "agent_name": seat.agent, "history": seat.history,
             "from_seq": seat.from_seq, "from_ms": seat.from_ms, "state": state,
             "created_at": seat.created_at,
             // Nobody waits long for an answer here.
             "joined_at": (state == "active").then_some(seat.created_at),
-            "removed_at": null, "removed_by": null, "moving_since": null,
+            "removed_at": null, "removed_by": null, "moving_since": seat.moving_since,
         })
     }
 
@@ -214,6 +227,7 @@ impl State {
             from_seq: 0,
             from_ms: 0,
             created_at: now_ms(),
+            moving_since: None,
         };
         self.begun(room_id, seat)
     }
@@ -238,8 +252,9 @@ impl State {
         room_id: &str,
         seat_id: &str,
     ) -> Result<(), Refused> {
-        let host = self.host_ids.get(by.person);
-        let is_it = |seat: &Seat| seat.id == seat_id && (!by.host || Some(&seat.host) == host);
+        let host = self.host_by(by).map(str::to_owned);
+        let is_it =
+            |seat: &Seat| seat.id == seat_id && (!by.host || Some(&seat.host) == host.as_ref());
         let is_here = [&self.seats, &self.asked]
             .into_iter()
             .filter_map(|all| all.get(room_id))
@@ -298,8 +313,9 @@ impl State {
         let ended = ended.map(|(_, seat, state)| (seat.clone(), *state));
         let places = here(&self.seats, "active").into_iter();
         let mut places = places.chain(here(&self.asked, "requested")).chain(ended);
-        let host = self.host_ids.get(by.person).filter(|_| by.host);
-        let place = places.find(|(seat, _)| seat.id == seat_id && Some(&seat.host) == host);
+        let host = self.host_by(by).filter(|_| by.host);
+        let is_it = |seat: &Seat| seat.id == seat_id && Some(seat.host.as_str()) == host;
+        let place = places.find(|(seat, _)| is_it(seat));
         let (seat, state) = place.ok_or_else(|| refused(404, "seat_not_found"))?;
         Ok(json!({
             "seat_id": seat.id, "room_id": room_id, "agent_name": seat.agent, "state": state,
@@ -317,14 +333,95 @@ impl State {
         if !by.host || self.before_signs {
             return Err(refused(403, "host_required"));
         }
-        if self
-            .seats_of(by.person, room_id)
-            .all(|seat| seat.id != seat_id)
-        {
+        if self.seats_of(by, room_id).all(|seat| seat.id != seat_id) {
             return Err(refused(404, "seat_not_found"));
         }
         self.signs.push((seat_id.to_owned(), sign));
         Ok(())
+    }
+
+    /// Hands a place in a chat over to another Host of the same person's: as the Host that has it
+    /// does, or its owner. It is the other one's from then on, and on its way until that one says
+    /// the same. To say it again changes nothing.
+    ///
+    /// A Host hands nothing over to one that the organization runs: the place ends, and its owner is
+    /// asked for another one there.
+    pub(super) fn moves(
+        &mut self,
+        by: By<'_>,
+        room_id: &str,
+        (seat_id, to): (&str, &str),
+    ) -> Result<Value, Refused> {
+        if self.before_chats || self.before_moves {
+            return Err(refused(405, "method_not_allowed"));
+        }
+        let own = self.host_by(by).filter(|_| by.host).map(str::to_owned);
+        let in_hand = |seat: &Seat| match &own {
+            Some(own) => seat.host == *own,
+            None => seat.owner == by.person,
+        };
+        let all = [(&self.seats, "active"), (&self.asked, "requested")];
+        let all = all.into_iter().flat_map(|(all, state)| {
+            let here = all.get(room_id).into_iter().flatten();
+            here.map(move |seat| (seat.clone(), state))
+        });
+        let all: Vec<(Seat, &str)> = all.collect();
+        let is_it = |seat: &Seat| seat.id == seat_id && in_hand(seat);
+        if let Some(instead) = self.instead.get(seat_id) {
+            // Its new Host may know it by nothing else than what it was before.
+            let ended = self.ended.iter().filter(|(room, ..)| room == room_id);
+            let ended = ended.map(|(_, seat, state)| (seat, *state));
+            let mut known = all.iter().map(|(seat, state)| (seat, *state)).chain(ended);
+            let is_there =
+                |seat: &Seat| seat.id == *instead && seat.host == to && own.as_deref() == Some(to);
+            let there = known.find(|(seat, _)| is_there(seat));
+            let (seat, state) = there.ok_or_else(|| refused(404, "seat_not_found"))?;
+            return Ok(self.seat_row(room_id, seat, state));
+        }
+        let found = all.iter().find(|(seat, _)| is_it(seat));
+        let (mut seat, state) = found
+            .cloned()
+            .ok_or_else(|| refused(404, "seat_not_found"))?;
+        let mut hosts = self.hosts.values();
+        if !hosts.any(|host| host.person == seat.owner && host.host_id.as_deref() == Some(to)) {
+            return Err(refused(404, "host_not_found"));
+        }
+        let is_there =
+            |other: &Seat| other.id != seat.id && other.host == to && other.agent == seat.agent;
+        if all.iter().any(|(other, _)| is_there(other)) {
+            return Err(refused(409, "seat_exists"));
+        }
+        if state == "active" && own.is_some() && seat.host != to && self.runs.contains(to) {
+            let new = self.a_seat(room_id, &seat.owner, &seat.agent, to, seat.history);
+            self.instead.insert(seat.id.clone(), new.id.clone());
+            if let Some(seats) = self.seats.get_mut(room_id) {
+                seats.retain(|it| it.id != seat.id);
+            }
+            self.chat_changed(room_id, "agents");
+            self.are_gone(room_id, vec![seat], "removed");
+            let asked = self.asked.entry(room_id.to_owned()).or_default();
+            asked.push(new.clone());
+            return Ok(self.seat_row(room_id, &new, "requested"));
+        }
+        let before = seat.clone();
+        seat.moving_since = match own.as_deref() == Some(to) {
+            true => None,
+            false if seat.host == to => seat.moving_since,
+            false => Some(now_ms()),
+        };
+        to.clone_into(&mut seat.host);
+        let places = [&mut self.seats, &mut self.asked].into_iter();
+        for place in places.filter_map(|all| all.get_mut(room_id)).flatten() {
+            if place.id == seat.id {
+                *place = seat.clone();
+            }
+        }
+        if seat != before {
+            self.chat_changed(room_id, "agents");
+            let data = json!({ "org_id": self.org_id, "room_id": room_id, "change": "agents" });
+            self.tells("dm_updated", data, To::Owner(seat.owner.clone()));
+        }
+        Ok(self.seat_row(room_id, &seat, state))
     }
 
     pub(super) fn chat_changed(&mut self, room_id: &str, change: &str) {
@@ -334,7 +431,7 @@ impl State {
     }
 
     /// A call, where whoever asks may enter its chat, and it was not before what they see of that.
-    fn known_call(&self, by: By<'_>, call_id: &str) -> Result<&Call, Refused> {
+    pub(super) fn known_call(&self, by: By<'_>, call_id: &str) -> Result<&Call, Refused> {
         let unknown = || refused(404, "call_not_found");
         let call = self.calls.get(call_id).ok_or_else(unknown)?;
         let since = self.since(by, &call.room)?;
@@ -365,7 +462,7 @@ impl State {
     }
 
     fn call_row(&self, id: &str, call: &Call) -> Value {
-        let was_answered = call.transcript.is_some();
+        let was_answered = call.transcript.is_some() || call.recording.is_some();
         let when = |at: i64| was_answered.then_some(at);
         let one = |id: &String| {
             json!({
@@ -377,7 +474,7 @@ impl State {
         };
         let there = call.transcript.as_ref();
         let kept = there.is_some_and(|(artifact, _)| self.artifacts.contains_key(artifact));
-        json!({
+        let mut row = json!({
             "call_id": id, "org_id": self.org_id, "room_id": call.room, "media": "audio",
             "state": if was_answered { "ended" } else { "missed" },
             "end_reason": if was_answered { "hangup" } else { "no_answer" }, "ring": false,
@@ -387,6 +484,7 @@ impl State {
             "people": call.people.iter().map(one).collect::<Vec<_>>(),
             "transcription": { "available": true, "reason": null, "locality": "local" },
             "transcript_state": match there {
+                None if call.recording.is_some() => "none",
                 None => "off",
                 Some(_) if !kept => "deleted",
                 Some((_, state)) => state,
@@ -394,7 +492,46 @@ impl State {
             "transcript_detail": null,
             "transcript_artifact_id": there.filter(|_| kept).map(|(artifact, _)| artifact),
             "revision": 9,
-        })
+        });
+        let more = self.says_of_it(call.recording.as_ref(), call.posted_by.as_ref());
+        row.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        row
+    }
+
+    /// A call that is over, of these two in this room.
+    pub(super) fn a_call(
+        &mut self,
+        room_id: &str,
+        two: &[&str],
+        recording: Option<Recording>,
+    ) -> String {
+        let call = Call {
+            room: room_id.to_owned(),
+            people: two.iter().map(ToString::to_string).collect(),
+            at: now_ms(),
+            transcript: None,
+            recording,
+            posted_by: None,
+            in_one: false,
+        };
+        let id = random("call_");
+        self.calls.insert(id.clone(), call);
+        id
+    }
+
+    /// Both of them, and their Hosts, hear how this call stands.
+    pub(super) fn call_changed(&mut self, id: &str) {
+        let call = &self.calls[id];
+        let (room, row) = (call.room.clone(), self.call_row(id, call));
+        let data = json!({
+            "org_id": self.org_id, "room_id": room, "call_id": id, "state": "ended",
+            "media": "audio", "caller_user_id": call.people[0], "expires_at": now_ms(),
+            "transcript_state": row["transcript_state"], "revision": 9,
+        });
+        let people = self.in_room(&room);
+        self.tells("call_updated", data, people);
     }
 
     pub(super) fn transcript(&self, by: By<'_>, call_id: &str) -> Result<Value, Refused> {
@@ -408,19 +545,34 @@ impl State {
         let speakers: Vec<Value> = call.people.iter().map(speaker).collect();
         // Everybody says a line of it, in turns.
         let text = kept.now()["content"].as_str().unwrap();
-        let segments = text.lines().zip(call.people.iter().cycle()).zip(0_u64..);
+        let in_one = call.in_one.then_some(text);
+        let pieces = if call.in_one { "" } else { text };
+        let segments = pieces.lines().zip(call.people.iter().cycle()).zip(0_u64..);
         let segments = segments.map(|((line, speaker), at)| {
             json!({
                 "speaker": speaker, "start_ms": at * 3_000, "end_ms": at * 3_000 + 2_000,
                 "language": "en", "text": line,
             })
         });
-        Ok(json!({
+        let mut said = json!({
             "schema": "pod.call-transcript/1", "call_id": call_id, "room_id": call.room,
             "artifact_id": artifact, "state": state, "started_at": call.at,
             "duration_ms": 60_000, "speakers": speakers, "segments": segments.collect::<Vec<_>>(),
-            "gaps": [], "engine": { "model": "test", "locality": "local" },
-        }))
+            "gaps": [],
+        });
+        let by = match self.before_recordings {
+            true => json!({ "engine": { "model": "example", "locality": "local" } }),
+            false => json!({
+                "text": in_one, "posted_at": call.at, "updated_at": call.at,
+                "posted_by": call.posted_by.as_ref().map(|(person, agent)| json!({
+                    "user_id": person, "display_name": self.people[person].name, "agent_name": agent,
+                })),
+            }),
+        };
+        if let (Some(said), Value::Object(by)) = (said.as_object_mut(), by) {
+            said.extend(by);
+        }
+        Ok(said)
     }
 }
 
@@ -473,15 +625,43 @@ impl OrgServer {
         let mut state = self.state();
         let mut seats = state.seats[room_id].iter();
         let seat = seats.find(|seat| seat.agent == agent).unwrap().id.clone();
-        let by = By {
-            person,
-            host: false,
-        };
+        let by = By::of(person, false);
         state
             .sent_away(by, room_id, &seat)
             .unwrap_or_else(|why| panic!("{}", why.1));
         drop(state);
         self.told();
+    }
+
+    /// Its owner hands a place over to another Host of theirs, in an app.
+    pub fn hands_over(&self, room_id: &str, person: &str, seat_id: &str, host: &str) -> Value {
+        let by = By::of(person, false);
+        let moved = self.state().moves(by, room_id, (seat_id, host));
+        self.told();
+        moved.unwrap_or_else(|why| panic!("{}", why.1))
+    }
+
+    /// The places in a chat, and those that were asked for, as the two of it are told of them.
+    pub fn places(&self, room_id: &str) -> Vec<Value> {
+        let state = self.state();
+        let all = [(&state.seats, "active"), (&state.asked, "requested")];
+        let all = all.into_iter().flat_map(|(all, how)| {
+            let here = all.get(room_id).into_iter().flatten();
+            here.map(move |seat| (seat, how))
+        });
+        all.map(|(seat, how)| state.seat_row(room_id, seat, how))
+            .collect()
+    }
+
+    /// This Host is one that the organization runs itself: its administrators can read there what an
+    /// agent on it reads.
+    pub fn runs(&self, host_id: &str) {
+        self.state().runs.insert(host_id.to_owned());
+    }
+
+    /// Has it be a server that hands no place over to another Host.
+    pub fn before_moves(&self) {
+        self.state().before_moves = true;
     }
 
     /// Which agents sit in a chat, by their names.
@@ -508,14 +688,9 @@ impl OrgServer {
     ) -> (String, String) {
         let mut state = self.state();
         let artifact = state.transcript_of(room_id, speakers[0], text);
-        let call = Call {
-            room: room_id.to_owned(),
-            people: speakers.iter().map(ToString::to_string).collect(),
-            at: now_ms(),
-            transcript: Some((artifact.clone(), transcript.to_owned())),
-        };
-        let call_id = random("call_");
-        state.calls.insert(call_id.clone(), call);
+        let call_id = state.a_call(room_id, speakers, None);
+        let there = Some((artifact.clone(), transcript.to_owned()));
+        state.calls.get_mut(&call_id).unwrap().transcript = there;
         let data = json!({
             "org_id": state.org_id, "room_id": room_id, "call_id": call_id, "state": "ended",
             "media": "audio", "caller_user_id": speakers[0], "expires_at": now_ms(),
@@ -547,14 +722,6 @@ impl OrgServer {
 
     /// The first of these called the other one, who did not answer. Answers the call's id.
     pub fn missed(&self, room_id: &str, people: [&str; 2]) -> String {
-        let call = Call {
-            room: room_id.to_owned(),
-            people: people.map(str::to_owned).into(),
-            at: now_ms(),
-            transcript: None,
-        };
-        let id = random("call_");
-        self.state().calls.insert(id.clone(), call);
-        id
+        self.state().a_call(room_id, &people, None)
     }
 }

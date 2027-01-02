@@ -393,7 +393,7 @@ impl DesktopCommandRegistry {
     /// done.
     pub(super) fn outcome(app: &Rc<App>, c: &Value) -> Option<Value> {
         let command = Self::find(c["action"].as_str()?).ok()?;
-        super::acting_for(Some(super::sender(app, c)), || crate::org_view::commands::outcome(command, app, &c["params"]))
+        super::told_of(Some(super::sender(app, c)), || crate::org_view::commands::outcome(command, app, &c["params"]))
     }
 
     pub(super) async fn remote(

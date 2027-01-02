@@ -104,6 +104,16 @@ async fn resume(
     let (_, state) = member.agent.resume(by.actor.clone()).await?;
     by.record(&app, "queue resume", &member.record.agent_id, None)
         .await;
+    // One that was moved here is held until it lives here.
+    let agent_id = &member.record.agent_id;
+    if member.agent.require_here().is_ok()
+        && let Err(why) = crate::org::rooms::moves::lives_here(&app, agent_id).await
+    {
+        eprintln!(
+            "clarp-host: what came along with {}: {}",
+            member.record.session, why.0
+        );
+    }
     Ok(Json(json!({
         "session": member.record.session,
         "count": state.listed,
@@ -213,7 +223,7 @@ async fn reword(
         let sender = commands::sender_by_id(&app, id).ok_or_else(not_waiting)?;
         let directory = app.fleet.directory();
         let source = directory.by_id(&sender.agent_id).ok_or_else(not_waiting)?;
-        let recipient = crate::bound_privacy::Reader::agent(&member.record);
+        let recipient = crate::bound_privacy::reader_of_agent(&app, &member.record);
         if !crate::bound_privacy::may_read(&recipient, &source.record) {
             return Err(crate::bound_privacy::words_refused(&source.record.persona));
         }

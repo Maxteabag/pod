@@ -304,8 +304,9 @@ async fn open(
         terms,
         history,
         asked_at_ms: app.clock.now_ms(),
+        sat: None,
     };
-    sit::wait(&app, &org, &wish).await?;
+    sit::wait(&app, &org, wish).await?;
     let reads = match history {
         History::All => ASKS_FOR_ALL,
         History::New => ASKS_FOR_NEW,

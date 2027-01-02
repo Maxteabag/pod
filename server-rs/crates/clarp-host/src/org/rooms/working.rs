@@ -5,13 +5,13 @@
 //! the answer is over is told at once, whatever ended it. A server that does not know this sign is
 //! not given it, and nobody is told where giving it fails: no answer waits for that.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
-use super::Seat;
+use super::{Seat, held};
 use crate::edge::App;
 use crate::org::members::Membership;
 use crate::org::routes::beside;
@@ -24,6 +24,65 @@ const AGAIN: Duration = if cfg!(test) {
 };
 /// It holds for so long each time, in milliseconds.
 const HOLDS_MS: i64 = 30_000;
+/// A place that is handed over waits no longer than this for its sign to be taken back.
+const WAIT_MOST: Duration = Duration::from_secs(5);
+
+/// The signs that are out now, each by where it is given.
+#[derive(Default)]
+pub(crate) struct Signs {
+    out: Mutex<Vec<String>>,
+    fewer: Notify,
+}
+
+impl Signs {
+    fn given(self: &Arc<Self>, path: String) -> Out {
+        held(&self.out).push(path.clone());
+        let signs = self.clone();
+        Out { signs, path }
+    }
+}
+
+/// One of them, until it has been taken back.
+struct Out {
+    signs: Arc<Signs>,
+    path: String,
+}
+
+impl Drop for Out {
+    fn drop(&mut self) {
+        let mut out = held(&self.signs.out);
+        if let Some(at) = out.iter().position(|path| *path == self.path) {
+            out.swap_remove(at);
+        }
+        drop(out);
+        self.signs.fewer.notify_waiters();
+    }
+}
+
+/// Where the sign of an agent is given that sits here. `None`: its room's server has no place for it
+/// that it could be told of.
+fn path(seat: &Seat) -> Option<String> {
+    let place = &seat.let_in.as_ref()?.seat_id;
+    Some(format!("/v1/rooms/{}/agents/{place}/working", seat.room_id))
+}
+
+/// Waits until nobody is told any more that the agents of these seats are at work, which answer
+/// nothing there now: who has the place next has no say in what was said of it before.
+pub(super) async fn are_over(app: &App, seats: &[Seat]) {
+    let paths: Vec<String> = seats.iter().filter_map(path).collect();
+    let signs = &app.org.rooms().signs;
+    let all = async {
+        loop {
+            let fewer = signs.fewer.notified();
+            if !held(&signs.out).iter().any(|path| paths.contains(path)) {
+                return;
+            }
+            fewer.await;
+        }
+    };
+    // The sign ends by itself where its server cannot be told.
+    let _ = tokio::time::timeout(WAIT_MOST, all).await;
+}
 
 /// An agent is at work on an answer for as long as this is there.
 pub(super) struct AtWork {
@@ -31,17 +90,17 @@ pub(super) struct AtWork {
 }
 
 impl AtWork {
-    /// The agent of this seat begins an answer. `None`: its room's server has no place for it that
-    /// it could be told of.
+    /// The agent of this seat begins an answer. `None`: nobody can be told.
     pub(super) fn begins(app: &App, seat: &Seat, org: &Arc<Membership>) -> Option<Self> {
-        let place = &seat.let_in.as_ref()?.seat_id;
         let sign = Sign {
-            path: format!("/v1/rooms/{}/agents/{place}/working", seat.room_id),
+            path: path(seat)?,
             org: org.clone(),
         };
+        let out = app.org.rooms().signs.given(sign.path.clone());
         let clock = app.clock.clone();
         let (until, mut is_over) = oneshot::channel();
         tokio::spawn(async move {
+            let _out = out;
             let mut was_given = false;
             loop {
                 let holds_until = clock.now_ms() + HOLDS_MS;

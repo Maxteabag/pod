@@ -356,8 +356,8 @@ answer "owner token required" to an agent.
 From Host contract 395 (feature `paired_device_confirm`) the user says once that a device you paired is
 theirs. It works right away for chats, for files sent with a message and for your questions. Until their yes it
 makes no links, changes nothing about what others read at an organization, what they decided for one or whom an
-agent works for, changes no connectors, answers no card of the Host's own and does not list the files that were
-sent (`device_unconfirmed`), and what they write there is not their word for any of that. When you have paired
+agent works for, changes no connectors, says yes to no card of the Host's own and does not list the files that
+were sent (`device_unconfirmed`), and what they write there is not their word for any of that. When you have paired
 their new phone, run `pod-admin pair confirm DEVICE_ID` and tell them that the question waits on a phone or
 computer they use already. Where the new phone is their only device, they run `pod-admin pair confirm` in a
 terminal on the computer that runs Pod, or answer in Desktop there. You cannot answer it for them. Do not ask

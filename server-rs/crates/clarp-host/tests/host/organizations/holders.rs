@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use super::super::archived_dormant::{
-    deterministic_incompressible_text as noise, proc_metric, threads_named,
+    self as dormant, deterministic_incompressible_text as noise, forgets, threads_named, took,
 };
 use super::*;
 
@@ -37,11 +37,7 @@ impl Computer {
 
     /// Its Host is stopped as it is for an update: it closes every log.
     fn shuts_down(&mut self) {
-        use nix::sys::signal::{Signal, kill};
-        let mut host = self.host.take().unwrap();
-        let pid = i32::try_from(host.process.id()).unwrap();
-        kill(nix::unistd::Pid::from_raw(pid), Signal::SIGTERM).unwrap();
-        host.process.wait().unwrap();
+        dormant::shuts_down(self.host.take().unwrap());
     }
 
     fn agent_folder(&self, agent_id: &str) -> PathBuf {
@@ -81,7 +77,13 @@ fn who_shared_something_before_is_found_without_opening_the_others() {
     both.alice.shuts_down();
     std::fs::remove_file(both.alice.holders()).unwrap();
     for (session, agent_id) in &others {
-        // All of it is in the log itself by now, and whoever read it last may have left these.
+        // What was written last may lie beside the log still, where somebody read it as the Host
+        // ended. It is brought into the log itself, and then these may go.
+        let log = both.alice.agent_folder(agent_id).join("log.db");
+        let log = rusqlite::Connection::open(log).unwrap();
+        log.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
+        drop(log);
         for (file, size) in both.alice.beside_log(agent_id) {
             assert!(size == 0 || file.ends_with("log.db-shm"), "{session}");
             std::fs::remove_file(file).unwrap();
@@ -148,47 +150,6 @@ fn a_look_that_was_cut_short_goes_on_and_an_unreadable_log_is_looked_at_again() 
     let mut all = [left, unreadable];
     all.sort();
     assert_eq!(both.alice.known()["agents"], json!(all));
-}
-
-/// The most that a Host took of its computer until something had come about, and how long that was.
-#[derive(Debug, Default)]
-struct Took {
-    after_ms: u128,
-    threads: usize,
-    files: usize,
-    mb: usize,
-}
-
-fn took(pid: u32, began: Instant, mut is_over: impl FnMut() -> bool) -> Took {
-    let mut most = Took::default();
-    loop {
-        let files = std::fs::read_dir(format!("/proc/{pid}/fd")).unwrap();
-        most.files = most.files.max(files.count());
-        most.threads = most.threads.max(proc_metric(pid, "Threads:"));
-        most.mb = proc_metric(pid, "VmHWM:") / 1_024;
-        most.after_ms = began.elapsed().as_millis();
-        if is_over() {
-            return most;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// Has the computer keep nothing of these files in memory.
-const FORGETS: &str = r"
-import os, sys
-for at, _, names in os.walk(sys.argv[1]):
-    for name in names:
-        file = os.open(os.path.join(at, name), os.O_RDONLY)
-        os.fsync(file)
-        os.posix_fadvise(file, 0, 0, os.POSIX_FADV_DONTNEED)
-        os.close(file)
-";
-
-fn forgets(place: &Place, folder: &Path) {
-    let mut command = place.command("python3");
-    let ended = command.args(["-c", FORGETS]).arg(folder).ended();
-    assert!(ended.status.success(), "{ended:?}");
 }
 
 /// A log as a Host left it that had no index by what an item is.
@@ -315,7 +276,7 @@ fn what_the_first_start_takes_with_thousands_of_closed_agents() {
         let list = asked.elapsed().as_millis();
         println!("{what}: listens after {listens} ms, then {took:?}, the list in {list} ms");
         std::thread::sleep(Duration::from_secs(2));
-        let rests = self::took(pid, began, || true);
+        let rests = dormant::took(pid, began, || true);
         println!("   2 s later: {rests:?}");
         alice.shuts_down();
     }

@@ -201,6 +201,16 @@ impl BookKindCursor {
     }
 }
 
+/// What this item says, as a record of its kind.
+fn record_in<R: serde::de::DeserializeOwned>(item: &Item) -> Result<R, ActorError> {
+    serde_json::from_slice(&item.body).map_err(|error| {
+        ActorError::Corrupt(format!(
+            "log item {} is not the record its kind {} says: {error}",
+            item.seq, item.kind
+        ))
+    })
+}
+
 /// Hands over every record of one kind that the log has, oldest first. Items of the same
 /// range that a newer build wrote in a kind of its own are passed over.
 pub(crate) fn records<R: serde::de::DeserializeOwned>(
@@ -218,13 +228,7 @@ pub(crate) fn records<R: serde::de::DeserializeOwned>(
         let done = page.len() < BOOK_REPLAY_WINDOW;
         after = last.seq;
         for item in page.iter().filter(|item| item.kind == kind) {
-            let record = serde_json::from_slice(&item.body).map_err(|error| {
-                ActorError::Corrupt(format!(
-                    "log item {} is not the record its kind {kind} says: {error}",
-                    item.seq
-                ))
-            })?;
-            take(record);
+            take(record_in(item)?);
         }
         if done {
             return Ok(());
@@ -251,14 +255,7 @@ fn last_of_each_artifact<R: serde::de::DeserializeOwned>(
         let (page, scanned, oldest) =
             log.read_before_filtered(before, kind::ARTIFACT, at_once, &mut is_last)?;
         for item in page {
-            let record = serde_json::from_slice(&item.body).map_err(|error| {
-                ActorError::Corrupt(format!(
-                    "log item {} is not the record its kind {} says: {error}",
-                    item.seq,
-                    kind::ARTIFACT
-                ))
-            })?;
-            take(record);
+            take(record_in(&item)?);
         }
         match oldest {
             Some(oldest) if scanned == at_once => before = oldest,
@@ -310,6 +307,26 @@ pub fn artifact_links(log: &dyn AgentLog) -> Result<Vec<serde_json::Value>, Acto
         }
     })?;
     Ok(links)
+}
+
+/// These of the agent's artifacts, as its log says them last, for whoever does not open the agent
+/// for them. One that was thrown away is left out.
+pub fn artifacts_named(log: &dyn AgentLog, ids: &[String]) -> Result<Vec<Artifact>, ActorError> {
+    let mut named = Vec::new();
+    for id in ids {
+        let item = log.find(&artifact_key(id))?;
+        if let Some(item) = item.filter(|item| item.kind == kind::ARTIFACT) {
+            let record: ArtifactRecord = record_in(&item)?;
+            named.push(record.artifact);
+        }
+    }
+    named.retain(|artifact| artifact.deleted_at.is_none());
+    Ok(named)
+}
+
+/// What the log's items about one artifact are found by.
+pub(crate) fn artifact_key(artifact_id: &str) -> String {
+    format!("a-{artifact_id}")
 }
 
 /// A record of one of the agent's books, as an item of its log.

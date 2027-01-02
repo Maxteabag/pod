@@ -114,6 +114,9 @@ pub(super) enum Ask {
         lookup: decision_index::Lookup,
         answer: Answer<Vec<String>>,
     },
+    OpenQuestions {
+        answer: Answer<Vec<decision_index::OpenQuestion>>,
+    },
     DeferDelivery {
         reminders: Vec<crate::pusher::Reminder>,
         order: crate::pusher::Order,
@@ -351,6 +354,7 @@ impl Ask {
             Self::Remove { .. } => "Remove",
             Self::DecisionStep { .. } => "DecisionStep",
             Self::DecisionAgents { .. } => "DecisionAgents",
+            Self::OpenQuestions { .. } => "OpenQuestions",
             Self::DeferDelivery { .. } => "DeferDelivery",
             Self::TakeReminder { .. } => "TakeReminder",
             Self::ChatNotice { .. } => "ChatNotice",

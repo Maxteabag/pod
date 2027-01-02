@@ -4,6 +4,13 @@
 use super::Feature;
 
 pub(super) const TOLD: &[Feature] = &[
+    // `GET` and `PATCH /orgs/{org_id}/settings`: `scrub_secrets`, `room_full_access` and
+    // `org_agents_reach_owner` beside `scrub_contact_info` and `personal_agent_read`; verified
+    // agents change them in the owner's own turn and put a card otherwise.
+    ("org_owner_settings", 399),
+    // `left` in `GET /orgs`: the organizations that this computer has left while agents here work
+    // for them. `DELETE /orgs/{org_id}?agents=release` makes those their owner's own with it.
+    ("orgs_left", 397),
     // `DELETE /orgs/{org_id}/artifacts/{id}`: the owner has something of theirs be at an
     // organization no more that is not on this computer.
     ("org_artifact_removal", 383),
@@ -339,6 +346,9 @@ pub(super) const TOLD: &[Feature] = &[
     ("hidden_coordination", 120),
     ("coordination_working_state", 124),
     ("agent_moved", 125),
+    // `GET /agents/places`, and `hosts` and `along` in `POST /agent-moved`: what an agent has in its
+    // organizations goes along with it.
+    ("agent_places", 397),
     // An `agy-acp` agent can be bound to an isolated Antigravity profile and provider of its own
     // (`agy_home`, `agy_provider` on `POST /agents` and `POST /agent-provider`): its turns run
     // with isolated `--gemini-dir`, `--app-data-dir`, `--disable-telemetry`, and validated

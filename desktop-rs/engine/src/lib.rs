@@ -67,7 +67,7 @@ mod backend_sign_in;
 mod turn_retry;
 mod notifications;
 pub use {backend_sign_in::SignInState, host_update::HostUpdateState, notifications::{ClickState, Popup}, recordings::Recordings, turn_retry::RetryState};
-pub use {artifact_summary::{Hydration, EVENT_ITEM_BYTES}, avatars::PortraitFiles, form_events::{FormEventStore, FormEvents}, native_ui::{NativeCanvas, NativeCommand}, pump::agent_name, render_spec::{FormState, FormView}, voice::{DictationAgent, MediaPairing}};
+pub use {artifact_summary::{Hydration, EVENT_ITEM_BYTES}, avatars::PortraitFiles, form_events::{FormEventStore, FormEvents}, native_ui::{NativeCanvas, NativeCommand}, pump::agent_name, render_spec::{FormState, FormView}, voice::{DictationAgent, MediaPairing}, composer::keeps_some};
 pub mod search;
 mod panels;
 pub mod people;
@@ -299,12 +299,6 @@ impl CachedPresentation {
     }
 }
 
-pub(crate) struct PendingSend {
-    pub(crate) client_id: String,
-    pub(crate) body: Value,
-    pub(crate) dictation: Option<voice::DictationRecipient>,
-}
-
 struct SendOwner {
     session: String,
     unanswered: u32,
@@ -436,7 +430,7 @@ pub struct Engine {
     /// back-to-back sends reach the Host and confirm in FIFO send order).
     send_in_flight: HashMap<String, String>,
     /// Queued POST /send payloads waiting for a session's active POST to settle.
-    pending_sends: HashMap<String, VecDeque<PendingSend>>,
+    pending_sends: HashMap<String, VecDeque<conversations::PendingSend>>,
     delivery_counter: u64,
     sending: bool,
     /// In-flight `/message-tool-details` requests: tag → (session, message).

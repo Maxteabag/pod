@@ -3,6 +3,7 @@
 //! layer can queue them onto its own thread; nothing here depends on Qt.
 
 mod api;
+pub mod by_agent;
 pub mod control;
 pub mod control_voice;
 pub use api::modules;

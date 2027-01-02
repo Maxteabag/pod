@@ -517,6 +517,12 @@ impl Actor {
             }));
         }
         let message = self.message_at(live.message_seq())?;
+        if crate::room_reply::is_org_room_message(&message) {
+            return Ok(Some(GoesFirst {
+                note: None,
+                coordination: None,
+            }));
+        }
         // Whom the cut turn answered: another agent, who learns nothing from a stopped turn
         // and is told not to send again, is answered once the work is done.
         let sender = match (cut, &message.sender) {
@@ -582,6 +588,9 @@ impl Actor {
         let mut also = String::new();
         for one in agent.gathered(live.id()) {
             let read = self.message_at(one.message_seq)?;
+            if crate::room_reply::is_org_room_message(&read) {
+                continue;
+            }
             if also.is_empty() {
                 also.push_str(
                     " That turn had also read the messages below. One that comes to you again \

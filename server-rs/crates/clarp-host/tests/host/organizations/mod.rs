@@ -15,13 +15,16 @@ mod artifacts;
 mod chats;
 mod follows;
 mod holders;
+mod moves;
 mod older;
 mod own_chat;
 mod own_device;
 mod people;
 mod podcast;
 mod real;
+mod recordings;
 mod rooms;
+mod rooms_full_access;
 #[path = "../../orgs/server.rs"]
 mod server;
 mod told;
@@ -284,14 +287,35 @@ impl Computer {
         let nth = self.turns.get() + 1;
         self.turns.set(nth);
         let name = format!("turn-{nth}");
-        self.host()
-            .send(session, &order(&name, commands), &format!("m-{nth}"));
+        // An agent that moves here brings its messages along, and one is never taken twice.
+        let computer = self.place.root.file_name().unwrap().to_str().unwrap();
+        let id = format!("{computer}-{nth}");
+        self.host().send(session, &order(&name, commands), &id);
         self.came(&name)
     }
 
     /// The same for one command.
     fn run(&self, session: &str, words: &[&str]) -> Came {
         self.runs(session, &[words]).remove(0)
+    }
+
+    /// Has one agent ask another to run this, which its owner has not told it to.
+    fn passes_on(&self, from: &str, to: &str, words: &[&str]) -> Came {
+        let nth = self.turns.get() + 1;
+        let name = format!("passed-on-{nth}");
+        let asks = order(&name, &[words]);
+        let prompt = [
+            "pod-admin",
+            "prompt",
+            "--to",
+            to,
+            "--from",
+            from,
+            "--text",
+            &asks,
+        ];
+        self.run(from, &prompt).done();
+        self.came(&name).remove(0)
     }
 
     /// What the commands of an order came to, once they are through.

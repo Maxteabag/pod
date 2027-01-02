@@ -61,6 +61,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         voice_call,
         marked: _,
         unminted,
+        host_epoch,
         sent_at_ms: _,
         intention,
         lockdown_gate,
@@ -84,6 +85,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         && call.is_none()
         && voice_call.is_none()
         && !unminted
+        && host_epoch.is_none()
         && intention.is_none()
         && lockdown_gate.is_none()
         && afresh_above.is_none()

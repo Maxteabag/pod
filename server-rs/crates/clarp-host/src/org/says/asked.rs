@@ -71,6 +71,20 @@ pub(super) fn joined(parts: &[&Said], between: &str) -> Said {
     Said::new(all(|said| &said.en), all(|said| &said.nb))
 }
 
+/// These, as a sentence has them one after the other.
+pub(super) fn listed(all: &[Said]) -> Said {
+    let (last, before) = match all.split_last() {
+        Some((last, [])) => return last.clone(),
+        Some(parts) => parts,
+        None => return Said::default(),
+    };
+    let before = joined(&before.iter().collect::<Vec<_>>(), ", ");
+    Said::new(
+        format!("{} and {}", before.en, last.en),
+        format!("{} og {}", before.nb, last.nb),
+    )
+}
+
 fn only_you() -> Said {
     Said::new(
         "Only your own answer counts: one given on your behalf by an agent is not taken.",

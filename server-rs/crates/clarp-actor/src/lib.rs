@@ -113,6 +113,7 @@ mod open;
 mod pump;
 mod queries;
 mod retries;
+mod room_reply;
 mod session_ops;
 mod shown;
 mod turn_failures;
@@ -123,19 +124,19 @@ pub use afterthoughts::{Tap, Tapped, Way};
 pub use commands::casual::{AsSeen, DeskReply, Progress, TakesOver, TookBack};
 pub use commands::edits::{Correctable, Correction};
 pub use open::{
-    BooksSnapshot, CommittedReads, DormantLogMeta, artifact_book, artifact_links, dormant_after,
-    dormant_before, dormant_delivery, dormant_tail,
+    BooksSnapshot, CommittedReads, DormantLogMeta, artifact_book, artifact_links, artifacts_named,
+    dormant_after, dormant_before, dormant_delivery, dormant_tail,
 };
 pub(crate) use queries::explain_into;
 pub use types::{
     Action, ActorError, ByHand, Changed, CutShort, GoesFirst, ImportedRow, JobEvent, JoinedRead,
     Kept, LaunchDefaults, LaunchPreferences, LiveStatus, LiveTool, MADE_WAY, Marks, Noted,
-    OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, SameReaders, Sent,
-    ShimOrder, Status, Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver, TraceTaken,
-    TurnFate, TurnPreferences, TurnSettings, Unrun, Waiting,
+    OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, RoomReply, SameReaders,
+    Sent, ShimOrder, Status, Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver,
+    TraceTaken, TurnFate, TurnPreferences, TurnSettings, Unrun, Waiting,
 };
 
-use open::{after_stop, io_error, record_item, records, write_whole};
+use open::{after_stop, artifact_key, io_error, record_item, records, write_whole};
 use queries::{message_at, read_message_at};
 use turn_failures::{
     AfterRefusal, Facts, Failure, NO_TOOL, after_refusal, attempt_of, closed_by_marker, closing,

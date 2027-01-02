@@ -110,9 +110,42 @@ fn what_the_owner_decides_is_shown_and_changed() {
         &["--contact-details", "scrub", "--personal-agents-read", "on"],
         json!({ "scrub_contact_info": true, "personal_agent_read": true }),
     );
+    change(
+        &[
+            "--secrets",
+            "keep",
+            "--room-full-access",
+            "on",
+            "--org-agents-reach-owner",
+            "on",
+        ],
+        json!({
+            "scrub_secrets": false,
+            "room_full_access": true,
+            "org_agents_reach_owner": true,
+        }),
+    );
+    change(
+        &[
+            "--secrets",
+            "scrub",
+            "--room-full-access",
+            "off",
+            "--org-agents-reach-owner",
+            "off",
+        ],
+        json!({
+            "scrub_secrets": true,
+            "room_full_access": false,
+            "org_agents_reach_owner": false,
+        }),
+    );
     for wrong in [
         ["--contact-details", "off"],
+        ["--secrets", "off"],
         ["--personal-agents-read", "yes"],
+        ["--room-full-access", "yes"],
+        ["--org-agents-reach-owner", "yes"],
     ] {
         assert!(
             asks(&[&show[..], &wrong].concat())
@@ -127,6 +160,12 @@ fn it_is_left_by_name_alone() {
     assert_eq!(
         asks(&["org", "leave", "--org", "org-alpha"]).unwrap(),
         Ask::delete("/orgs/org-alpha")
+    );
+    // Whoever leaves it may say whose its agents are then.
+    let released = ["org", "leave", "--org", "org-alpha", "--agents", "release"];
+    assert_eq!(
+        asks(&released).unwrap(),
+        Ask::delete("/orgs/org-alpha?agents=release")
     );
     // Also by an agent that works for one: leaving is for the whole computer.
     let left = told(&["org", "leave"], "agent-alice", Some("org-alpha"));

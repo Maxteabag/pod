@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::chats::Whom;
 use super::seat_key;
 use super::sit::{self, Wish};
-use super::two::History;
+use super::two::{self, History};
 use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::kept::{Key, Kind, fits};
@@ -167,8 +167,12 @@ async fn stands(org: &Arc<Membership>, wish: &Wish) -> Result<Option<End>, OrgRe
     place.await
 }
 
-/// What the other one of the two is called, where the agent asked for the chat by who that is.
+/// What the other one of the two is called, where the agent asked for the chat by who that is, or
+/// sat in it on another computer.
 async fn called(org: &Arc<Membership>, wish: &Wish) -> Option<String> {
+    if let Some(sat) = &wish.sat {
+        return two::other_in(&sat.seat.room_name, &org.joined());
+    }
     let (server, with) = (org.server(), wish.with.clone()?);
     let person = beside(move || server.member(&with)).await.ok()?;
     Some(person["display_name"].as_str()?.to_owned())

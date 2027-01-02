@@ -3,6 +3,7 @@
 
 use clarp_core::{all_hosts, audio::Transcriptions, chat_key::names_teammate};
 use clarp_engine::{Change, DictationAgent, Engine, MediaPairing};
+use clarp_net::by_agent;
 
 use super::{Audio, Notice};
 
@@ -113,6 +114,8 @@ pub(crate) struct Delivery {
     /// The end is missing, or words were expected and none came: whoever said
     /// it decides what becomes of it.
     pub to_draft: bool,
+    /// An agent had the app send it.
+    pub agents: bool,
 }
 
 pub(super) enum Stage {
@@ -143,6 +146,9 @@ struct Pending {
     stage: Stage,
     waiting: bool,
     to_draft: bool,
+    /// An agent had the app send it: whoever ends it sends it, and where it
+    /// ends by itself, whoever began it.
+    agents: bool,
 }
 
 impl Pending {
@@ -206,7 +212,16 @@ impl Dictations {
             stage: Stage::Recording,
             waiting: false,
             to_draft: false,
+            agents: by_agent::acts(),
         });
+    }
+
+    /// Somebody ends the recording under way, and so sends it.
+    pub fn end(&mut self) {
+        let Self { pending, recording, .. } = self;
+        if let Some(p) = pending.iter_mut().find(|p| p.tag == *recording) {
+            p.agents = by_agent::acts();
+        }
     }
 
     /// The recording `tag` ended without its speaker ending it.
@@ -361,7 +376,7 @@ impl Dictations {
             Stage::Sound(wav) => Said::Sound(wav),
             _ => return None,
         };
-        (session == pending.target).then_some(Delivery { target: session, what, to_draft: pending.to_draft })
+        (session == pending.target).then_some(Delivery { target: session, what, to_draft: pending.to_draft, agents: pending.agents })
     }
 }
 

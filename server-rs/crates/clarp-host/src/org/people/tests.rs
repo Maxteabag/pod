@@ -1,5 +1,6 @@
 //! Looking up who is in an organization, and what the owner of this computer is called there.
 
+mod computers;
 mod pictures;
 
 use axum::http::Method;
@@ -44,6 +45,14 @@ impl Scene {
 
     async fn sets(&self, by: &str, profile: Value) -> (u16, Value) {
         self.asks(by, Method::PATCH, "/profile", profile).await
+    }
+
+    /// Which agent changed it, and on whose word, each time.
+    fn changed_by(&self) -> Vec<(String, String)> {
+        let all = self.org.received().into_iter();
+        let all = all.filter(|it| (it.method.as_str(), it.path.as_str()) == ("PATCH", "/v1/me"));
+        let word = |said: Option<String>| said.unwrap_or_default();
+        all.map(|it| (word(it.agent), word(it.turn))).collect()
     }
 
     /// What Alice is called there, and what she says of herself.
@@ -364,7 +373,17 @@ async fn an_agent_asks_and_the_owner_alone_says_yes() {
     })
     .await;
     until("her name here", async || scene.known_as().1 == "Alice A.").await;
-    assert_eq!(scene.org.asked("PATCH", "/v1/me"), 1);
+    assert_eq!(scene.changed_by(), [(HERS.to_owned(), "owner".to_owned())]);
+
+    // Where she told it to in their own chat it is done at once.
+    scene.host.is_told_to(OWN).await;
+    let changed = done(scene.sets(OWN, json!({ "display_name": "Alice" })).await);
+    scene.host.turns_end().await;
+    assert_eq!(changed["changed"], true, "{changed}");
+    assert!(changed["asked"].is_null(), "{changed}");
+    assert_eq!(scene.alice().0, "Alice");
+    let by = scene.changed_by().pop();
+    assert_eq!(by, Some((OWN.to_owned(), "owner".to_owned())));
 }
 
 /// A yes is one to what the card showed.

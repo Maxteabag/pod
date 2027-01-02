@@ -125,9 +125,21 @@ impl Scene {
 
     /// An agent has an app of its owner's share it.
     async fn is_shared_by_an_app(&self, id: &str) -> (u16, Value) {
-        let path = format!("/artifacts/{id}/share-to-org");
+        self.by_an_app_of(&[], id, "share-to-org").await
+    }
+
+    /// An agent has an app of its owner's share it or send it now, which is at work on a command of
+    /// each of these agents. One that nobody here has the name of is gone.
+    async fn by_an_app_of(&self, agents: &[&str], id: &str, what: &str) -> (u16, Value) {
+        let (app, path) = (&self.host.app, format!("/artifacts/{id}/{what}"));
         let asked = json!({ "org_id": "org-alpha" });
-        driven(self.host.asks(Method::POST, &path, asked)).await
+        let of = |agent: &&str| {
+            let member = app.member(agent);
+            member.map_or((*agent).to_owned(), |it| it.record.agent_id.clone())
+        };
+        let ids: Vec<String> = agents.iter().map(of).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        driven(app, &ids, self.host.asks(Method::POST, &path, asked)).await
     }
 
     /// The artifact as its owner is shown it.

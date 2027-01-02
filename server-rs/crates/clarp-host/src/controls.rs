@@ -30,7 +30,7 @@ impl MutationCaller {
         match crate::turn_identity::presented(app, turn_of(headers)).await? {
             Some(member) => Ok(Self {
                 actor: format!("agent:{}", member.record.session),
-                reader: Reader::agent(&member.record),
+                reader: bound_privacy::reader_of_agent(app, &member.record),
             }),
             None if *principal == Principal::Tools => {
                 eprintln!("clarp-host: unattributed agent mutation (no verified turn)");
@@ -138,7 +138,7 @@ pub(crate) async fn personal_turn(
     let Some(member) = crate::turn_identity::presented(app, turn_of(headers)).await? else {
         return Ok(None);
     };
-    let by = Reader::agent(&member.record);
+    let by = bound_privacy::reader_of_agent(app, &member.record);
     Ok(personal(app, &by).then_some(by))
 }
 

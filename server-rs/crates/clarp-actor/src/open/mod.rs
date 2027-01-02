@@ -34,10 +34,10 @@ impl BooksSnapshot {
 mod dormant;
 use dormant::BookKindCursor;
 pub use dormant::{
-    CommittedReads, DormantLogMeta, artifact_book, artifact_links, dormant_after, dormant_before,
-    dormant_delivery, dormant_tail,
+    CommittedReads, DormantLogMeta, artifact_book, artifact_links, artifacts_named, dormant_after,
+    dormant_before, dormant_delivery, dormant_tail,
 };
-pub(crate) use dormant::{after_stop, io_error, record_item, records, write_whole};
+pub(crate) use dormant::{after_stop, artifact_key, io_error, record_item, records, write_whole};
 
 impl Actor {
     /// Opens an agent from its log. A turn that was live is rejoined, or started if no shim ever
@@ -228,12 +228,20 @@ impl Actor {
             batch.commit()?;
         }
         actor.read_held()?;
+        // Any full-access organization room/subscription turn that waited across a restart has no
+        // waiting Host task left to post or cancel it: hold dispatch while retiring them so
+        // withdrawing or cancelling one never starts the next waiting turn before opening ends,
+        // and leave a quiet note for the owner (also if one was running at the restart).
+        let mut out = Outputs::default();
+        actor.recorder.hold_for_transit(true);
+        let retired = actor.retire_orphaned_org_room_turns(&mut out, now_ms);
+        actor.recorder.hold_for_transit(transit_held);
+        retired?;
         // A line an engine was speaking when the Host went: begun a moment ago, it waits
         // again; begun long ago, it is over. And one that waited for a Host that was away
         // too long is not spoken any more.
         let cut_off = actor.speech.after_a_restart(now_ms);
         actor.write_lines(&cut_off, now_ms)?;
-        let mut out = Outputs::default();
         out.changed.speech = actor.speech.next().is_some();
         actor.read_turn_notes()?;
         // The process of the turn that ended last may still run: no turn is launched before
@@ -242,7 +250,7 @@ impl Actor {
         actor.read_afterthoughts()?;
         let unanswered = actor.take_up_an_old_fork()?;
         if let Some(mut recovered) = actor.recover_takeover(now_ms)? {
-            recovered.changed.speech |= out.changed.speech;
+            recovered.changed.absorb(out.changed);
             recovered.actions.splice(0..0, out.actions);
             actor.resume_deferred(&mut recovered, now_ms)?;
             actor.take_up_undecided(&mut recovered, now_ms)?;

@@ -59,9 +59,24 @@ async fn card(In(world): In<Arc<World>>) -> Answer {
         if !state.before_answers {
             capabilities.push("seat_requests");
         }
+        if !state.before_moves {
+            capabilities.push("seat_moves");
+        }
         if !state.before_signs {
             capabilities.push("agent_working");
         }
+    }
+    if !state.before_acts {
+        capabilities.push("acts_by_agent");
+    }
+    if !state.before_names {
+        capabilities.push("client_artifact_id");
+    }
+    if !state.before_computers {
+        capabilities.push("member_hosts");
+    }
+    if !state.before_recordings {
+        capabilities.push("call_recordings");
     }
     card["capabilities"] = json!(capabilities);
     done(200, card)
@@ -220,7 +235,13 @@ async fn publish(
     Json(asked): Json<Value>,
 ) -> Answer {
     let who = asks(&world, &headers)?;
-    let made = world.state().publish(who.by(), &asked)?;
+    let mut state = world.state();
+    if let Some(named) = state.named(who.by(), &asked)? {
+        return whole(200, named);
+    }
+    let made = state.publish(who.by(), &asked)?;
+    state.names(who.by(), &asked, &made);
+    drop(state);
     world.told();
     whole(201, made)
 }

@@ -3,6 +3,7 @@
 use crate::{App, AppWindow, OrgBridge, ProviderConnectorRow, SettingRow};
 use clarp_core::org_client::Act;
 use clarp_core::tr;
+use clarp_net::by_agent;
 use clarp_net::connectors::{Client, Failure, List};
 use clarp_presenter::settings_layout::SettingScope;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -108,13 +109,17 @@ impl Scope {
                 Action::Connect(id) => Some(id.clone()),
                 _ => None,
             };
+            let agent = by_agent::acts();
             p.task = Some(app.engine.borrow().runtime().spawn(async move {
-                let result = match action {
-                    Action::Refresh => Ok(()),
-                    Action::Connect(id) => client.connect(&id, browser).await,
-                    Action::Disconnect(id) => client.disconnect(&id).await,
-                    Action::Policy(id, required) => client.policy(&id, required).await,
-                };
+                let result = by_agent::acting_through(agent, async {
+                    match action {
+                        Action::Refresh => Ok(()),
+                        Action::Connect(id) => client.connect(&id, browser).await,
+                        Action::Disconnect(id) => client.disconnect(&id).await,
+                        Action::Policy(id, required) => client.policy(&id, required).await,
+                    }
+                })
+                .await;
                 // Always read the authoritative policy and status again, even
                 // when a failed request could have reached the server.
                 let list = client.list().await;

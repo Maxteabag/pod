@@ -2,7 +2,14 @@ use super::*;
 use std::collections::HashSet;
 use tokio::time::{Duration, Instant, timeout_at};
 
+mod marks;
+pub(super) use marks::{controls, take_draft};
+
 const DAY: i64 = 86_400_000;
+/// How long an expired delivered press keeps its app marked when no receipt has arrived yet.
+const EXPIRED_TAIL_MS: i64 = 60_000;
+/// The longest that a caller waits for an app, and what an app has for a press nobody waits for.
+const WAIT_MS: u64 = 15_000;
 const MAX_PENDING: usize = 1024;
 const HISTORY: usize = 512;
 
@@ -33,6 +40,13 @@ struct Entry {
     draft: bool,
     #[serde(default)]
     agent_id: Option<String>,
+    /// It presses what is in front now. An app that comes back later has another page there.
+    #[serde(default)]
+    until: Option<i64>,
+    /// Timed out before a receipt arrived; kept marked for [`EXPIRED_TAIL_MS`] or until its
+    /// receipt clears it.
+    #[serde(default)]
+    expired: bool,
 }
 
 // Old pending entries lack an authenticated author. Never count them as
@@ -59,6 +73,26 @@ impl Entry {
         command["turn"] = json!(turn);
         command
     }
+
+    /// Whether a delivered press that timed out still keeps its receiving app marked.
+    fn expired_tail(&self, now: i64) -> bool {
+        self.expired
+            && self.delivered
+            && self
+                .until
+                .is_some_and(|until| now.saturating_sub(until) < EXPIRED_TAIL_MS)
+    }
+
+    /// A kept command as this reader is told of it.
+    fn told_to(&self, readers: &LeftOut, agents: &HashSet<String>, command: Value) -> Value {
+        let sender = self.source.as_ref().map(|source| source.agent_id.as_str());
+        let reader = readers.writer();
+        let is_own = sender.is_some_and(|id| !id.is_empty() && reader.as_deref() == Some(id));
+        self.told(
+            agents,
+            screen::command_for(readers, is_own, public(command)),
+        )
+    }
 }
 
 impl Index {
@@ -66,12 +100,12 @@ impl Index {
         let mut excess = self
             .0
             .iter()
-            .filter(|e| !e.pending)
+            .filter(|e| !e.pending && !e.expired_tail(now))
             .count()
             .saturating_sub(HISTORY);
         let mut deletes = Vec::new();
         self.0.retain(|e| {
-            if e.pending && now.saturating_sub(e.created) < DAY {
+            if (e.pending && now.saturating_sub(e.created) < DAY) || e.expired_tail(now) {
                 return true;
             }
             if !e.pending {
@@ -89,12 +123,28 @@ impl Index {
     async fn load(app: &App) -> Result<Self> {
         let mut index = read::<Self>(app, INDEX, "queue").await?.unwrap_or_default();
         let now = app.clock.now_ms();
-        if index
-            .0
-            .iter()
-            .any(|e| e.pending && now.saturating_sub(e.created) >= DAY)
+        // What nobody did in time is over, and with it what was to be typed.
+        let mut over = Vec::new();
+        for entry in &mut index.0 {
+            if entry.pending && entry.until.is_some_and(|until| until <= now) {
+                entry.pending = false;
+                entry.expired = true;
+                let Some(mut command) = read::<Value>(app, COMMANDS, &entry.id).await? else {
+                    continue;
+                };
+                command["status"] = json!("failed");
+                command["error"] = json!("expired");
+                let kept = screen::without_words(public(command));
+                over.push(row(COMMANDS, &entry.id, &kept)?);
+            }
+        }
+        if !over.is_empty()
+            || index
+                .0
+                .iter()
+                .any(|e| e.pending && now.saturating_sub(e.created) >= DAY)
         {
-            index.commit(app, vec![]).await?;
+            index.commit(app, over).await?;
         }
         Ok(index)
     }
@@ -113,8 +163,9 @@ impl Index {
 /// together. Preserve delivery, wake narrowing and the original deadlines.
 pub(super) async fn move_app(app: &App, device: &str, key: String, state: Row) -> Result<()> {
     let mut index = Index::load(app).await?;
+    let now = app.clock.now_ms();
     for entry in &mut index.0 {
-        if entry.device == device && (entry.pending || entry.draft) {
+        if entry.device == device && (entry.pending || entry.draft || entry.expired_tail(now)) {
             entry.sign_in = Some(key.clone());
         }
     }
@@ -146,7 +197,11 @@ fn carries_private(command: &Value) -> bool {
         .any(|&key| !command["params"][key].is_null())
 }
 
+/// Whose chats an app keeps from the caller is for that app alone.
 fn public(mut command: Value) -> Value {
+    if let Some(command) = command.as_object_mut() {
+        command.shift_remove("withheld");
+    }
     let keys = private_fields(command["action"].as_str().unwrap_or_default());
     if !keys.is_empty() {
         for field in ["params", "result"] {
@@ -166,16 +221,22 @@ async fn record(app: &App, id: &str) -> Result<Value> {
         .ok_or_else(|| missing("unknown_command"))
 }
 
-pub(super) async fn command(app: &App, id: &str) -> Result<Value> {
+pub(super) async fn command(app: &App, id: &str, readers: &LeftOut) -> Result<Value> {
     let _guard = app.client_control.writer.lock().await;
     let index = Index::load(app).await?;
     let entry = index.0.iter().find(|e| e.id == id);
     let entry = entry.ok_or_else(|| missing("unknown_command"))?;
-    let command = public(record(app, id).await?);
-    Ok(entry.told(app.fleet.directory().names(), command))
+    let command = record(app, id).await?;
+    Ok(entry.told_to(readers, app.fleet.directory().names(), command))
 }
 
-pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool) -> Result<Value> {
+pub(super) async fn history(
+    app: &App,
+    target: &str,
+    limit: usize,
+    pending: bool,
+    readers: &LeftOut,
+) -> Result<Value> {
     let _guard = app.client_control.writer.lock().await;
     let ids = devices(app, target).await?;
     let index = Index::load(app).await?;
@@ -193,7 +254,7 @@ pub(super) async fn history(app: &App, target: &str, limit: usize, pending: bool
         .take(limit)
     {
         let item = record(app, &e.id).await?;
-        commands.push(e.told(app.fleet.directory().names(), public(item)));
+        commands.push(e.told_to(readers, app.fleet.directory().names(), item));
     }
     Ok(json!({"commands":commands}))
 }
@@ -226,6 +287,7 @@ pub(super) async fn receipt(
     id: String,
     body: Value,
     sign_in: Option<String>,
+    readers: LeftOut,
 ) -> Result<Value> {
     tokio::spawn(async move {
         let mut waiters = app.client_control.writer.lock().await;
@@ -244,11 +306,26 @@ pub(super) async fn receipt(
         // Only the public view is returned or saved as the terminal row.
         let mut cmd = record(&app, &id).await?;
         if !entry.pending {
-            if cmd["status"] != body["status"] {
+            // One that ended by itself has no receipt, whatever the app says that it did; a late
+            // receipt from the receiving device still clears its expired attribution tail.
+            if entry.expired {
+                let registration = device(&app, &entry.device).await?;
+                let bound = entry.sign_in.clone().or(registration.sign_in);
+                if sign_in.is_none() || bound.is_some() && bound != sign_in {
+                    return Err(ApiError::new(
+                        StatusCode::FORBIDDEN,
+                        "receipt requires the receiving device",
+                    ));
+                }
+                entry.expired = false;
+                index.commit(&app, vec![]).await?;
                 return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
             }
-            let cmd = entry.told(app.fleet.directory().names(), public(cmd));
-            return Ok(json!({"ok":true,"command":cmd}));
+            if cmd["status"] != body["status"] || cmd["error"] == "expired" {
+                return Err(ApiError::new(StatusCode::CONFLICT, "already_acknowledged"));
+            }
+            let kept = entry.told_to(&readers, app.fleet.directory().names(), cmd);
+            return Ok(json!({"ok":true,"command":kept}));
         }
         if !body["state"].is_null() && body["state"]["device_id"] != entry.device {
             return Err(bad("invalid_device_state"));
@@ -299,14 +376,20 @@ pub(super) async fn receipt(
             cmd[k] = body[k].clone();
         }
         cmd["applied_at_ms"] = json!(app.clock.now_ms());
-        let cmd = public(cmd);
-        rows.push(row(COMMANDS, &id, &cmd)?);
-        let cmd = entry.told(app.fleet.directory().names(), cmd);
+        // What the page says goes to the one that waits for it, and is not kept.
+        let answer = public(cmd);
+        let kept = screen::without_words(answer.clone());
+        rows.push(row(COMMANDS, &id, &kept)?);
+        let agents = app.fleet.directory();
+        let (answer, kept) = (
+            entry.told(agents.names(), answer),
+            entry.told_to(&readers, agents.names(), kept),
+        );
         index.commit(&app, rows).await?;
         if let Some(tx) = waiters.remove(&id) {
-            let _ = tx.send(cmd.clone());
+            let _ = tx.send(answer);
         }
-        Ok(json!({"ok":true,"command":cmd}))
+        Ok(json!({"ok":true,"command":kept}))
     })
     .await
     .map_err(storage)?
@@ -339,6 +422,7 @@ async fn enqueue(
     request: Dispatch,
     rollback: bool,
     asked_for: bool,
+    withheld: Option<Vec<String>>,
 ) -> Result<Vec<Pending>> {
     if request.action.trim().is_empty() || !request.params.is_object() {
         return Err(bad("invalid_command"));
@@ -364,6 +448,11 @@ async fn enqueue(
         ));
     }
     let now = app.clock.now_ms();
+    let window = match request.wait_ms {
+        0 => WAIT_MS,
+        wait => wait.min(WAIT_MS),
+    };
+    let until = screen::is_press(&request.action).then_some(now + window.cast_signed());
     let mut rows = Vec::new();
     let mut commands = Vec::new();
     for target in targets {
@@ -377,9 +466,19 @@ async fn enqueue(
             request.params.clone()
         };
         let id = format!("ccmd-{}", crate::ids::hex(16));
-        let command = json!({"command_id":id,"device_id":device,"action":request.action,
+        let mut command = json!({"command_id":id,"device_id":device,"action":request.action,
             "params":params,"actor":request.actor,"created_at_ms":now,"status":"pending",
             "result":null,"error":null,"applied_at_ms":null});
+        if let Some(until) = until {
+            command["expires_at_ms"] = json!(until);
+        }
+        // The app knows what is in front when it presses. The Host only hears of it later. A key
+        // presses what is in front too.
+        if let Some(chats) = &withheld
+            && (until.is_some() || request.action == "keyboard.perform")
+        {
+            command["withheld"] = json!(chats);
+        }
         let registration = super::device(&app, device).await?;
         let hold = waits_for_owner(&app, &registration, request.source.is_none(), &command);
         let sign_in = registration.sign_in;
@@ -416,6 +515,8 @@ async fn enqueue(
             narrowed: false,
             draft: draft && agent_id.is_some() && request.source.is_some(),
             agent_id,
+            until,
+            expired: false,
         };
         let command = entry.told(app.fleet.directory().names(), command);
         commands.push((id, command, recipient, legacy));
@@ -444,6 +545,11 @@ async fn enqueue(
         ] {
             event[k] = command[k].clone();
         }
+        for k in ["expires_at_ms", "withheld"] {
+            if let Some(said) = command.get(k) {
+                event[k] = said.clone();
+            }
+        }
         if let Some(key) = recipient {
             app.hub.app_command(event, now, key);
         } else if legacy {
@@ -451,7 +557,26 @@ async fn enqueue(
         }
         pending.push((public(command), rx));
     }
+    if until.is_some() {
+        // Also where nobody waits for it, and where whoever did has gone.
+        drop(waiters);
+        let app = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(window + 50)).await;
+            let _guard = app.client_control.writer.lock().await;
+            let _ = Index::load(&app).await;
+        });
+    }
     Ok(pending)
+}
+
+/// How a press ended that the app did not answer while the caller waited.
+async fn ended(app: &App, command: Value, readers: &LeftOut) -> Result<Value> {
+    if !command["action"].as_str().is_some_and(screen::is_press) {
+        return Ok(command);
+    }
+    let id = text(&command, "command_id")?;
+    self::command(app, id, readers).await
 }
 
 pub(super) async fn dispatch(
@@ -459,6 +584,7 @@ pub(super) async fn dispatch(
     request: Dispatch,
     rollback: bool,
     turn: Option<&str>,
+    readers: &LeftOut,
 ) -> Result<Value> {
     if request.source.is_some()
         && matches!(
@@ -472,21 +598,33 @@ pub(super) async fn dispatch(
     // whose turn this is, it is not the user's.
     let asked_for = crate::turn_identity::owners_turn(&app, turn).await;
     let asked_for = asked_for.unwrap_or(false);
-    let wait = Duration::from_millis(request.wait_ms.min(15_000));
-    let pending = tokio::spawn(enqueue(app, request, rollback, asked_for))
+    let wait = Duration::from_millis(request.wait_ms.min(WAIT_MS));
+    let waits = !wait.is_zero();
+    let withheld = readers.anything().then(|| {
+        let agents = readers.agents();
+        agents.iter().map(|m| m.record.session.clone()).collect()
+    });
+    let pending = tokio::spawn(enqueue(app.clone(), request, rollback, asked_for, withheld))
         .await
         .map_err(storage)??;
     let deadline = Instant::now() + wait;
+    let app = &app;
     let commands =
         futures_util::future::join_all(pending.into_iter().map(|(cmd, rx)| async move {
             if let Some(rx) = rx
-                && let Ok(Ok(receipt)) = timeout_at(deadline, rx).await
+                && let Ok(Ok(mut receipt)) = timeout_at(deadline, rx).await
             {
-                return receipt;
+                screen::answer_for(readers, &mut receipt);
+                return Ok(receipt);
             }
-            cmd
+            if waits {
+                ended(app, cmd, readers).await
+            } else {
+                Ok(cmd)
+            }
         }))
         .await;
+    let commands = commands.into_iter().collect::<Result<Vec<_>>>()?;
     Ok(json!({"ok":true,"commands":commands}))
 }
 
@@ -546,160 +684,6 @@ pub(super) async fn hand_out(app: &App, device_id: &str, key: String) -> Result<
     Ok(json!({"commands":commands}))
 }
 
-/// Snapshot at admission. A receipt for one command never changes another.
-/// Commands without a receipt retain the queue's existing one-day expiry.
-pub(super) async fn controls(app: &App, key: &str, path: &str) -> Result<attribution::Control> {
-    let _guard = app.client_control.writer.lock().await;
-    let index = Index::load(app).await?;
-    let mut result = attribution::Control::default();
-    if index
-        .0
-        .iter()
-        .any(|e| e.draft && e.delivered && e.sign_in.as_deref() == Some(key))
-    {
-        result.key = Some(key.to_owned());
-    }
-    for entry in index.0.iter().rev() {
-        let Some(sender) = &entry.source else {
-            continue;
-        };
-        if !entry.pending || !entry.delivered || entry.sign_in.as_deref() != Some(key) {
-            continue;
-        }
-        let cmd = record(app, &entry.id).await?;
-        if entry.narrowed
-            && entry.agent_id.is_none()
-            && let Some(id) = cmd["params"]["id"].as_str()
-            && path
-                .strip_prefix("/decisions/")
-                .and_then(|p| p.split('/').next())
-                != Some(id)
-        {
-            continue;
-        }
-        let chat = entry.narrowed.then(|| entry.agent_id.clone()).flatten();
-        result.all |= chat.is_none();
-        let supplied = match cmd["action"].as_str() {
-            Some("agent.prompt") => cmd["params"]["prompt"].as_str(),
-            Some("composer.set" | "composer.send" | "composer.append") => {
-                cmd["params"]["text"].as_str()
-            }
-            _ => None,
-        };
-        result.commands.push((
-            entry.agent_id.clone(),
-            sender.clone(),
-            supplied.map(str::to_owned),
-        ));
-    }
-    Ok(result)
-}
-
-/// A completed pointer or keyboard command has no draft. A composer
-/// draft can only be consumed by matching words for its original agent.
-pub(super) async fn take_draft(
-    app: &App,
-    key: &str,
-    target: &str,
-    words: &str,
-) -> Result<(bool, Option<clarp_kernel::conversation::Sender>)> {
-    let _guard = app.client_control.writer.lock().await;
-    let mut index = Index::load(app).await?;
-    let mut found = None;
-    let mut matched = false;
-    for entry in index.0.iter_mut().rev().filter(|e| {
-        e.draft
-            && e.delivered
-            && e.sign_in.as_deref() == Some(key)
-            && e.agent_id.as_deref() == Some(target)
-    }) {
-        let command = record(app, &entry.id).await?;
-        let Some(draft) = command["params"]["text"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        else {
-            continue;
-        };
-        if words.contains(draft) {
-            entry.draft = false;
-            matched = true;
-            if draft == words.trim() && found.is_none() {
-                found = entry.source.clone();
-            }
-        }
-    }
-    if matched {
-        index.commit(app, vec![]).await?;
-    }
-    Ok((matched, found))
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_command_from_before_its_sender_was_kept_is_somebodys_but_not_the_users() {
-        let told = |kept: Value, actor: &str| {
-            let entry: Entry = serde_json::from_value(kept).unwrap();
-            let told = entry.told(&HashSet::from(["Cedar".into()]), json!({"actor": actor}));
-            (told["by_agent"].clone(), told["turn"].clone())
-        };
-        let old = json!({"id": "c", "device": "d", "created": 1, "pending": true});
-        let script = clarp_kernel::conversation::SCRIPT_AUTHOR;
-        let long = "n".repeat(90);
-        for (actor, by) in [
-            ("", script),
-            ("user", script),
-            ("nightly", "nightly"),
-            // It goes by no agent's name, and by none that an organization would not take.
-            ("cedar", script),
-            ("nightly\nrun", "nightly run"),
-            (&long, &long[..80]),
-        ] {
-            assert_eq!(told(old.clone(), actor), (json!(by), json!("person")));
-        }
-        // One that kept its sender, and not yet whether the user had asked for it.
-        let mut kept = old;
-        kept["source"] = json!({"session": "aster", "name": "Aster", "agent_id": "a1"});
-        assert_eq!(
-            told(kept.clone(), "user"),
-            (json!("Aster"), json!("person"))
-        );
-        kept["source"] = Value::Null;
-        assert_eq!(told(kept, "nightly"), (Value::Null, Value::Null));
-    }
-
-    #[test]
-    fn expiry_and_history_never_evict_live_pending() {
-        let mut index = Index(
-            (0..HISTORY + 4)
-                .map(|i| Entry {
-                    id: i.to_string(),
-                    device: "d".into(),
-                    created: i as i64,
-                    pending: i < 2,
-                    source: None,
-                    asked_for: false,
-                    sign_in: None,
-                    delivered: false,
-                    narrowed: false,
-                    draft: false,
-                    agent_id: None,
-                })
-                .collect(),
-        );
-        assert_eq!(
-            index.prune(DAY),
-            vec![
-                (COMMANDS, "0".into()),
-                (COMMANDS, "2".into()),
-                (COMMANDS, "3".into())
-            ]
-        );
-        assert_eq!(index.0.len(), HISTORY + 1);
-        assert_eq!(index.0[0].id, "1");
-    }
-}
+mod tests;

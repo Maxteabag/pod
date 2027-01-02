@@ -21,6 +21,7 @@ fn begun() -> Begun {
         since: 10,
         asked: asked.as_object().cloned().unwrap_or_default(),
         sent: Some(First {
+            name: Some("a-name-of-its-own".into()),
             number: 3,
             title: "The plan".into(),
             sha256: "0".repeat(64),

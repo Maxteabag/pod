@@ -47,7 +47,7 @@ pub(super) fn choose() {
 
 pub(crate) fn paste() {
     let Some(key) = may_change() else { return };
-    let by = control::acting();
+    let by = control::who();
     clipboard::read(Request::Image, move |contents| {
         control::acting_for(by, || match contents {
             Contents::Image(bytes) => pasted(&key, bytes),
@@ -105,7 +105,7 @@ fn take(key: &OrgKey, bytes: impl FnOnce() -> Result<Vec<u8>, NoPicture> + Send 
     if !stays || is_made(key) || !crate::window().is_some_and(|window| is_wanted(&window)) {
         return;
     }
-    let (key, by) = (key.clone(), control::acting());
+    let (key, by) = (key.clone(), control::who());
     MAKING.with_borrow_mut(|making| making.insert(key.clone()));
     turn(|page| {
         page.everywhere = false;

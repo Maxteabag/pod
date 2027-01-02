@@ -37,6 +37,25 @@ impl AsAgentPrivacy for AgentRecord {
     }
 }
 
+/// Constructs a `Reader::Agent` for `record` taking its organization's `org_agents_reach_owner`
+/// setting into account (always false on a managed Host).
+pub(crate) fn reader_of_agent(app: &App, record: &AgentRecord) -> Reader {
+    reader_of_agent_with(&app.config, &app.org, record)
+}
+
+/// Same as [`reader_of_agent`], for callers that hold `Config` and `Orgs` rather than `App`.
+pub(crate) fn reader_of_agent_with(
+    config: &crate::config::Config,
+    org: &crate::org::Orgs,
+    record: &AgentRecord,
+) -> Reader {
+    let reaches = record
+        .org_id
+        .as_deref()
+        .is_some_and(|org_id| org.agents_reach_owner_with(config, org_id));
+    Reader::agent(record).with_reaches_owner(reaches)
+}
+
 /// The one check: whether this reader may read what this agent says.
 pub fn may_read(reader: &Reader, record: &AgentRecord) -> bool {
     clarp_privacy::may_read(reader, &record.as_agent_privacy())
@@ -179,7 +198,7 @@ async fn by_turn(app: &App, token: &str) -> Result<Reader, crate::edge::ApiError
         ApiError::retryable(StatusCode::SERVICE_UNAVAILABLE, why.0)
     };
     if let Some(member) = caller(app, token).await.map_err(unavailable)? {
-        return Ok(Reader::agent(&member.record));
+        return Ok(reader_of_agent(app, &member.record));
     }
     let claimed = claim(app, token).await.map_err(unavailable)?;
     let directory = app.fleet.directory();
@@ -265,5 +284,5 @@ pub use policy::{
     binding_of, change_readers, let_go, must_ask,
 };
 pub(crate) use policy::{KEPT, ask_for_itself, ask_for_org, asked_no_more, links_agreed_to};
-pub(crate) use tools::caller_of;
 pub use tools::{TOOL_REFUSED, tool_blanked, tool_refused, withheld_message};
+pub(crate) use tools::{caller_of, withheld_message_in};

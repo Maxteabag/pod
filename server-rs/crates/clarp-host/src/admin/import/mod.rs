@@ -5,12 +5,15 @@ use serde_json::{Value, json};
 use super::{PAGE, exchange, get, import_devices, import_jobs, import_settings, post};
 use crate::ids;
 
+mod back;
 mod files;
 mod histories;
+mod places;
 #[cfg(test)]
 pub(super) use files::Wanted;
 use files::bring_hearing;
 pub(super) use files::{Followed, Way, files, wanted};
+use places::Places;
 
 /// The snapshot names Janitors explicitly. Older snapshots may omit the flag.
 pub(crate) fn movable(agent: &Value) -> Result<(), &'static str> {
@@ -56,42 +59,86 @@ fn snapshot_agent<'a>(snapshot: &'a Value, session: &str, host: &str) -> Result<
         .ok_or_else(|| format!("the Host at {host} has no agent called {session}"))
 }
 
-fn has_move_mark(info: &Value) -> bool {
+fn has_feature(info: &Value, name: &str) -> bool {
     info["capabilities"]["features"]
         .as_array()
-        .is_some_and(|features| features.iter().any(|feature| feature == "agent_moved"))
+        .is_some_and(|features| features.iter().any(|feature| feature == name))
 }
 
-fn move_target(way: &Way<'_>) -> Result<Value, String> {
-    let identity = get(way.host, "/pairing/identity", "")?;
-    let need = |key: &str| {
-        identity[key]
-            .as_str()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .ok_or_else(|| format!("this Host's pairing identity is missing {key}"))
-    };
-    Ok(json!({"host": need("name")?, "id": need("server_id")?}))
+fn has_move_mark(info: &Value) -> bool {
+    has_feature(info, "agent_moved")
 }
 
-fn move_request(way: &Way<'_>, target: &Value) -> Result<Value, String> {
-    let body = json!({"session": way.session, "moved_to": target});
-    let (status, answer) = post(way.from, "/agent-moved", way.source_token, &body)?;
-    if status != 200 || answer["ok"] != true {
-        let error = answer["error"].as_str().unwrap_or("no error received");
-        return Err(format!(
-            "the source answered {status} to POST /agent-moved: {error}"
-        ));
+/// One of the two Hosts of a move, and how it is spoken of.
+#[derive(Clone, Copy)]
+struct Side<'a> {
+    address: &'a str,
+    token: &'a str,
+    called: &'static str,
+}
+
+impl<'a> Way<'a> {
+    /// The Host that the agent was brought here from.
+    fn source(&self) -> Side<'a> {
+        Side {
+            address: self.from,
+            token: self.source_token,
+            called: "the source",
+        }
     }
-    let confirmed = if target.is_null() {
-        answer.get("moved") == Some(&Value::Null)
-    } else {
-        answer["moved"]["to"] == *target
-    };
-    if answer["session"] != way.session || !confirmed {
-        return Err("the source answered 200 without confirming the requested move state".into());
+
+    /// The Host that it was brought to.
+    fn here(&self) -> Side<'a> {
+        Side {
+            address: self.host,
+            token: self.token,
+            called: "this Host",
+        }
     }
-    Ok(answer)
+}
+
+impl Side<'_> {
+    /// What a move mark calls this Host.
+    fn as_target(&self) -> Result<Value, String> {
+        let identity = get(self.address, "/pairing/identity", "")?;
+        let need = |key: &str| {
+            identity[key]
+                .as_str()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .ok_or_else(|| format!("{}'s pairing identity is missing {key}", self.called))
+        };
+        Ok(json!({"host": need("name")?, "id": need("server_id")?}))
+    }
+
+    /// Marks the agent as moved there, or takes that back (`target` null). `more` is said of what it
+    /// has in its organizations, where that goes along.
+    fn marks(&self, session: &str, target: &Value, more: Value) -> Result<Value, String> {
+        let mut body = json!({"session": session, "moved_to": target});
+        for (what, more) in more.as_object().into_iter().flatten() {
+            body[what] = more.clone();
+        }
+        let (status, answer) = post(self.address, "/agent-moved", self.token, &body)?;
+        if status != 200 || answer["ok"] != true {
+            let error = answer["error"].as_str().unwrap_or("no error received");
+            return Err(format!(
+                "{} answered {status} to POST /agent-moved: {error}",
+                self.called
+            ));
+        }
+        let confirmed = if target.is_null() {
+            answer.get("moved") == Some(&Value::Null)
+        } else {
+            answer["moved"]["to"] == *target
+        };
+        if answer["session"] != session || !confirmed {
+            return Err(format!(
+                "{} answered 200 without confirming the requested move state",
+                self.called
+            ));
+        }
+        Ok(answer)
+    }
 }
 
 fn manual_handoff(way: &Way<'_>) -> String {
@@ -116,6 +163,41 @@ fn source_idle(way: &Way<'_>, agent_id: &Value, target: Option<&Value>) -> Resul
         return Err("the source has not confirmed the agent is idle".into());
     }
     Ok(())
+}
+
+/// What the agent has in its organizations, as it goes from its source to here. `info` is what the
+/// source says of itself.
+fn places_to_here(way: &Way<'_>, info: &Value) -> Result<Places, String> {
+    Places::between((way.source(), Some(info)), (way.here(), None), way.session)
+}
+
+/// Marks the agent as moved at its source, and brings here what that one let go of with it. Answers
+/// what became of that, and why not all of it is here yet, where it is not.
+fn marked_moved(
+    way: &Way<'_>,
+    target: &Value,
+    places: &Places,
+) -> Result<(String, Option<String>), String> {
+    let marked = way.source().marks(way.session, target, places.goes())?;
+    let gave = &marked["places"];
+    let late = match places.comes(gave) {
+        Value::Null => None,
+        comes => way.here().marks(way.session, &Value::Null, comes).err(),
+    };
+    Ok((places.told(gave), late))
+}
+
+/// The source is marked already. What the agent has in its organizations may not have come along
+/// then, or not all of it.
+fn brought_since(way: &Way<'_>, target: &Value) -> Result<String, String> {
+    let info = get(way.from, "/server-info", way.source_token)?;
+    let places = places_to_here(way, &info)?;
+    if places.goes().is_null() {
+        return Ok(places.told(&Value::Null));
+    }
+    let (told, late) = marked_moved(way, target, &places)?;
+    let late = late.map(|why| format!("Not all of it is here yet: {why}.\n"));
+    Ok(told + &late.unwrap_or_default())
 }
 
 const HOLD_UNCONFIRMED: &str =
@@ -145,7 +227,7 @@ fn finish_handoff(way: &Way<'_>, agent_id: &Value, held: bool, files: &Followed)
     if !has_move_mark(&info) {
         return manual_handoff(way);
     }
-    let target = match move_target(way) {
+    let target = match way.here().as_target() {
         Ok(target) => target,
         Err(why) => return unfinished(&why),
     };
@@ -155,12 +237,19 @@ fn finish_handoff(way: &Way<'_>, agent_id: &Value, held: bool, files: &Followed)
     if let Err(why) = source_idle(way, agent_id, None) {
         return unfinished(&why);
     }
-    if let Err(why) = move_request(way, &target) {
-        return unfinished(&why);
-    }
-
+    let moved = places_to_here(way, &info).and_then(|places| marked_moved(way, &target, &places));
+    let told = match moved {
+        Ok((told, None)) => told,
+        Ok((told, Some(why))) => {
+            return format!(
+                "{told}The source accepted the move mark. The copy here stays held: {why}. Run \
+                 the import again with --files: that brings what is still to come."
+            );
+        }
+        Err(why) => return unfinished(&why),
+    };
     let marked = format!(
-        "It is marked moved on the Host at {}. Its turn-start doors there now refuse it.",
+        "{told}It is marked moved on the Host at {}. Its turn-start doors there now refuse it.",
         way.from
     );
     // A turn may have started since the first snapshot. The source's mark lets it finish.
@@ -207,10 +296,11 @@ fn files_handoff_status(way: &Way<'_>, there: &Value) -> Result<Option<String>, 
         return Err("this Host has a different agent under that session".into());
     }
     if !there["moved"].is_null() {
-        let target = move_target(way)?;
+        let target = way.here().as_target()?;
         if there["moved"]["to"]["id"] != target["id"] {
             return Err("the source is marked moved to a different Host".into());
         }
+        let told = brought_since(way, &target)?;
         // A hold after the source was marked may be a later Stop. Leave it in place.
         let reported = match here["queue_paused"].as_bool() {
             Some(false) => "The move is already finished.",
@@ -221,89 +311,75 @@ fn files_handoff_status(way: &Way<'_>, there: &Value) -> Result<Option<String>, 
                 "The source is already marked moved to this Host. The queue state here could not be confirmed."
             }
         };
-        return Ok(Some(reported.into()));
+        return Ok(Some(told + reported));
     }
-    if here["queue_paused"] != true || !here["moved"].is_null() {
+    if !here["moved"].is_null() {
+        return Ok(Some(back::went_back(way, here)));
+    }
+    if here["queue_paused"] != true {
         return Ok(Some(HOLD_UNCONFIRMED.into()));
     }
     Ok(None)
 }
 
-/// Pauses the goals the agent works at on this Host: a held mailbox does not keep a due goal
-/// from waking it, and the source takes the same goals up again.
-fn pause_goals_here(way: &Way<'_>) -> Result<(), String> {
-    let path = format!("/task-plans?session={}", ids::in_a_link(way.session));
-    let listed = get(way.host, &path, way.token)?;
-    let plans = listed["plans"].as_array().ok_or("no list of its goals")?;
-    for plan in plans
-        .iter()
-        .filter(|plan| plan["status"] == "active" && plan["goal"].is_object())
-    {
-        let pause = json!({
-            "plan_id": plan["plan_id"], "revision": plan["revision"], "action": "pause",
-            "data": {"reason": "The move here was taken back"},
-        });
-        let (status, answer) = post(way.host, "/task-plan/action", way.token, &pause)?;
-        if status != 200 {
-            let why = answer["error"].as_str().unwrap_or("no error received");
-            return Err(format!("goal {}: {status}: {why}", plan["plan_id"]));
-        }
-    }
-    Ok(())
+/// What the agent made and asked, as its library here is to have it: a page of it at a time and
+/// each thing whole, and what each was, revision by revision.
+#[derive(Default)]
+struct Library {
+    all: Vec<Value>,
+    histories: histories::Histories,
+    /// What its Host does not give in a way that it could be made from here.
+    left: Vec<String>,
 }
 
-fn take_move_back(way: &Way<'_>) -> Result<String, String> {
-    let source = get(way.from, "/agents/snapshot", way.source_token)?;
-    let there = snapshot_agent(&source, way.session, way.from)?;
-    if !has_move_mark(&get(way.from, "/server-info", way.source_token)?) {
-        return Err("the source Host does not advertise agent_moved".into());
-    }
-    let target = move_target(way)?;
-    if there["moved"]["to"]["id"] != target["id"] {
-        return Err("the source has no move mark for this Host".into());
-    }
-    let local = get(way.host, "/agents/snapshot", way.token)?;
-    let here = snapshot_agent(&local, way.session, way.host)?;
-    if !there["agent_id"].is_string() || here["agent_id"] != there["agent_id"] {
-        return Err("this Host has a different agent under that session".into());
-    }
-    if here["busy"] != false {
-        return Err(
-            "this Host has not confirmed the imported agent is idle; the source stays marked moved"
-                .into(),
+fn library(way: &Way<'_>, places: Option<&Value>) -> Result<Library, String> {
+    let mut library = Library::default();
+    let mut offset = 0;
+    loop {
+        let path = format!(
+            "/artifacts?session={}&order=created&full=1&limit=500&offset={offset}",
+            ids::in_a_link(way.session)
         );
+        let page = get(way.from, &path, way.source_token)?;
+        let rows = page["artifacts"].as_array().cloned().unwrap_or_default();
+        let count = rows.len();
+        offset += count;
+        for artifact in rows {
+            if let Some(line) = left_on_source(&artifact) {
+                library.left.push(line);
+                continue;
+            }
+            let histories = &mut library.histories;
+            let mut revisions = histories.of(way.from, way.source_token, &artifact)?;
+            places::known_as_there(places, &artifact, &mut revisions);
+            let whole = json!({ "artifact": artifact, "revisions": revisions });
+            library.all.push(whole);
+        }
+        if count < 500 {
+            return Ok(library);
+        }
     }
-    let hold = json!({"session": way.session, "reason": "taking the move back"});
-    let (status, stopped) = post(way.host, "/stop", way.token, &hold).map_err(|why| {
-        format!("could not hold this Host's copy: {why}; the source stays marked moved")
-    })?;
-    if status != 200 || stopped["ok"] != true || stopped["queue_paused"] != true {
-        let why = stopped["error"]
-            .as_str()
-            .unwrap_or("no mailbox hold was confirmed");
-        return Err(format!(
-            "this Host answered {status} to POST /stop: {why}; the source stays marked moved"
-        ));
+}
+
+/// The library, and what the agent has in its organizations. Where that changed what one of them
+/// shares while it was read, it is read again: what an artifact says and where it stands with what
+/// the organization has belong together.
+fn library_and_places(way: &Way<'_>) -> Result<(Library, Option<Value>), String> {
+    let mut places = places::there(way)?;
+    if places.is_none() {
+        return Ok((library(way, None)?, None));
     }
-    let local = get(way.host, "/agents/snapshot", way.token)?;
-    let here = snapshot_agent(&local, way.session, way.host)?;
-    if here["agent_id"] != there["agent_id"]
-        || here["busy"] != false
-        || here["queue_paused"] != true
-    {
-        return Err("this Host no longer confirms an idle, held copy of the agent; the source stays marked moved".into());
+    for _ in 0..places::ROUNDS {
+        let read = library(way, places.as_ref())?;
+        let now = places::there(way)?;
+        if places::links(now.as_ref()) == places::links(places.as_ref()) {
+            return Ok((read, now));
+        }
+        places = now;
     }
-    pause_goals_here(way).map_err(|why| {
-        format!(
-            "could not pause this Host's goals of the agent: {why}; the source stays marked moved"
-        )
-    })?;
-    move_request(way, &Value::Null).map_err(|why| {
-        format!("this Host's copy stays held; the return could not be confirmed: {why}")
-    })?;
-    Ok(format!(
-        "{} is held here. What it did here since the move stays here. The source Host at {} goes on from where it was.",
-        way.session, way.from
+    Err(format!(
+        "what {} shares with its organizations is being changed all the time: try again in a moment",
+        way.session
     ))
 }
 
@@ -359,7 +435,7 @@ pub fn import(
         if only_files || files_from.is_some() {
             return Err("--back cannot be combined with file transfer options".into());
         }
-        return take_move_back(&way);
+        return back::take_move_back(&way);
     }
     let snapshot = get(&from, "/agents/snapshot", source_token)?;
     let agent = snapshot_agent(&snapshot, &session, &from)?.clone();
@@ -445,33 +521,15 @@ pub fn import(
         }
         plans.push(moved);
     }
-    // What it made and asked: its library, a page of it at a time and each thing whole, and
-    // what each was, revision by revision.
-    let mut histories = histories::Histories::default();
-    let mut library: Vec<Value> = Vec::new();
-    let mut left = Vec::new();
-    let mut offset = 0;
-    loop {
-        let path = format!(
-            "/artifacts?session={}&order=created&full=1&limit=500&offset={offset}",
-            ids::in_a_link(&session)
-        );
-        let page = get(&from, &path, source_token)?;
-        let rows = page["artifacts"].as_array().cloned().unwrap_or_default();
-        let count = rows.len();
-        offset += count;
-        for artifact in rows {
-            if let Some(line) = left_on_source(&artifact) {
-                left.push(line);
-                continue;
-            }
-            let revisions = histories.of(&from, source_token, &artifact)?;
-            library.push(json!({ "artifact": artifact, "revisions": revisions }));
-        }
-        if count < 500 {
-            break;
-        }
-    }
+    let (made, places) = match only_files {
+        true => (library(&way, None)?, None),
+        false => library_and_places(&way)?,
+    };
+    let Library {
+        all: library,
+        histories,
+        left,
+    } = made;
     // The files: its pictures as the other Host lists them, and what its library, its plans
     // and its conversation name.
     let gallery = get(
@@ -580,6 +638,7 @@ pub fn import(
     let asked = json!({
         "agent": agent, "from": format!("http://{from}"), "turns": turns, "plans": plans,
         "library": library, "picture": picture, "portraits": portraits,
+        "along": places.map(|places| places["along"].clone()),
     });
     let (status, answer) = post(&host, "/agents/import", token, &asked)?;
     if status != 200 {

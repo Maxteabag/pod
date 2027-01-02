@@ -385,3 +385,54 @@ fn an_agent_that_is_away_goes_on_with_the_room_and_answers_nothing_of_it() -> Te
     assert_eq!(back, Heard::Quiet(Quiet::Stopped));
     Ok(())
 }
+
+/// What is remembered here may be of before the same agent answered some of it elsewhere.
+#[test]
+fn what_an_agent_answered_on_another_computer_is_not_answered_again() -> Tested {
+    let org = Org::new()?;
+    let handles = handles();
+    let seat = seat(&handles);
+    let mut memory = RoomMemory::default();
+    memory.hears(&org.says(message(1, "one"))?, &seat);
+    let answer = |seq: u64, under: &str| {
+        let mut answer = message(seq, "Here.");
+        answer["from_user_id"] = json!("user-alice");
+        answer["from_agent"] = json!("agent-alice");
+        answer["reply_to"] = json!(under);
+        answer
+    };
+    let said = [
+        message(1, "one"),
+        message(2, "two"),
+        answer(3, "msg_2"),
+        message(4, "three"),
+    ];
+    let said = said.into_iter().map(|raw| org.says(raw));
+    let said = said.collect::<Result<Vec<_>, _>>()?;
+    let before = memory.clone();
+    memory.catches_up(&said, &seat);
+    assert_eq!(
+        (memory.after_seq, memory.asked.clone()),
+        (4, questions(&[4]))
+    );
+    // Once more changes nothing, and neither does a room in which nothing was said since.
+    let now = memory.clone();
+    memory.catches_up(&said, &seat);
+    assert_eq!(memory, now);
+    memory = before.clone();
+    memory.catches_up(&said[..1], &seat);
+    assert_eq!(memory, before);
+    // Who was halted there meanwhile is halted here too, and has nothing to answer.
+    let halted = [
+        org.says(message(1, "one"))?,
+        org.says(message(2, "/stop"))?,
+        org.says(message(3, "two"))?,
+    ];
+    memory.catches_up(&halted, &seat);
+    assert_eq!(
+        memory.stopped.map(|stopped| stopped.by),
+        Some(StoppedBy::Word)
+    );
+    assert!(memory.asked.is_empty());
+    Ok(())
+}

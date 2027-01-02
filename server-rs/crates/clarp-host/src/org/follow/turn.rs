@@ -28,8 +28,7 @@ use crate::org::audit::{self, Entry};
 use crate::org::members::Membership;
 use crate::org::rooms::acts::{About, Among, Hands};
 use crate::org::rooms::approval::{self, Cause};
-use crate::org::rooms::mind::Mind;
-use crate::org::rooms::turn::{At, Behind, Part, mentioned, talk};
+use crate::org::rooms::turn::{At, Behind, Part, mentioned};
 use crate::org::rooms::{self, Post, Seat};
 use crate::org::routes::beside;
 use crate::org::says::{Came, LOOK_TWICE, Somebody, everybody, in_quotes};
@@ -475,6 +474,11 @@ impl Now {
             Some(id) => artifacts::open_to(app, &self.org, &self.of.agent_id, id).await?,
             None => None,
         };
+        // What it wrote down itself it is not woken for.
+        let by = &told["posted_by"];
+        let is_its_own = by["user_id"] == self.org.joined().user_id.as_str()
+            && by["agent_name"] == artifacts::told_as(self.persona()).as_str();
+        let there = there.filter(|_| !is_its_own);
         let (Some(id), Some(there)) = (id, there) else {
             change(app, &self.of.id, |of| of.memory.is_past_call(call_id)).await?;
             return Ok(());
@@ -605,10 +609,17 @@ impl Now {
             cause: self.cause(&news),
             shown,
         };
-        let said = match Mind::of(app, &self.agent.record).await {
-            Ok(mind) => talk(app, &mind, &part, news.from, asked, &mut behind).await,
-            Err(why) => Err(why),
-        };
+        let (id, scope) = (self.of.id.as_str(), self.seat.as_ref().map(Seat::key));
+        let ids = (self.of.org_id.as_str(), scope.as_deref().unwrap_or(id), id);
+        let said = rooms::full_access::at_a_change(
+            app,
+            &self.agent,
+            ids,
+            (&part, news.from, asked),
+            &mut behind,
+            || Self::is_still(app, &self.of.id),
+        )
+        .await;
         let Behind::Subscription {
             hands, mut shown, ..
         } = behind

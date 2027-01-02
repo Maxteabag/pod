@@ -1,14 +1,16 @@
 use super::*;
 
-/// A delivered card no longer has a timer to load its agent on restart.
-/// The text match and the eventual action must both see the real book.
+/// A delivered card no longer has a timer to load its agent on restart, and of an agent that lies
+/// closed only what it still asks is shown. The text match and the eventual action must both see
+/// the real book.
 pub(super) async fn decision_holder(
     app: &App,
     decision_id: &str,
     reader: Option<&crate::bound_privacy::Reader>,
 ) -> Result<(Arc<Member>, Arc<View>), ApiError> {
     let mut fleet = Fleet::holding(app, decision_id);
-    if fleet.asker(decision_id).is_none()
+    let asker = fleet.asker(decision_id);
+    if asker.is_none_or(|(_, view)| view.glanced)
         && let Some(id) = app
             .fleet
             .kept(DECISION_OWNER, decision_id.to_owned())
@@ -198,7 +200,7 @@ pub(crate) async fn app_decision(
     let caller = crate::turn_identity::presented(app, turn)
         .await?
         .ok_or_else(|| refused(StatusCode::FORBIDDEN, USE_QUOTE))?;
-    let by = crate::bound_privacy::Reader::agent(&caller.record);
+    let by = crate::bound_privacy::reader_of_agent(app, &caller.record);
     let id = params["id"]
         .as_str()
         .filter(|s| !s.is_empty() && !s.contains('/'))

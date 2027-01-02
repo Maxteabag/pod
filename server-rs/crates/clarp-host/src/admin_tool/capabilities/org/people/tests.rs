@@ -255,8 +255,19 @@ fn calls_are_listed_and_read_and_none_is_placed() {
         let refused = asks(&line(&["org", "call", verb])).unwrap_err();
         assert!(refused.contains(missing), "{verb}: {refused}");
     }
-    let calls = super::super::COMMANDS
-        .iter()
-        .filter(|command| command.starts_with("org call"));
-    assert_eq!(calls.count(), 3, "a call is placed and answered in an app");
+    // A call is placed and answered in an app.
+    let commands = super::super::COMMANDS.iter();
+    let calls: Vec<&str> = commands
+        .filter_map(|command| command.strip_prefix("org call "))
+        .collect();
+    let all = [
+        "list",
+        "show",
+        "recording",
+        "transcript",
+        "add-transcript",
+        "delete-recording",
+        "delete-transcript",
+    ];
+    assert_eq!(calls, all);
 }

@@ -204,19 +204,24 @@ fn an_invitation_is_taken_out_in_every_form_it_has() {
     }
 }
 
-/// Whoever opens it is let into the owner's own computer.
+/// Whoever opens it is let into the owner's own computer, or signed in at an organization as them.
 #[test]
-fn a_link_that_pairs_a_device_is_taken_out() {
+fn a_link_that_lets_a_device_in_is_taken_out() {
     for link in [
         "clarp://pair?name=Desk&url=https%3A%2F%2Fhost.example.test&code=ABCD-1234",
         "pod://pair?code=ABCD-1234",
+        "pod://org-device?org_id=org-alpha&code=ABCD-1234&url=https://org.example.test",
     ] {
         let done = scrub_all_but_contact_details(&format!("Open [this]({link}) there."));
         assert_eq!(done.scrubbed, "Open [this]([REDACTED:PAIRING_LINK]) there.");
         assert_eq!(done.redacted_categories, ["org_invitation"], "{link}");
     }
-    let plain = "Open pod://pair and type the code in.";
-    assert_eq!(scrub_egress(plain).scrubbed, plain);
+    for plain in [
+        "Open pod://pair and type the code in.",
+        "Links begin with pod://org-device here.",
+    ] {
+        assert_eq!(scrub_egress(plain).scrubbed, plain);
+    }
 }
 
 #[test]
@@ -389,4 +394,32 @@ fn what_was_scrubbed_once_is_not_scrubbed_again() {
     let once = scrub_egress(&text).scrubbed;
     let again = scrub_egress(&once);
     assert_eq!((again.scrubbed, again.redactions_count), (once, 0));
+}
+
+#[test]
+fn secrets_stay_when_owner_keeps_them_while_contact_details_follow_their_own_rule() {
+    let text = format!(
+        "alice@example.test, +1 202 555 0143, {}, /home/alice/notes, Bearer abcdefgh1234",
+        key()
+    );
+    // Only contact details scrubbed: keys and paths stay verbatim.
+    let contacts_only = Scrub::ContactDetailsOnly.done(&text);
+    assert_eq!(contacts_only.redactions_count, 2);
+    assert!(contacts_only.scrubbed.contains(&key()));
+    assert!(contacts_only.scrubbed.contains("/home/alice/notes"));
+    assert!(contacts_only.scrubbed.contains("Bearer abcdefgh1234"));
+    assert!(!contacts_only.scrubbed.contains("alice@example.test"));
+    assert!(!contacts_only.scrubbed.contains("+1 202 555 0143"));
+
+    // Already-known contact details stay even in ContactDetailsOnly mode.
+    let known = Scrub::ContactDetailsOnly.done_but_for(&text, &|it| it == "alice@example.test");
+    assert_eq!(known.redactions_count, 1);
+    assert!(known.scrubbed.contains("alice@example.test"));
+    assert!(!known.scrubbed.contains("+1 202 555 0143"));
+    assert!(known.scrubbed.contains(&key()));
+
+    // Nothing scrubbed: both contact details and secrets pass through untouched.
+    let kept = Scrub::Nothing.done(&text);
+    assert_eq!(kept.redactions_count, 0);
+    assert_eq!(kept.scrubbed, text);
 }

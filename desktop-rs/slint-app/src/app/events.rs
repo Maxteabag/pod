@@ -8,6 +8,7 @@ use clarp_core::chat_key::ChatKey;
 use clarp_core::chat_key::Session;
 use clarp_core::features::FeatureDataRequirement;
 use clarp_engine::Change;
+use clarp_net::by_agent;
 use slint::ComponentHandle;
 
 use crate::{
@@ -250,16 +251,18 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                     let chat = ChatKey::Agent(session.clone());
                     if said.to_draft {
                         drop(engine);
-                        app.add_to_draft(&chat, &transcript.text);
+                        by_agent::acting(said.agents, || app.add_to_draft(&chat, &transcript.text));
                         continue;
                     }
-                    engine.send_dictation(
-                        &transcript.text,
-                        &transcript.trace,
-                        &transcript.transcription,
-                        transcript.hands_free,
-                        &session,
-                    );
+                    by_agent::acting(said.agents, || {
+                        engine.send_dictation(
+                            &transcript.text,
+                            &transcript.trace,
+                            &transcript.transcription,
+                            transcript.hands_free,
+                            &session,
+                        );
+                    });
                     chat
                 };
                 app.scroll_after_send_in(&chat);
@@ -368,9 +371,13 @@ pub fn pump_pending(app: &Rc<App>) {
 fn pump_showing(app: &Rc<App>, sessions: Vec<String>) {
     crate::control::soon();
     let started = std::time::Instant::now();
-    let mut changes = app.engine.borrow_mut().pump();
-    changes.extend(sessions.into_iter().map(Change::Conversation));
-    app.refresh(&changes);
+    // What came in meanwhile is not the doing of whoever asks to see it.
+    let changes = by_agent::acting(false, || {
+        let mut changes = app.engine.borrow_mut().pump();
+        changes.extend(sessions.into_iter().map(Change::Conversation));
+        app.refresh(&changes);
+        changes
+    });
     perf::woke(started, || format!("command: {}", change_names(&changes)));
     platform::desktop::resume_notification_clicks();
 }

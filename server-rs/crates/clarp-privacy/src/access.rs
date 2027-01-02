@@ -22,7 +22,8 @@ pub enum Reader {
     /// The owner: paired devices, and the administrator without an agent's turn.
     Owner,
     /// An agent, by its turn: its id, the tool kind, home, and provider it is bound to
-    /// (empty strings when unbound), and the organization it works for (`None`: the owner's own).
+    /// (empty strings when unbound), the organization it works for (`None`: the owner's own),
+    /// and whether the owner lets agents of that organization reach the owner's own things.
     Agent {
         agent_id: String,
         kind: String,
@@ -30,6 +31,8 @@ pub enum Reader {
         provider: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         org_id: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        reaches_owner: bool,
     },
     /// An agent's tool or script that cannot say whose turn it is.
     Unknown,
@@ -62,7 +65,51 @@ impl Reader {
             home: agent.home.to_string(),
             provider: agent.provider.to_string(),
             org_id: agent.org_id.map(str::to_string),
+            reaches_owner: false,
         }
+    }
+
+    /// Marks an organization's agent as allowed to reach the owner's own resources named by
+    /// `org_agents_reach_owner` (personal agents, location, calendar, recordings, and personal
+    /// connected accounts). Has no effect on other reader kinds or personal agents.
+    #[must_use]
+    pub fn with_reaches_owner(mut self, reaches: bool) -> Self {
+        if let Self::Agent {
+            org_id: Some(_),
+            reaches_owner,
+            ..
+        } = &mut self
+        {
+            *reaches_owner = reaches;
+        }
+        self
+    }
+
+    /// Whether this reader may reach the owner's own things: the owner, a personal agent, or an
+    /// organization's agent whose owner enabled `org_agents_reach_owner`.
+    pub fn reaches_owner(&self) -> bool {
+        matches!(
+            self,
+            Self::Owner
+                | Self::Agent { org_id: None, .. }
+                | Self::Agent {
+                    org_id: Some(_),
+                    reaches_owner: true,
+                    ..
+                }
+        )
+    }
+
+    /// Whether this reader is an organization's agent that is kept from the owner's own things.
+    pub fn kept_from_owner(&self) -> bool {
+        matches!(
+            self,
+            Self::Agent {
+                org_id: Some(_),
+                reaches_owner: false,
+                ..
+            }
+        )
     }
 
     /// The agent's id, when the reader is an agent.
@@ -107,10 +154,14 @@ fn same_side(reader: &Reader, agent: &AgentPrivacy<'_>) -> bool {
     match reader {
         Reader::Owner => true,
         Reader::Agent {
-            agent_id, org_id, ..
+            agent_id,
+            org_id,
+            reaches_owner,
+            ..
         } => {
             org_id.as_deref() == agent.org_id
                 || agent_id.as_str() == agent.agent_id
+                || (*reaches_owner && agent.org_id.is_none())
                 || (org_id.is_none() && agent.readers.iter().any(|allowed| allowed == agent_id))
         }
         Reader::Unknown | Reader::Elsewhere => agent.org_id.is_none(),
@@ -226,11 +277,33 @@ pub fn across_words(reader: &Reader, persona: &str) -> String {
 /// Message replacement when a sender's message reaches a recipient that may not read it.
 /// Returns `None` when the recipient is permitted to read the sender.
 pub fn withheld_message(sender: &AgentPrivacy<'_>, recipient: &AgentPrivacy<'_>) -> Option<String> {
-    let recipient = Reader::from_agent(recipient);
-    if may_read(&recipient, sender) {
+    let reader = Reader::from_agent(sender);
+    withheld_message_from(&reader, sender, recipient)
+}
+
+/// Like [`withheld_message`], taking the sender's resolved [`Reader`] so an organization's agent
+/// whose owner enabled `org_agents_reach_owner` can deliver its words to the owner's personal
+/// agents (while still respecting provider-binding privacy and isolation from other organizations).
+pub fn withheld_message_from(
+    sender_reader: &Reader,
+    sender: &AgentPrivacy<'_>,
+    recipient: &AgentPrivacy<'_>,
+) -> Option<String> {
+    let recipient_reader = Reader::from_agent(recipient);
+    if may_read(&recipient_reader, sender) {
         return None;
     }
-    if !same_side(&recipient, sender) {
+    if sender_reader.reaches_owner() && sender.org_id.is_some() && recipient.org_id.is_none() {
+        if binding_lets_read(&recipient_reader, sender) {
+            return None;
+        }
+        return Some(format!(
+            "{} sent you a message. Its words are withheld: it is bound to a model provider of \
+             its own, and you are not one of the agents its owner lets read it.",
+            sender.persona
+        ));
+    }
+    if !same_side(&recipient_reader, sender) {
         return Some(format!(
             "{} sent you a message. Its words are withheld: you do not work for the same \
              organization.",

@@ -207,6 +207,10 @@ fn agents_of_two_organizations_and_ones_own_are_kept_apart_on_one_computer() {
     // Who worked for an organization that was left runs no turn, until they are the person's own.
     let left = alice.org(&["leave", "--org", BETA]).done();
     assert_eq!(left["agents_still_bound"], json!(["agent-beta"]), "{left}");
+    let of_left = || alice.org(&["list"]).done()["left"].take();
+    let rows = of_left();
+    assert_eq!(rows[0]["agents"], json!(["agent-beta"]), "{rows}");
+    assert_eq!(rows[0]["name"], joined["orgs"][1]["name"], "{rows}");
     let before = alice.turns_of("agent-beta");
     let asks = json!({ "session": "agent-beta", "text": "Are you there?" });
     let (status, why) = alice.host().ask("POST", "/send", Some(&asks));
@@ -217,6 +221,7 @@ fn agents_of_two_organizations_and_ones_own_are_kept_apart_on_one_computer() {
     );
     assert_eq!(alice.turns_of("agent-beta"), before);
     alice.org(&["unbind", "--session", "agent-beta"]).done();
+    assert_eq!(of_left(), json!([]));
     alice
         .run("agent-beta", &["pod-admin", "org", "list"])
         .done();
@@ -224,6 +229,44 @@ fn agents_of_two_organizations_and_ones_own_are_kept_apart_on_one_computer() {
     for org in [&alpha, &beta] {
         assert!(!org.knows(DIARY), "{} was told", org.org_id);
     }
+}
+
+/// The person says so in their own chat with an agent of theirs, and it is done: nobody asks them
+/// once more on a card.
+#[test]
+fn an_agent_that_leaves_an_organization_for_its_owner_makes_its_agents_their_own() {
+    let beta = OrgServer::start(BETA);
+    let alice = Computer::new("apart-left");
+    joins(&alice, &beta, &beta.person("alice", "admin"));
+    alice.agent("agent-beta", Some(BETA));
+    alice.agent("agent-own", None);
+    let line = [
+        "pod-admin",
+        "org",
+        "leave",
+        "--org",
+        BETA,
+        "--agents",
+        "release",
+    ];
+    let left = alice.run("agent-own", &line).done();
+    assert_eq!(left["agents_released"], json!(["agent-beta"]), "{left}");
+    assert_eq!(left["agents_still_bound"], json!([]), "{left}");
+    assert!(left["asked"].is_null(), "{left}");
+    assert_eq!(alice.cards("agent-own").len(), 0);
+    // It runs turns again, and is one of theirs for the others.
+    let line = ["pod-admin", "org", "list"];
+    let listed = alice.run("agent-beta", &line).done();
+    assert_eq!(listed["left"], json!([]), "{listed}");
+    let line = [
+        "pod-admin",
+        "prompt",
+        "--to",
+        "agent-beta",
+        "--text",
+        "Hello.",
+    ];
+    alice.run("agent-own", &line).done();
 }
 
 /// A lane is started ahead of a message for the person who writes it. An agent starts none: not

@@ -32,6 +32,10 @@ impl Conversation {
     /// Shows a message of one's own that was written at `at`, now or before
     /// the app was closed, and has not arrived.
     pub fn add_waiting(&mut self, client_message_id: &str, text: &str, at: &str) {
+        self.show_waiting(client_message_id, text, at, false);
+    }
+
+    fn show_waiting(&mut self, client_message_id: &str, text: &str, at: &str, agent: bool) {
         let message = Message {
             id: format!("u-{client_message_id}"),
             role: "user".into(),
@@ -40,6 +44,7 @@ impl Conversation {
             timestamp: at.to_owned(),
             pending: true,
             sent_here: true,
+            sent_for_agent: agent,
             ..Message::default()
         };
         let at = self.messages.len();
@@ -56,7 +61,17 @@ impl Conversation {
     }
 
     pub fn add_optimistic(&mut self, client_message_id: &str, text: &str) {
-        self.add_waiting(client_message_id, text, &now_iso());
+        self.add_optimistic_for(client_message_id, text, false);
+    }
+
+    /// The same, and whether an agent has this app send it.
+    pub fn add_optimistic_for(&mut self, client_message_id: &str, text: &str, agent: bool) {
+        self.show_waiting(client_message_id, text, &now_iso(), agent);
+    }
+
+    /// Whether an agent had this app send the message of that row.
+    pub fn was_sent_for_agent(&self, message_id: &str) -> bool {
+        self.index_of(message_id).is_some_and(|row| self.messages[row].sent_for_agent)
     }
 
     /// Takes a row away that another one stands for.

@@ -2,39 +2,65 @@
 
 use super::*;
 
+/// Its server knows it by the name that it was sent under, and one that takes no names by what it
+/// says.
 #[tokio::test]
 async fn an_answer_that_is_lost_makes_no_second_artifact() {
-    let scene = Scene::new("artifacts-first-lost").await;
-    // This member has one there that says the very same. It is another one.
-    let other = scene.org.publish("usr-alice", "org", "The plan", "Same.");
-    let id = scene.writes(OWN, "Same.").await;
-    scene.org.loses("POST /v1/artifacts");
-    let shared = scene
-        .artifact("", &["share", &id, "--org", "org-alpha"])
-        .await;
-    // It is not known to be there, and nobody is told that it were.
-    assert_eq!(shared.exit, 1, "{shared:?}");
-    assert!(
-        shared.out["note"]
+    for takes_names in [true, false] {
+        let scene = Scene::new(&format!("artifacts-first-lost-{takes_names}")).await;
+        if !takes_names {
+            scene.org.before_names();
+        }
+        // This member has one there that says the very same. It is another one.
+        let other = scene.org.publish("usr-alice", "org", "The plan", "Same.");
+        let id = scene.writes(OWN, "Same.").await;
+        scene.org.loses("POST /v1/artifacts");
+        let line = ["share", &id, "--org", "org-alpha"];
+        let shared = scene.artifact("", &line).await;
+        // It is not known to be there, and nobody is told that it were.
+        assert_eq!(shared.exit, 1, "{shared:?}");
+        let note = shared.out["note"].as_str().unwrap();
+        assert!(note.starts_with("Not sent yet."), "{shared:?}");
+        assert_eq!(shared.out["org_sync"]["state"], "sending");
+        scene.stands(&id, "live", 1).await;
+        let there = scene.sync_of(&id).await["org_artifact_id"]
             .as_str()
             .unwrap()
-            .starts_with("Not sent yet."),
-        "{shared:?}"
-    );
-    assert_eq!(shared.out["org_sync"]["state"], "sending");
+            .to_owned();
+        assert_ne!(there, other);
+        // Where it takes names it is asked once more, with nothing that one could be made of.
+        let sent = if takes_names { 2 } else { 1 };
+        assert_eq!(scene.org.asked("POST", "/v1/artifacts"), sent);
+        assert_eq!(scene.org.artifacts().len(), 2);
+        scene.rewrites(&id, "Another.").await;
+        assert_eq!(scene.there(&there, 2).await["content"], "Another.");
+        assert_eq!(scene.org.artifact(&other).unwrap()["revision"], 1);
+    }
+}
+
+/// It was removed there before this computer knew of it, and the same member has shared the same
+/// words from elsewhere since. That is another one, and stays as it is.
+#[tokio::test]
+async fn what_only_says_the_same_is_not_taken_for_what_was_sent() {
+    let scene = Scene::new("artifacts-first-same").await;
+    let id = scene.writes(OWN, "Same.").await;
+    scene.org.loses_then_is_away("POST /v1/artifacts");
+    let line = ["share", &id, "--org", "org-alpha"];
+    let shared = scene.artifact("", &line).await;
+    assert_eq!(shared.exit, 1, "{shared:?}");
+    let sent = scene.org.artifacts().remove(0)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    scene.org.removes("usr-alice", &sent);
+    let other = scene.org.publish("usr-alice", "org", "The plan", "Same.");
+    scene.org.away(false);
     scene.stands(&id, "live", 1).await;
     let there = scene.sync_of(&id).await["org_artifact_id"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert_ne!(there, other);
-    assert_eq!(
-        (
-            scene.org.artifacts().len(),
-            scene.org.asked("POST", "/v1/artifacts")
-        ),
-        (2, 1)
-    );
+    assert!(there != other && there != sent, "{there}");
     scene.rewrites(&id, "Another.").await;
     assert_eq!(scene.there(&there, 2).await["content"], "Another.");
     assert_eq!(scene.org.artifact(&other).unwrap()["revision"], 1);

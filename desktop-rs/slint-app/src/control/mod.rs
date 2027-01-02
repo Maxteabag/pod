@@ -17,6 +17,7 @@ use clarp_core::org_client::{Act, OrgKey, Turn};
 use clarp_core::panes::Content;
 use clarp_engine::Engine;
 use clarp_engine::people::{People, Remote};
+use clarp_net::by_agent;
 use clarp_net::control::Channel;
 use clarp_net::org::OrgHttpClient;
 use serde_json::{Value, json};
@@ -200,21 +201,41 @@ pub(crate) fn commanded<R>(run: impl FnOnce() -> Result<R, String>) -> Result<R,
 
 /// Runs what `remote` asked for.
 pub(crate) fn commanded_by<R>(remote: Remote, run: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
-    acting_for(Some(remote), || {
+    told_of(Some(remote), || {
         REFUSED.set(None);
         let done = run();
         REFUSED.take().map_or(done, |why| Err(why.said().into()))
     })
 }
 
-/// Who acts now, where that is nobody at this window. What follows once there
-/// is an answer is done for the same one ([`acting_for`]).
+/// Who acts now, where that is nobody at this window.
 pub(crate) fn acting() -> Option<Remote> {
     REMOTE.with_borrow(Clone::clone)
 }
 
-/// Runs something for `by`. None is the person at this window.
-pub(crate) fn acting_for<R>(by: Option<Remote>, run: impl FnOnce() -> R) -> R {
+/// Who has something done that goes on later: whom an organization hears of,
+/// and what one's own Host hears. The two can differ. A computer that another
+/// organization manages is not believed that a command is the person's, and
+/// gets its own word back.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Who {
+    remote: Option<Remote>,
+    agents: bool,
+}
+
+/// Whoever acts now, for what follows once there is an answer ([`acting_for`]).
+pub(crate) fn who() -> Who {
+    Who { remote: acting(), agents: by_agent::acts() }
+}
+
+/// Goes on with something for whoever asked for it.
+pub(crate) fn acting_for<R>(who: Who, run: impl FnOnce() -> R) -> R {
+    by_agent::acting(who.agents, || told_of(who.remote, run))
+}
+
+/// Runs something that organizations are told `by` does. None is the person
+/// at this window.
+fn told_of<R>(by: Option<Remote>, run: impl FnOnce() -> R) -> R {
     fn acts(remote: Option<Remote>) -> Option<Remote> {
         // What an organization is asked meanwhile is asked by the same one.
         if let Some(app) = crate::app()
@@ -596,11 +617,17 @@ impl Batch {
             let error = if let Some(prev) = previous {
                 prev["error"].clone()
             } else {
-                let err = json!(
-                    DesktopCommandRegistry::remote(app, w, &self.net, &command, self.generation)
-                        .await
-                        .err()
-                );
+                // Null where the command is the user's own, and only there. A
+                // Host that does not say whose it is may pass on an agent's.
+                let agents = command.get("by_agent") != Some(&Value::Null);
+                if agents {
+                    crate::quick_summon::agent_begins(w);
+                }
+                let done = DesktopCommandRegistry::remote(app, w, &self.net, &command, self.generation);
+                let err = json!(by_agent::acting_through(agents, done).await.err());
+                if agents {
+                    crate::quick_summon::agent_is_done(w);
+                }
                 remember(app, &key, &err);
                 err
             };
@@ -716,7 +743,7 @@ async fn legacy(
 
 #[cfg(test)]
 mod tests {
-    use super::{ATTENDED, Cell, Refused, Remote, Turn, UNATTENDED, acting, acting_for, at_their_word, commanded, commanded_by, from, pace, refuse};
+    use super::{ATTENDED, Cell, Refused, Remote, Turn, UNATTENDED, acting, acting_for, at_their_word, by_agent, commanded, commanded_by, from, pace, refuse, who};
     use serde_json::json;
 
     #[test]
@@ -754,11 +781,18 @@ mod tests {
     #[test]
     fn what_follows_is_done_for_whoever_asked() {
         let agent = Remote::Agent("agent-alice".into(), Turn::Other);
-        let by = commanded_by(agent.clone(), || Ok(acting())).unwrap();
-        assert_eq!((acting(), by.clone()), (None, Some(agent)));
-        assert_eq!(acting_for(by.clone(), acting), by);
-        assert!(acting_for(None, at_their_word) && !acting_for(by, at_their_word));
-        assert_eq!(acting(), None);
+        let now = || (acting(), by_agent::acts());
+        let by = by_agent::acting(true, || commanded_by(agent.clone(), || Ok(who()))).unwrap();
+        assert_eq!(now(), (None, false));
+        assert_eq!(acting_for(by.clone(), now), (Some(agent), true));
+        assert!(!acting_for(by, at_their_word));
+        // A computer that is not believed gets its own word back.
+        let unheard = commanded_by(Remote::Unsaid, || Ok(who())).unwrap();
+        assert_eq!(acting_for(unheard, now), (Some(Remote::Unsaid), false));
+        // What the person began stays theirs, whatever an agent does meanwhile.
+        let person = who();
+        assert_eq!(by_agent::acting(true, || commanded(|| Ok(acting_for(person, now)))), Ok((None, false)));
+        assert_eq!(now(), (None, false));
     }
 
     #[test]

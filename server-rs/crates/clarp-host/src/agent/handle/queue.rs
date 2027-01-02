@@ -48,6 +48,14 @@ impl AgentHandle {
         self.ask(|answer| Ask::Fate { message_id, answer }).await
     }
 
+    pub async fn room_reply(
+        &self,
+        message_id: String,
+    ) -> Result<clarp_actor::RoomReply, Unavailable> {
+        self.ask(|answer| Ask::RoomReply { message_id, answer })
+            .await
+    }
+
     pub(crate) async fn unrun_request(
         &self,
         message_id: &str,
@@ -196,6 +204,20 @@ impl AgentHandle {
         by: String,
     ) -> Result<(bool, QueueState), Unavailable> {
         self.ask(|answer| Ask::Withdraw { turn, by, answer }).await
+    }
+
+    /// Takes a waiting message back by its filed message id. Answers whether it waited.
+    pub async fn withdraw_message(
+        &self,
+        message_id: String,
+        by: String,
+    ) -> Result<(bool, QueueState), Unavailable> {
+        self.ask(|answer| Ask::WithdrawMessage {
+            message_id,
+            by,
+            answer,
+        })
+        .await
     }
 
     /// Sends one waiting message now, past whatever holds the mailbox.

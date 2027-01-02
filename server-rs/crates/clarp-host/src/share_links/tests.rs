@@ -661,7 +661,7 @@ async fn an_agent_makes_and_ends_no_link_by_an_app_of_its_users() {
     let one = format!("{links}/{id}");
     for (method, path) in [(Method::POST, &links), (Method::DELETE, &one)] {
         let asked = scene.alice.asks(method.clone(), path, Value::Null);
-        let (status, said) = driven(asked).await;
+        let (status, said) = driven(&scene.alice.app, &[], asked).await;
         let told = (status, said["error"].as_str().unwrap());
         assert_eq!(told, (403, "full_access_required"), "{method}: {said}");
     }

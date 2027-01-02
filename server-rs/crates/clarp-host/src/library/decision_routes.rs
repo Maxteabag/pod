@@ -337,7 +337,7 @@ async fn decide_as(
     let by_user = turn.is_none() && principal.is_some_and(|p| p.connector_owner(app));
     let personal = principal.is_none_or(|p| p.device_id().is_none())
         && tool_caller.as_ref().is_some_and(|m| {
-            crate::controls::personal(app, &crate::bound_privacy::Reader::agent(&m.record))
+            crate::controls::personal(app, &crate::bound_privacy::reader_of_agent(app, &m.record))
         });
     let device = principal.filter(|_| turn.is_none());
     let device = device.and_then(|by| own_device::not_theirs_yet(app, by));
@@ -347,7 +347,7 @@ async fn decide_as(
         return Err(only_the_user(app, device, why).await);
     }
     let reader = is_agent_token.then(|| match &tool_caller {
-        Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+        Some(caller) => crate::bound_privacy::reader_of_agent(app, &caller.record),
         None => crate::bound_privacy::Reader::Unknown,
     });
     if action == "match" {

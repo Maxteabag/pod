@@ -55,6 +55,10 @@ impl Worker {
                 read(actor.fate_of(&message_id), answer)?;
                 return Ok(None);
             }
+            Ask::RoomReply { message_id, answer } => {
+                read(actor.room_reply(&message_id), answer)?;
+                return Ok(None);
+            }
             Ask::Became {
                 message_ids,
                 answer,

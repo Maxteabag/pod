@@ -385,9 +385,10 @@ async fn stop(
         .await
         .map_err(OrgRefusal::from)?
     {
-        app.org.rooms().turns.halt(&seat.key());
         let stopped = change(&app, &seat.key(), |s| s.memory.stop(StoppedBy::Owner, now)).await;
         stopped.map_err(OrgRefusal::from)?;
+        super::full_access::withdraw_waiting(&app, &seat.org_id, Some(&seat.key())).await;
+        app.org.rooms().turns.halt(&seat.key());
         follow::halted(&app, &seat);
         by_command(&app, "stopped", &seat).await;
         halted.push(seat);

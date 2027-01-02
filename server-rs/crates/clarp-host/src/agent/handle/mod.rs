@@ -65,6 +65,8 @@ impl AgentHandle {
         &self,
         compact: impl FnOnce(&std::path::Path, &clarp_ports::codec::CodecSet) -> T,
     ) -> Option<T> {
+        // Not while somebody reads it.
+        let _one = self.log_maintenance.try_lock().ok()?;
         self.while_dormant(|engine, dir, codecs| {
             (engine.name() == "sqlite").then(|| compact(dir, codecs))
         })
@@ -72,11 +74,14 @@ impl AgentHandle {
     }
 
     /// What `read` finds in the log of this agent, where the agent is dormant: it stays so, and its
-    /// log is let go when this returns. Blocks for that long. One that has no log yet has nothing.
+    /// log is let go when this returns. Blocks for that long, and for as long as somebody else is at
+    /// that log. One that has no log yet has nothing. `None`: the agent is not dormant.
     pub(crate) fn read_if_dormant<T: Default>(
         &self,
         read: impl FnOnce(&dyn clarp_ports::log::AgentLog) -> Result<T, ActorError>,
     ) -> Option<Result<T, String>> {
+        let one = self.log_maintenance.lock();
+        let _one = one.unwrap_or_else(PoisonError::into_inner);
         self.while_dormant(|engine, dir, codecs| {
             let log = match engine.read_dormant(dir, codecs.clone()) {
                 Ok(log) => log,
@@ -89,9 +94,28 @@ impl AgentHandle {
         })
     }
 
+    /// Has an agent that nobody has opened since this Host started show these of its artifacts, and
+    /// nothing else of its books. Once it is open it shows all of them.
+    pub(crate) fn shows_unopened(&self, artifacts: Vec<Artifact>, now: i64) {
+        let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let ChannelState::Dormant(dormant) = &*slot else {
+            return;
+        };
+        let mut view = (**dormant.view_tx.borrow()).clone();
+        if !view.glanced {
+            return;
+        }
+        view.books = Arc::new(Books {
+            artifacts: clarp_kernel::artifacts::ArtifactBook::from_parts(artifacts, Vec::new()),
+            ..Books::default()
+        });
+        count_requests_for(&dormant.setup.record, &dormant.setup.hub, &view.books, now);
+        dormant.view_tx.send_replace(Arc::new(view));
+    }
+
     /// Runs `with` on the log of this agent while the agent is dormant, with no live or queued
-    /// work: whoever wakes it waits for the end of that. `None`: it is not, or somebody else is at
-    /// its log.
+    /// work. Whoever calls this holds `log_maintenance`, and whoever wakes the agent waits for that.
+    /// `None`: it is not dormant.
     fn while_dormant<T>(
         &self,
         with: impl FnOnce(
@@ -100,9 +124,6 @@ impl AgentHandle {
             &clarp_ports::codec::CodecSet,
         ) -> T,
     ) -> Option<T> {
-        let Ok(_maintenance) = self.log_maintenance.try_lock() else {
-            return None;
-        };
         let (engine, dir, codecs) = {
             let view = self.view.borrow().clone();
             if view.broken.as_deref() == Some(OPENING)

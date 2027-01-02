@@ -183,6 +183,7 @@ async fn ask_owner(
     let asked = Asked {
         decision_id: decision_id.clone(),
         asker_id: asker.record.agent_id.clone(),
+        called: nameless().map(str::to_owned),
         bound_id: bound.agent_id.clone(),
         change,
         agreed_at: None,
@@ -498,6 +499,8 @@ async fn apply(app: &App, asked: &Asked) {
         | Change::Share { .. }
         | Change::Unshare { .. }
         | Change::Removal { .. }
+        | Change::Call { .. }
+        | Change::Belonging(_)
         | Change::Profile { .. } => {
             let (app, asked) = (app.clone(), asked.clone());
             tokio::spawn(async move { crate::org::ask::approved(&app, &asked).await });
@@ -511,7 +514,9 @@ async fn apply(app: &App, asked: &Asked) {
                 );
             }
         }
-        Change::Org { .. } => crate::org::ask::approved(app, asked).await,
+        Change::Org { .. } | Change::OrgSettings { .. } => {
+            crate::org::ask::approved(app, asked).await
+        }
         Change::Reader { reader_id } => {
             let is_there = directory.member_by_id(reader_id).is_some();
             if !is_there || bound.record.readers.contains(reader_id) {

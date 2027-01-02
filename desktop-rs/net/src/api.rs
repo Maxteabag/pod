@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::runtime::Handle;
 use url::Url;
 
-use crate::USER_AGENT;
+use crate::{USER_AGENT, by_agent};
 use clarp_core::tr;
 
 // i18n-screen: errors
@@ -731,7 +731,7 @@ impl ApiClient {
         });
         drop(endpoint);
         let this = self.clone();
-        self.runtime.spawn(async move {
+        self.runtime.spawn(by_agent::acting_through(by_agent::acts(), async move {
             let reply = if let Some(read) = read {
                 this.execute_get_json(&tag, url, auth, generation, read, timeout, mode).await
             } else if let Body::Recording(upload, duration) = body {
@@ -747,7 +747,7 @@ impl ApiClient {
             } else {
                 this.deliver(generation, reply);
             }
-        });
+        }));
     }
 
 }

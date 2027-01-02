@@ -195,14 +195,7 @@ impl OrgServer {
                 "scope": scope, "scope_role": "edit", "members": members,
                 "expected_sharing_revision": now,
             });
-            state.share(
-                By {
-                    person,
-                    host: false,
-                },
-                id,
-                &asked,
-            )
+            state.share(By::of(person, false), id, &asked)
         };
         self.told();
         done.unwrap_or_else(|why| panic!("{}", why.1))
@@ -212,10 +205,7 @@ impl OrgServer {
     pub fn shared(&self, id: &str) -> Value {
         let state = self.state();
         let owner = state.artifacts[id].owner().to_owned();
-        let by = By {
-            person: &owner,
-            host: false,
-        };
+        let by = By::of(&owner, false);
         state
             .sharing(by, id)
             .unwrap_or_else(|why| panic!("{}", why.1))

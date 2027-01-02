@@ -63,7 +63,7 @@ async fn tell(app: &App, recipient: &AgentRecord, unrun: &Unrun) {
     };
     // A recipient that may not read the sender was given that a message came. That is no word of
     // the sender's own, which knows the message by when it was sent and what that was answered.
-    let withheld = bound_privacy::withheld_message(&sender.record, recipient);
+    let withheld = bound_privacy::withheld_message_in(app, &sender.record, recipient);
     let text = Some(unrun.text.as_str()).filter(|text| withheld.as_deref() != Some(*text));
     let sent_at = wire::iso(unrun.sent_at_ms);
     let sent = (sent_at.as_str(), unrun.trace_id.as_deref());

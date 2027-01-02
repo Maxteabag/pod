@@ -5,10 +5,11 @@
 //! something with them: both take the id they have there. What anybody is called and says of
 //! themselves are words of their own.
 //!
-//! The owner's are for the owner to choose. From here they change them at once, and an agent asks
-//! them on a card. Either is written with the owner's own sign-in, which this computer has where
-//! the organization was joined with an invitation or as a member, and not where it signs in as a
-//! Host alone.
+//! The owner's are for the owner to choose. From here they change them at once, and so does an agent
+//! that they told to in their own chat with it. Another one asks them on a card. Either is written
+//! with the owner's own sign-in, which this computer has where the organization was joined with an
+//! invitation or as a member, and not where it signs in as a Host alone. Its server is told which
+//! agent it was.
 
 use std::sync::Arc;
 
@@ -19,15 +20,17 @@ use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 use clarp_org::{Scrub, TakenOut, chosen_bio, chosen_name};
 use serde_json::{Map, Value, json};
 
-use super::ask::{self, WAITS};
+use super::ask::{self, SAY_SO, WAITS};
+use super::doer::Doer;
 use super::members::{Membership, no_member_sign_in};
 use super::routes::{beside, by_others, fields, only, org_of};
 use super::says::{self, Pictured, Profile};
-use super::server::{Card, OrgRefusal};
+use super::server::{Card, OnBehalf, OrgRefusal};
 use super::who::{Asker, Wants};
-use crate::bound_privacy::{Avatar, Change, Reader};
+use crate::bound_privacy::{Avatar, Change};
 use crate::edge::{ApiError, App};
 
+mod computers;
 pub(crate) mod picture;
 
 use picture::Picture;
@@ -48,6 +51,7 @@ pub(super) fn routes() -> Router<App> {
         .route("/orgs/{org_id}/members", get(members))
         .route("/orgs/{org_id}/members/{user_id}", get(member))
         .route("/orgs/{org_id}/profile", get(profile).patch(change))
+        .merge(computers::routes())
 }
 
 fn told(person: &Value) -> Value {
@@ -224,13 +228,15 @@ async fn change(
     asker: Asker,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    let asker = asker.who_acts(&app);
+    let doer = Doer::of(&app, &asker).await?;
+    let asker = &doer.by;
     asker.may(&app, Wants::Into(&org_id))?;
     let org = org_of(&app, &org_id)?;
-    let in_person = asker.0 == Reader::Owner;
     let asked = fields(&body)?;
     let of = org.clone();
     let there = beside(move || has_people(&of)).await?;
+    // Nobody is asked for what cannot be done under an agent's name then.
+    let by = doer.on_behalf(&app, &org).await?;
     let (words, taken_out) = Words::read(&asked, org.scrub(), there.bio_chars)?;
     let picture = beside(move || Picture::read(&asked)).await?;
     if words == Words::default() && picture.is_none() {
@@ -258,8 +264,11 @@ async fn change(
     }
     let unread = || OrgRefusal::unreadable(&org.joined().url);
     let revision = now["profile_revision"].as_u64().ok_or_else(unread)?;
-    if in_person {
-        let next = written(&app, &org_id, (words, picture), revision).await?;
+    if !doer.has_to_ask() {
+        if !doer.in_person {
+            said["note"] = json!(SAY_SO);
+        }
+        let next = written(&app, &org_id, (words, picture), revision, by).await?;
         // Its server knows a picture that it shows already.
         said["changed"] = json!(next["profile_revision"] != now["profile_revision"]);
         said["profile"] = own(&next);
@@ -284,7 +293,7 @@ async fn change(
         }
     };
     let card = card(
-        &ask::asks(&app, &asker),
+        &ask::asks(&app, asker),
         (&org_id, app.org.called(&org_id).as_deref()),
         &now,
         (&words, avatar.as_ref()),
@@ -296,7 +305,7 @@ async fn change(
         avatar,
         revision,
     };
-    said["asked"] = ask::asked(&app, &asker, &agent.record, change, card).await?;
+    said["asked"] = ask::asked(&app, asker, &agent.record, change, card).await?;
     Ok(Json(said))
 }
 
@@ -346,16 +355,17 @@ fn card(
 
 /// Writes it with the owner's own sign-in, on top of the profile they had at this revision and of
 /// no other. The words go first: its server takes them on top of that revision alone, and a picture
-/// on top of whatever is there.
+/// on top of whatever is there. `by`: the agent that does it for them.
 pub(super) async fn written(
     app: &App,
     org_id: &str,
     (words, picture): (Words, Option<Picture>),
     revision: u64,
+    by: Option<OnBehalf>,
 ) -> Result<Value, OrgRefusal> {
     let (orgs, org) = (app.org.clone(), org_of(app, org_id)?);
     beside(move || {
-        let server = orgs.device(&org)?;
+        let server = orgs.device(&org)?.on_behalf(by);
         let speaks = words != Words::default();
         let mut me = if speaks {
             server.patch_over("/v1/me", &words.fields(), revision)?
@@ -395,14 +405,24 @@ fn half_done(why: OrgRefusal) -> OrgRefusal {
     OrgRefusal::new(why.status, &why.code, told).with(CHANGED, true)
 }
 
-/// Looks up what the owner is called there now. The agents that sit in rooms there know them by
-/// that, and most change it in an app.
+/// Parses `settings.before_sharing` from `GET /v1/me`: `"clean"` -> `Some(true)`, `"keep"` -> `Some(false)`.
+fn before_sharing_in(me: &Value) -> Option<bool> {
+    match me["settings"]["before_sharing"].as_str() {
+        Some("clean") => Some(true),
+        Some("keep") => Some(false),
+        _ => None,
+    }
+}
+
+/// Looks up what the owner is called there now, and what their account says for `before_sharing`.
+/// The agents that sit in rooms there know them by that, and most change it in an app.
 pub(super) fn look_up_owner(app: &App, org: &Arc<Membership>) {
     let (orgs, org) = (app.org.clone(), org.clone());
     tokio::spawn(async move {
         let of = org.clone();
         let looked = beside(move || {
             let me = of.server().get("/v1/me")?;
+            of.set_before_sharing(before_sharing_in(&me));
             orgs.is_called(&of, &me)
         });
         if let Err(why) = looked.await {

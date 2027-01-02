@@ -8,7 +8,7 @@ use std::io::{Read, Write as _};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, HeaderValue, header};
 use clarp_org::BIO_UNTOLD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,6 +18,7 @@ use super::members::Entrance;
 
 mod listed;
 mod refusal;
+mod through;
 
 use refusal::refused;
 pub(crate) use refusal::{NOT_KEPT, OrgRefusal, READ_ONLY, SIGN_IN_REFUSED, TOO_LONG};
@@ -47,12 +48,22 @@ pub(crate) struct Card {
     pub dms: bool,
     /// A computer is told there how what its agents asked for was answered, a no as well.
     pub seat_requests: bool,
+    /// It hands an agent's place in a chat over from one computer of its member's to another.
+    pub seat_moves: bool,
     /// Who is there can be looked up, and everybody says of themselves what they like.
     pub people: bool,
     /// It tells the two people of a chat that an agent is at work on an answer.
     pub agent_working: bool,
     /// Two people call each other there, and what was said can be read where both wanted it.
     pub calls: bool,
+    /// It records them, and takes a text that one of the two adds.
+    pub call_recordings: bool,
+    /// It tells what an agent does for its owner from what they do themselves.
+    pub acts_by_agent: bool,
+    /// It makes one artifact of a name that a computer gives it, however often it is sent.
+    pub client_artifact_id: bool,
+    /// An administrator sees the computers of a member there, and signs one of them out.
+    pub member_hosts: bool,
     /// The largest file it takes.
     pub media_bytes: u64,
     /// The most characters it takes of what somebody says of themselves.
@@ -69,9 +80,14 @@ impl Card {
             refs: can("artifact_refs"),
             dms: can("direct_messages"),
             seat_requests: can("seat_requests"),
+            seat_moves: can("seat_moves"),
             people: can("member_profiles"),
             agent_working: can("agent_working"),
             calls: can("calls"),
+            call_recordings: can("call_recordings"),
+            acts_by_agent: can("acts_by_agent"),
+            client_artifact_id: can("client_artifact_id"),
+            member_hosts: can("member_hosts"),
             media_bytes: most("media_bytes").unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),
             bio_chars: bio.unwrap_or(BIO_UNTOLD),
         }
@@ -80,6 +96,19 @@ impl Card {
 
 /// Where a server says what it can do.
 const CARD: &str = "/v1/peers/self/card";
+
+/// The fields that say which agent does something for its owner, and on whose word.
+const BY_AGENT: &str = "Pod-By-Agent";
+const TURN: &str = "Pod-Turn";
+
+/// A name as such a field holds it: whatever is no visible ASCII as `%C3%85`, and a `%` too.
+fn in_ascii(name: &str) -> String {
+    let told = |byte| match byte {
+        b'!'..=b'~' if byte != b'%' => char::from(byte).to_string(),
+        _ => format!("%{byte:02X}"),
+    };
+    name.bytes().map(told).collect()
+}
 
 /// The field a server names the room of a file in, and the one that says when it was sent there.
 const ROOM: &str = "Pod-Room-Id";
@@ -113,6 +142,42 @@ pub(crate) struct Server {
     http: ureq::Agent,
     /// Is told where the sign-in is refused. Not set: it is not the one this computer has there.
     entrance: Option<Arc<Entrance>>,
+    /// The agent that does for its owner what is asked here. Not set: nobody does it for them.
+    by: Option<OnBehalf>,
+}
+
+/// An agent that does something for its owner, as a server is told of it: its name, and whether they
+/// told it to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OnBehalf {
+    agent: HeaderValue,
+    turn: HeaderValue,
+}
+
+impl OnBehalf {
+    /// `told_to`: they told it to in their own chat with it, or said yes on a card. A server that
+    /// does not tell that from what the owner does themselves is asked for nothing of the kind, and
+    /// neither is any for an agent without a name. `can`: what the server said that it can do.
+    pub(crate) fn of(can: &Card, agent: &str, told_to: bool) -> Result<Self, OrgRefusal> {
+        if !can.acts_by_agent {
+            let why = "This organization's server cannot tell yet what an agent does from what its \
+                       owner does themselves, so nothing was sent there. Its server needs an \
+                       update. Until then your owner does this in an app.";
+            return Err(OrgRefusal::new(409, "org_server_outdated", why));
+        }
+        let name = Some(agent.trim()).filter(|name| !name.is_empty());
+        let name = name.and_then(|name| HeaderValue::try_from(in_ascii(name)).ok());
+        let agent = name.ok_or_else(|| {
+            let why = "An organization is told which agent does this, and it is not known here which \
+                       one asks. Nothing was sent.";
+            OrgRefusal::new(409, "agent_name_required", why)
+        })?;
+        let turn = if told_to { "owner" } else { "person" };
+        Ok(Self {
+            agent,
+            turn: HeaderValue::from_static(turn),
+        })
+    }
 }
 
 impl Server {
@@ -123,7 +188,14 @@ impl Server {
             token: token.to_string(),
             http: http(Some(Duration::from_secs(30))),
             entrance: None,
+            by: None,
         }
+    }
+
+    /// The same, for what this agent does for its owner. `None`: they do it themselves.
+    pub(crate) fn on_behalf(mut self, by: Option<OnBehalf>) -> Self {
+        self.by = by;
+        self
     }
 
     /// The same, signed in as this computer is there.
@@ -380,7 +452,10 @@ impl Server {
         request: ureq::RequestBuilder<B>,
         accept: &str,
     ) -> ureq::RequestBuilder<B> {
-        let request = request.header("Accept", accept);
+        let mut request = request.header("Accept", accept);
+        if let Some(by) = &self.by {
+            request = request.header(BY_AGENT, &by.agent).header(TURN, &by.turn);
+        }
         if self.token.is_empty() {
             return request;
         }

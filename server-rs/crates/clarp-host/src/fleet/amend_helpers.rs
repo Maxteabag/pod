@@ -179,10 +179,12 @@ impl Fleet {
                         .iter()
                         .find(|member| member.record.agent_id == *by);
                     if !caller.is_some_and(|caller| {
-                        crate::bound_privacy::may_read(
-                            &crate::bound_privacy::Reader::agent(&caller.record),
-                            &record,
-                        )
+                        let reader = crate::bound_privacy::reader_of_agent_with(
+                            &self.works.config,
+                            &self.works.org,
+                            &caller.record,
+                        );
+                        crate::bound_privacy::may_read(&reader, &record)
                     }) {
                         return Ok(Err(NotAmended::Unknown));
                     }

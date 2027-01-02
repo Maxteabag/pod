@@ -190,7 +190,9 @@ impl ApiClient {
         let form = tag.starts_with("form-events:")
             || (url.path().contains("/artifacts/") && url.path().ends_with("/submit"));
         let client = if form { &self.media } else { &self.api };
-        let mut request = client.request(method, url).headers(auth_headers_with_value(auth.as_ref(), JSON_ACCEPT));
+        let mut headers = auth_headers_with_value(auth.as_ref(), JSON_ACCEPT);
+        crate::by_agent::mark(&mut headers);
+        let mut request = client.request(method, url).headers(headers);
         request = match body {
             Body::Recording(upload, duration) => {
                 let name = upload.name.clone();

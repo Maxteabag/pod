@@ -26,7 +26,7 @@ mod follow;
 mod people;
 
 /// The commands of this file, as they are typed.
-pub(super) const COMMANDS: [&str; 51] = [
+pub(super) const COMMANDS: [&str; 57] = [
     "org list",
     "org join",
     "org leave",
@@ -51,6 +51,8 @@ pub(super) const COMMANDS: [&str; 51] = [
     "org room limit",
     "org member list",
     "org member show",
+    "org member computers",
+    "org member sign-out",
     "org profile show",
     "org profile set",
     "org dm list",
@@ -63,7 +65,11 @@ pub(super) const COMMANDS: [&str; 51] = [
     "org dm resume",
     "org call list",
     "org call show",
+    "org call recording",
     "org call transcript",
+    "org call add-transcript",
+    "org call delete-recording",
+    "org call delete-transcript",
     "org artifact list",
     "org artifact show",
     "org artifact create",
@@ -231,6 +237,7 @@ pub(super) fn more(
     let done = (200..300).contains(&status);
     match command {
         "org artifact download" if done => Some(artifact::to_save(rest, address, answer)),
+        "org call recording" if done => Some(people::to_save(rest, address, answer)),
         "org watch" if done => Some(follow::watched(rest, waited(app, call), answer)),
         "org watch" => follow::tries_again(rest, waited(app, call), status),
         // There are cases that no model was asked about yet.
@@ -355,10 +362,13 @@ fn membership(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, S
             Ok(Ask::post("/orgs", Value::Object(body)))
         }
         "leave" => {
-            let parsed = parse(rest, &["--org"], &[], &[])?;
+            let parsed = parse(rest, &["--org", "--agents"], &[], &[])?;
             // Never the one the caller happens to work for: this is for the whole computer.
             let org_id = path_segment(needed(&parsed, "--org")?.trim());
-            Ok(Ask::delete(format!("/orgs/{org_id}")))
+            let agents = parsed.option("--agents").map(path_segment);
+            let agents = agents.map(|agents| format!("?agents={agents}"));
+            let agents = agents.unwrap_or_default();
+            Ok(Ask::delete(format!("/orgs/{org_id}{agents}")))
         }
         "bind" => {
             let parsed = parse(rest, &["--session", "--org"], &[], &[])?;
@@ -378,7 +388,14 @@ fn membership(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<Ask, S
 
 /// `org settings`: what the owner decides there and what holds now, or a change of it.
 fn settings(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
-    let valued = ["--org", "--contact-details", "--personal-agents-read"];
+    let valued = [
+        "--org",
+        "--contact-details",
+        "--secrets",
+        "--personal-agents-read",
+        "--room-full-access",
+        "--org-agents-reach-owner",
+    ];
     let parsed = parse(rest, &valued, &[], &[])?;
     let path = format!("/orgs/{}/settings", org_of(&parsed, caller)?);
     let mut body = Map::new();
@@ -386,9 +403,19 @@ fn settings(rest: &[String], caller: &Caller<'_>) -> Result<Ask, String> {
         let said = parsed.choice("--contact-details", &["scrub", "keep"], "scrub")?;
         body.insert("scrub_contact_info".to_owned(), json!(said == "scrub"));
     }
-    if let Some(said) = parsed.option("--personal-agents-read") {
-        let on = on_or_off("--personal-agents-read", said)?;
-        body.insert("personal_agent_read".to_owned(), json!(on));
+    if parsed.option("--secrets").is_some() {
+        let said = parsed.choice("--secrets", &["scrub", "keep"], "scrub")?;
+        body.insert("scrub_secrets".to_owned(), json!(said == "scrub"));
+    }
+    for (option, key) in [
+        ("--personal-agents-read", "personal_agent_read"),
+        ("--room-full-access", "room_full_access"),
+        ("--org-agents-reach-owner", "org_agents_reach_owner"),
+    ] {
+        if let Some(said) = parsed.option(option) {
+            let on = on_or_off(option, said)?;
+            body.insert(key.to_owned(), json!(on));
+        }
     }
     if body.is_empty() {
         return Ok(Ask::get(path));

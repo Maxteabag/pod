@@ -48,6 +48,16 @@ impl LeftOut {
         }
     }
 
+    /// Who asks, as the privacy guard resolved the request.
+    pub(crate) fn reader(&self) -> &Reader {
+        &self.reader
+    }
+
+    /// Whether the user asks, and no agent and no script.
+    pub(crate) fn is_the_owner(&self) -> bool {
+        self.reader == Reader::Owner
+    }
+
     /// Whether there is an agent this reader may not read.
     pub(crate) fn anything(&self) -> bool {
         self.withheld.is_some()
@@ -66,6 +76,11 @@ impl LeftOut {
         self.reader.org_id()
     }
 
+    /// Whether this reader is an organization's agent that is kept from the owner's own things.
+    pub(crate) fn kept_from_owner(&self) -> bool {
+        self.reader.kept_from_owner()
+    }
+
     /// Whether what `maker` made is in the answer: the owner's own, and that of an agent whose
     /// words this reader reads. What the owner made is not for an organization's agents.
     pub(crate) fn reads_made_by(&self, maker: Option<&str>) -> bool {
@@ -82,9 +97,9 @@ impl LeftOut {
     pub(crate) fn changes_made_by(&self, maker: Option<&str>) -> bool {
         let known = self.withheld.as_ref();
         let across = |maker: &str| known.is_some_and(|known| known.withheld.across_orgs(maker));
-        match (self.org_id(), maker) {
-            (None, maker) => !maker.is_some_and(across),
-            (Some(_), maker) => self.reads_made_by(maker) && maker.is_some_and(|it| !across(it)),
+        match (self.org_id().is_some(), maker) {
+            (false, maker) => !maker.is_some_and(across),
+            (true, maker) => self.reads_made_by(maker) && maker.is_some_and(|it| !across(it)),
         }
     }
 

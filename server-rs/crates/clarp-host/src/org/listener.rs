@@ -208,6 +208,20 @@ async fn lists_later(app: App, org: Arc<Membership>) {
     }
 }
 
+/// Something came here that may be behind what the organization has. Nobody waits until it has caught
+/// up.
+pub(super) fn lists_soon(app: &App, org: &Arc<Membership>) {
+    let (app, org) = (app.clone(), org.clone());
+    tokio::spawn(async move {
+        if lists(&app, &org)
+            .await
+            .is_err_and(|why| may_be_read_later(&why))
+        {
+            lists_later(app, org).await;
+        }
+    });
+}
+
 /// An organization's stream while it is open.
 struct Stream {
     org: Arc<Membership>,
@@ -296,7 +310,7 @@ impl Stream {
                     if let Some(room_id) = agents_changed_in(&event) {
                         rooms::agents_changed(app, &self.org, Some(&room_id));
                     }
-                    if is_about(&event, &self.org.joined().user_id) {
+                    if is_about(&event, &self.org.joined().user_id) || is_settings_update(&event) {
                         people::look_up_owner(app, &self.org);
                     }
                     let Some(news) = News::of(&event) else {
@@ -386,6 +400,15 @@ fn is_about(event: &Event, user_id: &str) -> bool {
     data["user_id"] == user_id && (data["change"] == "profile" || data["change"] == "role")
 }
 
+/// Whether a stream tells that the person's own account settings changed there.
+fn is_settings_update(event: &Event) -> bool {
+    if event.name != "me_updated" {
+        return false;
+    }
+    let data: Value = serde_json::from_str(&event.data).unwrap_or_default();
+    data["change"] == "settings"
+}
+
 /// What a stream tells, as far as anybody here has to do with it. Whatever words come with it are
 /// left where they are: an agent may be told of all of this in a turn of its owner's.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -409,6 +432,8 @@ pub(super) enum News {
     Message { room_id: String, seq: u64 },
     /// What was said in a call can be read.
     Transcript { room_id: String, call_id: String },
+    /// What was said in a call can be heard, and nobody has written it down.
+    Recording { room_id: String, call_id: String },
 }
 
 impl News {
@@ -447,6 +472,10 @@ impl News {
                     call_id: plain("call_id")?,
                 }
             }
+            "call_updated" if data["transcript_state"] == "none" => Self::Recording {
+                room_id: plain("room_id")?,
+                call_id: plain("call_id")?,
+            },
             _ => return None,
         })
     }
@@ -573,5 +602,10 @@ mod tests {
         ] {
             assert_eq!(call(state.clone()), None, "{state}");
         }
+        let recorded = News::Recording {
+            room_id: "room-1".into(),
+            call_id: "call-1".into(),
+        };
+        assert_eq!(call(json!("none")), Some(recorded));
     }
 }

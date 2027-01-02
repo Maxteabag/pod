@@ -40,13 +40,13 @@ pub(crate) async fn bind(
         let why = format!("This computer does not belong to an organization {org_id}.");
         return Err(refused(StatusCode::NOT_FOUND, "org_not_joined", why));
     }
-    if record.is_helper() && record.org_id != to {
-        let maker = record.parent_agent_id.as_deref();
-        let maker = maker.and_then(|id| directory.by_id(id));
+    let maker = record.parent_agent_id.as_deref();
+    let maker = maker.and_then(|id| directory.by_id(id));
+    // One whose maker is gone moves by itself.
+    if let Some(maker) = maker.filter(|_| record.is_helper() && record.org_id != to) {
         let why = format!(
             "{} is a helper of {}: a helper works for whom its maker works for. Move that one.",
-            record.persona,
-            maker.map_or("another agent", |maker| maker.record.persona.as_str()),
+            record.persona, maker.record.persona,
         );
         return Err(refused(StatusCode::CONFLICT, "helper_follows_parent", why));
     }
@@ -101,6 +101,9 @@ pub(crate) async fn moved(
             }
             return Err((status, body));
         }
+    }
+    if let Some(org_id) = agent.org_id.as_deref() {
+        super::left::look(app, org_id).await;
     }
     moved.reverse();
     Ok(moved)

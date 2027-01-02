@@ -8,6 +8,7 @@ use std::time::Duration;
 use clarp_core::chat_key::{ChatKey, Session, UserId};
 use clarp_core::json::{self, Object};
 use clarp_core::org_client::{self, OrgKey};
+use clarp_net::by_agent;
 use serde_json::{Value, json};
 
 use crate::{Change, Engine, Message};
@@ -19,6 +20,20 @@ use clarp_core::tr;
 /// in the C++ client, so text waits in memory until the composer has been
 /// idle this long (or the engine closes).
 pub(crate) const DRAFT_FLUSH_DELAY: Duration = Duration::from_millis(1000);
+
+/// Where it stands beside a draft's text that an agent wrote in it.
+fn agents_key(text_key: &str) -> String {
+    format!("{}/for_agent", text_key.trim_end_matches("/text"))
+}
+
+/// Whether something of `before` may still be there `now`. An edit changes
+/// one place, so what it leaves stands at the beginning or at the end.
+pub fn keeps_some(before: &str, now: &str) -> bool {
+    !before.is_empty()
+        && (now.contains(before)
+            || now.chars().next() == before.chars().next()
+            || now.chars().next_back() == before.chars().next_back())
+}
 
 impl Engine {
     /// A peer chat's draft is kept here, under its Host's server id and its
@@ -50,6 +65,11 @@ impl Engine {
         }
     }
 
+    /// An agent wrote in `session`'s draft, and some of that may still be there.
+    fn draft_for_agent(&self, session: &Session) -> bool {
+        self.settings.get(&agents_key(&self.draft_key(&ChatKey::Agent(session.clone())))).is_some()
+    }
+
     pub fn set_draft(&mut self, chat: &ChatKey, text: &str) {
         // Whose a teammate's is can change with the next sign-in.
         let cache_hit = !chat.is_teammate() && self
@@ -61,14 +81,21 @@ impl Engine {
             self.last_draft_key = Some((self.base_url.clone(), chat.clone(), key));
         }
         let key = self.last_draft_key.as_ref().map(|(_, _, k)| k.as_str()).unwrap_or_default();
-        let started = !text.is_empty() && self.pending_drafts.get(key).map(String::as_str)
-            .or_else(|| self.settings.get(key).and_then(Value::as_str)).is_none_or(str::is_empty);
-        let unchanged = match self.pending_drafts.get(key) {
-            Some(current) => current == text,
-            None => self.settings.get(key).and_then(Value::as_str).unwrap_or("") == text,
-        };
-        if unchanged {
+        let before = self.pending_drafts.get(key).map(String::as_str)
+            .or_else(|| self.settings.get(key).and_then(Value::as_str)).unwrap_or_default();
+        if before == text {
             return;
+        }
+        let started = !text.is_empty() && before.is_empty();
+        // What an agent writes here is an agent's, until nothing of it is left.
+        // What a teammate gets is from whoever sends it.
+        let agents_key = agents_key(key);
+        let was = self.settings.get(&agents_key).is_some();
+        let agents = !chat.is_teammate() && !text.is_empty() && (by_agent::acts() || was && keeps_some(before, text));
+        if agents && !was {
+            self.settings.set(&agents_key, true);
+        } else if was && !agents {
+            self.settings.remove(&agents_key);
         }
         if let Some(slot) = self.pending_drafts.get_mut(key) {
             slot.clear();
@@ -330,13 +357,15 @@ impl Engine {
             self.set_error(&tr!("Files need an agent on this computer."));
             return false;
         }
+        // An agent's words stay an agent's, whoever presses Send.
+        let agents = by_agent::acts() || self.draft_for_agent(session);
         self.set_draft(&ChatKey::Agent(session.clone()), "");
         self.store_attachments(session, Vec::new());
         self.changes.push(Change::Composer(session.to_string()));
         if let Some(mode) = mode {
             self.send_next_as(target, mode);
         }
-        self.send_to(target, &outbound, queue_if_busy);
+        by_agent::acting(agents, || self.send_to(target, &outbound, queue_if_busy));
         true
     }
 
