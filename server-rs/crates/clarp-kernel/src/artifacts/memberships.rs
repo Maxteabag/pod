@@ -2,6 +2,7 @@
 //! primary, without an extra copy, a second identity or a change to the content clock.
 
 use super::*;
+use serde_json::json;
 
 /// The primary stays in library_id for readers of older logs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
