@@ -10,6 +10,9 @@ pub(super) const TOLD: &[Feature] = &[
     // `POST /orgs/{org_id}/rooms/{room_id}/limit`: how many turns the agents here have in a room in
     // an hour at most, where their owner wants a limit.
     ("room_answer_limit", 383),
+    // `said` on the message that tells an agent how a card in the Host's own words was answered:
+    // what its owner was asked, with the names and in both languages.
+    ("answered_card_words", 383),
     // A heartbeat names itself on live events. A settled turn names its closing log revision.
     ("live_turn_provenance", 369),
     // `said` on a line of the Host's own in a chat: what kind of thing it is, the names in it, and

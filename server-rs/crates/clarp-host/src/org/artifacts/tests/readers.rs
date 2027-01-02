@@ -2,7 +2,6 @@
 //! whom a yes lets in. What somebody has read cannot be taken back.
 
 use clarp_kernel::artifacts::decisions::ByName;
-use clarp_kernel::conversation::Entry;
 
 use super::*;
 
@@ -44,20 +43,22 @@ impl Scene {
         card.decision.as_ref().unwrap().told_by_name()
     }
 
-    /// What was asked with this card, as it stays with the message that told the agent of the
+    /// What was asked with this card, as an app has it with the message that told the agent of the
     /// answer.
     async fn stays_with_the_answer(&self, card: &Value) -> Value {
-        let agent = self.host.app.member(HERS).unwrap().agent.clone();
         let asked = card["decision"]["decision_id"].as_str().unwrap();
         let told = format!("u-decision-{asked}");
+        let row = async || {
+            let log = self.host.log(HERS).await;
+            log.into_iter().find(|row| row["id"] == *told)
+        };
         until("the agent to be told of the answer", async || {
-            agent.row(told.clone()).await.unwrap().is_some()
+            row().await.is_some()
         })
         .await;
-        match agent.row(told).await.unwrap().unwrap().entry {
-            Entry::Message(message) => json!(message.card),
-            other => panic!("{other:?}"),
-        }
+        let row = row().await.unwrap();
+        assert!(row["text"].as_str().unwrap().contains("usr-"), "{row}");
+        row["said"].clone()
     }
 }
 
@@ -228,7 +229,11 @@ async fn a_notification_names_people_and_tells_no_address() {
         assert_eq!(scene.answers("", &card, "rejected").await, 200);
         let stays = scene.stays_with_the_answer(&card).await;
         assert_eq!(stays["question"]["en"], asked);
-        assert_eq!(stays["title"], card["decision"]["said"]["title"]);
+        let said = &card["decision"]["said"];
+        assert_eq!(
+            (&stays["title"], &stays["key"]),
+            (&said["title"], &said["key"])
+        );
         assert!(!stays.to_string().contains("example.test"), "{stays}");
     }
 

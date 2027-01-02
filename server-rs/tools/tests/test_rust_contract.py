@@ -135,7 +135,7 @@ def test_optional_features_keep_their_introduction_contract():
         371: {"proactive_agent_model"},
         366: {"transcribe_for_janitor"},
         378: {"org_dm_refused"},
-        383: {"org_artifact_removal", "room_answer_limit"},
+        383: {"org_artifact_removal", "room_answer_limit", "answered_card_words"},
         357: {"host_words"},
         382: {"function_plugins"},
         381: {"recording_janitor", "recording_upload_options"},

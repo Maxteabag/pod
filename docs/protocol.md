@@ -4577,7 +4577,11 @@ beside the question: the voice in a call, the janitors, the Decision Catcher and
 
 The agent that asked is told of the answer with the ids instead, which its commands need. In the
 list of chats (`last_message` and `last_message_preview`) the answer stands beside the card's
-`title`.
+`title`. The row of that message in `GET /log` has `said` with the card's `key`, `params`, `title`
+and `question` (feature `answered_card_words`, Rust Host contract 383), so that an app shows the
+owner what they answered with the names they read on the card. `question` there is as a notification
+has it, with no address. A row from before, and the answer to a card in an agent's own words, have
+no `said`.
 
 ### A form the user has to fill in (`html_form_attention`)
 

@@ -228,6 +228,10 @@ pub fn row(version: &Versioned) -> Value {
                 Some(shown) => json!(shown),
                 None => Value::String(markup::strip_hidden_blocks(&message.text)),
             };
+            // What was asked with the card whose answer this is (feature `answered_card_words`).
+            if let Some(card) = &message.card {
+                row["said"] = json!(card);
+            }
             if let Some(trace_id) = message.trace_id.as_deref().filter(|s| !s.is_empty()) {
                 row["trace_id"] = json!(trace_id);
             }
