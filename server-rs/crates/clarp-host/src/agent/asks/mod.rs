@@ -53,6 +53,13 @@ impl Worker {
         if self.actor.is_none() {
             return Ok(());
         }
+        // Nobody can name the holder of what came by a link, and it runs for nobody.
+        if self.setup.record.holds_received
+            && let Ask::Send { answer, .. } = ask
+        {
+            let _ = answer.send(Err(Unavailable::new("this agent never runs".to_string())));
+            return Ok(());
+        }
         // A message may start a turn, and a turn's tool is told what holds when it starts:
         // the owner's settings and file are read now.
         if matches!(ask, Ask::Send { .. } | Ask::HandOverTogether { .. }) {

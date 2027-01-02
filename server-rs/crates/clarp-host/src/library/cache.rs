@@ -65,7 +65,8 @@ fn matching_artifacts<'a>(
     found
 }
 
-/// What a model or an agent's command looks through: never what others in an organization wrote.
+/// What a model or an agent's command looks through: never what others in an organization wrote,
+/// and what came by a link only as its sender's words.
 pub(crate) fn search_readable(
     app: &App,
     reader: &crate::bound_privacy::Reader,
@@ -85,7 +86,7 @@ pub(crate) fn search_readable(
     matching_artifacts(&fleet, &listing, reader, Side::Agent, matches)
         .into_iter()
         .take(limit)
-        .map(|(_, _, artifact)| project(&artifact))
+        .map(|(_, _, artifact)| crate::share_links::found(&artifact, project(&artifact)))
         .collect()
 }
 
@@ -263,11 +264,12 @@ pub(super) fn weak_arc_eq<T>(kept: &Weak<T>, live: &Arc<T>) -> bool {
 }
 
 pub(super) fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
-    if kept.len() != directory.members.len() + directory.janitors.len() {
+    let holders = || directory.makers().chain(&directory.janitors);
+    if kept.len() != holders().count() {
         return false;
     }
     kept.iter()
-        .zip(directory.members.iter().chain(&directory.janitors))
+        .zip(holders())
         .all(|(weak, member)| weak_arc_eq(weak, &member.agent.view().books))
 }
 

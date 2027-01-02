@@ -451,7 +451,7 @@ async fn tell(
         .member(session)
         .filter(|member| {
             let record = &member.record;
-            record.archived_at_ms.is_none() && !record.is_janitor && !record.is_oracle_internal
+            record.archived_at_ms.is_none() && !record.is_janitor && !record.is_hidden()
         })
         .ok_or_else(|| format!("no agent {session:?}"))?;
     if let Some(why) = closed(app, &member.record, device) {

@@ -111,6 +111,7 @@ pub(in crate::library) async fn made(
         validate_only,
         library_id: None,
         source_trace_id: String::new(),
+        from_outside: None,
     };
     let session = said(data, "session", "");
     let Some(member) = app.member(session.trim()) else {
@@ -187,6 +188,11 @@ pub(in crate::library) async fn post_artifact(
         artifact_routes::artifact_rest_param(&rest).and_then(|path| path.split_once('/'))
     {
         return libraries::move_artifact(&app, id, &body, &principal, &headers)
+            .await
+            .map(Json);
+    }
+    if let Some(id) = path.strip_suffix("/links") {
+        return crate::share_links::share_artifact(&app, id, &principal, &headers, &body)
             .await
             .map(Json);
     }
@@ -484,6 +490,7 @@ pub(in crate::library) async fn changed_as(
     }
     let done = done?.map_err(conflict)?;
     if action == "discard" && done.changed {
+        crate::share_links::thrown_away(app, &artifact_id);
         // The pictures that were kept for its sake.
         crate::media_manage::let_go_unshown(app).await;
     }

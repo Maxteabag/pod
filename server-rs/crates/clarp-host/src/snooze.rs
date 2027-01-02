@@ -53,7 +53,7 @@ fn next_expiry(app: &App) -> Option<i64> {
     directory
         .members
         .iter()
-        .filter(|m| !m.record.is_oracle_internal)
+        .filter(|m| !m.record.is_hidden())
         .filter_map(|m| m.record.snoozed_until)
         .min()
 }
@@ -65,7 +65,7 @@ async fn expire_due(app: &App) {
         directory
             .members
             .iter()
-            .filter(|m| !m.record.is_oracle_internal)
+            .filter(|m| !m.record.is_hidden())
             .filter_map(|m| {
                 m.record
                     .snoozed_until

@@ -29,7 +29,7 @@ pub(super) fn eligible(record: &AgentRecord) -> bool {
         && record.deleted_at_ms.is_none()
         && !record.kept_apart()
         && !record.is_janitor
-        && !record.is_oracle_internal
+        && !record.is_hidden()
         && !record.is_test
         && !record.is_helper_chat()
         && record.parent_agent_id.is_none()

@@ -161,7 +161,7 @@ impl Observer {
             if member.record.deleted_at_ms.is_some()
                 || member.record.archived_at_ms.is_some()
                 || member.record.is_janitor
-                || member.record.is_oracle_internal
+                || member.record.is_hidden()
                 || member.agent.is_dormant()
             {
                 continue;
@@ -202,7 +202,7 @@ impl Observer {
         if member.record.deleted_at_ms.is_some()
             || member.record.archived_at_ms.is_some()
             || member.record.is_janitor
-            || member.record.is_oracle_internal
+            || member.record.is_hidden()
             || member.agent.is_dormant()
             || member.agent.view().status.moved.is_some()
         {

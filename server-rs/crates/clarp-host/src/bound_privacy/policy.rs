@@ -158,7 +158,8 @@ async fn ask_owner(
             let asked: Asked = serde_json::from_slice(&bytes).ok()?;
             let same = asked.asker_id == asker.record.agent_id
                 && asked.bound_id == bound.agent_id
-                && asked.change == change;
+                && asked.change == change
+                && asked.agreed_at.is_none();
             same.then_some(id)
         })
         .collect();
@@ -193,6 +194,7 @@ async fn ask_owner(
         asker_id: asker.record.agent_id.clone(),
         bound_id: bound.agent_id.clone(),
         change,
+        agreed_at: None,
     };
     let row = (
         ASKED,
@@ -298,6 +300,17 @@ pub(crate) async fn ask_for_org(
     }))
 }
 
+/// Asks the owner, on a card of this agent's or janitor's own, for something it does not do by
+/// itself. The same question is not put twice while it waits.
+pub(crate) async fn ask_for_itself(
+    app: &App,
+    asker: &Member,
+    change: Change,
+    card: Ask,
+) -> Result<Value, (StatusCode, Value)> {
+    ask_owner(app, asker, &asker.record, change, card).await
+}
+
 fn ask_of(card: &Value) -> Ask {
     let fields = card.as_object().cloned().unwrap_or_default();
     crate::library::ask_of(&fields)
@@ -346,12 +359,53 @@ pub async fn answered(
                 "clarp-host: a card of the owner's about a bound agent was answered by {acting} \
                  on the owner’s behalf; it is not taken"
             ),
+            None if matches!(asked.change, Change::Link { .. }) => {
+                return agreed_to_link(app, asked).await;
+            }
             None => apply(app, &asked).await,
         }
     }
-    let gone = vec![(ASKED, asked.decision_id)];
+    no_longer(app, asked.decision_id).await;
+}
+
+async fn no_longer(app: &App, decision_id: String) {
+    let gone = vec![(ASKED, decision_id)];
     if let Err(why) = app.fleet.change_together(Vec::new(), gone).await {
         app.fleet.unkept(ASKED, &why.0);
+    }
+}
+
+/// The yes is written down before the link is made, and goes when its agent has heard of it.
+async fn agreed_to_link(app: &App, mut asked: Asked) {
+    asked.agreed_at = Some(app.clock.now_ms());
+    let bytes = serde_json::to_vec(&asked).unwrap_or_default();
+    let row = (ASKED, asked.decision_id.clone(), bytes);
+    if let Err(why) = app.fleet.change_together(vec![row], Vec::new()).await {
+        app.fleet.unkept(ASKED, &why.0);
+    }
+    makes_link(app, asked);
+}
+
+/// It asks a server: whoever answers the card does not wait for that.
+fn makes_link(app: &App, asked: Asked) {
+    let app = app.clone();
+    tokio::spawn(async move {
+        crate::share_links::asking::approved(&app, &asked).await;
+        no_longer(&app, asked.decision_id).await;
+    });
+}
+
+/// Makes the links their owner said yes to before this Host stopped.
+pub(crate) async fn links_agreed_to(app: &App) {
+    let kept = match app.fleet.kept_listed(ASKED).await {
+        Ok(kept) => kept,
+        Err(why) => return app.fleet.unkept(ASKED, &why.0),
+    };
+    for (_, bytes) in kept {
+        let asked = serde_json::from_slice::<Asked>(&bytes).ok();
+        if let Some(asked) = asked.filter(|asked| asked.agreed_at.is_some()) {
+            makes_link(app, asked);
+        }
     }
 }
 
@@ -368,10 +422,7 @@ pub async fn let_go(app: &App, decision_id: &str, changed: bool) {
     if !matches!(kept, Ok(Some(_))) {
         return;
     }
-    let gone = vec![(ASKED, decision_id.to_string())];
-    if let Err(why) = app.fleet.change_together(Vec::new(), gone).await {
-        app.fleet.unkept(ASKED, &why.0);
-    }
+    no_longer(app, decision_id.to_string()).await;
 }
 
 async fn apply(app: &App, asked: &Asked) {
@@ -389,6 +440,7 @@ async fn apply(app: &App, asked: &Asked) {
             let (app, asked) = (app.clone(), asked.clone());
             tokio::spawn(async move { crate::org::ask::approved(&app, &asked).await });
         }
+        Change::Link { .. } => {}
         Change::Org { .. } => crate::org::ask::approved(app, asked).await,
         Change::Reader { reader_id } => {
             if find(reader_id).is_none() || bound.record.readers.contains(reader_id) {

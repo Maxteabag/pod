@@ -208,6 +208,7 @@ pub(super) struct ToldArtifact {
     request: Option<(i64, bool)>,
     latest_html_answer: Option<(usize, bool)>,
     org_sync: Option<serde_json::Value>,
+    share_links: Option<clarp_kernel::artifacts::OpenLinks>,
 }
 
 impl ToldArtifact {
@@ -238,6 +239,7 @@ pub(super) fn told_artifact(artifact: &Artifact) -> ToldArtifact {
         request,
         latest_html_answer,
         org_sync: artifact.org_sync.clone(),
+        share_links: artifact.share_links,
     }
 }
 

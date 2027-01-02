@@ -45,6 +45,7 @@ members = [
     "crates/clarp-transit",
     "crates/clarp-heard",
     "crates/clarp-connector",
+    "crates/clarp-share",
 ]
 
 [workspace.package]
@@ -77,6 +78,7 @@ clarp-janitors = { path = "crates/clarp-janitors" }
 clarp-oracle = { path = "crates/clarp-oracle" }
 clarp-calls = { path = "crates/clarp-calls" }
 clarp-artifacts = { path = "crates/clarp-artifacts" }
+clarp-share = { path = "crates/clarp-share" }
 clarp-voice = { path = "crates/clarp-voice" }
 clarp-widgets = { path = "crates/clarp-widgets" }
 clarp-goals-domain = { path = "crates/clarp-goals-domain" }

@@ -33,7 +33,7 @@ fn both(text: &Said, words: impl Fn(&str, bool) -> String) -> Said {
 
 /// A name that others chose, where the Host's own words stand: marked as one, and not to be ended
 /// from inside.
-pub(super) fn in_quotes(called: &str) -> Said {
+pub(crate) fn in_quotes(called: &str) -> Said {
     let called: String = plain_name(called)
         .chars()
         .filter(|ch| !matches!(ch, '“' | '”' | '„' | '«' | '»'))
@@ -67,6 +67,11 @@ pub(crate) struct Line {
 }
 
 impl Line {
+    /// `params` are names alone, and no text holds an id or a command.
+    pub(crate) fn new(key: &'static str, params: Value, text: Said) -> Self {
+        Self { key, params, text }
+    }
+
     /// As an app shows it that knows nothing of the other language.
     pub(crate) fn text(&self) -> &str {
         &self.text.en

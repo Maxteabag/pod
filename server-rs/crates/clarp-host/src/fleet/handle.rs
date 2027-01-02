@@ -16,8 +16,8 @@ use crate::pairing::{Device, Issued, Paired, Scope};
 use super::computer_jobs::{ComputerJob, ComputerJobRefusal, JobOwner};
 use super::{
     Adopted, AgentRecord, Amend, Amended, Ask, ContactAsked, Directory, FleetEpochs, Forked,
-    JanitorSeed, Left, NotAmended, NotMade, PersonaRemoval, PersonaSaid, PushRegistration, Pushed,
-    Told, VoiceMigration, delegations, portrait_jobs, shelf,
+    JanitorSeed, Left, Member, NotAmended, NotMade, PersonaRemoval, PersonaSaid, PushRegistration,
+    Pushed, Told, VoiceMigration, delegations, portrait_jobs, shelf,
 };
 
 /// The way to the fleet's thread, and the fleet as anyone may read it.
@@ -228,6 +228,24 @@ impl FleetHandle {
             }
             Err(why) => Err(why),
         })
+    }
+
+    /// The agent that owns what came by a link, made where there is none yet. The inner error
+    /// says why it was not.
+    pub(crate) async fn ensure_received(
+        &self,
+    ) -> Result<Result<Arc<Member>, NotMade>, Unavailable> {
+        if let Some(holder) = self.directory().received() {
+            return Ok(Ok(holder.clone()));
+        }
+        let made = self.ask(|answer| Ask::EnsureReceived { answer }).await?;
+        Ok(made.and_then(|()| {
+            self.directory().received().cloned().ok_or_else(|| {
+                "the library of received artifacts has no holder"
+                    .to_string()
+                    .into()
+            })
+        }))
     }
 
     /// Changes something about the agent a request names, by its session name or its id.

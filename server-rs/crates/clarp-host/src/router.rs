@@ -314,7 +314,7 @@ async fn build_roster(app: &App, requested: &str, only: Option<&[String]>) -> Ve
             let r = &member.record;
             r.archived_at_ms.is_none()
                 && !r.is_janitor
-                && !r.is_oracle_internal
+                && !r.is_hidden()
                 && only.is_none_or(|allowed| allowed.contains(&r.session))
                 && member.agent.view().status.moved.is_none()
         })

@@ -137,7 +137,7 @@ impl Fleet {
         };
         // The one that works out what agents' tools are told reads the same settings.
         self.works.telling.settings_are(settings.clone());
-        let (roster, janitors, oracle_internal) = apart(&self.members);
+        let (roster, janitors, hidden) = apart(&self.members);
         let index = before.index_kept(&roster, &janitors);
         let choices = || {
             crate::hidden_coordination::Roster::of(
@@ -145,9 +145,7 @@ impl Fleet {
                 self.members.iter().map(|member| &member.record),
             )
         };
-        let coordination = if settings_stand
-            && before.choices_stand(&roster, &janitors, oracle_internal.as_ref())
-        {
+        let coordination = if settings_stand && before.choices_stand(&roster, &janitors, &hidden) {
             debug_assert!(before.coordination == choices());
             before.coordination.clone()
         } else {
@@ -158,7 +156,7 @@ impl Fleet {
             cwd_owners: self.cwd_owners.clone(),
             members: roster,
             janitors,
-            oracle_internal,
+            hidden,
             focus: self.focus.clone(),
             devices: self.devices.clone(),
             push: Arc::new(self.push.clone()),

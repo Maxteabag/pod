@@ -117,6 +117,9 @@ pub struct Config {
     /// The relay that carries pushes to phones, by its address. Empty: nothing is pushed.
     /// A Host that is started bare speaks to nobody outside; an installation names its relay.
     pub push_relay: String,
+    /// The servers that keep what is shared with a link, by their addresses. New links are made at
+    /// the first, and links of all of them are opened. Empty: nothing is shared with a link.
+    pub share_links: Vec<String>,
     /// This Host's own credential at the relay, for phones that gave it no grant of their
     /// own. Empty: only phones with a grant are reached.
     pub push_credential: String,
@@ -251,7 +254,7 @@ pub use paths::{
 };
 use paths::{
     intentions_auto_capture_in, live_model_min_client_of, live_model_of, mcp_strict_in,
-    parse_bool_env,
+    parse_bool_env, safe_address,
 };
 
 impl Config {
@@ -314,6 +317,7 @@ impl Config {
         let mut explain_within_ms = EXPLAIN_WITHIN_MS;
         let mut helper_archive_grace_ms = clarp_kernel::helpers::DEFAULT_ARCHIVE_GRACE_MS;
         let mut push_relay = String::new();
+        let mut share_links = Vec::new();
         let mut whisper_python = String::new();
         let mut whisper_worker = None;
         let mut whisper_model = "small.en".to_string();
@@ -364,16 +368,8 @@ impl Config {
                 "--skills-chosen-before" => {
                     skills_chosen_before = Some(PathBuf::from(value("a file")?));
                 }
-                "--push-relay" => {
-                    push_relay = value("an address")?.trim_end_matches('/').to_string();
-                    // What a phone is told goes over TLS, or stays on this machine.
-                    let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"];
-                    let safe = push_relay.starts_with("https://")
-                        || local.iter().any(|begin| push_relay.starts_with(begin));
-                    if !safe {
-                        return Err(format!("--push-relay {push_relay}: an https address"));
-                    }
-                }
+                "--push-relay" => push_relay = safe_address(&arg, &value("an address")?)?,
+                "--share-links" => share_links.push(safe_address(&arg, &value("an address")?)?),
                 "--network-down-file" => {
                     network_down_file = Some(PathBuf::from(value("a file")?));
                 }
@@ -680,6 +676,7 @@ impl Config {
                 .unwrap_or_default(),
             data_dir,
             push_relay,
+            share_links,
             push_credential: std::env::var("CLARP_PUSH_CREDENTIAL").unwrap_or_default(),
             whisper_source: whisper_source.unwrap_or_else(|| whisper_model.clone()),
             whisper_python,

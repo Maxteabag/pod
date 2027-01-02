@@ -23,7 +23,7 @@ async fn snapshot(fleet: &FleetHandle) -> Result<Activity, ApiError> {
         .members
         .iter()
         .chain(&directory.janitors)
-        .chain(directory.oracle_internal.iter());
+        .chain(&directory.hidden);
     // Use the same mirror rules as the roster without materializing rows or
     // cloning any job payloads. Count each helper's own work on its own row.
     let mut helpers: HashMap<&str, Vec<&str>> = HashMap::new();

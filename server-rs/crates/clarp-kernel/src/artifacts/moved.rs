@@ -358,6 +358,8 @@ impl ArtifactBook {
             // Where it was shared is that Host's to keep up to date: this one may belong to no
             // organization at all.
             org_sync: None,
+            share_links: None,
+            from_outside: None,
             there: None,
         };
         let last = revisions

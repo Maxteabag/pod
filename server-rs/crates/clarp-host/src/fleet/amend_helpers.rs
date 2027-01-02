@@ -325,7 +325,7 @@ impl Fleet {
     pub(super) fn place_of(&self, key: &str) -> Option<usize> {
         self.place_of_any(key).filter(|at| {
             let record = &self.members[*at].record;
-            !record.is_janitor && !record.is_oracle_internal
+            !record.is_janitor && !record.is_hidden()
         })
     }
 

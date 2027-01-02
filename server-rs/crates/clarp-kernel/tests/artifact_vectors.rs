@@ -504,6 +504,7 @@ impl Fleet {
                     library_id: None,
                     source_trace_id: String::new(),
                     version_label: None,
+                    from_outside: None,
                 };
                 let nobody = || artifacts::create_of_nobody(&new);
                 self.make(&text(args, "session"), now, nobody, |book, maker, ctx| {

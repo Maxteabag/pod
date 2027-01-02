@@ -24,6 +24,10 @@ pub struct Asked {
     pub asker_id: String,
     pub bound_id: String,
     pub change: Change,
+    /// When the owner said yes, in milliseconds, where what follows is still to be done: a Host
+    /// that stops in between does it at its next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed_at: Option<i64>,
 }
 
 /// The specific privacy mutation the owner is asked to approve.
@@ -75,6 +79,24 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         avatar: Option<Avatar>,
         revision: u64,
+    },
+    /// Have one link made that leads to an artifact, for anybody who has it. `says` is what the
+    /// artifact was when the card was made: another one is not meant by the yes to it.
+    Link {
+        artifact_id: String,
+        /// What it was called then, as the user is told of it.
+        title: String,
+        says: String,
+        /// Which of its pictures could not be looked through for where they were taken, in one
+        /// word. The card says that there are some, and the yes is to these.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        unchecked: String,
+        /// How long it works, in milliseconds from the yes.
+        life: i64,
+        one_person: bool,
+        from_name: String,
+        /// For whom it is, in the words of the agent that asks.
+        whom: String,
     },
 }
 

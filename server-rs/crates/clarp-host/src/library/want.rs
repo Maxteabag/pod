@@ -135,6 +135,11 @@ pub enum Want {
         artifact_id: String,
         expected_updated_at: i64,
     },
+    /// The links that lead to it are these now ([`crate::share_links`]).
+    Links {
+        artifact_id: String,
+        links: Option<clarp_kernel::artifacts::OpenLinks>,
+    },
     Pin {
         artifact_id: String,
         pinned: bool,

@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use clarp_kernel::gallery::{Image, Index, Refusal};
+use clarp_kernel::gallery::{Deletion, Image, Index, Refusal};
+use clarp_kernel::media::Asset;
 use clarp_ports::blobs::Blobs;
 use clarp_ports::kv::{KeyValue, StoreError, Write};
 use tokio::sync::{mpsc, oneshot};
@@ -373,6 +374,38 @@ impl Store {
         self.index.apply(image.clone());
         self.due.insert(blob.clone());
         self.pending.insert(blob);
+        Ok(())
+    }
+
+    /// Takes back a file that came for an artifact which is not to be. Nobody was shown it, so a
+    /// film goes as a picture does. Its bytes go where they came with it (`with_bytes`), unless
+    /// another file has the same.
+    pub fn take_back(&mut self, asset: &Asset, with_bytes: bool, now: i64) -> Result<(), Failure> {
+        let id = asset.asset_id.as_str();
+        let known = self.index.get(id).cloned();
+        if let Some(image) = known.filter(|image| image.deletion.is_none()) {
+            self.delivered(&image.agent_id, id)?;
+            let gone = Image {
+                deletion: Some(Deletion {
+                    at: now,
+                    by: String::new(),
+                }),
+                ..image
+            };
+            if with_bytes {
+                return self.give_up(&gone);
+            }
+            self.db.put_together(&[Self::record(&gone)?])?;
+            self.tombstones.mark(id);
+            self.index.apply(gone);
+            return Ok(());
+        }
+        let blob = asset.blob();
+        if with_bytes && !self.index.holds_blob(&blob) {
+            self.db.put(REMOVALS, &blob, b"")?;
+            self.due.insert(blob.clone());
+            self.pending.insert(blob);
+        }
         Ok(())
     }
 

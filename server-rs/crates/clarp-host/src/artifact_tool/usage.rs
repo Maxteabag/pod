@@ -7,6 +7,7 @@ pub(super) const USAGE: &str = "usage: agent_artifacts.py create SESSION TYPE TI
 publish-version ARTIFACT_ID [--file FILE] [--title T] [--summary S] [--cover FILE] [--chapters FILE] [--payload FILE] [--version-label L] [--expected-revision N] | \
 history ARTIFACT_ID [--revision N] [--limit N] [--offset N] | \
 restore ARTIFACT_ID --revision N [--expected-revision N] | \
+link ARTIFACT_ID [--expires 7d] [--one-person] [--from NAME] [--ask [--to WHOM]] | links ARTIFACT_ID | end-link ARTIFACT_ID LINK_ID | \
 create-ui SESSION TITLE (JSON|@FILE|--type ID [--org]) [--data JSON] [--validate-only] | \
 update-ui ARTIFACT_ID JSON [--expected-revision N] [--replace|--layout|--desktop-layout] [--desktop-only|--universal] [--validate-only] | \
 promote-type ARTIFACT_ID TYPE_ID [--name NAME] [--expected-revision N] [--validate-only] | \

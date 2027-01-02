@@ -155,6 +155,17 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
         source_trace_id: "tr-1".to_owned(),
         org_sync: Some(json!({ "org_id": "org-alpha", "org_artifact_id": "art_1" })),
         there: None,
+        share_links: Some(clarp_kernel::artifacts::OpenLinks {
+            open: 2,
+            ends_at: 1_800_000_000_000,
+            received: 3,
+        }),
+        from_outside: Some(Box::new(clarp_kernel::artifacts::FromOutside {
+            page: None,
+            name: "Alice".to_owned(),
+            sent_at: 1_700_000_000_000,
+            received_at: 1_700_000_001_000,
+        })),
     };
     for repr in ["", "flat-v1", "summary-v1"] {
         let mut expected = html_artifact.public("Maximus", &goals, 1_700_000_005_000);

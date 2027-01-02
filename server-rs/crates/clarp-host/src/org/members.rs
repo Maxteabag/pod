@@ -711,7 +711,7 @@ impl Orgs {
 const MEMBERSHIPS: &str = "memberships.json";
 
 /// Writes a file only the Host's own user reads, whole or not at all.
-pub(super) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let next = dir.join(format!(".{}.next", crate::ids::hex(8)));
     let mut file = OpenOptions::new()

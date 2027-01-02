@@ -34,7 +34,7 @@ pub(crate) mod who;
 
 pub(crate) use governed::Governed;
 pub use members::Orgs;
-pub(crate) use members::{Governing, HostsOwn};
+pub(crate) use members::{Governing, HostsOwn, write_private};
 pub(crate) use people::picture;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

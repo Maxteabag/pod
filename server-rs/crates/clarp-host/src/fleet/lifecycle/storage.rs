@@ -142,6 +142,45 @@ impl Fleet {
         Ok(Ok(Amended { record, taken }))
     }
 
+    /// It is made once and stays. The backend is the scripted one: it is never asked, and could
+    /// start no tool if it were.
+    pub(in crate::fleet) fn ensure_received(&mut self) -> Result<Result<(), NotMade>, Unavailable> {
+        if self
+            .members
+            .iter()
+            .any(|member| member.record.holds_received)
+        {
+            return Ok(Ok(()));
+        }
+        let record = AgentRecord {
+            agent_id: ids::hex(8),
+            session: RECEIVED_SESSION.to_string(),
+            persona: "Received".to_string(),
+            backend: "scripted".to_string(),
+            cwd: self.works.config.default_cwd.display().to_string(),
+            conversation_id: ids::uuid(),
+            created_at_ms: self.now_ms(),
+            muted: true,
+            heartbeat_enabled: false,
+            holds_received: true,
+            voice_id: "{}".to_string(),
+            ..AgentRecord::default()
+        };
+        let setup = match setup(&self.works, &self.delegation_desk, &self.versions, &record) {
+            Ok(setup) => setup,
+            Err(why) => return Ok(Err(why.into())),
+        };
+        if let Err(why) = self.put(&record) {
+            return Ok(Err(why.into()));
+        }
+        self.members.push(Arc::new(Member {
+            record,
+            agent: agent::spawn(setup),
+        }));
+        self.publish();
+        Ok(Ok(()))
+    }
+
     pub(in crate::fleet) fn adopt(&mut self, mut record: AgentRecord) -> Result<Adopted, String> {
         if record.agent_id.trim().is_empty() || record.session.trim().is_empty() {
             return Err("an agent that arrives needs its id and its session name".to_string());
@@ -201,7 +240,7 @@ impl Fleet {
 
     pub(in crate::fleet) fn remember_owner(&mut self, record: &AgentRecord) {
         self.delegation_desk.known_record(record);
-        if record.is_oracle_internal {
+        if record.is_hidden() {
             return;
         }
         if !self

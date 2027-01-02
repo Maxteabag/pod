@@ -680,6 +680,7 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
     let agent = app.member(&session);
     match app.fleet.remove(session.clone()).await {
         Ok(true) => {
+            crate::share_links::of_deleted_agents(&app);
             if let Some(agent) = agent
                 && let Err(why) = crate::org::rooms::deleted(&app, &agent.record.agent_id).await
             {

@@ -87,7 +87,7 @@ fn eligible(agent: &AgentRecord) -> bool {
     agent.deleted_at_ms.is_none()
         && agent.archived_at_ms.is_none()
         && !agent.is_janitor
-        && !agent.is_oracle_internal
+        && !agent.is_hidden()
 }
 
 /// The part of a chat that is judged, with what was said just before it.

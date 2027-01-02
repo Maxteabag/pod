@@ -94,6 +94,12 @@ impl Artifact {
         if let Some(link) = self.link() {
             item[ORG_SYNC] = link;
         }
+        if let Some(links) = &self.share_links {
+            item[SHARE_LINKS] = json!(links);
+        }
+        if let Some(from) = &self.from_outside {
+            item[FROM_OUTSIDE] = json!(from);
+        }
         // A render spec's row is its columns alone: whoever answers with it adds what the
         // client may see ([`render_spec::marked`], [`render_spec::opened`]).
         if self.kind == render_spec::KIND {
@@ -342,7 +348,18 @@ impl ArtifactBook {
             artifact_id,
         } = opening;
         let reference_id = clip(strip_hidden_blocks(&new.reference_id).trim(), 500);
-        let version_label = history::label(new.version_label.as_ref().unwrap_or(&Value::Null))?;
+        let label = new.version_label.as_ref().unwrap_or(&Value::Null);
+        // What came from elsewhere is kept as its sender wrote it.
+        let theirs = new.from_outside.is_some();
+        let version_label = match label {
+            Value::String(label) if theirs => strip_hidden_blocks(label).trim().to_owned(),
+            label => history::label(label)?,
+        };
+        let summary = strip_hidden_blocks(&new.summary).trim().to_owned();
+        let (title, summary) = match theirs {
+            true => (title, summary),
+            false => (clip(&title, 300), clip(&summary, 4_000)),
+        };
         if (ctx.taken)(&artifact_id) {
             return taken("artifacts.artifact_id");
         }
@@ -365,8 +382,8 @@ impl ArtifactBook {
             completed_at: OVER.contains(&status.as_str()).then_some(now),
             audio_chapters_validated: kind == "audio" && payload.contains_key("chapters"),
             kind,
-            title: clip(&title, 300),
-            summary: clip(strip_hidden_blocks(&new.summary).trim(), 4_000),
+            title,
+            summary,
             version_label,
             revision: 0,
             status,
@@ -384,6 +401,8 @@ impl ArtifactBook {
             taken_back: Vec::new(),
             source_trace_id: new.source_trace_id.clone(),
             org_sync: None,
+            share_links: None,
+            from_outside: new.from_outside.clone(),
             there: None,
         })
     }
@@ -505,6 +524,22 @@ impl ArtifactBook {
             ..current.clone()
         };
         Ok((changed, true))
+    }
+
+    /// Writes down which links lead to an artifact. When it last changed stays what it was.
+    pub fn linked_to(
+        &self,
+        artifact_id: &str,
+        links: Option<OpenLinks>,
+    ) -> Result<(Artifact, bool), Refused> {
+        let Some(current) = self.get(artifact_id) else {
+            return refuse("artifact not found");
+        };
+        let changed = Artifact {
+            share_links: links,
+            ..current.clone()
+        };
+        Ok((changed, current.share_links != links))
     }
 
     /// The artifact a plan is shown as, when it has one: also one that was discarded.

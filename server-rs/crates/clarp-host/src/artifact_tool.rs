@@ -551,6 +551,9 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
         ("create-form", _) => create_form(app, call, rest, owner).await,
         ("create-report", _) => create_report(app, call, rest, owner).await,
         ("history" | "report-history", _) => versions::history(app, call, rest, owner).await,
+        ("link", _) => crate::share_links::agents::link(app, call, rest).await,
+        ("links", _) => crate::share_links::agents::links(app, call, rest).await,
+        ("end-link", _) => crate::share_links::agents::end(app, call, rest).await,
         ("restore", _) => versions::restore(app, call, rest, owner).await,
         ("publish-version", _) => versions::publish(app, call, rest, owner).await,
         ("create", _) => versions::create(app, call, rest, owner).await,
@@ -684,7 +687,11 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
         _ => return ToolAnswer::said(2, USAGE),
     };
     match result {
-        Ok(value) => printed(&value),
+        // How its links stand is the Host's own word.
+        Ok(value) if owner || matches!(cmd.as_str(), "link" | "links" | "end-link") => {
+            printed(&value)
+        }
+        Ok(value) => printed(&crate::share_links::as_an_agent_reads(app, rest, value)),
         Err(why) => failed(why),
     }
 }

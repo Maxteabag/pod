@@ -9,6 +9,19 @@ use super::*;
 use crate::bound_privacy::{Reader, may_read, reader_of};
 
 const KEY: &str = "artifacts.libraries";
+/// The library of what came to this Host by a link, made with the first arrival. What is in it
+/// can be moved out and back. Nothing else gets in, and the library itself stays as it is.
+pub(crate) const RECEIVED: &str = "received";
+
+/// Where an agent's artifact goes that is put in no other library: to its own. What came by a
+/// link has no agent anybody can look at, so that one's is Received.
+fn home(record: &crate::fleet::AgentRecord) -> String {
+    if record.holds_received {
+        RECEIVED.to_owned()
+    } else {
+        format!("agent:{}", record.agent_id)
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Row {
@@ -60,6 +73,11 @@ async fn save(app: &App, libraries: &Catalog) -> Result<(), ApiError> {
         .map_err(|_| refused(StatusCode::INTERNAL_SERVER_ERROR, "invalid library store"))?;
     app.fleet.set(vec![(KEY.to_owned(), value)]).await?;
     Ok(())
+}
+
+/// Says that what stands in the libraries changed.
+pub(crate) fn changed(app: &App) {
+    notify(app);
 }
 
 fn notify(app: &App) {
@@ -263,6 +281,19 @@ fn custom_id(id: &str) -> Result<(), ApiError> {
     }
 }
 
+/// Received is the Host's own: nobody makes it, changes it, removes it or puts anything in it.
+pub(super) fn reject_received(id: &str) -> Result<(), ApiError> {
+    if id == RECEIVED {
+        Err(refused(
+            StatusCode::CONFLICT,
+            "Received is where shared links arrive, and cannot be changed or filled by hand. Move \
+             what is in it to another library, or delete it",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 fn reject_agent_namespace(id: &str) -> Result<(), ApiError> {
     if id.starts_with("agent:") {
         Err(refused(
@@ -280,7 +311,7 @@ fn missing() -> ApiError {
 
 fn counts(directory: &Directory, reader: &Reader) -> BTreeMap<String, (usize, i64)> {
     let mut counts = BTreeMap::new();
-    for member in directory.members.iter().chain(&directory.janitors) {
+    for member in directory.makers().chain(&directory.janitors) {
         if !may_read(reader, &member.record) {
             continue;
         }
@@ -419,6 +450,7 @@ async fn create(
             row.library_id = generated_id(&row.name, &libraries);
         } else {
             custom_id(&row.library_id)?;
+            reject_received(&row.library_id)?;
             if libraries.contains_key(&row.library_id) {
                 return Err(refused(
                     StatusCode::CONFLICT,
@@ -454,6 +486,7 @@ async fn patch(
 ) -> Result<Json<Value>, ApiError> {
     events::full(&principal)?;
     reject_agent_namespace(&id)?;
+    reject_received(&id)?;
     let reader = reader_of(&app, Some(&principal), &headers).await?;
     committed(async move {
         let _guard = app.library_cache.library_writes.lock().await;
@@ -499,6 +532,7 @@ async fn delete(
 ) -> Result<Json<Value>, ApiError> {
     events::full(&principal)?;
     reject_agent_namespace(&id)?;
+    reject_received(&id)?;
     let reader = reader_of(&app, Some(&principal), &headers).await?;
     committed(async move {
         let _guard = app.library_cache.library_writes.lock().await;
@@ -510,7 +544,7 @@ async fn delete(
         load_owners(&app, &Reader::Owner, &id).await?;
         let directory = app.fleet.directory();
         let mut holders = Vec::new();
-        for member in directory.members.iter().chain(&directory.janitors) {
+        for member in directory.makers().chain(&directory.janitors) {
             let owned: Vec<_> = member
                 .agent
                 .view()
@@ -534,7 +568,7 @@ async fn delete(
                     member,
                     Want::MoveLibrary {
                         artifact_id,
-                        library_id: format!("agent:{}", member.record.agent_id),
+                        library_id: home(&member.record),
                     },
                 )
                 .await?;
@@ -553,6 +587,38 @@ async fn delete(
 
 // A library ID is optional on publication. Hold this guard through the agent append
 // so a concurrent deletion cannot leave a newly assigned artifact without a library.
+/// Makes the library Received where there is none, and remembers who owns what is in it.
+pub(crate) async fn ensure_received(app: &App, holder: &str) -> Result<(), ApiError> {
+    let _guard = app.library_cache.library_writes.lock().await;
+    let mut libraries = catalog(&app.fleet.directory())?;
+    let now = app.clock.now_ms();
+    let stored = libraries
+        .entry(RECEIVED.to_owned())
+        .or_insert_with(|| Stored {
+            row: Row {
+                library_id: RECEIVED.to_owned(),
+                parent_library_id: None,
+                kind: "custom".into(),
+                name: "Received".into(),
+                description: String::new(),
+                icon: "tray.and.arrow.down".into(),
+                color: "moss".into(),
+                agent_id: None,
+                session: None,
+                artifact_count: 0,
+                latest_artifact_at: None,
+                created_at: now,
+                updated_at: now,
+                archived_at: None,
+            },
+            owners: BTreeSet::new(),
+        });
+    if stored.owners.insert(holder.to_owned()) {
+        save(app, &libraries).await?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn assignment(
     app: &App,
     requested: Option<String>,
@@ -578,6 +644,7 @@ async fn prepare_assignment(
     agent: &str,
     remember: bool,
 ) -> Result<(), ApiError> {
+    reject_received(id)?;
     let mut libraries = catalog(&app.fleet.directory())?;
     let target = libraries.get_mut(id).ok_or_else(missing)?;
     if remember && target.owners.insert(agent.to_owned()) {
@@ -616,7 +683,7 @@ pub(super) async fn move_artifact(
         if !may_read(&reader, &member.record) {
             return Err(crate::bound_privacy::words_refused(&member.record.persona));
         }
-        let own = format!("agent:{}", member.record.agent_id);
+        let own = home(&member.record);
         let target = if target.is_empty() || target == own {
             own
         } else {

@@ -35,7 +35,7 @@ use clarp_kernel::artifacts::{
 };
 use clarp_kernel::conversation::Message;
 use clarp_kernel::goals::GoalBook;
-use clarp_kernel::media::MediaBook;
+use clarp_kernel::media::{Asset, MediaBook};
 use clarp_kernel::push;
 use clarp_kernel::python;
 use clarp_kernel::turn::{Admission, Origin};
@@ -56,7 +56,6 @@ use clarp_kernel::notify_events::Loc;
 mod actor_ops;
 pub(crate) use actor_ops::{kept_body, kept_page};
 mod artifact_routes;
-#[cfg(test)]
 pub(crate) use artifact_routes::artifact_rest_param;
 mod cache;
 pub(crate) mod claims;
@@ -214,9 +213,9 @@ struct Fleet(Vec<(Arc<Member>, Arc<View>)>);
 impl Fleet {
     fn of(app: &App) -> Self {
         let directory = app.fleet.directory();
-        let agents = directory.members.iter();
         Self(
-            agents
+            directory
+                .makers()
                 .map(|member| (member.clone(), member.agent.view()))
                 .collect(),
         )
@@ -241,9 +240,9 @@ impl Fleet {
     }
 
     fn watched(directory: &Directory, inbox: bool) -> (Self, Vec<Weak<Books>>) {
-        let mut books = Vec::with_capacity(directory.members.len() + directory.janitors.len());
+        let mut books = Vec::with_capacity(directory.members.len() + directory.janitors.len() + 1);
         let mut non_empty = Vec::new();
-        for member in &directory.members {
+        for member in directory.makers() {
             let view = member.agent.view();
             books.push(Arc::downgrade(&view.books));
             if view.books.artifacts.artifacts().next().is_some() {
@@ -423,6 +422,59 @@ fn whole(data: &Map<String, Value>, key: &str) -> Result<Value, ApiError> {
             format!("{key} must be an integer"),
         )),
     }
+}
+
+/// Why what came by a link was not filed.
+pub(crate) enum NotFiled {
+    /// It is no artifact as they are here.
+    Refused(String),
+    /// Its holder could not write it now.
+    Later(String),
+}
+
+/// Files what came by a link with its holder, in one write and by the rules for every artifact
+/// that is made here. One that is there already is left as it is.
+pub(crate) async fn file_received(holder: &Member, new: New) -> Result<(), NotFiled> {
+    let id = new.artifact_id.clone();
+    if holder.agent.view().books.artifacts.any(&id).is_some() {
+        return Ok(());
+    }
+    let want = Want::Create {
+        new,
+        by: Author::Unknown,
+        taken_elsewhere: false,
+        live_elsewhere: false,
+    };
+    match holder.agent.artifact(want).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(why)) => Err(NotFiled::Refused(why.message)),
+        Err(why) => Err(NotFiled::Later(why.0)),
+    }
+}
+
+/// Whether what came by a link would be filed, by the same rules, with these files of its own.
+/// It is asked before anything of it is kept.
+pub(crate) fn would_take(app: &App, new: &New, files: &[Asset]) -> Result<(), String> {
+    let (book, mut published) = (ArtifactBook::default(), MediaBook::new());
+    for file in files {
+        published.apply(file);
+    }
+    let maker = Maker {
+        agent_id: "",
+        session: "",
+        persona: "",
+    };
+    let mut ctx = Ctx {
+        now_ms: app.clock.now_ms(),
+        token_hex: &mut ids::hex,
+        taken: &|_| false,
+        published: &published,
+        elsewhere: &|_| false,
+        page: &|_| None,
+        body: &|_| None,
+    };
+    let made = book.create(maker, new, &mut ctx);
+    made.map(|_| ()).map_err(|why| why.message)
 }
 
 async fn ask_agent(member: &Member, want: Want) -> Result<Done, ApiError> {

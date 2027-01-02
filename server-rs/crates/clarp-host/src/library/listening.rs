@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use clarp_artifacts::projection::{LISTED_TITLE, in_a_list};
 use clarp_store_sqlite::listening::{LONGEST_MS, Query as Window, Session, Store};
 
 use super::*;
@@ -451,6 +452,8 @@ pub(crate) async fn history(app: &App, reader: &Reader, asked: Asked) -> Result<
         fleet = Fleet::of(app);
     }
     let needle = asked.search.to_lowercase();
+    // An agent is not told here what the sender of a link calls a thing: it may read that framed.
+    let mut unnamed = BTreeSet::new();
     let mut titles: HashMap<&str, String> = HashMap::new();
     let mut summaries = Vec::new();
     for (id, sessions) in &of {
@@ -476,8 +479,20 @@ pub(crate) async fn history(app: &App, reader: &Reader, asked: Asked) -> Result<
         if !title.to_lowercase().contains(&needle) {
             continue;
         }
-        titles.insert(id, title.clone());
-        let book = artifact.map_or_else(|| Book::remembered(sessions), Book::of);
+        let theirs = artifact.is_some_and(|artifact| artifact.from_outside.is_some());
+        let theirs = theirs && *reader != Reader::Owner;
+        let title = match theirs {
+            true => crate::share_links::UNNAMED,
+            false => title.as_str(),
+        };
+        titles.insert(id, in_a_list(title, LISTED_TITLE).into_owned());
+        let mut book = artifact.map_or_else(|| Book::remembered(sessions), Book::of);
+        if theirs {
+            unnamed.insert(*id);
+            book.chapters
+                .iter_mut()
+                .for_each(|chapter| chapter.title = None);
+        }
         let mut summary = coverage(&book, sessions);
         summary["artifact_id"] = json!(id);
         summary["artifact_title"] = json!(title);
@@ -485,9 +500,14 @@ pub(crate) async fn history(app: &App, reader: &Reader, asked: Asked) -> Result<
         summaries.push(summary);
     }
     summaries.sort_by_key(|summary| std::cmp::Reverse(summary["last_played_at_ms"].as_i64()));
-    let mut rows = sessions
-        .iter()
-        .filter_map(|s| Some(shown(s, titles.get(s.artifact_id.as_str())?)));
+    let mut rows = sessions.iter().filter_map(|s| {
+        let id = s.artifact_id.as_str();
+        let mut row = shown(s, titles.get(id)?);
+        if unnamed.contains(id) {
+            row["chapter_title"] = Value::Null;
+        }
+        Some(row)
+    });
     let listed: Vec<Value> = rows.by_ref().take(limit).collect();
     let more = rows.next().is_some();
     Ok(json!({ "sessions": listed, "more": more, "coverage": summaries }))
@@ -581,7 +601,7 @@ pub(super) async fn write(
             device_id: device_id.clone(),
             client: client.clone(),
             artifact_id: id.to_owned(),
-            artifact_title: artifact.title.clone(),
+            artifact_title: in_a_list(&artifact.title, LISTED_TITLE).into_owned(),
             agent_id: member.record.agent_id.clone(),
             chapter_title: chapter.and_then(|chapter| chapter.title.clone()),
             ..stretch

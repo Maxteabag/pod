@@ -427,6 +427,7 @@ dependencies = [
  "clarp-schedules",
  "clarp-sealed",
  "clarp-search",
+ "clarp-share",
  "clarp-shim",
  "clarp-skills",
  "clarp-speech",
@@ -607,6 +608,17 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "clarp-share"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

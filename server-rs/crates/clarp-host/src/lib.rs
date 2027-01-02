@@ -152,6 +152,7 @@ pub mod seats;
 mod send_settings;
 pub mod server_update;
 pub mod session_history;
+pub mod share_links;
 pub mod snooze;
 pub mod start;
 pub mod storage_hygiene;

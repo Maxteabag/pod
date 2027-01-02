@@ -29,6 +29,7 @@ use serde_json::{Map, Value};
 use crate::media::MediaBook;
 
 pub mod answers;
+pub mod as_text;
 pub mod browser_handoffs;
 pub mod countdown;
 pub mod decisions;
@@ -113,6 +114,10 @@ pub const MAX_STORY_VIDEO_DURATION_MS: i64 = MAX_STORY_VIDEO_DURATION_SECS * 1_0
 
 /// What a shared artifact's row says where it is shared under.
 pub const ORG_SYNC: &str = "org_sync";
+/// What the row of an artifact that came by a link says of that.
+pub const FROM_OUTSIDE: &str = "from_outside";
+/// The field of an artifact that has open links: [`OpenLinks`].
+pub const SHARE_LINKS: &str = "share_links";
 
 /// The fields of a payload that must be text, and are shown on the artifact itself.
 const STRING_FIELDS: [&str; 31] = [
@@ -342,6 +347,37 @@ pub struct Artifact {
     /// had a part in it ([`shared`]). No agent is given it as what the artifact says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub there: Option<Box<shared::There>>,
+    /// Set where it came to this Host by a link: what is in it is somebody else's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_outside: Option<Box<FromOutside>>,
+    /// The links that lead to it and are open, for whoever looks at a list of it: the Host's to
+    /// write. Like a pin it is nothing the artifact says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_links: Option<OpenLinks>,
+}
+
+/// The open links of an artifact together. Nothing in it opens one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenLinks {
+    pub open: u64,
+    /// When the last of them ends, in milliseconds.
+    pub ends_at: i64,
+    /// How often what they lead to was received.
+    pub received: u64,
+}
+
+/// Where an artifact came from that somebody sent to this Host's owner by a link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FromOutside {
+    /// Who sent it, as they wrote it themselves; empty where they wrote nothing. Nothing vouches
+    /// for it.
+    pub name: String,
+    pub sent_at: i64,
+    pub received_at: i64,
+    /// The page it is, where it is one. The artifact's own page is then a note that says so, so
+    /// that somebody else's page opens only in an app that asks for it as that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<reports::Page>,
 }
 
 fn is_nought(number: &u64) -> bool {
@@ -483,6 +519,8 @@ pub struct New {
     /// The trace of the turn that publishes it, as the Host proved it from the turn's token:
     /// never anything the caller wrote. Kept on a new artifact only.
     pub source_trace_id: String,
+    /// It came by a link, and is filed by the Host itself.
+    pub from_outside: Option<Box<FromOutside>>,
 }
 
 /// Which artifacts are listed.
@@ -636,9 +674,14 @@ pub(crate) fn applied(
         None if payload.get("url") != current.payload.get("url") => String::new(),
         None => current.version_label.clone(),
     };
+    let summary = strip_hidden_blocks(&summary);
+    let (title, summary) = match current.from_outside {
+        Some(_) => (title, summary),
+        None => (clip(&title, 300), clip(&summary, 4_000)),
+    };
     Ok(Artifact {
-        title: clip(&title, 300),
-        summary: clip(&strip_hidden_blocks(&summary), 4_000),
+        title,
+        summary,
         version_label,
         status,
         payload,

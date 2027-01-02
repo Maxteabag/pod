@@ -502,7 +502,7 @@ pub(crate) fn quiet(hour: u8, start: u8, end: u8) -> bool {
 pub(crate) fn eligible(record: &AgentRecord) -> bool {
     !record.is_helper_chat()
         && !record.is_janitor
-        && !record.is_oracle_internal
+        && !record.is_hidden()
         && record.archived_at_ms.is_none()
         && record.codex_provider.is_empty()
         && record.agy_provider.is_empty()
