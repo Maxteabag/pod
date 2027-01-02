@@ -44,7 +44,8 @@ pub(crate) async fn share(
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
     shared.may(asker, &wish.org_id)?;
-    outgoing::shareable(&shared.artifact.as_shown().kind)?;
+    let from = shared.artifact.from_outside.as_deref();
+    outgoing::shareable(&shared.artifact.as_shown().kind, from)?;
     let org = org_of(app, &wish.org_id)?;
     may_put_there(app, &org, asker.agent(app).as_deref(), &wish.readers.fields).await?;
     let work = shared.work(app);

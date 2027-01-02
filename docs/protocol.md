@@ -4725,7 +4725,8 @@ leads nowhere.
 What came can be [shared with an
 organization](#an-artifact-that-an-organization-has-too-org_artifact_share-org_artifact_refs) like an
 artifact of an agent's here. From then on it is kept together with what others there make of it, and is found
-by either of its ids (contract 383).
+by either of its ids (contract 383). An HTML page cannot yet: it is `409 not_shareable`, for the user and for
+every agent, and goes on by a link.
 
 An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
 of the sender's in `framed`. So is what its commands find, and a file that came and can be read as text. The

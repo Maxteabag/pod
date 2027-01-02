@@ -8,9 +8,9 @@
 
 use std::collections::BTreeSet;
 
-use clarp_kernel::artifacts;
 use clarp_kernel::artifacts::history::{LABEL_MOST, shown_payload};
 use clarp_kernel::artifacts::shared::Says;
+use clarp_kernel::artifacts::{self, FromOutside};
 use clarp_kernel::media::{Asset, MediaBook};
 use clarp_org::said::File;
 use clarp_org::{OrgLink, Said, Scrub, TakenOut, Upload};
@@ -56,15 +56,22 @@ pub(super) fn chat_of(scope: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Whether an artifact of this kind is for others at all.
-pub(super) fn shareable(kind: &str) -> Result<(), OrgRefusal> {
-    if artifacts::for_others(kind) {
+/// Whether an artifact of this kind is for others at all. `from`: where it came by a link. What is
+/// told of a page that did is a note in its place, so that one goes nowhere by this way.
+pub(super) fn shareable(kind: &str, from: Option<&FromOutside>) -> Result<(), OrgRefusal> {
+    let why = if !artifacts::for_others(kind) {
+        format!(
+            "An artifact of the kind {kind} cannot be shared with an organization: it asks the \
+             owner something, or works on this computer alone. Share a document, a report or a \
+             file."
+        )
+    } else if from.is_some_and(|from| from.page.is_some()) {
+        "This page came to you by a link and cannot be shared with an organization yet. Send it on \
+         with a link."
+            .to_owned()
+    } else {
         return Ok(());
-    }
-    let why = format!(
-        "An artifact of the kind {kind} cannot be shared with an organization: it asks the owner \
-         something, or works on this computer alone. Share a document, a report or a file."
-    );
+    };
     Err(OrgRefusal::new(409, "not_shareable", why))
 }
 

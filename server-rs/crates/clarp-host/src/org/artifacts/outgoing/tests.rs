@@ -174,7 +174,7 @@ fn a_server_that_is_behind_gets_what_it_knows() {
 
 #[test]
 fn what_asks_the_owner_or_works_on_this_computer_is_not_shared() {
-    let refused = |kind: &&str| shareable(kind).is_err_and(|why| why.code == "not_shareable");
+    let refused = |kind: &&str| shareable(kind, None).is_err_and(|why| why.code == "not_shareable");
     let not: Vec<&str> = artifacts::kinds().filter(refused).collect();
     let native = clarp_artifacts::native_ui::KIND;
     for kind in [

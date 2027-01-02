@@ -1,6 +1,7 @@
 //! What somebody sent its owner by a link, and they share with an organization. It is in no agent's
 //! chat, and is kept together with the organization's as anything else is.
 
+use clarp_kernel::artifacts::reports::Page;
 use clarp_kernel::artifacts::{FromOutside, New};
 
 use super::*;
@@ -8,8 +9,13 @@ use crate::library;
 use crate::org::artifacts::holders;
 
 impl Scene {
-    /// Something that came by a link. Answers its id.
+    /// A document that came by a link. Answers its id.
     pub(super) async fn receives(&self, content: &str) -> String {
+        self.comes_by_a_link("document", json!({ "content": content }), None)
+            .await
+    }
+
+    async fn comes_by_a_link(&self, kind: &str, payload: Value, page: Option<Page>) -> String {
         let app = &self.host.app;
         let holder = app.fleet.ensure_received().await.unwrap().unwrap();
         let library = library::libraries::ensure_received(app, &holder.record.agent_id);
@@ -18,15 +24,15 @@ impl Scene {
         let came = New {
             artifact_id: id.clone(),
             library_id: Some(library::libraries::RECEIVED.to_owned()),
-            kind: "document".to_owned(),
+            kind: kind.to_owned(),
             title: "The plan".to_owned(),
             status: "ready".to_owned(),
-            payload: Some(json!({ "content": content })),
+            payload: Some(payload),
             from_outside: Some(Box::new(FromOutside {
                 name: "Carol".to_owned(),
                 sent_at: 1,
                 received_at: 2,
-                page: None,
+                page,
             })),
             ..New::default()
         };
@@ -124,4 +130,25 @@ async fn what_its_owner_says_yes_to_about_it_is_done() {
     scene.is_over(&id).await;
     assert!(scene.org.artifact(&there).is_none());
     assert_eq!(scene.text_of(&id).await, "One.");
+}
+
+/// Everywhere but where an app opens it as somebody else's there is a note in its place, and nobody
+/// at the organization could make anything of that. Nobody is told that it is shared, nor asked.
+#[tokio::test]
+async fn a_page_that_came_by_a_link_is_not_shared_with_an_organization() {
+    let scene = Scene::new("came-page").await;
+    let note = json!({ "content": "<p>A note.</p>", "version": "1", "read_only": true });
+    let page = Page::of("<h1>The plan</h1>");
+    let id = scene.comes_by_a_link("html_form", note, Some(page)).await;
+    for by in ["", OWN] {
+        let (refused, _) = scene.told(by, &SHARE, &id).await;
+        let why = "This page came to you by a link and cannot be shared with an organization yet. \
+                   Send it on with a link.";
+        assert!(
+            refused.exit == 1 && refused.err.contains("not_shareable") && refused.err.contains(why),
+            "{by}: {refused:?}"
+        );
+    }
+    assert!(scene.sync_of(&id).await.is_null() && scene.cards(OWN).is_empty());
+    assert!(scene.org.artifacts().is_empty());
 }
