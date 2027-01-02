@@ -1423,6 +1423,11 @@ async fn what_others_wrote_shows_no_file_of_this_host_and_asks_nothing() {
     let private = stores(&scene.bob.app, &photo(80, 40, 1)).await;
     let page = format!(
         "<html><body><img src=\"/media/{private}\"><img src=\"/media/asset_theirs\">\
+         <img src=/media/{private}><p style='background: url(/media/{private})'></p>\
+         <img srcset='/media/asset_theirs 1x,/media/{private} 2x'><img src=\"/v1/media/{private}\">\
+         <a href=\"https://x.test/?a=/media/{private}\">a</a><a href=\"https://x.test/media/{private}\">b</a>\
+         <script>fetch('/media/{private}'); fetch(`/media/{private}`); fetch(\"/media/{private}?a=1\")</script>\
+         /media/{private}<p>/media/{private}</p>clarp-media://asset/{private}\
          <form><input name=\"a\"></form></body></html>"
     );
     let payload = json!({
