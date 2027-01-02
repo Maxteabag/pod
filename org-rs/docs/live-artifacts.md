@@ -273,7 +273,9 @@ session it was opened with.
 `GET /v1/rooms/{id}/events` carries `artifact_updated` too, for artifacts whose
 `source_room_id` is that room and that the listener may read. The `id` there is
 still the number of the last message. The changes after that message are sent
-again on return, so compare `revision` here as well.
+again on return, so compare `revision` here as well. An app for Android asks for
+it with `?knows=artifact_updated`, because its first versions take it for a
+message.
 
 ## Where it is kept
 

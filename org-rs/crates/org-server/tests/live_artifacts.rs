@@ -216,6 +216,10 @@ impl Org {
         if !place.is_empty() {
             head = head.header("last-event-id", place);
         }
+        self.stream(head).await
+    }
+
+    async fn stream(&self, head: Builder) -> Events {
         let response = self
             .app
             .clone()

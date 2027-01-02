@@ -1,7 +1,7 @@
 //! What happens in a room, while it happens.
 use crate::messages::{page, Between};
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{header, HeaderMap};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::get;
 use axum::Router;
@@ -27,6 +27,36 @@ pub(crate) fn router() -> Router<AppState> {
 #[derive(Deserialize)]
 struct EventsQuery {
     after_seq: Option<i64>,
+    /// The events that the app knows, with commas between them.
+    #[serde(default)]
+    knows: String,
+}
+
+/// The events that a subscriber is sent. An app can take one that is newer than itself for
+/// another, so it says which it knows. Everybody is sent the messages and a stop.
+struct Known {
+    named: String,
+    /// The first apps for Android take all but a stop for a message, and cannot say what they know.
+    is_android: bool,
+}
+
+impl Known {
+    fn of(named: String, headers: &HeaderMap) -> Self {
+        let app = headers.get(header::USER_AGENT);
+        Self {
+            named,
+            is_android: app.is_some_and(|app| app.as_bytes().starts_with(b"okhttp/")),
+        }
+    }
+
+    fn has(&self, event: &RoomSseEvent) -> bool {
+        match event.event_type.as_str() {
+            "message" | "room-stopped" => true,
+            // Older than the question what an app knows, so others need not say it.
+            ARTIFACT_UPDATED if !self.is_android => true,
+            other => self.named.split(',').any(|name| name.trim() == other),
+        }
+    }
 }
 
 fn to_sse_event(ev: RoomSseEvent) -> Event {
@@ -189,6 +219,7 @@ async fn stream_events(
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.trim().parse::<i64>().ok())
         .or(query.after_seq);
+    let known = Known::of(query.knows, &headers);
 
     // Subscribe before the history is read, so that a message committed meanwhile is in one or the
     // other. Without a place to go on from, the stream starts with what comes after now.
@@ -246,15 +277,17 @@ async fn stream_events(
 
     // Check at the response boundary, including each buffered replay or live
     // event. A quiet room has no broadcasts to wake a revoked subscription.
-    let checked = stream::unfold((events, allowed), |(mut events, allowed)| async move {
+    let start = (events, known, allowed);
+    let checked = stream::unfold(start, |(mut events, known, allowed)| async move {
         loop {
             let event = match timeout(IDLE_RECHECK, events.next()).await {
                 Ok(next) => Some(next?),
                 Err(_) => None,
             };
+            let event = event.filter(|event| known.has(event));
             let readable = allowed(event.as_ref())?;
             if let Some(event) = event.filter(|_| readable) {
-                return Some((Ok(to_sse_event(event)), (events, allowed)));
+                return Some((Ok(to_sse_event(event)), (events, known, allowed)));
             }
         }
     });
