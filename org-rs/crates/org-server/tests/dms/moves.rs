@@ -253,6 +253,34 @@ async fn an_agent_asks_once_more_from_a_computer_of_the_organization() {
     assert_eq!(state(&two, &own, &sits).await.is(200)["state"], "active");
 }
 
+/// The answer that named it may have been lost, and then that computer only knows the place that has
+/// ended. Were it to ask by name instead, its owner would be asked once more right after a no.
+#[tokio::test]
+async fn what_became_of_the_question_is_found_by_the_place_that_has_ended() {
+    let two = Two::new().await;
+    let Two { org, alice, .. } = &two;
+    let (own, managed) = (org.host(alice).await, two.managed(alice).await);
+    for (says, became, at_last) in [("yes", "active", "removed"), ("no", "declined", "declined")] {
+        let sits = two.seat(alice, &own, says, "all").await;
+        let asked = go(&two, &own, &sits, &managed).await.is(202);
+        let there = go(&two, &managed, &sits, &managed).await.is(200);
+        assert_eq!(there, with(&asked, json!({"moving_since":null})));
+        let says = json!({"answer":says});
+        let said = answer(&two, alice, &asked, says).await.is(200);
+        assert_eq!(said["state"], became);
+        assert_eq!(go(&two, &managed, &sits, &managed).await.is(200), said);
+        // For everybody else that place is over.
+        for who in [&own, alice] {
+            let over = go(&two, who, &sits, &managed).await;
+            over.refused(404, "seat_not_found");
+        }
+        // Once she has sent it away that computer learns that it is over, and no more.
+        remove(&two, alice, &asked).await.is(200);
+        let told = go(&two, &managed, &sits, &managed).await.is(200);
+        assert_eq!(told, with(&said, json!({"state":at_last})));
+    }
+}
+
 /// The other one sees when that begins, as they do when an agent is let in from such a computer.
 #[tokio::test]
 async fn both_see_when_an_agent_goes_on_from_a_computer_of_the_organization() {

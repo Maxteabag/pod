@@ -303,6 +303,7 @@ pub async fn an_agent_goes_on_elsewhere(wire: &mut Wire) {
         ..alice.clone()
     };
     wire.name("hst_managed", "hst_managed");
+    wire.sign_in("alice-host-managed", &managed);
     all(
         wire,
         &[
@@ -323,5 +324,13 @@ pub async fn an_agent_goes_on_elsewhere(wire: &mut Wire) {
     wire.org.post(&moves, &managed, back).await.is(200);
     let other = json!({"host_id":old.device,"agent_name":"agent-alice"});
     wire.org.post(&agents, &alice, other).await.is(201);
-    all(wire, &["agent-move-seat-exists", "agent-move-asks"]).await;
+    all(
+        wire,
+        &[
+            "agent-move-seat-exists",
+            "agent-move-asks",
+            "agent-move-answer-lost",
+        ],
+    )
+    .await;
 }

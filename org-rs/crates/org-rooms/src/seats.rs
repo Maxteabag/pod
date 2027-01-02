@@ -83,6 +83,16 @@ impl Seat {
         Ok(stmt.query_row([id, room_id], Self::from_row).optional()?)
     }
 
+    /// The seat that the agent asked for when it went on elsewhere and this one ended.
+    fn asked_instead(conn: &Connection, room_id: &str, id: &str) -> Result<Option<Self>, ApiError> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM room_agents s
+             WHERE s.id = (SELECT moved_to FROM room_agents WHERE id = ?1) AND s.room_id = ?2"
+        );
+        let mut stmt = conn.prepare_cached(&sql)?;
+        Ok(stmt.query_row([id, room_id], Self::from_row).optional()?)
+    }
+
     /// The seat in this room of an agent that sits there or has asked to.
     fn current(
         conn: &Connection,
@@ -108,11 +118,24 @@ impl Seat {
         self.state == "active"
     }
 
+    fn is_over(&self) -> bool {
+        !self.is_active() && !self.is_requested()
+    }
+
     /// Whether whoever asks is the Host of this agent.
     fn is_of(&self, who: &Principal) -> bool {
         who.host_id.as_ref() == Some(&self.host_id)
             && !who.is_runner
             && self.owner_user_id == who.user_id
+    }
+
+    /// What its Host learns of a seat that is over: that it is, and not who ended it or when.
+    fn for_its_host(self) -> Self {
+        Self {
+            removed_at: None,
+            removed_by: None,
+            ..self
+        }
     }
 
     /// Who hears of a change. Of a request nobody knows but its owner.
@@ -665,7 +688,14 @@ async fn move_to(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (asks, seat) = session.write(&state.db, |conn, who| {
         rooms::kind_of(conn, &room_id)?.ok_or_else(rooms::not_found)?;
-        let found = Seat::load(conn, &room_id, &seat_id)?;
+        // The answer that named the other seat may have been lost, and then its Host only knows the
+        // one that ended.
+        let instead = Seat::asked_instead(conn, &room_id, &seat_id)?;
+        let found = match instead.filter(|seat| seat.is_of(&who)) {
+            Some(seat) if seat.is_over() => return Ok((false, seat.for_its_host())),
+            Some(seat) => Some(seat),
+            None => Seat::load(conn, &room_id, &seat_id)?,
+        };
         let is_hosts_own = found.as_ref().is_some_and(|seat| seat.is_of(&who));
         let who = match is_hosts_own {
             true => who,
@@ -673,9 +703,7 @@ async fn move_to(
             false if who.host_id.is_some() && who.by.is_none() => return Err(not_found()),
             false => decides(conn, who, &room_id)?.0,
         };
-        let goes_on = |seat: &Seat| {
-            seat.owner_user_id == who.user_id && (seat.is_active() || seat.is_requested())
-        };
+        let goes_on = |seat: &Seat| seat.owner_user_id == who.user_id && !seat.is_over();
         let seat = found.filter(goes_on).ok_or_else(not_found)?;
         let (asks, id) = if seat.host_id != host_id {
             hand_over(conn, &who, &seat, &host_id)?
@@ -733,7 +761,12 @@ fn hand_over(
         end(conn, &seat.id, owner)?;
         let start = Start::now(conn, room_id, History::parse(&seat.history)?)?;
         let agent = &seat.agent_name;
-        insert(conn, room_id, owner, host_id, agent, "requested", &start)?
+        let id = insert(conn, room_id, owner, host_id, agent, "requested", &start)?;
+        conn.execute(
+            "UPDATE room_agents SET moved_to = ?2 WHERE id = ?1",
+            [&seat.id, &id],
+        )?;
+        id
     } else {
         if changes_readers {
             let said = json!({
@@ -791,14 +824,9 @@ async fn remove(
         // Of a request nobody knows but its owner.
         let seen = |seat: &Seat| own(seat) || (who.host_id.is_none() && !seat.is_requested());
         let seat = found.filter(seen).ok_or_else(not_found)?;
-        if !seat.is_active() && !seat.is_requested() {
-            // A Host learns that it is over, and not who ended it or when.
+        if seat.is_over() {
             return Ok(match who.host_id {
-                Some(_) => Seat {
-                    removed_at: None,
-                    removed_by: None,
-                    ..seat
-                },
+                Some(_) => seat.for_its_host(),
                 None => seat,
             });
         }

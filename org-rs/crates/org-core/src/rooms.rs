@@ -353,6 +353,8 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
             "ALTER TABLE room_agents ADD COLUMN joined_at INTEGER",
             // Since when the agent is on its way to the Host that has its place now. NULL: it is there.
             "ALTER TABLE room_agents ADD COLUMN moving_since INTEGER",
+            // The seat that the agent asked for when this one ended by its going on elsewhere.
+            "ALTER TABLE room_agents ADD COLUMN moved_to TEXT",
             // 1: an artifact has shown it, now or once. NULL: it was sent before this was written
             // down.
             "ALTER TABLE room_media ADD COLUMN shown INTEGER",
