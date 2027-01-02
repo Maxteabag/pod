@@ -46,6 +46,14 @@ On a Host with `org_artifact_share` (contract 346), an artifact with `org_sync` 
 organization that follows your changes by itself: update the artifact here and publish nothing there.
 See `pod-organizations`.
 
+## Checking visible cards
+
+On a Host advertising `artifact_sync` (385), clients can check the cards of a
+chat with `POST /artifact-sync`. Send its agent ID, session and the IDs shown.
+A missing card on a recent page does not mean it was withdrawn. Use the explicit
+`unavailable` answer for that chat. A `retry` keeps the prior result. Clients
+without the feature continue using the individual reads. Publishing is unchanged.
+
 ## Sharing with a link
 
 On a Host with `share_links` (contract 380) an artifact can be sent to anybody, also outside the user's

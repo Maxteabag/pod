@@ -160,6 +160,10 @@ impl Membership {
         self.joined_as(joined);
     }
 
+    pub(crate) fn sign_in_refused(&self) -> bool {
+        self.entrance.is_refused()
+    }
+
     pub(crate) fn has_left(&self) -> bool {
         self.left.load(Ordering::Acquire)
     }

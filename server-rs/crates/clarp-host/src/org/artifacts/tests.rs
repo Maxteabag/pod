@@ -210,3 +210,28 @@ fn taken_out(said: &Value) -> (u64, Vec<&str>) {
 fn png(tag: &[u8]) -> Vec<u8> {
     [b"\x89PNG\r\n\x1a\n".as_slice(), tag].concat()
 }
+
+#[tokio::test]
+async fn artifact_sync_revokes_an_organization_chat_when_membership_ends() {
+    let scene = Scene::new("artifact-sync-org").await;
+    let id = scene.writes(HERS, "Private working notes").await;
+    let agent_id = scene.host.record(HERS).agent_id;
+    let mut ask = json!({"chat":{"agent_id":agent_id,"session":HERS,"known":[{"artifact_id":id}]}});
+    let first = done(
+        scene
+            .host
+            .asks(Method::POST, "/artifact-sync", ask.clone())
+            .await,
+    );
+    let row = &first["chat"]["known"][0];
+    assert_eq!(row["status"], "changed", "{first}");
+    ask["chat"]["known"][0]["validator"] = row["validator"].clone();
+    let org = scene.host.app.org.member("org-alpha").unwrap();
+    org.entrance
+        .refuses(&org.joined().host_token, "user_inactive");
+    let second = done(scene.host.asks(Method::POST, "/artifact-sync", ask).await);
+    assert_eq!(
+        second,
+        json!({"chat":{"status":"unavailable","known":[{"artifact_id":id,"status":"unavailable"}]}})
+    );
+}

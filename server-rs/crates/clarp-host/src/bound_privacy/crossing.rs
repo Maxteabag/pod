@@ -31,7 +31,9 @@ use crate::tools::{ToolAnswer, ToolCall};
 /// let through to ask; a tool's call, which says in its own words whose turn it is of, where its
 /// request knows only that it is some agent's ([`tool`]); and an agent that is taken in with its
 /// conversation, in which anybody may be named.
-const JUDGED_THERE: [&str; 4] = [
+const JUDGED_THERE: [&str; 5] = [
+    // This is a read. Its handler checks access before looking up any supplied ID.
+    "/artifact-sync",
     "/agent-provider",
     "/agent-org",
     "/agents/import",

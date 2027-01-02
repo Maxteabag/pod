@@ -1,0 +1,252 @@
+//! The recent feed does not own a chat's history or its visible cards.
+use super::*;
+use crate::bound_privacy::{agent_id, bound_agent, own_home};
+
+const SYNC: &str = "/artifact-sync";
+
+fn publish(host: &Host, session: &str, id: &str) -> Value {
+    let (status, made) = host.ask(
+        "POST",
+        "/artifacts",
+        Some(&json!({
+            "session":session,"type":"document","artifact_id":id,"title":id,
+            "status":"ready","payload":{"content":"Example"}
+        })),
+    );
+    assert_eq!(status, 201, "{made}");
+    made["artifact"].clone()
+}
+
+fn chat(host: &Host, session: &str, known: Value) -> Value {
+    json!({"chat":{"agent_id":agent_id(host,session),"session":session,"known":known}})
+}
+
+#[test]
+fn artifact_sync_does_not_infer_loss_from_a_full_recent_page() {
+    let place = Place::new("sync-recent");
+    let host = place.start();
+    let a = host.new_agent("First");
+    let b = host.new_agent("Other");
+    publish(&host, &a, "older");
+    let mut ask = chat(&host, &a, json!([{"artifact_id":"older"}]));
+    ask["recent"] = json!({"limit":50});
+    let first = host.post(SYNC, ask.clone());
+    let row = &first["chat"]["known"][0];
+    assert_eq!(row["status"], "changed");
+    assert_eq!(row["artifact"]["title"], "older");
+    assert_eq!(first["recent"]["has_more"], false);
+    ask["chat"]["known"][0]["validator"] = row["validator"].clone();
+    for i in 0..50 {
+        publish(&host, &b, &format!("other-{i:02}"));
+    }
+    let full = host.post(SYNC, ask.clone());
+    let recent = &full["recent"];
+    assert_eq!(recent["artifacts"].as_array().unwrap().len(), 50);
+    assert!(
+        recent["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["session"] == b)
+    );
+    assert_eq!(recent["has_more"], true);
+    assert_eq!(recent["limit"], 50);
+    assert_eq!(full["chat"]["known"][0]["status"], "unchanged");
+    host.post("/artifacts/older/pin", json!({"pinned":true}));
+    let change = host.post(SYNC, ask.clone());
+    let replacement = &change["chat"]["known"][0];
+    assert_eq!(replacement["status"], "changed");
+    assert_eq!(replacement["artifact"]["pinned"], true);
+    assert_ne!(replacement["validator"], row["validator"]);
+    let current = &replacement["artifact"]["updated_at"];
+    host.post(
+        "/artifacts/older/discard",
+        json!({"expected_updated_at":current}),
+    );
+    let deleted = host.post(SYNC, ask);
+    assert_eq!(deleted["recent"]["has_more"], false);
+    assert_eq!(
+        deleted["chat"]["known"][0],
+        json!({"artifact_id":"older","status":"unavailable"})
+    );
+}
+
+#[test]
+fn artifact_sync_reports_identical_misses_for_deleted_moved_hidden_and_absent_ids() {
+    let place = Place::new("sync-misses");
+    let host = place.start_with_token("admin");
+    let a = host.new_agent("Here");
+    let b = host.new_agent("There");
+    let secret = bound_agent(&host, "Secret", &own_home(&place, "own"));
+    let discard = publish(&host, &a, "deleted");
+    host.post(
+        "/artifacts/deleted/discard",
+        json!({"expected_updated_at":discard["updated_at"]}),
+    );
+    publish(&host, &b, "other-chat");
+    publish(&host, &secret, "hidden");
+    let names = ["deleted", "other-chat", "hidden", "absent"];
+    let known = names.map(|id| json!({"artifact_id":id,"validator":"old"}));
+    let ask = chat(&host, &a, json!(known));
+    let tools = clarp_host::tool_token("admin");
+    let (status, body) = host.ask_as(&tools, "POST", SYNC, Some(&ask));
+    assert_eq!(status, 200, "{body}");
+    let expected = names.map(|id| json!({"artifact_id":id,"status":"unavailable"}));
+    assert_eq!(body, json!({"chat":{"status":"ok","known":expected}}));
+    let denied = chat(&host, &secret, json!(known));
+    let mut unknown = denied.clone();
+    unknown["chat"]["agent_id"] = json!("not-a-member");
+    let refused = host.ask_as(&tools, "POST", SYNC, Some(&denied));
+    assert_eq!(refused, host.ask_as(&tools, "POST", SYNC, Some(&unknown)));
+    assert_eq!(
+        refused.1,
+        json!({"chat":{"status":"unavailable","known":expected}})
+    );
+    let mut wrong = ask;
+    wrong["chat"]["session"] = json!(b);
+    assert_eq!(host.post(SYNC, wrong)["chat"]["status"], "unavailable");
+}
+
+#[test]
+fn artifact_sync_history_keeps_its_boundary_when_a_new_card_arrives() {
+    let place = Place::new("sync-history");
+    let host = place.start();
+    let session = host.new_agent("Cards");
+    for i in 0..5 {
+        publish(&host, &session, &format!("card-{i}"));
+    }
+    let mut ask = chat(&host, &session, json!([{"artifact_id":"card-0"}]));
+    ask["chat"]["history"] = json!({"limit":2});
+    let first = host.post(SYNC, ask.clone());
+    let mut page = first["chat"]["history"].clone();
+    publish(&host, &session, "new");
+    let mut seen = Vec::new();
+    loop {
+        for row in page["artifacts"].as_array().unwrap() {
+            seen.push(row["artifact_id"].as_str().unwrap().to_owned());
+        }
+        if page["has_more"] == false {
+            break;
+        }
+        assert!(seen.len() < 6);
+        ask["chat"]["history"]["cursor"] = page["next_cursor"].clone();
+        page = host.post(SYNC, ask.clone())["chat"]["history"].clone();
+    }
+    assert_eq!(seen, ["card-4", "card-3", "card-2", "card-1", "card-0"]);
+    ask["chat"]["history"]["cursor"] = json!("bad");
+    let bad = host.post(SYNC, ask);
+    assert_eq!(bad["chat"]["history"]["status"], "reset");
+    assert_eq!(bad["chat"]["known"][0]["status"], "changed");
+}
+
+#[test]
+fn artifact_sync_validates_all_pages_and_keeps_sections_independent() {
+    let place = Place::new("sync-inbox");
+    let host = place.start_with_token("admin");
+    let session = host.new_agent("Updates");
+    for i in 0..4 {
+        publish(&host, &session, &format!("item-{i}"));
+    }
+    let ask = json!({"inbox":{"limit":1},"pins":{},"libraries":{"include_agents":true}});
+    let first = host.post(SYNC, ask.clone());
+    assert_eq!(first["pins"]["artifacts"], json!([]));
+    assert_eq!(first["libraries"]["libraries"][0]["artifact_count"], 4);
+    let mut held = ask.clone();
+    for name in ["inbox", "pins", "libraries"] {
+        assert!(first[name]["validator"].is_string(), "{first}");
+        held[name]["validator"] = first[name]["validator"].clone();
+    }
+    let quiet = host.post(SYNC, held.clone());
+    for name in ["inbox", "pins", "libraries"] {
+        assert_eq!(quiet[name]["status"], "unchanged");
+    }
+    let mut next = ask.clone();
+    next["inbox"]["cursor"] = first["inbox"]["next_cursor"].clone();
+    let second = host.post(SYNC, next.clone());
+    assert_eq!(second["inbox"]["validator"], first["inbox"]["validator"]);
+    assert_ne!(second["inbox"]["artifacts"], first["inbox"]["artifacts"]);
+    host.post("/artifacts/item-3/pin", json!({"pinned":true}));
+    let changed = host.post(SYNC, held);
+    assert_eq!(changed["inbox"]["status"], "page");
+    assert_ne!(first["inbox"]["validator"], changed["inbox"]["validator"]);
+    assert_eq!(changed["pins"]["artifacts"][0]["artifact_id"], "item-3");
+    assert_eq!(host.post(SYNC, next)["inbox"]["status"], "reset");
+    let (limited, _) = pair(&host, "Limited", "limited");
+    let (status, page) = host.ask_as(&limited, "POST", SYNC, Some(&ask));
+    assert_eq!(status, 200);
+    assert_eq!(page["libraries"], json!({"status":"unavailable"}));
+    assert_eq!(page["pins"]["status"], "page");
+    assert_ne!(page["pins"]["validator"], changed["pins"]["validator"]);
+}
+
+#[test]
+fn artifact_sync_advertises_the_limit_and_never_truncates_a_request() {
+    let place = Place::new("sync-bound");
+    let host = place.start();
+    let session = host.new_agent("Cards");
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["features"]["artifact_sync"], 385);
+    assert_eq!(info["capabilities"]["artifact_sync"]["max_known_ids"], 500);
+    let mut names: Vec<_> = (0..500)
+        .map(|n| json!({"artifact_id":format!("item-{n}")}))
+        .collect();
+    let body = host.post(SYNC, chat(&host, &session, json!(names)));
+    assert_eq!(body["chat"]["known"].as_array().unwrap().len(), 500);
+    names.push(json!({"artifact_id":"last"}));
+    assert_eq!(
+        host.ask("POST", SYNC, Some(&chat(&host, &session, json!(names))))
+            .0,
+        400
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            SYNC,
+            Some(&chat(&host, &session, json!([names[0], names[0]])))
+        )
+        .0,
+        400
+    );
+}
+
+#[test]
+fn artifact_sync_sees_playback_beyond_the_first_inbox_page() {
+    let place = Place::new("sync-playback");
+    let host = place.start_with_token(crate::audio_artifacts::TOKEN);
+    let author = host.new_agent("Listening");
+    for id in ["a", "b", "c"] {
+        publish(&host, &author, id);
+    }
+    crate::audio_playback_progress::published(&host, &author);
+    let mut ask = chat(&host, &author, json!([{"artifact_id":"book"}]));
+    ask["inbox"] = json!({"limit":1});
+    let first = host.post(SYNC, ask.clone());
+    let old = &first["chat"]["known"][0];
+    assert_eq!(old["status"], "changed");
+    assert_ne!(first["inbox"]["artifacts"][0]["artifact_id"], "book");
+    ask["inbox"]["validator"] = first["inbox"]["validator"].clone();
+    ask["chat"]["known"][0]["validator"] = old["validator"].clone();
+    let quiet = host.post(SYNC, ask.clone());
+    assert_eq!(quiet["inbox"]["status"], "unchanged");
+    let progress =
+        json!({"position_sec":312.5,"duration_sec":600,"chapter_index":1,"updated_at_ms":1000});
+    assert_eq!(
+        host.ask("PUT", "/artifacts/book/playback-progress", Some(&progress))
+            .0,
+        200
+    );
+    let after = host.post(SYNC, ask);
+    let changed = &after["chat"]["known"][0];
+    assert_eq!(changed["status"], "changed");
+    assert_eq!(
+        changed["artifact"]["updated_at"],
+        old["artifact"]["updated_at"]
+    );
+    assert_eq!(
+        changed["artifact"]["playback_progress"]["position_sec"],
+        312.5
+    );
+    assert_eq!(after["inbox"]["status"], "page");
+    assert_eq!(first["inbox"]["artifacts"], after["inbox"]["artifacts"]);
+    assert_ne!(first["inbox"]["validator"], after["inbox"]["validator"]);
+}

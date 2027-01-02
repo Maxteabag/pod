@@ -111,6 +111,18 @@ pub(super) fn select_pinned(
     limit: i64,
     reader: &crate::bound_privacy::Reader,
 ) -> Vec<PreparedArtifact> {
+    pinned(
+        fleet,
+        usize::try_from(limit.clamp(1, 500)).unwrap_or(1),
+        reader,
+    )
+}
+
+pub(super) fn pinned(
+    fleet: &Fleet,
+    limit: usize,
+    reader: &crate::bound_privacy::Reader,
+) -> Vec<PreparedArtifact> {
     let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact, i64)> = fleet
         .0
         .iter()
@@ -135,7 +147,7 @@ pub(super) fn select_pinned(
     });
     found
         .into_iter()
-        .take(usize::try_from(limit.clamp(1, 500)).unwrap_or(1))
+        .take(limit)
         .map(|(member, view, artifact, _)| {
             PreparedArtifact::of(member, view, artifact.for_side(side_of(reader)))
         })
@@ -279,6 +291,7 @@ pub(super) fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
 /// exact caller privacy scope (`tagged::Caller`) for non-owner readers.
 #[derive(Default)]
 pub struct LibraryCache {
+    pub(super) sync: sync::Cache,
     pub(super) details: Mutex<detail::DetailCache>,
     pub(super) playback: playback::Places,
     pub(super) library_writes: Arc<tokio::sync::Mutex<()>>,

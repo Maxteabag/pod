@@ -147,25 +147,20 @@ pub(super) struct SelectedInboxPage {
 
 /// An artifact that asks for something, as whoever looks is shown it: whose it is, and how much
 /// that presses.
-type Asking<'a> = (
+pub(super) type Asking<'a> = (
     &'a Arc<Member>,
     &'a Arc<View>,
     Cow<'a, Artifact>,
     &'static str,
 );
 
-pub(super) fn select_inbox_page(
+/// One ordering for both the GET cursor and whole-inbox validation.
+pub(super) fn ordered(
     fleet: &Fleet,
     side: Side,
     plugin_notices: bool,
-    limit: i64,
-    cursor: &str,
     now_ms: i64,
-) -> Result<SelectedInboxPage, InboxCursorError> {
-    let limit = usize::try_from(limit.clamp(1, 200)).unwrap_or(1);
-    if cursor.chars().count() > 2048 {
-        return Err(InboxCursorError::Invalid);
-    }
+) -> (Vec<Asking<'_>>, Option<i64>) {
     let mut next_change = None;
     let mut shown: Vec<Asking<'_>> = fleet
         .0
@@ -222,6 +217,22 @@ pub(super) fn select_inbox_page(
             .cmp(&(rank(right_b), right.created_at))
             .then_with(|| left.artifact_id.cmp(&right.artifact_id))
     });
+    (shown, next_change)
+}
+
+pub(super) fn select_inbox_page(
+    fleet: &Fleet,
+    side: Side,
+    plugin_notices: bool,
+    limit: i64,
+    cursor: &str,
+    now_ms: i64,
+) -> Result<SelectedInboxPage, InboxCursorError> {
+    let limit = usize::try_from(limit.clamp(1, 200)).unwrap_or(1);
+    if cursor.chars().count() > 2048 {
+        return Err(InboxCursorError::Invalid);
+    }
+    let (shown, next_change) = ordered(fleet, side, plugin_notices, now_ms);
     let snapshot_revision = {
         let rev_rows: Vec<(&str, &Artifact, &'static str)> = shown
             .iter()

@@ -118,7 +118,7 @@ impl Readiness {
 /// How far the start must have come before a request to this path is answered.
 pub fn needs(path: &str) -> Stage {
     match path {
-        "/server-info" | "/host/start" => Stage::Starting,
+        "/server-info" | "/host/start" | "/artifact-sync" => Stage::Starting,
         // Answered from the named agent's glance while it is opened, then by its own thread. A
         // send waits in that agent's mailbox until it is open; one that belongs to a call
         // waits in its handler until the calls are recovered (`sent_from`).

@@ -10,6 +10,9 @@ pub(super) async fn server_info(
     if info["contract"]["features"].get("custom_widgets").is_some() {
         info["features"] = info["capabilities"]["features"].clone();
     }
+    if info["contract"]["features"].get("artifact_sync").is_some() {
+        info["capabilities"]["artifact_sync"] = json!({"max_known_ids": library::MAX_KNOWN_IDS});
+    }
     info["lockdown"] = json!(
         app.lockdown
             .summary_for_caller(app.clock.now_ms(), principal.device_id())
