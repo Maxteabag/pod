@@ -75,6 +75,33 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/server-rs/tools/test-shard
         run: cargo test --workspace --locked --no-fail-fast
 
+      - name: Rehearse an owner timer on a disposable runner
+        if: ${{ matrix.shard == 1 && github.ref == 'refs/heads/test/pulse-timer-return' }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          name=trialpulse${GITHUB_RUN_ID}
+          home=/home/$name
+          test ! -e "$home"
+          sudo useradd --create-home --shell /bin/bash "$name"
+          uid=$(id -u "$name")
+          cleanup() {
+            sudo systemctl stop "user@$uid.service" || true
+            sudo loginctl disable-linger "$name" || true
+            sudo userdel --remove "$name" || true
+          }
+          trap cleanup EXIT
+          sudo loginctl enable-linger "$name"
+          sudo systemctl start "user@$uid.service"
+          sudo install -m755 target/debug/clarp-host target/debug/clarp-shim "$home"
+          sudo install -m644 tools/tests/pulse_timer_trial.py "$home"
+          sudo install -d -o "$name" -g "$name" "$home/data/own-plugins/pulse"
+          sudo chown "$name:$name" "$home/data" "$home/data/own-plugins"
+          sudo install -m644 ../plugins/pulse/* "$home/data/own-plugins/pulse"
+          sudo -u "$name" env -i HOME="$home" USER="$name" PATH=/usr/bin:/bin TRIAL_ONLY=pulse-5127820eb7 \
+            XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+            python3 -Iu "$home/pulse_timer_trial.py"
+
   mac-workers:
     runs-on: macos-15
     steps:
