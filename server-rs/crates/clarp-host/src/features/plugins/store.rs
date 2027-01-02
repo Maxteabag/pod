@@ -28,6 +28,19 @@ pub(super) struct Installed {
     pub installed_digests: Vec<String>,
 }
 impl Installed {
+    /// Removing a source also removes the evidence that made its page
+    /// unreadable. Invalidate the page and draft in the very same save.
+    pub(super) fn narrow_before_save(&mut self, app: &App, b: &Bundle, exclusions_changed: bool) {
+        let dropped = self.memory.narrow(app, &self.options);
+        if (dropped || exclusions_changed) && !b.package.dashboards.is_empty() {
+            self.draft = None;
+            self.memory.rebuild = true;
+            if let Some(page) = &mut self.page {
+                page.visible = false;
+            }
+        }
+    }
+
     pub fn interval(&self, b: &Bundle) -> u64 {
         self.interval
             .unwrap_or(b.package.janitors[0].interval_seconds)
@@ -295,7 +308,7 @@ pub(super) fn switch(
     if s.enabled && !b.package.dashboards.is_empty() {
         s.next_ms = app.clock.now_ms();
     }
-    s.memory.narrow(app, &s.options);
+    s.narrow_before_save(app, &b, false);
     save(db, key, &mut s)?;
     let verb = match action {
         "install" => "Installed",

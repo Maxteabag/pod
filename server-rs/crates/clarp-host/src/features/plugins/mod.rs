@@ -341,7 +341,7 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
             s.memory.imported = false;
         }
         s.enabled = enabled;
-        s.memory.narrow(app, &s.options);
+        s.narrow_before_save(app, &b, false);
         save(db, &key, &mut s)?;
         Ok(s.describe(&b))
     })
@@ -390,17 +390,9 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
         if s.enabled || body.get("backend").is_some() {
             options::check_runtime(app, &s, &b)?;
         }
-        if previous.get("excluded_chats") != s.options.get("excluded_chats") {
+        let changed = previous.get("excluded_chats") != s.options.get("excluded_chats");
+        if changed {
             s.memory.readmitted(app, &previous, &s.options);
-            if !b.package.dashboards.is_empty() {
-                s.draft = None;
-                s.memory.rebuild = true;
-            }
-            if let Some(page) = &mut s.page {
-                page.visible = false;
-                // Keep local time selection and hidden references. The
-                // previous briefing is no longer served after a scope change.
-            }
         }
         if body.get("interval_seconds").is_some() {
             s.next_ms = app
@@ -408,7 +400,7 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
                 .now_ms()
                 .saturating_add(s.interval(&b) as i64 * 1000)
         }
-        s.memory.narrow(app, &s.options);
+        s.narrow_before_save(app, &b, changed);
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
     })
@@ -486,7 +478,7 @@ async fn import(
         s.since = body["state"]["since_ms"]
             .as_i64()
             .ok_or_else(|| bad("Missing since_ms"))?;
-        s.memory.narrow(app, &s.options);
+        s.narrow_before_save(app, &b, false);
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
     })
