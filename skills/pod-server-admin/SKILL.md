@@ -373,6 +373,9 @@ pod-admin backup verify PATH
 pod-admin backup restore --data DIR PATH      # offline only
 ```
 
+A pre-upgrade backup that shares disk blocks keeps the old blocks as live files change, so later
+writes can fill a nearly full drive.
+
 A restore is refused for the data directory of a running Host, so from your turn it fills another `--data`
 directory. It moves the stores it finds there into `pre-restore-<ms>` beside it.
 
