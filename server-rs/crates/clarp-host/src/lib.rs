@@ -18,6 +18,7 @@ pub mod admin_ops;
 mod admin_pair;
 pub mod admin_tool;
 pub mod agent;
+mod agent_folders;
 mod agent_moved;
 mod agent_profile;
 pub mod agent_transit;

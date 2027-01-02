@@ -114,13 +114,17 @@ pub(super) async fn run(
             before.session, why.0
         );
     }
-    reach(
-        &app.hub,
-        app.clock.now_ms(),
-        &goal.id,
-        "done",
-        &[("carried", counts)],
-    );
+    let mut details = vec![("carried", counts)];
+    if let Some(warning) =
+        crate::agent_folders::warning(&app.config.data_dir, &before.agent_id, &goal.backend)
+    {
+        let key = format!("{TRANSIT_ROW}{}-skills", goal.id);
+        if let Err(why) = member.agent.note(key, warning.to_owned()).await {
+            eprintln!("Could not save the skill notice: {}", why.0);
+        }
+        details.push(("skill_warning", json!(warning)));
+    }
+    reach(&app.hub, app.clock.now_ms(), &goal.id, "done", &details);
 }
 
 async fn carry_at_boundary(

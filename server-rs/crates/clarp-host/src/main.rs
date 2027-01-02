@@ -238,7 +238,9 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         }),
         speaks,
         // Who speaks for an agent is in the owner's file, where the keys of speech are.
-        telling: Telling::new(OwnerFile::new(config.speech_keys.clone())).with_orgs(org.clone()),
+        telling: Telling::new(OwnerFile::new(config.speech_keys.clone()))
+            .with_folders(config.data_dir.clone())
+            .with_orgs(org.clone()),
         tally,
         turns: turns.clone(),
         pools: pools.clone(),

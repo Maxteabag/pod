@@ -988,3 +988,6 @@ mod briefing;
 mod dashboard;
 #[path = "plugins_bridge.rs"]
 mod bridge;
+
+#[path = "agent_folders.rs"]
+mod agent_folders;

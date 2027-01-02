@@ -99,6 +99,9 @@ async fn change(
     let record = &member
         .ok_or_else(|| declined(kept::UNKNOWN_SESSION))?
         .record;
+    if record.org_id.is_none() && !record.is_janitor {
+        crate::agent_folders::ensure(&app.config.data_dir, record)?;
+    }
     let pictured = match picture {
         Some((bytes, digest)) => Some(pictured(&app, record, bytes, digest).await?),
         None => None,

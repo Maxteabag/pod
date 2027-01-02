@@ -125,6 +125,9 @@ pub struct SessionRequest {
 /// `POST /agents`: a new agent.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CreateAgentRequest {
+    /// Internal origin. A portable copy may share a voice and take a free name.
+    #[serde(skip)]
+    pub from_folder: bool,
     pub name: String,
     /// The id the Host gives it, where it chose one before it makes the agent. Never read from
     /// a request and never shown: nobody names an agent's id but the Host.

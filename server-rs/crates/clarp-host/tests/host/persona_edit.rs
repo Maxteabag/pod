@@ -307,3 +307,41 @@ fn an_edit_without_a_personality_leaves_every_agents_words_and_one_with_it_only_
         assert_eq!(voice(&host, session, "gemini"), "Zephyr");
     }
 }
+
+#[test]
+fn a_folder_skill_reaches_only_its_own_claude_launch() {
+    let (place, world) = claude_place("personal-folder-skill");
+    let _lanes = claude_chat_lane::Lanes(place.root.clone());
+    let world: Vec<(&str, &str)> = world.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let host = place.start_in("folder-owner", &[], &world);
+    for name in ["guide", "neighbor"] {
+        host.post(
+            "/agents",
+            json!({"name":name, "session":name,"backend":"claude","avatar_symbol":"cloud"}),
+        );
+    }
+    let made = host.post("/agent-folders/guide/make", json!({}));
+    let folder = std::path::Path::new(made["path"].as_str().unwrap());
+    std::fs::create_dir_all(folder.join("skills/ridge")).unwrap();
+    std::fs::write(
+        folder.join("skills/ridge/SKILL.md"),
+        "---\nname: ridge\ndescription: Check a walking route\n---\nOnly answer when asked.",
+    )
+    .unwrap();
+    std::fs::write(folder.join("instructions.md"), "Describe the trail.").unwrap();
+    claude_chat_lane::asked(&host, "guide", "ask-first");
+    claude_chat_lane::asked(&host, "neighbor", "ask-second");
+    let seen = told(&place);
+    assert_eq!(seen.len(), 2);
+    assert!(
+        seen[0].1.contains("Describe the trail.")
+            && seen[0].1.contains("skills/ridge/SKILL.md")
+            && seen[0].1.contains("Check a walking route"),
+        "{seen:?}"
+    );
+    assert!(
+        !seen[1].1.contains("Describe the trail.")
+            && !seen[1].1.contains("skills/ridge/SKILL.md")
+            && !seen[1].1.contains("Check a walking route")
+    );
+}

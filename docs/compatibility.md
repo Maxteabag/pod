@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `388` (Rust only) | 1 | Portable agent folders | `agent_folders` adds local source inspection, export and import of an agent as one .podagent file. See [Agent folders](agent-folders.md). |
 | `387` (Rust only) | 1 | Personal agent commands | `personal_agent_commands` lets a verified personal agent manage a readable chat’s queue and delayed messages, warm a chat, inspect jobs and output, change voice and personality, manage account switching and waive or restore personal goal conditions. An edited message names its agent or script author. When present, use `edit_text` for the draft and `edit_note` as read-only attribution beside it. Older apps receive both in `text`. Use `pod-admin actions` to see who made changes. On organization-managed Hosts personal privileges do not apply. The optional fields `goal.criteria[].waived.by` and `by_name` identify the actor alongside `reason`. A completed goal with waivers has `completion_verified: false` and lists the exceptions in `goal.continuation.reason`. |
 | `386` (Rust only) | 1 | Agent tags | `agent_tags` adds optional `tags` in roster rows, `GET` and `POST /agent-tags`, and an `agent-roster` refresh after each batch. A downgrade can discard tags when the older Host next rewrites an agent record. |
 | `385` (Rust only) | 1 | Refresh visible chat cards | [Card refresh](artifact-sync.md) adds `artifact_sync` for per-chat card checks, cursor pages and whole-list validators. |

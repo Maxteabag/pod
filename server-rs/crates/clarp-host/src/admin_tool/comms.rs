@@ -375,8 +375,14 @@ pub(super) async fn schedule(
                     schedule.name, schedule.schedule_id
                 ));
                 lines.push(format!(
-                    "   Session: {} | Cron: {}",
-                    schedule.session, schedule.cron_expression
+                    "   Session: {} | Cron: {} ({})",
+                    schedule.session,
+                    schedule.cron_expression,
+                    if schedule.local_time {
+                        "local time"
+                    } else {
+                        "UTC"
+                    }
                 ));
                 lines.push(format!("   Prompt:  {}", schedule.prompt));
                 if let Some(next) = schedule.next_run_at.filter(|next| *next != 0) {

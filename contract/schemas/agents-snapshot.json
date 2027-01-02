@@ -71,6 +71,7 @@
                 "session": {"type": "string"},
                 "name": {"type": "string"},
                 "cron_expression": {"type": "string"},
+                "local_time": {"type": "boolean"},
                 "prompt": {"type": "string"},
                 "enabled": {"type": "boolean"},
                 "last_run_at": {"type": ["integer", "null"]},

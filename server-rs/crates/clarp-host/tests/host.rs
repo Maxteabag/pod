@@ -7951,7 +7951,7 @@ fn an_agent_is_sent_a_prompt_at_the_times_its_schedule_names() {
     );
     assert!(
         listed.contains(&format!(
-            "   Session: {echo} | Cron: @monthly\n   Prompt:  Count the month.\n\n"
+            "   Session: {echo} | Cron: @monthly (UTC)\n   Prompt:  Count the month.\n\n"
         )),
         "{listed}"
     );

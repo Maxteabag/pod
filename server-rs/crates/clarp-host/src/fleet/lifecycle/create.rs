@@ -131,7 +131,15 @@ impl Fleet {
             }
         }
         let was_forked = forked.is_some() || branch.is_some();
-        let persona = request.name.trim().to_string();
+        let mut persona = request.name.trim().to_string();
+        if request.from_folder && !persona.is_empty() {
+            let base = persona.clone();
+            let mut suffix = 2;
+            while self.owner_of_name(&persona, "").is_some() {
+                persona = format!("{base} {suffix}");
+                suffix += 1;
+            }
+        }
         if persona.is_empty() {
             return Err(Told::new(400, "name required", "name required").into());
         }
@@ -243,7 +251,9 @@ impl Fleet {
         let avatar_symbol = or_persona(asked(&request.avatar_symbol), "avatar_symbol");
         let avatar_symbol = python::first(&avatar_symbol, personas::SYMBOL_MOST).to_string();
         let voice_id = voice_or_contact(asked(&request.voice_id), definition.as_ref());
-        self.check_creation_voice(&file, &persona, &voice_id, definition.as_ref(), None)?;
+        if !request.from_folder {
+            self.check_creation_voice(&file, &persona, &voice_id, definition.as_ref(), None)?;
+        }
         Self::check_creation_effort(
             &backend,
             request.model.as_deref().unwrap_or(""),
@@ -378,6 +388,16 @@ impl Fleet {
             branch
                 .install(&setup)
                 .map_err(|why| Told::new(503, "branch_write_failed", why))?;
+        }
+        // The definition is materialized on its first edit or export.
+        // An empty folder must not put file syncs on the fleet writer.
+        if record.org_id.is_none()
+            && !record.is_janitor
+            && !request.from_folder
+            && let Err(why) =
+                crate::agent_folders::start(&self.works.config.data_dir, &record.agent_id)
+        {
+            self.works.log.unkept("agent folder", why.message());
         }
         self.put_launch(&record)?;
         self.members.push(Arc::new(Member {

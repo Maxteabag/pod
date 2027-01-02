@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+jiff = { workspace = true, features = ["tz-system"] }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

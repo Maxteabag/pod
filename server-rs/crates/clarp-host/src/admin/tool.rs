@@ -117,6 +117,15 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             };
         }
     };
+    if matches!(name.as_str(), "pod-admin" | "clarp-admin")
+        && argv.first().is_some_and(|s| s == "agent-folder")
+        && matches!(
+            argv.get(1).map(String::as_str),
+            None | Some("init" | "check" | "pack" | "--help" | "help" | "-h")
+        )
+    {
+        return super::folders::run("", "", false, None, &argv[1..]);
+    }
     // Local packaging and help work even before the first Host is running.
     if matches!(name.as_str(), "pod-admin" | "clarp-admin")
         && argv.first().is_some_and(|a| a == "plugin")
@@ -182,10 +191,15 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
         env.insert(crate::turn_identity::TURN_ENV.to_string(), token);
     }
     if matches!(name.as_str(), "pod-admin" | "clarp-admin")
-        && argv.first().is_some_and(|s| s == "plugin")
+        && argv
+            .first()
+            .is_some_and(|s| matches!(s.as_str(), "plugin" | "agent-folder"))
     {
         let owner = owner_mode && !env.contains_key(crate::turn_identity::TURN_ENV);
         let turn = env.get(crate::turn_identity::TURN_ENV).map(String::as_str);
+        if argv[0] == "agent-folder" {
+            return super::folders::run(&address, token, owner, turn, &argv[1..]);
+        }
         return super::plugin::run(&address, token, owner, turn, &argv[1..]);
     }
     let cwd = std::env::current_dir()

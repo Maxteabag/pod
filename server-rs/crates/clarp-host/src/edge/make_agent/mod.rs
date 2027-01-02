@@ -194,6 +194,15 @@ pub(crate) async fn make_agent_as(
     asked: &serde_json::Map<String, Value>,
     making: &Making,
 ) -> Result<Value, (StatusCode, Value)> {
+    make_with_origin(app, asked, making, false).await
+}
+
+pub(crate) async fn make_with_origin(
+    app: &App,
+    asked: &serde_json::Map<String, Value>,
+    making: &Making,
+    from_folder: bool,
+) -> Result<Value, (StatusCode, Value)> {
     let owner = making.reader == Reader::Owner;
     let refused = |status: StatusCode, code: &str, message: &str| {
         (status, json!({ "error": code, "message": message }))
@@ -228,6 +237,7 @@ pub(crate) async fn make_agent_as(
         }
     }
     let mut request = CreateAgentRequest {
+        from_folder,
         name: plain("name").unwrap_or_default(),
         agent_id: making.agent_id.clone(),
         test: match asked.get("test") {
@@ -693,6 +703,12 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
     match removed {
         Ok(true) => {
             crate::share_links::of_deleted_agents(&app);
+            let pending = match &agent {
+                Some(person) => {
+                    crate::agent_folders::removal::removed(&app, &person.record.agent_id).await
+                }
+                None => Vec::new(),
+            };
             if let Some(agent) = agent
                 && let Err(why) = crate::org::rooms::deleted(&app, &agent.record.agent_id).await
             {
@@ -701,7 +717,11 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
                     why.0
                 );
             }
-            Json(json!({ "ok": true })).into_response()
+            if pending.is_empty() {
+                Json(json!({ "ok": true })).into_response()
+            } else {
+                Json(json!({"ok":true,"cleanup_pending":pending})).into_response()
+            }
         }
         Ok(false) => {
             let why = format!("No active agent session: {session}");

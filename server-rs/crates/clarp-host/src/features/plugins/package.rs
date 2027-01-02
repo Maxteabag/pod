@@ -78,7 +78,7 @@ pub(super) struct Bundle {
     pub prompt: String,
     pub digest: String,
 }
-fn valid_path(name: &str) -> bool {
+pub(crate) fn valid_path(name: &str) -> bool {
     !name.is_empty()
         && name.split('/').all(|part| {
             !part.is_empty()
@@ -89,22 +89,35 @@ fn valid_path(name: &str) -> bool {
                     .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
         })
 }
-fn plain(bytes: &[u8]) -> Option<&str> {
+fn hidden() -> Option<&'static regex::Regex> {
     static INVISIBLE: std::sync::OnceLock<std::result::Result<regex::Regex, regex::Error>> =
         std::sync::OnceLock::new();
-    let pattern = INVISIBLE
+    INVISIBLE
         .get_or_init(|| {
             regex::Regex::new(
                 r"[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}&&[^\n\r\t\u{200C}\u{200D}]]",
             )
         })
         .as_ref()
-        .ok()?;
+        .ok()
+}
+pub(crate) fn visible(text: &str) -> String {
+    let Some(pattern) = hidden() else {
+        return text.escape_debug().to_string();
+    };
+    pattern
+        .replace_all(text, |m: &regex::Captures<'_>| {
+            format!("[U+{:04X}]", m[0].chars().next().unwrap_or_default() as u32)
+        })
+        .into_owned()
+}
+pub(crate) fn plain(bytes: &[u8]) -> Option<&str> {
+    let pattern = hidden()?;
     std::str::from_utf8(bytes)
         .ok()
         .filter(|s| !pattern.is_match(s))
 }
-fn readable(value: &Value) -> bool {
+pub(crate) fn readable(value: &Value) -> bool {
     match value {
         Value::String(v) => plain(v.as_bytes()).is_some(),
         Value::Object(m) => m
@@ -114,7 +127,7 @@ fn readable(value: &Value) -> bool {
         _ => true,
     }
 }
-fn picture(name: &str, bytes: &[u8], remaining: &mut u64) -> bool {
+pub(crate) fn picture(name: &str, bytes: &[u8], remaining: &mut u64) -> bool {
     let Some(format) = image::ImageFormat::from_path(name).ok() else {
         return false;
     };
@@ -399,7 +412,10 @@ impl Bundle {
 fn archive_error(_: impl std::fmt::Display) -> ApiError {
     bad("invalid_archive")
 }
-pub(super) fn unzip(encoded: &str) -> Result<Files> {
+pub(crate) fn unzip(encoded: &str) -> Result<Files> {
+    unzip_with(encoded, ROOT, valid_path)
+}
+pub(crate) fn unzip_with(encoded: &str, root: &str, valid: fn(&str) -> bool) -> Result<Files> {
     let data = decode(encoded)?;
     let mut archive = ZipArchive::new(Cursor::new(data)).map_err(archive_error)?;
     if archive.has_duplicate_names() || archive.has_overlapping_entries().map_err(archive_error)? {
@@ -412,7 +428,7 @@ pub(super) fn unzip(encoded: &str) -> Result<Files> {
         let path = std::str::from_utf8(file.name_raw())
             .map_err(archive_error)?
             .to_owned();
-        if file.is_symlink() || !valid_path(path.strip_suffix('/').unwrap_or(&path)) {
+        if file.is_symlink() || !valid(path.strip_suffix('/').unwrap_or(&path)) {
             return Err(bad("invalid_archive_entry"));
         }
         if file.is_dir() {
@@ -431,7 +447,7 @@ pub(super) fn unzip(encoded: &str) -> Result<Files> {
         out.insert(path, STANDARD.encode(bytes));
     }
     // File managers often zip the enclosing folder as well.
-    if !out.contains_key(ROOT)
+    if !out.contains_key(root)
         && let Some((root, _)) = out.keys().next().and_then(|s| s.split_once('/'))
     {
         let prefix = format!("{root}/");
@@ -445,21 +461,43 @@ pub(super) fn unzip(encoded: &str) -> Result<Files> {
     Ok(out)
 }
 pub(crate) fn folder(root: &Path) -> std::result::Result<Files, String> {
-    fn walk(root: &Path, dir: &Path, files: &mut Files, left: &mut usize) -> std::io::Result<()> {
+    folder_with(root, valid_path, |_| false)
+}
+pub(crate) fn folder_with(
+    root: &Path,
+    valid: fn(&str) -> bool,
+    skip: fn(&str) -> bool,
+) -> std::result::Result<Files, String> {
+    fn walk(
+        root: &Path,
+        dir: &Path,
+        files: &mut Files,
+        left: &mut usize,
+        valid: fn(&str) -> bool,
+        skip: fn(&str) -> bool,
+    ) -> std::io::Result<()> {
         for item in std::fs::read_dir(dir)? {
             let item = item?;
             let path = item.path();
+            if item.file_name().to_str().is_some_and(skip) {
+                continue;
+            }
             let kind = item.file_type()?;
             if kind.is_dir() {
-                walk(root, &path, files, left)?;
+                walk(root, &path, files, left, valid, skip)?;
                 continue;
             }
             let name = path
                 .strip_prefix(root)
                 .ok()
                 .and_then(|p| p.to_str())
-                .filter(|s| valid_path(s));
-            let invalid = || std::io::Error::other("Expected regular package files");
+                .filter(|s| valid(s));
+            let invalid = || {
+                std::io::Error::other(format!(
+                    "{}: invalid path or not an ordinary file",
+                    path.display()
+                ))
+            };
             if !kind.is_file() {
                 return Err(invalid());
             }
@@ -467,7 +505,12 @@ pub(crate) fn folder(root: &Path) -> std::result::Result<Files, String> {
             std::fs::File::open(path.as_path())?
                 .take(*left as u64 + 1)
                 .read_to_end(&mut bytes)?;
-            *left = left.checked_sub(bytes.len()).ok_or_else(invalid)?;
+            *left = left.checked_sub(bytes.len()).ok_or_else(|| {
+                std::io::Error::other(format!(
+                    "{}: folder size exceeds {LIMIT} bytes",
+                    path.display()
+                ))
+            })?;
             files.insert(name.ok_or_else(invalid)?.to_owned(), STANDARD.encode(bytes));
         }
         Ok(())
@@ -477,13 +520,16 @@ pub(crate) fn folder(root: &Path) -> std::result::Result<Files, String> {
     if root.is_symlink() {
         return Err("Link refused".into());
     }
-    walk(root, root, &mut files, &mut left).map_err(|e| e.to_string())?;
+    walk(root, root, &mut files, &mut left, valid, skip).map_err(|e| e.to_string())?;
     Ok(files)
 }
 pub(crate) fn pack(files: Files) -> std::result::Result<(Vec<u8>, String), String> {
     let bundle = Bundle::parse(files).map_err(|e| e.message().to_string())?;
+    Ok((archive(bundle.files)?, bundle.digest))
+}
+pub(crate) fn archive(files: Files) -> std::result::Result<Vec<u8>, String> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-    for (name, data) in bundle.files {
+    for (name, data) in files {
         writer
             .start_file(name, SimpleFileOptions::default())
             .map_err(|e| e.to_string())?;
@@ -491,10 +537,7 @@ pub(crate) fn pack(files: Files) -> std::result::Result<(Vec<u8>, String), Strin
             .write_all(&STANDARD.decode(data).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
     }
-    Ok((
-        writer.finish().map_err(|e| e.to_string())?.into_inner(),
-        bundle.digest,
-    ))
+    Ok(writer.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
 #[cfg(test)]
