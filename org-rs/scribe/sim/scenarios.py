@@ -1305,6 +1305,8 @@ def recording_deleted_before_it_is_made(case: Case) -> None:
     # The next call is recorded, so the recorder is back and had the time to look at this one.
     another = talk(case, box.alice, box.bob)
     agree(case, another, box.alice, box.bob)
+    # Whoever hangs up at the very moment in which it begins leaves nothing to be kept.
+    say(box.alice, "alice-before")
     hang_up(case, box.alice, another, box.bob)
     recording_of(case, another, box.alice, soon=False)
     case.same("nothing was made of it", ["deleted", []],
