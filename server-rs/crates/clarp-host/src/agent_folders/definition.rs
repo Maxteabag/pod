@@ -62,6 +62,7 @@ fn cache(part: &str) -> bool {
 }
 pub(super) fn valid(name: &str) -> bool {
     !name.is_empty()
+        && !name.chars().any(char::is_control)
         && package::plain(name.as_bytes()).is_some()
         && name.split('/').all(|part| {
             !part.is_empty()
@@ -79,12 +80,20 @@ pub(crate) fn unzip(encoded: &str) -> Result<Files> {
 }
 fn clean(bytes: Vec<u8>, name: &str) -> Result<Vec<u8>> {
     use clarp_share::bare::{Bare, look};
-    let mime = image::guess_format(&bytes)
-        .ok()
-        .map_or("", |f| f.to_mime_type());
-    let parts = look(bytes.as_slice(), bytes.len() as u64, mime)
-        .map_err(|_| bad(format!("{name}: could not verify photo metadata")))?
-        .parts;
+    let parts = if let Ok(text) = std::str::from_utf8(&bytes) {
+        let embedded = clarp_share::bare::in_text(text);
+        if !embedded.unchecked.is_empty() {
+            return Err(bad(format!("{name}: cannot verify an embedded photo")));
+        }
+        embedded.parts
+    } else {
+        let mime = image::guess_format(&bytes)
+            .ok()
+            .map_or("", |f| f.to_mime_type());
+        look(bytes.as_slice(), bytes.len() as u64, mime)
+            .map_err(|_| bad(format!("{name}: could not verify photo metadata")))?
+            .parts
+    };
     if let Some(parts) = parts {
         let mut data = Vec::new();
         std::io::Read::read_to_end(&mut Bare::new(bytes.as_slice(), parts), &mut data)

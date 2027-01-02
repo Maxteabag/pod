@@ -323,3 +323,46 @@ fn a_portable_link_or_an_expanding_archive_never_installs() {
         );
     }
 }
+
+#[test]
+fn removing_an_agent_leaves_pages_it_made_for_the_user() {
+    let place = Place::new("keep-user-pages");
+    let host = place.start_with_token(OWNER);
+    let first = host.new_agent("First");
+    let own = super::super::bound_privacy::agent_id(&host, &first);
+    let data = place.root.join("data");
+    let page = |name: &str, maker: &str, command: &str| {
+        let dest = data.join("dashboards").join(name);
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(
+            dest.join("dashboard.json"),
+            json!({"title":name,"maker":maker,"kind":"native","command":command}).to_string(),
+        )
+        .unwrap();
+        dest
+    };
+    let ordinary = page("budget", &own, "echo budget");
+    let preview = host.post(&format!("/agent-folders/{first}/removal"), json!({}));
+    assert_eq!(preview["dashboards"], json!([]));
+    assert_eq!(host.ask("DELETE", &format!("/agents/{first}"), None).0, 200);
+    assert!(ordinary.is_dir());
+    let files = json!({"agent.toml":STANDARD.encode("name='Hills'\nversion='1'")});
+    let preview = host.post("/agent-folders/preview", json!({"files":files}));
+    let added=host.post("/agent-folders/add",json!({"files":files,"backend":"scripted","digest":preview["digest"],"request_id":preview["request_id"]}));
+    let id = added["agent_id"].as_str().unwrap();
+    let session = added["session"].as_str().unwrap();
+    let travel = page("travel", id, "echo travel");
+    let dependent = page(
+        "paths",
+        id,
+        &format!("sh {}/agent-folders/{id}/files/run.sh", data.display()),
+    );
+    let preview = host.post(&format!("/agent-folders/{session}/removal"), json!({}));
+    assert_eq!(preview["dashboards"], json!(["paths"]));
+    assert_eq!(
+        host.ask("DELETE", &format!("/agents/{session}"), None).0,
+        200
+    );
+    assert!(!dependent.exists());
+    assert!(travel.exists() && ordinary.exists());
+}

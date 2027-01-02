@@ -68,25 +68,6 @@ pub(crate) fn start(base: &Path, id: &str) -> Result<()> {
     let dir = location(base, id)?;
     directory(&dir)
 }
-pub(crate) fn retire(base: &Path, id: &str) -> Result<()> {
-    if !package::valid_path(id) || id.contains('/') {
-        return Ok(());
-    }
-    let pages = base.join("dashboards");
-    if !pages.is_symlink() {
-        for page in clarp_dashboards::discover_all(&pages) {
-            if page.manifest.maker.as_deref() == Some(id) {
-                clarp_dashboards::store::delete(&pages, &page.id)?;
-            }
-        }
-    }
-    let parent = base.join("agent-folders");
-    let path = parent.join(id);
-    if !parent.is_symlink() && path.is_dir() && !path.is_symlink() {
-        fs::remove_dir_all(path).map_err(disk)?;
-    }
-    Ok(())
-}
 pub(crate) fn ensure(base: &Path, r: &AgentRecord) -> Result<PathBuf> {
     let path = location(base, &r.agent_id)?;
     if path.is_symlink() {

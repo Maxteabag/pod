@@ -163,7 +163,7 @@ fn found(root: &Path, id: &str) -> Result<Dashboard, ApiError> {
 async fn load_dashboard_host(app: &App, id: String, out: &LeftOut) -> Result<Value, ApiError> {
     let root = dashboards_root(app);
     let found = found(&root, &id)?;
-    if !reads(out, &found) {
+    if crate::agent_folders::removal::stopped(app, &found) || !reads(out, &found) {
         return Err(withheld());
     }
     let ran = match found.manifest.command() {
@@ -187,7 +187,9 @@ impl DashboardsPort for App {
         Box::pin(async move {
             let root = dashboards_root(self);
             let all = clarp_dashboards::discover_all(&root);
-            Ok(payload::list(&root, &all, |found| reads(&out, found)))
+            Ok(payload::list(&root, &all, |found| {
+                !crate::agent_folders::removal::stopped(self, found) && reads(&out, found)
+            }))
         })
     }
 
@@ -232,6 +234,9 @@ impl DashboardsPort for App {
             let root = dashboards_root(self);
             may_change(&root, &id, &out)?;
             let found = found(&root, &id)?;
+            if crate::agent_folders::removal::stopped(self, &found) {
+                return Err(withheld());
+            }
             let Some(cmd) = found.manifest.action_command() else {
                 return Ok(payload::acknowledged(&req));
             };

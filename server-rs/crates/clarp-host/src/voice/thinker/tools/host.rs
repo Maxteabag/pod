@@ -161,7 +161,7 @@ pub(super) async fn status(app: &App, member: &Member) -> Result<String, String>
         .map(|schedule| {
             json!({
                 "name": schedule.name, "of": schedule.session, "on": schedule.enabled,
-                "cron": schedule.cron_expression, "says": schedule.prompt,
+                "cron": schedule.cron_expression, "clock":if schedule.local_time{"local"}else{"utc"}, "says": schedule.prompt,
                 "next": schedule.next_run_at.filter(|at| *at != 0).map(crate::wire::iso),
             })
         })

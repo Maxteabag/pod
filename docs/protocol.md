@@ -346,7 +346,7 @@ Rules:
 - **`schedules` are the agent's scheduled tasks**, the oldest first, each with the fields
   `GET /agent-schedules?agent_id=` has: `schedule_id`, `agent_id`, `session`, `name`,
   `cron_expression`, `prompt`, `enabled`, `last_run_at`, `next_run_at`, `created_at`,
-  `updated_at`. **`prompt` is cut here**: a prompt of more than 400 characters is its first 400
+  `updated_at`. An optional `local_time: true` follows the receiving Host’s local clock including summer time. Omitted or false means UTC. **`prompt` is cut here**: a prompt of more than 400 characters is its first 400
   and `…`. Show it, and never send it back as the prompt; `GET /agent-schedules` has it whole.
   The row of an archived agent has no `schedules`. A reader who may not read the agent's words
   gets these blank, as from `GET /agent-schedules`; a device with limited access, which is

@@ -691,26 +691,12 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
     match app.fleet.remove(session.clone()).await {
         Ok(true) => {
             crate::share_links::of_deleted_agents(&app);
-            if let Some(person) = &agent {
-                let id = &person.record.agent_id;
-                if let Err(why) = app
-                    .schedules
-                    .ask(&app, |book, _| {
-                        let own = book
-                            .rows()
-                            .iter()
-                            .filter(|r| r.agent_id == *id)
-                            .map(|r| r.schedule_id.clone())
-                            .collect::<Vec<_>>();
-                        for key in own {
-                            book.delete(&key);
-                        }
-                    })
-                    .await
-                {
-                    return ApiError::from(why).into_response();
+            let pending = match &agent {
+                Some(person) => {
+                    crate::agent_folders::removal::removed(&app, &person.record.agent_id).await
                 }
-            }
+                None => Vec::new(),
+            };
             if let Some(agent) = agent
                 && let Err(why) = crate::org::rooms::deleted(&app, &agent.record.agent_id).await
             {
@@ -719,7 +705,11 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
                     why.0
                 );
             }
-            Json(json!({ "ok": true })).into_response()
+            if pending.is_empty() {
+                Json(json!({ "ok": true })).into_response()
+            } else {
+                Json(json!({"ok":true,"cleanup_pending":pending})).into_response()
+            }
         }
         Ok(false) => {
             let why = format!("No active agent session: {session}");

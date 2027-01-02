@@ -297,6 +297,7 @@ pub async fn at_start(app: &App) {
 /// answer it looks every so often whether that answer can still come.
 pub fn run(app: &App) {
     crate::admin_tool::delayed::start(app);
+    crate::agent_folders::removal::recover(app);
     crate::features::plugins::worker::start(app);
     let app = app.clone();
     let every = Duration::from_millis(request::clamp_poll_interval_ms(

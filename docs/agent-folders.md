@@ -91,5 +91,11 @@ files appear on first edit or export. An existing agent gets its directory
 then too. Forks and legacy conversation transfers do not copy these files.
 Use the reviewed file to carry skills or scripts to another Host. Very long
 standing text travels as a file reference on tools with file access.
-Gateway lacks local file access. Removing an agent removes its folder, its
-schedules and dashboards it made, leaving other agents' work alone.
+Gateway lacks local file access. Before removal use `POST /agent-folders/{session}/removal` with {}
+or `pod-admin agent-folder removal SESSION` to show the question and the
+names in `dashboards`. Deleting an imported agent removes its folder,
+its schedules, the dashboard included with it and pages whose commands
+use its folder. Other pages it made for the user stay. Removing ordinary
+agents leaves their dashboards alone. A nonempty `cleanup_pending` in
+the delete response names cleanup that will be retried. Those dashboards
+and schedules stop immediately even when some files need another attempt.

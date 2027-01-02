@@ -1,8 +1,9 @@
 //! An agent's portable definition. Preview never creates a session or runs a file.
 mod definition;
 mod local;
+pub(crate) mod removal;
 pub(crate) use definition::{Reviewed, decode, folder, initial, unzip};
-pub(crate) use local::{ensure, materialize, retire, standing, start, warning};
+pub(crate) use local::{ensure, materialize, standing, start, warning};
 
 use crate::bound_privacy::{self, Reader};
 use crate::edge::{ApiError, App, Principal};
@@ -47,6 +48,7 @@ impl FromRequestParts<App> for Caller {
 pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route("/agent-folders/preview", post(preview))
+        .route("/agent-folders/{session}/removal", post(removal::preview))
         .route("/agent-folders/add", post(add))
         .route("/agent-folders/{session}", get(show))
         .route("/agent-folders/{session}/make", post(make))
@@ -117,7 +119,10 @@ impl Input {
     }
 }
 async fn preview(_: Caller, Json(input): Json<Input>) -> Reply {
-    Ok(Json(input.read().await?.view()))
+    let reviewed = input.read().await?;
+    tokio::task::spawn_blocking(move || Ok(Json(reviewed.view())))
+        .await
+        .map_err(disk)?
 }
 
 #[derive(Deserialize)]
@@ -178,9 +183,9 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
         Sha256::digest(format!("pod-agent/{}", input.request_id))
     );
     let id = hash[..16].to_owned();
-    let stamp = json!([source.digest, name, input.backend]).to_string();
+    let stamp = json!([hash, source.digest, name, input.backend]).to_string();
     let path = local::location(&dir, &id)?;
-    let receipt = dir.join("agent-folder-receipts").join(&hash);
+    let receipt = dir.join("agent-folder-receipts").join(&id);
     let done = receipt.join("complete");
     let before = app.anyone(&id);
     if receipt.exists() {
@@ -239,6 +244,9 @@ async fn add(Caller(app, reader): Caller, Json(input): Json<Add>) -> Reply {
     }
     let member = app.anyone(&id).ok_or_else(conflict)?;
     let r = &member.record;
+    if source.files.contains_key("dashboard/dashboard.json") {
+        std::fs::write(receipt.join("dashboard"), []).map_err(disk)?;
+    }
     install_dashboard(dir.join("dashboards"), &id, &source)?;
     if let Some(task) = &source.manifest.schedule {
         let made = clarp_schedules::Made {

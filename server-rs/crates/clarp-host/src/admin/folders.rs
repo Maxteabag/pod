@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::Path;
 
 const HELP: &str = "pod-admin agent-folder
-  make SESSION | show SESSION
+  make SESSION | show SESSION | removal SESSION
   init FOLDER NAME
   check PATH | pack FOLDER OUT.podagent
   export SESSION DIGEST OUT.podagent
@@ -112,6 +112,11 @@ fn command(
             save(out, &source.digest, &package::archive(source.files)?)
         }
         ["make", key] => call("POST", &format!("{}/make", session(key)), Some(json!({}))),
+        ["removal", key] => call(
+            "POST",
+            &format!("{}/removal", session(key)),
+            Some(json!({})),
+        ),
         ["show", key] => call("GET", &session(key), None),
         ["export", key, digest, out] => {
             let answer = call(
