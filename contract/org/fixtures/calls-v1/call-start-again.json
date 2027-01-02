@@ -65,7 +65,8 @@
         "token": "join_token_example",
         "expires_at": 1767225660000
       },
-      "crossed": false
+      "crossed": false,
+      "can_ring": true
     }
   }
 }

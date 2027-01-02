@@ -76,6 +76,7 @@ async fn the_examples_of_calls() {
     calls::two_people_call(&mut wire).await;
     calls::some_calls_go_another_way(&mut wire).await;
     calls::somebody_joins_below_the_text(&mut wire).await;
+    calls::a_call_that_nothing_rings_for(&mut wire).await;
     calls::some_calls_are_not_made(&mut wire).await;
     wire.is_complete();
 }

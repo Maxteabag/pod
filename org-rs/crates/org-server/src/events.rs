@@ -13,6 +13,7 @@ use org_core::events::{
     last_place, Passing, ACCESS_CHANGED, ARTIFACT_DELETED, DM_UPDATED, ME_UPDATED,
 };
 use org_core::people::MEMBER_UPDATED;
+use org_core::ringing::Listening;
 use org_core::{artifacts, rooms, ApiError, AppState, Principal};
 use org_rooms::is_shown;
 use rusqlite::{params, Connection};
@@ -39,6 +40,8 @@ struct EventsQuery {
     after_seq: Option<i64>,
     /// Only what the agents of a Host asked for, with this subscription or with all of theirs.
     subscription: Option<String>,
+    /// `yes`: the app shows a call that comes in. `no`: it does not.
+    rings: Option<String>,
 }
 
 /// Something that happened, as the log has it.
@@ -187,6 +190,8 @@ struct Feed {
     changed: watch::Receiver<()>,
     passing: broadcast::Receiver<Passing>,
     opened: bool,
+    /// Only an app of somebody's own can ring.
+    _listening: Option<Listening>,
 }
 
 impl Feed {
@@ -270,6 +275,11 @@ async fn stream_events(
         .and_then(|value| value.to_str().ok()?.trim().parse::<i64>().ok())
         .or(query.after_seq);
     let only = query.subscription.map(Which::named);
+    let rings = match query.rings.as_deref() {
+        Some("yes") => Some(true),
+        Some("no") => Some(false),
+        _ => None,
+    };
     // Before the log is read, so that nothing is added unnoticed.
     let (changed, passing) = (state.org_events.subscribe(), state.passing.subscribe());
     let (reader, place) = session.read(&state.db, |conn, reader| {
@@ -280,17 +290,20 @@ async fn stream_events(
         // one that this log has not come to: that is from another log.
         let last = last_place(conn)?;
         let place = last_event_id.map_or(last, |place| place.min(last));
-        Ok((reader.user_id, place))
+        Ok((reader, place))
     })?;
+    let device = reader.device_id.as_ref().filter(|_| reader.is_person());
+    let listening = device.map(|device| state.listeners.add(device, rings));
     let feed = Feed {
         state,
         session,
-        reader,
+        reader: reader.user_id,
         only,
         place,
         changed,
         passing,
         opened: false,
+        _listening: listening,
     };
     let events = stream::unfold(feed, |mut feed| async move {
         let event = feed.next().await?;

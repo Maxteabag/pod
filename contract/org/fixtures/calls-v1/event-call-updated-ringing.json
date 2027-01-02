@@ -4,7 +4,7 @@
     "bob",
     "bob-desktop"
   ],
-  "stream": "/v1/events",
+  "stream": "/v1/events?rings=yes",
   "event": "call_updated",
   "data": {
     "org_id": "org_alpha",

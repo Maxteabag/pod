@@ -436,15 +436,26 @@ async fn start(
     } else {
         Value::Null
     };
-    let described = state
-        .db
-        .with_conn(|conn| store::described(conn, &state, &kept, &who.user_id))?;
+    let (described, can_ring) = state.db.with_conn(|conn| {
+        let can_ring = match call.state {
+            CallState::Ringing => state.can_ring(conn, &call.callee().user_id)?,
+            // Whoever answers does so on something.
+            _ => None,
+        };
+        let described = store::described(conn, &state, &kept, &who.user_id)?;
+        Ok((described, can_ring))
+    })?;
     let status = if made {
         StatusCode::CREATED
     } else {
         StatusCode::OK
     };
-    let answer = json!({"call": described, "join": join, "crossed": crossed});
+    let answer = json!({
+        "call": described,
+        "join": join,
+        "crossed": crossed,
+        "can_ring": can_ring,
+    });
     Ok((status, Json(answer)))
 }
 

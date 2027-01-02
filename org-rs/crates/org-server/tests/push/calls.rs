@@ -65,6 +65,96 @@ fn words(told: &[(String, Notification)]) -> Vec<(&str, &str)> {
     words
 }
 
+/// So that nobody waits for a ring that nobody hears. The call is made in any case, for the other
+/// one may come back while it goes on.
+#[tokio::test]
+async fn a_caller_is_told_when_nothing_of_the_other_one_can_ring() {
+    let scene = Scene::with_calls().await;
+    let Scene {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &scene;
+    let can_ring = async || {
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let body = json!({"media":"audio","client_nonce":nonce});
+        let made = org.post(&scene.path("/calls"), alice, body).await.is(201);
+        scene.act(alice, &made["call"], "cancel").await;
+        made["can_ring"].clone()
+    };
+    let a_minute_later = || tokio::time::advance(Duration::from_secs(61));
+    let none = Value::Null;
+    assert_eq!(can_ring().await, true);
+    // One that only shows a note of it may still bring him.
+    scene.can_ring(json!({"voip_grant":null})).await;
+    assert_eq!(can_ring().await, none);
+    tokio::time::pause();
+    a_minute_later().await;
+    assert_eq!(can_ring().await, none);
+    org.ask("DELETE", PUSH, bob).send("").await;
+    assert_eq!(can_ring().await, false);
+
+    // Nobody hears that he wants no calls from her.
+    scene.sets(json!({"calls":"silent"})).await;
+    assert_eq!(can_ring().await, false);
+    for (listens, expected) in [
+        ("?rings=no", json!(false)),
+        ("", none.clone()),
+        ("?rings=perhaps", none.clone()),
+        ("?rings=yes", json!(true)),
+    ] {
+        let app = org.listen(&format!("{EVENTS}{listens}"), bob, "").await;
+        assert_eq!(can_ring().await, expected, "{listens}");
+        drop(app);
+        // It may be back any moment, if it ever said that it rings or said nothing.
+        let gone = if expected == false {
+            false.into()
+        } else {
+            none.clone()
+        };
+        assert_eq!(can_ring().await, gone, "{listens}");
+        a_minute_later().await;
+        assert_eq!(can_ring().await, false, "{listens}");
+    }
+    // It is about the devices on which he gets calls, and about nobody else's.
+    let waits = org.again(carol, "bob", "bob desktop", "app").await;
+    let host = org.host(bob).await;
+    let mut listen = Vec::new();
+    for who in [carol, &waits, &host] {
+        let path = format!("{EVENTS}?rings=yes");
+        listen.push(org.listen(&path, who, "").await);
+    }
+    assert_eq!(can_ring().await, false);
+    org.approve(bob, &waits).await.is(200);
+    assert_eq!(can_ring().await, true);
+}
+
+/// Every app is cut off when the server stops, and takes a moment to come back.
+#[tokio::test]
+async fn a_server_that_has_just_started_does_not_say_that_nothing_rings() {
+    let scene = Scene::with_calls().await;
+    let Scene {
+        org, alice, bob, ..
+    } = &scene;
+    org.ask("DELETE", PUSH, bob).send("").await;
+    let call = async |nonce: &str| {
+        let body = json!({"media":"audio","client_nonce":nonce});
+        let made = org.post(&scene.path("/calls"), alice, body).await;
+        (made.status, made.json()["can_ring"].clone())
+    };
+    assert_eq!(call("one").await, (201, Value::Null));
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    // The same request again is the same call, which still rings.
+    assert_eq!(call("one").await, (200, json!(false)));
+    let now = org.get(&scene.path("/calls"), bob).await["calls"][0].clone();
+    assert_eq!(now.get("can_ring"), None);
+    scene.act(bob, &now, "answer").await;
+    assert_eq!(call("one").await, (200, Value::Null));
+}
+
 #[tokio::test]
 async fn a_phone_that_can_ring_rings() {
     let scene = Scene::with_calls().await;

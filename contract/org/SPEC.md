@@ -646,9 +646,14 @@ These limits hold without a client. A server that was stopped meanwhile finds th
 
 Only a person does these, in an app that may read the direct message. A Host or an agent gets `403 person_required`.
 
-- `POST /v1/rooms/:id/calls` `{"media":"audio|video","client_nonce":"..."}` -> `201 {"call","join","crossed":false}`. `client_nonce` has 1 to 128 visible ASCII characters and is new for each call. The same one again answers `200` with that call, so a request can be repeated.
+- `POST /v1/rooms/:id/calls` `{"media":"audio|video","client_nonce":"..."}` -> `201 {"call","join","crossed":false,"can_ring":true}`. `client_nonce` has 1 to 128 visible ASCII characters and is new for each call. The same one again answers `200` with that call, so a request can be repeated.
   - An agent rings somebody through an app of its owner that is open: its Host asks the app, which begins the call as if its owner had tapped, with `"started_by_agent":"agent-alice"`. So its owner is in the call from the start. `400 invalid_agent_name`.
   - If the other person was calling at that moment, this answers their call: `200` with `"crossed":true`.
+  - `can_ring` says whether anything of the other person's rings now. It is in this answer alone, and no call is refused for it.
+    - `true`: a phone of theirs [rings](#ringing-a-phone), or an app of theirs listens that [shows calls](#call_updated).
+    - `false`: nothing does. An app says so and offers "Write a message", which cancels the call, and "Call anyway", which goes on with it.
+    - `null`, and the same where the field is missing: it is not known, and an app says nothing of it. So it is for a minute after an app of theirs was cut off or the server started, where an app of theirs does not say whether it shows calls, where a phone of theirs gets [notifications](#notifications) but does not ring, and for a call that does not ring any more.
+    - Whoever has `calls` at `silent` looks the same as anybody else.
   - `400 dm_required` in any other room, `409 already_in_call`, `409 busy` when the other person is in a call (with whom is not said), `409 peer_inactive`, `429 too_many_calls` after thirty calls to one person within a minute, which nobody makes by hand.
 - `POST /v1/calls/:id/answer` -> `{"call","join"}`. The first device wins, and every other gets `409 answered_elsewhere`. The same device may ask again.
 - `POST /v1/calls/:id/decline`, `/cancel` and `/end` -> `{"call"}`. All three mean "I do not want this call, or not any more". What becomes of it depends on who says so and when: `cancelled` by the caller and `declined` by the callee while it rings, `ended` afterwards. A call that is over answers `200` as it is.
@@ -675,6 +680,7 @@ A Host with an agent in the room reads calls that are over, from the start of th
 
 `GET /v1/events` tells the two people `{"org_id","room_id","call_id","state","media","caller_user_id","expires_at","transcript_state","revision"}` for every change. All devices of the callee ring at `ringing`, and all stop at any other state. A client that wants to know more reads the call.
 
+- An app that shows a call which comes in says so as it opens the stream: `GET /v1/events?rings=yes`. One that does not, for instance because its user has turned that off, says `rings=no`. From this the other person hears whether [anything can ring](#call-answer-hang-up). Without it, or with any other word, that is not known. An app for which it changes opens the stream again.
 - A callee who has `calls` at `silent` is not told while it rings. They find it as `missed`.
 - A Host with an agent in the room hears one thing, that there is a transcript to read: `transcript_state` is `ready` or `partial`.
 - While a call goes on, a [direct message](#open-and-list) has the same as `active_call`, for an app that was not running when it began. `last_call` is the latest one that is over, with all that `GET /v1/calls/:id` says of it, or `null`. So a list can show a conversation in which somebody called and nobody wrote.

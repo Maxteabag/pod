@@ -22,6 +22,7 @@ pub mod people;
 pub mod push;
 pub mod remote;
 pub mod renewal;
+pub mod ringing;
 pub mod rooms;
 pub mod search;
 pub mod settings;
@@ -106,6 +107,8 @@ pub struct AppState {
     /// what there is to tell, they read from the log.
     pub org_events: Arc<tokio::sync::watch::Sender<()>>,
     pub passing: tokio::sync::broadcast::Sender<events::Passing>,
+    /// The apps that listen now, for whoever calls one of their members.
+    pub listeners: ringing::Listeners,
     pub media: Arc<media::MediaStore>,
     /// How large a file may be that a member sends.
     pub max_file_bytes: u64,
@@ -239,6 +242,7 @@ impl AppState {
             room_events: Arc::new(RoomEventHub::new()),
             org_events: Arc::default(),
             passing: tokio::sync::broadcast::Sender::new(256),
+            listeners: ringing::Listeners::default(),
             media: Arc::new(media),
             max_file_bytes,
             deletes_unshown: media::deletes_unshown(std::env::var("POD_ORG_UNSHOWN_FILES").ok())?,

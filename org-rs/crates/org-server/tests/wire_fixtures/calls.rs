@@ -3,6 +3,7 @@ use super::line::Line;
 use super::*;
 use org_core::now_ms;
 use org_core::push::Outcome;
+use std::time::Duration;
 
 /// 2026-01-01 00:00 UTC.
 const NEW_YEAR: i64 = 1_767_225_600_000;
@@ -259,6 +260,16 @@ pub async fn somebody_joins_below_the_text(wire: &mut Wire) {
     let joined = wire.exchange("auth-join-agreed").await;
     wire.sign_in("erin", &signed_in(&joined));
     wire.exchange("transcription-consent-joined").await;
+}
+
+/// bob calls dave, who has no phone, and whose computer is off.
+pub async fn a_call_that_nothing_rings_for(wire: &mut Wire) {
+    // By now every app that was there before the server started is back.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    wire.exchange("call-start-nothing-rings").await;
+    wire.act("bob", "call_seventh", "cancel", json!({})).await;
 }
 
 pub async fn some_calls_are_not_made(wire: &mut Wire) {

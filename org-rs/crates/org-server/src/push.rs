@@ -4,6 +4,7 @@
 //! any more, is not.
 use crate::usage::Remote;
 use org_core::push::{Address, Kind, Notification, Outcome, Push};
+use org_core::ringing::RUNG_BY;
 use org_core::{now_ms, ApiError, AppState};
 use rusqlite::{params, Connection, Row};
 use serde_json::{json, Value};
@@ -16,9 +17,6 @@ const LEASE_MS: i64 = 60_000;
 /// What does not get through waits for a second, then for two, then for four, which with this many
 /// tries is about an hour.
 const TRIES: u32 = 12;
-/// What an app says that shows a call for a push that rings. To another one none is sent: it would
-/// be ended for not showing any, and after a few of those the phone hears of nothing more.
-const RINGS: &str = "org_call/1";
 /// How long after a push a phone rings at the most. The relay takes none for more than 45 seconds
 /// by its own clock, which may be a little behind this one.
 const RINGS_MS: i64 = 44_000;
@@ -61,15 +59,14 @@ fn say(payload: &mut Value, key: &str, name: &str, english: String) {
 impl Phone {
     /// The phone of a member who is there, on a device that may read direct messages.
     fn load(conn: &Connection, device_id: &str) -> Result<Option<Self>, ApiError> {
-        let mut stmt = conn.prepare_cached(
+        let mut stmt = conn.prepare_cached(&format!(
             "SELECT d.id, d.user_id, d.private_from_ms, p.environment, p.alert, p.origin, p.previews,
-                    iif(EXISTS (SELECT 1 FROM json_each(p.features_json) WHERE value = ?2)
-                        AND p.origin LIKE 'https://%', p.voip, NULL)
+                    {RUNG_BY}
              FROM push_devices p JOIN devices d ON d.id = p.device_id
              JOIN users u ON u.id = d.user_id
              WHERE d.id = ?1 AND d.revoked = 0 AND d.kind = 'app' AND u.active != 0
-               AND d.private_from_ms IS NOT NULL",
-        )?;
+               AND d.private_from_ms IS NOT NULL"
+        ))?;
         let read = |row: &Row<'_>| {
             Ok(Self {
                 device_id: row.get(0)?,
@@ -82,7 +79,7 @@ impl Phone {
                 voip: row.get(7)?,
             })
         };
-        let mut found = stmt.query_map([device_id, RINGS], read)?;
+        let mut found = stmt.query_map([device_id], read)?;
         Ok(found.next().transpose()?)
     }
 
