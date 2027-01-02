@@ -97,9 +97,18 @@ impl Whom {
 
 // ---- which there are -----------------------------------------------------------------------------
 
+/// What an agent is told beside its own chats, so that it does not take them for all there are.
+const THERE_ARE_OTHERS: &str = "`dms` has the chats you were let into, `waiting` and `refused` what \
+                                you asked for. Here is with whom your owner has others that this \
+                                computer knows of, and it is not told of every one: where somebody \
+                                is in none of them, your owner can have a chat with them all the \
+                                same. To be let into one, ask: `pod-admin org dm open --with \
+                                USER_ID`.";
+
 /// `GET /orgs/{org_id}/dms`: the chats between two people that agents of this computer were let
 /// into, what its agents wait for, and what they asked for and did not get. An agent is told of
-/// those it sits in, and of what it asked for itself. What was written there is read in the chat.
+/// those it sits in and of what it asked for itself, and with whom there are others. What was
+/// written there is read in the chat.
 async fn list(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -119,7 +128,17 @@ async fn list(
     let limits = limit::limits_in(&app, &org_id).await;
     let limits = limits.map_err(OrgRefusal::from)?;
     let limit = |chat: &Value| limits.get(chat["room_id"].as_str()?).copied();
-    let mut rows = Vec::new();
+    let mut waiting = waiting(&app, &org_id, agent_id).await?;
+    for one in waiting.iter_mut().filter(|_| !hears_of_a_no) {
+        one["note"] = json!(MAY_BE_REFUSED);
+    }
+    let refused = ended::told_to(&app, &org_id, agent_id).await;
+    let refused = refused.map_err(OrgRefusal::from)?;
+    let asked_for = |chat: &Value| {
+        let mut asked_for = waiting.iter().chain(&refused);
+        asked_for.any(|one| one["room_id"] == chat["room_id"])
+    };
+    let (mut rows, mut not_let_in) = (Vec::new(), Vec::new());
     for chat in &chats {
         let here = seats.iter().filter(|seat| chat["room_id"] == seat.room_id);
         let here: Vec<&Seat> = here.collect();
@@ -129,26 +148,36 @@ async fn list(
         let after = match (agent_id, own) {
             (None, _) => 0,
             (Some(_), Some(seat)) => seat.reads_after(),
-            (Some(_), None) => continue,
+            (Some(_), None) if asked_for(chat) => continue,
+            (Some(_), None) => {
+                not_let_in.push(with(chat));
+                continue;
+            }
         };
         rows.push(row(&app, (chat, limit(chat)), &here, after));
     }
-    let mut waiting = waiting(&app, &org_id, agent_id).await?;
-    for one in waiting.iter_mut().filter(|_| !hears_of_a_no) {
-        one["note"] = json!(MAY_BE_REFUSED);
-    }
-    let refused = ended::told_to(&app, &org_id, agent_id).await;
-    let refused = refused.map_err(OrgRefusal::from)?;
-    let said = json!({
+    let mut said = json!({
         "org_id": org_id, "dms": rows, "waiting": waiting, "refused": refused,
     });
+    if agent_id.is_some() {
+        said["not_let_in"] = json!({ "with": not_let_in, "note": THERE_ARE_OTHERS });
+    }
     Ok(Json(by_others(&asker, said)))
+}
+
+/// Who the other one of the two is.
+fn with(chat: &Value) -> Value {
+    let with = &chat["peer"];
+    json!({
+        "user_id": with["user_id"],
+        "display_name": with["display_name"],
+        "status": with["status"],
+    })
 }
 
 /// A chat, as somebody is told of it who reads it after this message. `limit`: how many answers of
 /// agents here there are in it in an hour at most.
 fn row(app: &App, (chat, limit): (&Value, Option<u32>), here: &[&Seat], after: u64) -> Value {
-    let with = &chat["peer"];
     let last = chat["last_message"]["seq"]
         .as_u64()
         .filter(|seq| *seq > after);
@@ -162,11 +191,7 @@ fn row(app: &App, (chat, limit): (&Value, Option<u32>), here: &[&Seat], after: u
     });
     json!({
         "room_id": chat["room_id"],
-        "with": {
-            "user_id": with["user_id"],
-            "display_name": with["display_name"],
-            "status": with["status"],
-        },
+        "with": with(chat),
         "stopped": chat["stopped"] == true,
         "max_hops": chat["max_hops"],
         "answers_an_hour": limit,

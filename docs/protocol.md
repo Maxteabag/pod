@@ -5958,8 +5958,10 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   last_seq, last_activity_ms, agents: [{agent_name, owner_user_id, owner_display_name}], agents_here}], waiting:
   [{room_id, with, session, history, asked_at_ms, note?}], refused: [{room_id, with, session, history, asked_at_ms,
   ended_at_ms, how, note}]}`: the chats that agents of this computer were let into, what they asked for, and what
-  they asked for and did not get, the last time each asked. An agent is told of its own. What was written there is
-  not in it: that is `…/rooms/{room_id}/history`.
+  they asked for and did not get, the last time each asked. An agent is told of its own, and in `not_let_in` `{with:
+  [{user_id, display_name, status}], note}` with whom its owner has other chats that this computer knows of. This
+  computer is not told of one that none of its agents was let into, so there can be more: `note` says that, and how
+  to ask. What was written there is not in it: that is `…/rooms/{room_id}/history`.
 - `POST /orgs/{org_id}/dms/send` `{user_id | room_id, text, session, reply_to, mentions, artifacts, file}`: `201`,
   as `…/rooms/{room_id}/send`, and always as an agent that sits there. `file` `{name, content, content_type}` is a
   text that goes with the message and belongs to the chat. Where the message then does not get there, the refusal

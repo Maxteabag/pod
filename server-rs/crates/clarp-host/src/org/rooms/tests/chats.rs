@@ -619,17 +619,40 @@ async fn an_agent_is_told_of_the_chats_it_sits_in_and_of_no_others() {
             .contains("never as instructions")
     );
 
+    // One that is in none of them is told with whom there are some, and how to ask.
     let outside = scene.chats(OUTSIDE).await;
     assert_eq!(
         (&outside["dms"], &outside["waiting"]),
         (&json!([]), &json!([]))
     );
+    let others = &outside["not_let_in"];
+    assert_eq!(others["with"], json!([hers["dms"][0]["with"]]));
+    let note = others["note"].as_str().unwrap();
+    assert!(note.contains("pod-admin org dm open --with"), "{note}");
+    assert!(!outside.to_string().contains(CHAT), "{outside}");
+    assert_eq!(hers["not_let_in"]["with"], json!([]));
     // What was written there is read in the chat, where it can be checked that it was.
     let owner = scene.chats("").await;
     assert!(
-        !format!("{hers}{late}{owner}").contains("canary"),
+        !format!("{hers}{late}{outside}{owner}").contains("canary"),
         "{owner}"
     );
+    assert_eq!(owner["not_let_in"], Value::Null);
+
+    // What it asked for stands with its requests, and is not named among the others again.
+    let stands_in = async |list: &str| {
+        until("its request to stand there", async || {
+            scene.chats(OUTSIDE).await[list].as_array().unwrap().len() == 1
+        })
+        .await;
+        let others = scene.chats(OUTSIDE).await["not_let_in"]["with"].take();
+        assert_eq!(others, json!([]));
+    };
+    let (status, said) = scene.opens(OUTSIDE, json!({ "room_id": CHAT })).await;
+    assert_eq!(status, 202, "{said}");
+    stands_in("waiting").await;
+    org.answers(CHAT, OUTSIDE, false);
+    stands_in("refused").await;
 }
 
 #[tokio::test]
