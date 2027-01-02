@@ -67,15 +67,22 @@ impl OwnHost {
         Ok(found.optional()?)
     }
 
+    /// What an administrator is told of it.
     fn described(&self) -> Value {
         let let_in_by = self.let_in_by.as_ref();
         json!({
             "host_id": self.id,
             "name": self.name,
             "managed": self.is_managed,
-            "for_owner": self.serves_from.is_some(),
             "let_in_by": let_in_by.map(|(id, name)| json!({ "device_id": id, "name": name })),
         })
+    }
+
+    /// Whom it works for is what its member decides, and nobody else is told.
+    fn described_to_its_member(&self) -> Value {
+        let mut said = self.described();
+        said["for_owner"] = json!(self.serves_from.is_some());
+        said
     }
 }
 
@@ -186,15 +193,26 @@ pub(crate) fn leave_all_waiting(conn: &Connection) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Those of the member, as they see them.
 pub fn list(conn: &Connection, user_id: &str) -> Result<Vec<Value>, ApiError> {
+    let hosts = all(conn, user_id)?;
+    Ok(hosts.iter().map(OwnHost::described_to_its_member).collect())
+}
+
+/// The same, as an administrator sees them.
+pub fn list_for_administrator(conn: &Connection, user_id: &str) -> Result<Vec<Value>, ApiError> {
+    let hosts = all(conn, user_id)?;
+    Ok(hosts.iter().map(OwnHost::described).collect())
+}
+
+fn all(conn: &Connection, user_id: &str) -> Result<Vec<OwnHost>, ApiError> {
     let sql = format!(
         "SELECT {} {OWN} GROUP BY t.host_id ORDER BY min(t.created_at), t.host_id",
         OwnHost::COLUMNS
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     let hosts = stmt.query_map(params![user_id, now_ms()], OwnHost::from_row)?;
-    let hosts = hosts.collect::<Result<Vec<_>, _>>()?;
-    Ok(hosts.iter().map(OwnHost::described).collect())
+    Ok(hosts.collect::<Result<_, _>>()?)
 }
 
 /// Keeps what a Host called itself when its owner approved it.
@@ -270,5 +288,5 @@ pub fn employ(
         ],
     )?;
     let host = OwnHost::load(conn, &person.user_id, host_id)?.ok_or_else(not_found)?;
-    Ok(host.described())
+    Ok(host.described_to_its_member())
 }

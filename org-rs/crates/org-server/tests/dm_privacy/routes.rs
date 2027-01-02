@@ -157,6 +157,8 @@ POST /v1/usage/value-feedback
 GET /v1/users
 PATCH /v1/users/{id}
 POST /v1/users/{id}/host-reservation
+GET /v1/users/{id}/hosts
+DELETE /v1/users/{id}/hosts/{host}
 POST /v1/users/{id}/offboard
 ";
 

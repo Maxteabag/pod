@@ -174,6 +174,7 @@ pub async fn all_her_agents_read(wire: &mut Wire) {
             "dms-list-agents-read",
             "artifact-seat-required",
             "me-hosts",
+            "user-hosts",
             "me-host-patch",
             "me-host-not-found",
         ],
@@ -184,6 +185,9 @@ pub async fn all_her_agents_read(wire: &mut Wire) {
     let old = wire.org.host(&alice).await;
     wire.name("hst_alice_old", &old.device);
     wire.exchange("me-host-delete").await;
+    let other = wire.org.host(&alice).await;
+    wire.name("hst_alice_old", &other.device);
+    wire.exchange("user-host-delete").await;
     let invited = json!({"agents_read_chats":"invited"});
     let ask = wire.org.ask("PATCH", "/v1/me/settings", &alice);
     ask.json(invited).await.is(200);

@@ -1,0 +1,23 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "GET",
+    "path": "/v1/users/usr_alice/hosts"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "hosts": [
+        {
+          "host_id": "hst_alice",
+          "name": "host-example",
+          "managed": false,
+          "let_in_by": {
+            "device_id": "dev_alice_phone",
+            "name": "alice phone"
+          }
+        }
+      ]
+    }
+  }
+}

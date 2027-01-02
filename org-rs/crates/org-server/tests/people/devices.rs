@@ -215,6 +215,68 @@ async fn an_account_made_by_a_directory_belongs_to_whoever_used_it_first() {
     assert_eq!(other["private_from_ms"], Value::Null);
 }
 
+/// Whether it works for the member in person is between the two of them, and not in the list.
+#[tokio::test]
+async fn an_administrator_signs_out_a_single_computer_of_a_member() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let admin = json!({"role":"org_admin"});
+    let erin = org.join(&carol, "erin", admin).await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let (lost, stays) = (org.host(&alice).await, org.host(&alice).await);
+    let hosts = format!("/v1/users/{}/hosts", alice.id);
+    let path = format!("{hosts}/{}", lost.device);
+    let one = |host: &Person| {
+        json!({"host_id":host.device,"name":"host-example","managed":false,
+            "let_in_by":{"device_id":alice.device,"name":"alice phone"}})
+    };
+    for who in [&alice, &stays] {
+        let refused = org.read(&hosts, who).await;
+        refused.refused(403, "forbidden");
+        let refused = org.ask("DELETE", &path, who).send("").await;
+        refused.refused(403, "forbidden");
+    }
+    let listed = org.get(&hosts, &erin).await;
+    let listed = listed["hosts"].as_array().unwrap();
+    assert_eq!(listed.len(), 2);
+    for host in [&lost, &stays] {
+        assert!(listed.contains(&one(host)), "{listed:?}");
+    }
+
+    let mut events = org.listen(EVENTS, &alice, "").await;
+    let out = org.ask("DELETE", &path, &erin).send("").await;
+    assert_eq!(out.status, 204);
+    assert_eq!(events.next("me_updated").await.data["change"], "hosts");
+    let gone = org.read("/v1/me", &lost).await;
+    gone.refused(401, "token_revoked_or_expired");
+    for who in [&alice, &stays] {
+        org.read("/v1/me", who).await.is(200);
+    }
+    let listed = org.get(&hosts, &erin).await;
+    assert_eq!(listed["hosts"], json!([one(&stays)]));
+    let again = org.ask("DELETE", &path, &erin).send("").await;
+    again.refused(404, "host_not_found");
+    let noted = org.look(
+        "SELECT actor_user_id || ' ' || resource || ' ' || (metadata_json ->> 'target_user_id')
+         FROM audit_log WHERE action = 'member.host_sign_out'",
+    );
+    let expected = format!("{} {} {}", erin.id, lost.device, alice.id);
+    assert_eq!(noted, expected);
+
+    // Those of an owner are for an owner, as their devices are.
+    let own = org.host(&carol).await;
+    let hosts = format!("/v1/users/{}/hosts", carol.id);
+    let path = format!("{hosts}/{}", own.device);
+    let refused = org.read(&hosts, &erin).await;
+    refused.refused(403, "owner_required");
+    let refused = org.ask("DELETE", &path, &erin).send("").await;
+    refused.refused(403, "owner_required");
+    let out = org.ask("DELETE", &path, &carol).send("").await;
+    assert_eq!(out.status, 204);
+    let nobody = org.read("/v1/users/usr_nobody/hosts", &erin).await;
+    nobody.refused(404, "user_not_found");
+}
+
 /// Anybody can begin to sign in, and what they say of themselves is kept until they are done.
 #[tokio::test]
 async fn a_stranger_has_nothing_long_written_down() {
