@@ -58,6 +58,15 @@ impl FleetHandle {
         }
     }
 
+    /// This fleet as it is read, with nobody there to answer what it is asked.
+    #[cfg(test)]
+    pub(crate) fn closed(&self) -> Self {
+        Self {
+            tx: Arc::new(mpsc::channel().0),
+            ..self.clone()
+        }
+    }
+
     /// What could not be read of what the Host keeps.
     pub fn left_out(&self) -> &crate::kept::LeftOut {
         &self.left_out

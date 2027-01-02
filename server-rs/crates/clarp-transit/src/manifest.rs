@@ -174,7 +174,12 @@ impl TransitBook {
     pub fn begin(&mut self, request: Option<(String, String)>, state: Value) {
         let id = state["transit_id"].as_str().unwrap_or_default().to_string();
         let agent = state["agent_id"].as_str().unwrap_or_default().to_string();
-        self.running.insert(agent, id.clone());
+        self.running.insert(agent, id);
+        self.keep(request, state);
+    }
+
+    fn keep(&mut self, request: Option<(String, String)>, state: Value) {
+        let id = state["transit_id"].as_str().unwrap_or_default().to_string();
         if let Some(request) = request {
             self.asked.insert(request, id.clone());
         }
@@ -198,13 +203,7 @@ impl TransitBook {
 
     /// Records a change that was done before this book was made: it never runs here.
     pub fn begin_done(&mut self, request: Option<(String, String)>, state: Value) {
-        let agent = state["agent_id"].as_str().unwrap_or_default().to_string();
-        let running = self.running.get(&agent).cloned();
-        self.begin(request, state);
-        match running {
-            Some(id) => self.running.insert(agent, id),
-            None => self.running.remove(&agent),
-        };
+        self.keep(request, state);
     }
 
     /// Advances a transit to `phase`, applying extra fields, and removes it from `running`

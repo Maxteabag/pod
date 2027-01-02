@@ -16,6 +16,10 @@ Nothing runs per push or per pull request.
 | Web app (JavaScript) | `npm test` | vitest, in-process |
 | Desktop client | the Desktop checks workflow, started by hand | GitHub Actions |
 
+A change in `contract/org/fixtures` needs both workflows, `Pod Org Host (Rust)` and
+`Server (Rust)`: the organization's server and the Host each read these files in their tests.
+Run both before the change joins a train.
+
 The Python Host and its suites (`make test-critical`, `make test-guards`,
 `make py`, `make e2e`, `make docker-test`) were removed with it in November 2026.
 The inventory below is kept as the record of past bugs; its Python-layer test
