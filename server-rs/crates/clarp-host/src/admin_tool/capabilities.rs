@@ -169,6 +169,13 @@ pub(super) async fn run(app: &App, call: &ToolCall, owner_token: bool) -> Option
     if !(200..300).contains(&status) {
         return Some(refused_by_host(status, &answer));
     }
+    if matches!(
+        command,
+        "accounts enable-switching" | "accounts disable-switching" | "accounts switch"
+    ) && let Ok(by) = crate::bound_privacy::reader_of_call(app, call, owner_token).await
+    {
+        super::activity::note(app, &by, command, None).await;
+    }
     Some(match command {
         "accounts status" => shown(&host::sign_ins(&answer)),
         "accounts summary" => {

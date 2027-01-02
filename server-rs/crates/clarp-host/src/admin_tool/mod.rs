@@ -36,6 +36,7 @@
 //! Everything else `pod-admin` does belongs to the Python installation: asked for here, it
 //! says that it is not on this Host, and does nothing.
 
+pub(crate) mod activity;
 mod agent;
 mod browser_handoff;
 mod capabilities;
@@ -290,6 +291,7 @@ The Host:
   peers              the other Hosts this one knows: list, add, remove, see their agents
   audio-central      the shared voice service: status, claim, disconnect
   bridge             the user's own computer, where they let this Host use it
+  actions            show recent actions by personal agents without their arguments
   accounts           show tool sign-ins, usage and saved seats, or switch accounts
   host-activity      whether anything runs that keeps the machine awake
   artifact-export    a form with its answer, for a move to another Host
@@ -363,6 +365,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         return answer;
     }
     match call.argv.split_first() {
+        Some((command, [])) if command == "actions" => activity::list(app, call, owner_token).await,
         Some((command, [])) if command == "help" => ToolAnswer::printed(0, OVERVIEW),
         Some((command, [])) if matches!(command.as_str(), "version" | "--version" | "-V") => {
             ToolAnswer::printed(0, crate::admin_ops::version(app))

@@ -71,6 +71,10 @@ Codex and Grok, and the error card's Sign in button runs `claude auth login`,
 Host installed with `--accounts follow`, beside another Host that keeps the
 machine's tools, refuses.
 
+Use `pod-admin actions` (contract 387) to see the last 200 personal agent
+actions, newest first, with the executing session and time. The history
+omits message bodies, arguments and entries for inaccessible agents.
+
 ## Accounts from the CLI
 
 With `personal_agent_commands` (contract 387) use `pod-admin accounts status`

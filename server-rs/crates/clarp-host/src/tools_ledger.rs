@@ -6,6 +6,7 @@ use super::*;
 /// never cached.
 #[derive(Default)]
 pub struct CallLedger {
+    pub(crate) actions: tokio::sync::Mutex<()>,
     inner: Mutex<CallLedgerState>,
 }
 

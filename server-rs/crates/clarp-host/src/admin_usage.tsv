@@ -260,3 +260,4 @@ accounts enable-switching		usage: pod-admin accounts enable-switching [-h]
 accounts switch		usage: pod-admin accounts switch [-h] PROVIDER ALIAS
 accounts summary		usage: pod-admin accounts summary [-h]
 accounts disable-switching		usage: pod-admin accounts disable-switching [-h]
+actions		usage: pod-admin actions [-h]

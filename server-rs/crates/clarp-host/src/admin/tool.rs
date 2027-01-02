@@ -519,8 +519,8 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
                 && !matches!((first, second), ("audio", "find" | "list"))
         }
         "pod-admin" | "clarp-admin" => match first {
-            "sessions" | "search" | "paths" | "doctor" | "client-log" | "location" | "update"
-            | "rollback" => false,
+            "actions" | "sessions" | "search" | "paths" | "doctor" | "client-log" | "location"
+            | "update" | "rollback" => false,
             "accounts" => !matches!(second, "desk" | "usage" | "status" | "summary"),
             "peers" => second != "list",
             "backup" => second != "verify",
