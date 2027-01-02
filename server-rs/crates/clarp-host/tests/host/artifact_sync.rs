@@ -4,6 +4,16 @@ use crate::bound_privacy::{agent_id, bound_agent, own_home};
 
 const SYNC: &str = "/artifact-sync";
 
+// The listener opens before recovery finishes. During startup, sync
+// deliberately returns retry instead of making claims about missing cards.
+fn start_ready(place: &Place, token: &str) -> Host {
+    let host = place.start_with_token(token);
+    wait_for("the Host to finish recovery", || {
+        host.get("/host/start")["stage"] == "started"
+    });
+    host
+}
+
 fn publish(host: &Host, session: &str, id: &str) -> Value {
     let (status, made) = host.ask(
         "POST",
@@ -24,7 +34,7 @@ fn chat(host: &Host, session: &str, known: Value) -> Value {
 #[test]
 fn artifact_sync_does_not_infer_loss_from_a_full_recent_page() {
     let place = Place::new("sync-recent");
-    let host = place.start();
+    let host = start_ready(&place, "");
     let a = host.new_agent("First");
     let b = host.new_agent("Other");
     publish(&host, &a, "older");
@@ -74,7 +84,7 @@ fn artifact_sync_does_not_infer_loss_from_a_full_recent_page() {
 #[test]
 fn artifact_sync_reports_identical_misses_for_deleted_moved_hidden_and_absent_ids() {
     let place = Place::new("sync-misses");
-    let host = place.start_with_token("admin");
+    let host = start_ready(&place, "admin");
     let a = host.new_agent("Here");
     let b = host.new_agent("There");
     let secret = bound_agent(&host, "Secret", &own_home(&place, "own"));
@@ -110,7 +120,7 @@ fn artifact_sync_reports_identical_misses_for_deleted_moved_hidden_and_absent_id
 #[test]
 fn artifact_sync_history_keeps_its_boundary_when_a_new_card_arrives() {
     let place = Place::new("sync-history");
-    let host = place.start();
+    let host = start_ready(&place, "");
     let session = host.new_agent("Cards");
     for i in 0..5 {
         publish(&host, &session, &format!("card-{i}"));
@@ -142,7 +152,7 @@ fn artifact_sync_history_keeps_its_boundary_when_a_new_card_arrives() {
 #[test]
 fn artifact_sync_validates_all_pages_and_keeps_sections_independent() {
     let place = Place::new("sync-inbox");
-    let host = place.start_with_token("admin");
+    let host = start_ready(&place, "admin");
     let session = host.new_agent("Updates");
     for i in 0..4 {
         publish(&host, &session, &format!("item-{i}"));
@@ -182,7 +192,7 @@ fn artifact_sync_validates_all_pages_and_keeps_sections_independent() {
 #[test]
 fn artifact_sync_advertises_the_limit_and_never_truncates_a_request() {
     let place = Place::new("sync-bound");
-    let host = place.start();
+    let host = start_ready(&place, "");
     let session = host.new_agent("Cards");
     let info = host.get("/server-info");
     assert_eq!(info["contract"]["features"]["artifact_sync"], 385);
@@ -191,7 +201,11 @@ fn artifact_sync_advertises_the_limit_and_never_truncates_a_request() {
         .map(|n| json!({"artifact_id":format!("item-{n}")}))
         .collect();
     let body = host.post(SYNC, chat(&host, &session, json!(names)));
-    assert_eq!(body["chat"]["known"].as_array().unwrap().len(), 500);
+    assert_eq!(
+        body["chat"]["known"].as_array().map(Vec::len),
+        Some(500),
+        "{body}"
+    );
     names.push(json!({"artifact_id":"last"}));
     assert_eq!(
         host.ask("POST", SYNC, Some(&chat(&host, &session, json!(names))))
@@ -212,7 +226,7 @@ fn artifact_sync_advertises_the_limit_and_never_truncates_a_request() {
 #[test]
 fn artifact_sync_sees_playback_beyond_the_first_inbox_page() {
     let place = Place::new("sync-playback");
-    let host = place.start_with_token(crate::audio_artifacts::TOKEN);
+    let host = start_ready(&place, crate::audio_artifacts::TOKEN);
     let author = host.new_agent("Listening");
     for id in ["a", "b", "c"] {
         publish(&host, &author, id);
@@ -254,7 +268,7 @@ fn artifact_sync_sees_playback_beyond_the_first_inbox_page() {
 #[test]
 fn artifact_sync_keeps_a_healthy_update_when_another_book_is_unreadable() {
     let place = Place::new("sync-broken");
-    let host = place.start();
+    let host = start_ready(&place, "");
     let a = host.new_agent("Damaged");
     let b = host.new_agent("Working");
     let id = agent_id(&host, &a);
@@ -267,7 +281,7 @@ fn artifact_sync_keeps_a_healthy_update_when_another_book_is_unreadable() {
     let dir = place.root.join("data/agents").join(&id);
     std::fs::rename(&dir, place.root.join("offline")).unwrap();
     std::fs::create_dir_all(dir.join("log.db")).unwrap();
-    let host = place.start();
+    let host = start_ready(&place, "");
     publish(&host, &b, "new-card");
     let result = host.post(SYNC, ask);
     assert_eq!(result["chat"], json!({"status":"retry"}), "{result}");
@@ -279,7 +293,7 @@ fn artifact_sync_keeps_a_healthy_update_when_another_book_is_unreadable() {
 #[test]
 fn artifact_sync_ignores_running_plan_clocks() {
     let place = Place::new("sync-time");
-    let host = place.start();
+    let host = start_ready(&place, "");
     let session = host.new_agent("Writer");
     let plan = goal(
         &host,
@@ -325,7 +339,7 @@ fn artifact_sync_ignores_running_plan_clocks() {
 #[test]
 fn artifact_sync_keeps_a_known_local_card_in_an_archived_chat() {
     let place = Place::new("sync-archived");
-    let host = place.start();
+    let host = start_ready(&place, "");
     let session = host.new_agent("Author");
     publish(&host, &session, "earlier");
     let ask = chat(&host, &session, json!([{"artifact_id":"earlier"}]));
@@ -338,14 +352,9 @@ fn artifact_sync_keeps_a_known_local_card_in_an_archived_chat() {
 #[test]
 fn artifact_sync_reports_a_damaged_roster_record_only_to_the_owner() {
     let place = Place::new("sync-roster");
-    place.start_with_token("admin").kill();
+    start_ready(&place, "admin").kill();
     keep_record(&place, "agent", "not-readable", &json!({"bad":true}));
-    let host = place.start_with_token("admin");
-    // Listening precedes recovery. Sync deliberately answers retry during
-    // startup, before it can say which records the roster left out.
-    wait_for("the restarted Host to finish recovery", || {
-        host.get("/host/start")["stage"] == "started"
-    });
+    let host = start_ready(&place, "admin");
     assert_eq!(host.get("/host/start")["left_out"]["agent"], 1);
     let ask = json!({"chat":{"session":"gone","agent_id":"not-readable"},"inbox":{}});
     let owner = host.post(SYNC, ask.clone());
@@ -361,7 +370,7 @@ fn artifact_sync_reports_a_damaged_roster_record_only_to_the_owner() {
 #[test]
 fn artifact_sync_memberships_refresh_secondary_only_edits() {
     let place = Place::new("sync-placement");
-    let host = place.start_with_token("owner");
+    let host = start_ready(&place, "owner");
     let author = host.new_agent("Map maker");
     publish(&host, &author, "map");
     for (id, parent) in [("lib-trip", None), ("lib-walk", Some("lib-trip"))] {
@@ -451,7 +460,7 @@ fn artifact_sync_memberships_refresh_secondary_only_edits() {
 #[test]
 fn artifact_sync_memberships_separate_cursors_and_hide_private_placements() {
     let place = Place::new("sync-placement-reader");
-    let host = place.start_with_token("owner");
+    let host = start_ready(&place, "owner");
     let author = host.new_agent("Map maker");
     let hidden = bound_agent(&host, "Private", &own_home(&place, "own"));
     for id in ["map", "guide"] {
@@ -490,7 +499,7 @@ fn artifact_sync_memberships_separate_cursors_and_hide_private_placements() {
 #[test]
 fn artifact_sync_memberships_find_an_archived_maker_through_an_extra_library() {
     let place = Place::new("sync-archived-placement");
-    let host = place.start();
+    let host = start_ready(&place, "");
     let author = host.new_agent("Map maker");
     publish(&host, &author, "map");
     let req = json!({"library_id":"lib-trip","name":"Trips"});
@@ -501,11 +510,7 @@ fn artifact_sync_memberships_find_an_archived_maker_through_an_extra_library() {
     );
     host.post("/agent-archive", json!({"session":author,"archived":true}));
     drop(host);
-    let host = place.start();
-    // The listener opens before the roster is ready. Until then sync must answer retry.
-    wait_for("the restarted Host to finish recovery", || {
-        host.get("/host/start")["stage"] == "started"
-    });
+    let host = start_ready(&place, "");
     let query = json!({"memberships":true,"recent":{},"libraries":{"include_agents":false}});
     let answer = host.post(SYNC, query.clone());
     assert_eq!(
