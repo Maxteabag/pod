@@ -412,9 +412,9 @@ msgstr "Inviter en av agentene dine"
 
 #. chat with a teammate, under “Delete the recording of this call?”. “It” is the recording, and both of you are the two who talked
 msgid ""
-"It goes for both of you, and there will be no transcript. Backups made earlier are not deleted."
+"It goes for both of you, and there will be no transcript. Backups and copies made earlier are not deleted."
 msgstr ""
-"Det forsvinner for dere begge, og det blir ingen transkripsjon. Sikkerhetskopier som er laget tidligere, slettes ikke."
+"Det forsvinner for dere begge, og det blir ingen transkripsjon. Sikkerhetskopier og kopier som er laget tidligere, slettes ikke."
 
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."

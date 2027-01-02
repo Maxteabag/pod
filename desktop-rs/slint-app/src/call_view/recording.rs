@@ -51,7 +51,7 @@ fn ask(app: &Rc<App>, window: &AppWindow, chat: ChatKey, call: CallId) {
     // i18n: chat with a teammate, title of the question before what was recorded in a call is deleted. There is no transcript of it yet
     let title = tr!("Delete the recording of this call?");
     // i18n: chat with a teammate, under “Delete the recording of this call?”. “It” is the recording, and both of you are the two who talked
-    let says = tr!("It goes for both of you, and there will be no transcript. Backups made earlier are not deleted.");
+    let says = tr!("It goes for both of you, and there will be no transcript. Backups and copies made earlier are not deleted.");
     // i18n: chat with a teammate, button that answers “Delete the recording of this call?” (verb phrase)
     let yes = tr!("Delete recording");
     look::confirm_callback(app, window, title, says, yes, true, move |app, window| {

@@ -438,9 +438,9 @@ msgstr "अपने किसी एजेंट को आमंत्रि�
 
 #. chat with a teammate, under “Delete the recording of this call?”. “It” is the recording, and both of you are the two who talked
 msgid ""
-"It goes for both of you, and there will be no transcript. Backups made earlier are not deleted."
+"It goes for both of you, and there will be no transcript. Backups and copies made earlier are not deleted."
 msgstr ""
-"यह आप दोनों के लिए हट जाएगी, और कोई लिखित रूप नहीं बनेगा। पहले बने बैकअप नहीं हटेंगे।"
+"यह आप दोनों के लिए हट जाएगी, और कोई लिखित रूप नहीं बनेगा। पहले बने बैकअप और कॉपी नहीं हटेंगे।"
 
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."
