@@ -123,6 +123,16 @@ pub(super) async fn hear(
     // A call with an agent whose conversation stays off cloud speech is heard by this Host's
     // own engine, or by none.
     let local_only = super::hears_locally_only(&directory, session);
+    // Select before looking ahead. A disabled provider cannot stand in
+    // for a local model that is still loading (503).
+    if local_only {
+        for step in steps
+            .iter_mut()
+            .filter(|step| heard::is_cloud(&step.engine))
+        {
+            step.skip = Some("cloud_speech_off");
+        }
+    }
     if resolved.fields["engines"]["source"] == "global" {
         for step in steps.iter_mut().skip(1) {
             if heard::inventory::is_local_model(&step.engine)
@@ -167,10 +177,6 @@ pub(super) async fn hear(
         } else {
             &resolved.order[i]
         };
-        if local_only && heard::is_cloud(model) {
-            report.skipped(&step.engine, "cloud_speech_off");
-            continue;
-        }
         let lang = step
             .language
             .as_ref()
