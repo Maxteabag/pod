@@ -53,6 +53,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         client: _,
         speak,
         text_chat,
+        queue_edit: _,
         unheard,
         call,
         voice_call,

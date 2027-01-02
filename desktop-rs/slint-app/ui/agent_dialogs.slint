@@ -15,6 +15,7 @@ export struct QueuedTurn {
     id: string,
     text: string,
     draft: string,
+    edit-note: string,
     saving: bool,
     stamp: string,
 }
@@ -330,6 +331,12 @@ component QueueRow inherits Rectangle {
         padding-top: root.first ? 0px : Space.medium;
         padding-bottom: Space.normal;
         spacing: Space.normal;
+        if root.item.edit-note != "": Text {
+            text: root.item.edit-note;
+            wrap: word-wrap;
+            font-size: ChromeText.micro;
+            color: Palette.muted;
+        }
         editor := Editor {
             changed has-focus => {
                 if (self.has-focus) { AgentDialogs.queue-focus-id = root.loaded-id; }

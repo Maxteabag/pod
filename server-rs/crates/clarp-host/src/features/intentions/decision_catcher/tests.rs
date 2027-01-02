@@ -413,6 +413,7 @@ fn what_waits_for_a_busy_agent_is_read_where_it_was_said() {
             origin,
             sender_agent_id: None,
             read_together: false,
+            edit: None,
         }
     };
     let mut rows = vec![asks("ask", 10), says("one", 1, 20), says("two", 1, 40)];

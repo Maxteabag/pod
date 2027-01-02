@@ -195,7 +195,7 @@ impl Actor {
             // never nests earlier edits or parses a label out of user text.
             let mut author = None;
             if let Some(sender) = editor {
-                let original = message["_before_agent_edit"]
+                let original = message["queue_edit"]["original"]
                     .as_str()
                     .or_else(|| message["text"].as_str())
                     .unwrap_or_default()
@@ -208,7 +208,8 @@ impl Actor {
                 let label = format!(
                     "Reworded by {editor}. The new words are from the editor.\n{text}\n\nOriginal message (superseded):\n{original}"
                 );
-                message["_before_agent_edit"] = original.into();
+                message["queue_edit"] =
+                    serde_json::json!({"text":text,"original":original,"editor":editor});
                 message["text"] = label.into();
                 message["sender"] = serde_json::json!(sender);
                 author = Some(clarp_kernel::turn::Origin::Agent {
@@ -218,8 +219,8 @@ impl Actor {
                 message["client"] = serde_json::Value::Null;
             } else {
                 message["text"] = text.into();
-                if message["_before_agent_edit"].is_string() {
-                    message["_before_agent_edit"] = serde_json::Value::Null;
+                if message["queue_edit"].is_object() {
+                    message["queue_edit"] = serde_json::Value::Null;
                     message["sender"] = serde_json::Value::Null;
                     author = Some(clarp_kernel::turn::Origin::User);
                 }

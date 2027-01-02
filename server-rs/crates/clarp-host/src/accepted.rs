@@ -68,6 +68,7 @@ impl Accepted {
             origin: message.origin.clone(),
             sender_agent_id: None,
             read_together: false,
+            edit: None,
         }
     }
 }

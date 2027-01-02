@@ -40,6 +40,7 @@ fn a_goals_wake_waits_in_the_queue_as_a_check_in() {
         },
         sender_agent_id: None,
         read_together: false,
+        edit: None,
     };
     let directory = Directory::default();
     let wake = queue_item(
@@ -96,6 +97,7 @@ fn queue_provenance_uses_the_pythons_item_and_event_shapes() {
         },
         sender_agent_id,
         read_together: false,
+        edit: None,
     };
     for row in fixture["rows"].as_array().unwrap() {
         let origin = row["origin"].as_str().unwrap_or_default();

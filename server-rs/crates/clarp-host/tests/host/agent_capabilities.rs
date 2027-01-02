@@ -596,6 +596,8 @@ fn a_personal_turn_manages_another_chats_queue_with_its_name_in_the_history() {
     assert!(words.contains("Reworded by") && words.contains(&at.open));
     assert!(words.contains("new words") && words.ends_with("draft"));
     assert_eq!(edited["origin"], "agent");
+    assert_eq!(edited["edit_text"], "new words");
+    assert!(edited["edit_note"].as_str().unwrap().ends_with("draft"));
     assert_eq!(edited["sender"]["agent_id"], agent_id(&at.host, &at.open));
     assert_eq!(action(&["withdraw", "later"])["ok"], true);
     assert_eq!(list()["items"], json!([]));

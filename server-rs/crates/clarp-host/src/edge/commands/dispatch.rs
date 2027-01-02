@@ -424,6 +424,7 @@ pub(in crate::edge) async fn send_as_with(
         client: request.client.as_deref().and_then(client_name),
         speak,
         text_chat,
+        queue_edit: None,
         unheard,
         fluid,
         looked_up,
