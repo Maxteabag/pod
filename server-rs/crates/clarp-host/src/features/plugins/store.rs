@@ -66,7 +66,7 @@ impl Installed {
                 "version":p.version, "revision":self.revision, "digest":self.digest,
                 "previous_digest":self.previous, "access":p.access, "enabled":self.enabled,
                 "default_enabled":false, "restart_required":false, "desired_enabled":self.enabled,
-                "held_notebooks":self.memory.held_count(),"pending_count":self.memory.wakes.len(), "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":[]
+                "withheld":self.memory.has_withheld(),"held_notebooks":self.memory.held_count(),"pending_count":self.memory.wakes.len(), "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":[]
             }),
             FunctionOrigin::Plugin,
         )
@@ -250,6 +250,7 @@ pub(super) fn switch(
         s.installed_digests.push(b.digest.clone());
     }
     s.digest = b.digest.clone();
+    s.memory.narrow(app, &s.options);
     save(db, key, &mut s)?;
     let verb = match action {
         "install" => "Installed",

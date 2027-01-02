@@ -168,9 +168,9 @@ fn legacy_reader_edits_preserve_private_settings_and_require_a_current_revision(
             .extend(extra.as_object().unwrap().clone());
         assert_eq!(host.ask("POST", &configure, Some(&invalid)).0, 400);
     }
-    for (token, effort) in [(full, "high"), (clarp_host::tool_token(OWNER), "medium")] {
+    for effort in ["high", "medium"] {
         body["effort"] = json!(effort);
-        let (code, saved) = host.ask_as(&token, "POST", &configure, Some(&body));
+        let (code, saved) = host.ask_as(&full, "POST", &configure, Some(&body));
         assert_eq!(code, 200, "{saved}");
         assert_eq!(host.ask("POST", &configure, Some(&body)).0, 409);
         let state = host.get("/functions/pod.follow-up");
@@ -195,21 +195,19 @@ fn legacy_reader_edits_preserve_private_settings_and_require_a_current_revision(
 #[test]
 fn personal_agent_commands_control_the_same_installed_reviewer() {
     let place = Place::new("reviewer-command");
-    let host = place.start_with_token(OWNER);
-    let agent = clarp_host::tool_token(OWNER);
+    let at = super::super::agent_capabilities::scene(&place);
+    let host = &at.host;
     let run = |args: &[&str]| {
-        let output = place
-            .host_command()
-            .args(["tool", "pod-admin"])
-            .args(args)
-            .env("CLARP_HOST_ADDR", &host.address)
-            .env("CLARP_TOOL_TOKEN", &agent)
-            .env_remove("CLARP_HOST_TOKEN")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{args:?} {output:?}");
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        let mut words = vec!["pod-admin"];
+        words.extend_from_slice(args);
+        at.said(&place, &words)
     };
+    assert_eq!(at.from("", "GET", "/functions", &Value::Null).0, 403);
+    assert_eq!(
+        at.from("bad", "POST", "/plugins/preview", &folder("1.0.0", "Other"))
+            .0,
+        403
+    );
     let id = "pod.follow-up";
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/follow-up");
     let v = run(&["plugin", "preview", path.to_str().unwrap()]);
@@ -230,20 +228,21 @@ fn personal_agent_commands_control_the_same_installed_reviewer() {
     run(&["janitor", "pause", session]);
     assert_eq!(host.get("/functions/pod.follow-up")["enabled"], false);
     let path = format!("/janitors/{session}");
-    assert_eq!(
-        host.ask_as(
-            &agent,
-            "POST",
-            &format!("{path}/enabled"),
-            Some(&json!({"expected_revision":rev().parse::<u64>().unwrap(),"enabled":true}))
-        )
-        .0,
-        200
+    at.done(
+        "POST",
+        &format!("{path}/configure"),
+        &json!({"expected_revision":rev().parse::<u64>().unwrap(),"effort":"high"}),
     );
-    assert_eq!(
-        host.ask_as(&agent, "GET", &format!("{path}/runs"), None).0,
-        200
+    at.done(
+        "POST",
+        &format!("{path}/enabled"),
+        &json!({"expected_revision":rev().parse::<u64>().unwrap(),"enabled":true}),
     );
+    at.done("GET", &format!("{path}/runs"), &Value::Null);
+    let _private = at.private(&place);
+    assert!(run(&["plugin", "list"])["functions"].is_array());
+    assert_eq!(run(&["plugin", "source", digest])["digest"], digest);
+    assert_eq!(run(&["plugin", "show", id])["enabled"], true);
     run(&["plugin", "disable", id, &rev()]);
     let next = host.post("/plugins/preview", folder("1.1.0", "Leave notes."));
     assert_eq!(
@@ -258,4 +257,250 @@ fn personal_agent_commands_control_the_same_installed_reviewer() {
     );
     run(&["plugin", "remove", id, &rev(), "--keep-data"]);
     assert_eq!(host.ask("GET", "/functions/pod.follow-up", None).0, 404);
+}
+
+#[test]
+fn a_personal_automation_turn_works_after_it_ends_and_a_stale_one_explains_recovery() {
+    use super::super::bound_privacy::{agent_id, first_turn_token};
+    let place = Place::new("plugin-automation-turn");
+    let offset = place.root.join("offset");
+    std::fs::write(&offset, "0").unwrap();
+    let at = super::super::agent_capabilities::scene_with(
+        &place,
+        &[("CLARP_TEST_CLOCK_OFFSET_FILE", offset.to_str().unwrap())],
+    );
+    let task = at.host.new_agent("Timer");
+    assert_eq!(
+        at.tool(
+            &place,
+            &[
+                "pod-admin",
+                "prompt",
+                "--from",
+                &at.open,
+                "--to",
+                &task,
+                "--text",
+                "Review the folder."
+            ]
+        )
+        .0,
+        0
+    );
+    wait_for("automated turn ended", || at.host.state(&task) == "done");
+    let token = first_turn_token(&place, &agent_id(&at.host, &task));
+    let ask = || {
+        at.from(
+            &token,
+            "POST",
+            "/plugins/preview",
+            &folder("1.0.0", "Stay quiet."),
+        )
+    };
+    assert_eq!(ask().0, 200);
+    std::fs::write(&offset, "691200000").unwrap();
+    let (code, answer) = ask();
+    assert_eq!(code, 403);
+    assert!(
+        answer["error"].as_str().unwrap().contains("new turn"),
+        "{answer}"
+    );
+}
+
+#[test]
+fn signed_personal_and_organization_callers_have_distinct_views_with_bound_chats() {
+    use super::super::bound_privacy::{agent_id, first_turn_token};
+    let place = Place::new("mixed-reviewers");
+    let at = super::super::agent_capabilities::scene(&place);
+    let _bound = at.private(&place);
+    let work = at.host.new_agent("Team");
+    at.host.send(&work, "test", "for-team");
+    wait_for("team turn", || at.host.state(&work) == "done");
+    let team_id = agent_id(&at.host, &work);
+    let team_turn = first_turn_token(&place, &team_id);
+    let mut at = at;
+    drop(at.host);
+    let mut r = kept_records(&place, "agent").remove(&team_id).unwrap();
+    r["org_id"] = json!("test-organization");
+    keep_record(&place, "agent", &team_id, &r);
+    at.host = place.start_with_token(super::super::agent_capabilities::TOKEN);
+    let host = &at.host;
+    let both = |method: &str, path: &str, b: &Value| {
+        let denied = at.from(&team_turn, method, path, b);
+        assert_eq!(denied.0, 403, "{method} {path} {denied:?}");
+        at.done(method, path, b)
+    };
+    let package = both("POST", "/plugins/preview", &folder("1.0.0", "Stay quiet."));
+    let source = format!("/plugins/source/{}", package["digest"].as_str().unwrap());
+    both("GET", &source, &Value::Null);
+    let installed = both(
+        "POST",
+        "/plugins/install",
+        &json!({"revision":0,"digest":package["digest"]}),
+    );
+    let session = installed["janitors"][0]["contact_session"]
+        .as_str()
+        .unwrap();
+    let edit = both(
+        "PATCH",
+        &format!("{ROOT}/settings"),
+        &json!({"revision":installed["revision"],"backend":"codex"}),
+    );
+    let enabled = both(
+        "POST",
+        &format!("{ROOT}/enable"),
+        &json!({"revision":edit["revision"]}),
+    );
+    let saved = both(
+        "POST",
+        &format!("/janitors/{session}/configure"),
+        &json!({"expected_revision":enabled["revision"],"effort":"high"}),
+    );
+    assert_eq!(saved["janitor"]["enabled"], true);
+    both("GET", &format!("/janitors/{session}/runs"), &Value::Null);
+    let paused = both(
+        "POST",
+        &format!("{ROOT}/disable"),
+        &json!({"revision":saved["janitor"]["revision"]}),
+    );
+    let preview = both("POST", "/plugins/preview", &folder("1.1.0", "Stay quiet."));
+    let updated = both(
+        "POST",
+        &format!("{ROOT}/update"),
+        &json!({"revision":paused["revision"],"digest":preview["digest"]}),
+    );
+    for path in [
+        "/functions",
+        "/functions/pod.follow-up",
+        &format!("{ROOT}/scheduled"),
+        &format!("{ROOT}/export"),
+    ] {
+        both("GET", path, &Value::Null);
+    }
+    let issued = at.done(
+        "POST",
+        "/pairing/issue",
+        &json!({"device_name":"Phone","scope":"full","url":"https://host.example:7690"}),
+    );
+    let (code, paired) = host.ask_as(
+        "",
+        "POST",
+        "/pairing/exchange",
+        Some(&json!({"code":issued["code"],"device_name":""})),
+    );
+    assert_eq!(code, 201);
+    let phone = paired["device"]["token"].as_str().unwrap();
+    assert_eq!(host.ask_as(phone, "GET", "/functions", None).0, 200);
+    assert_eq!(
+        host.ask_as(phone, "GET", &format!("/janitors/{session}/runs"), None)
+            .0,
+        200
+    );
+    both(
+        "DELETE",
+        &format!("{ROOT}?revision={}&keep_data=false", updated["revision"]),
+        &Value::Null,
+    );
+}
+
+#[test]
+fn export_for_a_turn_rechecks_privacy_even_while_off() {
+    let place = Place::new("private-before-review");
+    let at = super::super::agent_capabilities::scene(&place);
+    let host = &at.host;
+    let chat = host.new_agent("Walk");
+    let preview = host.post("/plugins/preview", folder("1.0.0", "Stay quiet."));
+    let installed = approve(host, "/plugins/install", &preview);
+    let mut state = json!({"since_ms":1,"cursors":{},"timers":{"old":{"to":chat,"at":"2039-05-12 12:00","text":"private-timer"}}});
+    state["cursors"][&chat] = json!(0);
+    host.post(&format!("{ROOT}/import"),json!({"revision":installed["revision"],"state":state,"notebook":"private-notebook","paused":true,"allowed_only":true}));
+    host.post(
+        "/agent-provider",
+        json!({"session":chat,"cloud_speech":false}),
+    );
+    let path = format!("{ROOT}/export");
+    let personal = at.done("GET", &path, &Value::Null);
+    assert_eq!(personal["withheld"], true, "{personal}");
+    assert!(!personal.to_string().contains("private-"));
+    let admin = fetch(
+        host,
+        super::super::agent_capabilities::TOKEN,
+        "GET",
+        &path,
+        &[("x-clarp-turn", &at.turn)],
+        b"",
+    );
+    assert_eq!(admin.status, 200);
+    assert!(!String::from_utf8_lossy(&admin.body).contains("private-"));
+    let original = host.get(&path);
+    assert_eq!(original["notebook"], "private-notebook");
+    assert_eq!(original["state"]["timers"]["old"]["text"], "private-timer");
+}
+
+#[test]
+fn signed_schedule_and_goal_turns_can_operate_an_installed_reviewer() {
+    use super::super::bound_privacy::{agent_id, signed_turn_token};
+    let place = Place::new("reviewer-background");
+    let clock = place.root.join("offset");
+    let program_path = place.root.join("codex");
+    program(&program_path, super::super::native_agent_goal::CODEX);
+    let start = || {
+        place.start_in(
+            OWNER,
+            &[],
+            &[
+                ("CLARP_TEST_CLOCK_OFFSET_FILE", clock.to_str().unwrap()),
+                ("CLARP_CODEX_PROGRAM", program_path.to_str().unwrap()),
+            ],
+        )
+    };
+    std::fs::write(&clock, "0").unwrap();
+    let host = start();
+    let timer = host.new_agent("Alarm");
+    host.post("/agent-schedules",json!({"session":timer,"name":"Clock","cron_expression":"* * * * *","prompt":"Look again."}));
+    let preview = host.post("/plugins/preview", folder("1.0.0", "Leave notes."));
+    let installed = approve(&host, "/plugins/install", &preview);
+    let path = format!(
+        "/janitors/{}/runs",
+        installed["janitors"][0]["contact_session"]
+            .as_str()
+            .unwrap()
+    );
+    drop(host);
+    std::fs::write(&clock, "65000").unwrap();
+    let host = start();
+    let check = |key: &str, n: u64| {
+        let token = signed_turn_token(&place, &agent_id(&host, key), n);
+        for url in ["/functions/pod.follow-up", path.as_str()] {
+            let response = fetch(
+                &host,
+                &clarp_host::tool_token(OWNER),
+                "GET",
+                url,
+                &[("x-clarp-turn", &token)],
+                b"",
+            );
+            assert_eq!(
+                response.status,
+                200,
+                "{url} {key} {}",
+                String::from_utf8_lossy(&response.body)
+            );
+        }
+    };
+    wait_for("first scheduled run", || host.state(&timer) == "done");
+    check(&timer, 1);
+    host.post(
+        "/agents",
+        json!({"name":"Ridge","session":"ridge","backend":"codex"}),
+    );
+    host.send("ridge", "Start a thread", "open");
+    wait_for("opening turn", || host.state("ridge") == "done");
+    host.post(
+        "/agent-goal",
+        json!({"session":"ridge","objective":"Look again."}),
+    );
+    wait_for("new goal turn", || host.state("ridge") == "thinking");
+    check("ridge", 2);
+    host.post("/stop", json!({"session":"ridge"}));
 }

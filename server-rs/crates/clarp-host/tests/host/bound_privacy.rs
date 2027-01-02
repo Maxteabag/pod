@@ -77,12 +77,15 @@ pub(crate) fn agent_id(host: &Host, session: &str) -> String {
 
 /// The token of an agent's first turn, as the Host makes it with its own key.
 pub(crate) fn first_turn_token(place: &Place, id: &str) -> String {
+    signed_turn_token(place, id, 1)
+}
+pub(crate) fn signed_turn_token(place: &Place, id: &str, turn: u64) -> String {
     let kept = kept_records(place, "turn-identity");
     let key = kept["key"]["key"].as_str().unwrap();
     let key: Vec<u8> = (0..key.len() / 2)
         .map(|at| u8::from_str_radix(&key[at * 2..at * 2 + 2], 16).unwrap())
         .collect();
-    clarp_kernel::turn_identity::make(&key, id, 1)
+    clarp_kernel::turn_identity::make(&key, id, turn)
 }
 
 /// A read as an agent's turn (the administrator's token with the turn's), or as another Host.

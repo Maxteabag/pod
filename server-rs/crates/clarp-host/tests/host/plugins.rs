@@ -23,9 +23,7 @@ fn owner_reviews_exact_files_and_versions_leave_data_and_overrides_alone() {
     let digest = v1["digest"].as_str().unwrap();
     assert_eq!(digest.len(), 64);
     let request = json!({"digest":digest,"revision":v1["revision"]});
-    let agent = clarp_host::tool_token(OWNER);
-    let (code, on_disk) = host.ask_as(&agent, "POST", "/plugins/install", Some(&request));
-    assert_eq!(code, 200, "{on_disk}");
+    let on_disk = approve(&host, "/plugins/install", &v1);
     assert_eq!(
         host.get(&format!("/plugins/source/{digest}"))["files"],
         folder("1.0.0", "Stay quiet.")["files"]
@@ -409,7 +407,7 @@ fn local_export_and_compatible_inspection_include_install_history() {
     );
     let path = format!("{ROOT}/export");
     assert_ne!(host.ask_as(&limited, "GET", &path, None).0, 200);
-    assert_eq!(
+    assert_ne!(
         host.ask_as(&clarp_host::tool_token(OWNER), "GET", &path, None)
             .0,
         200

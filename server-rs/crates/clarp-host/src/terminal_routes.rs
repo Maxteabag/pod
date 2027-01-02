@@ -127,11 +127,9 @@ async fn of_an_agent(
         Err((status, none)) => return line::refused(status, &none),
     };
     let mut env = facts.env;
-    // What an organization's agent may read follows from whose turn its tools' calls name. One
-    // that names none is nobody's, and is let into the owner's own agents: so its tool names the
-    // agent's last turn here too. Before its first it names that one, which proves nothing until
-    // it has begun, and the call is refused.
-    if member.record.org_id.is_some() {
+    // Commands started in an agent's terminal carry its most recent signed
+    // identity, regardless of who the agent works for.
+    {
         let last = member
             .agent
             .view()
