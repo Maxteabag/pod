@@ -16,7 +16,7 @@ use super::rooms::End;
 
 pub(crate) use asked::{
     People, Person, Pictured, Place, Profile, Readers, alike, changes_profile, changes_readers,
-    changes_readers_by_name, does_without, ends_sharing, moves, named, reads,
+    changes_readers_by_name, does_without, ends_sharing, moves, named, reads, removes,
 };
 pub(crate) use from_there::{Came, LOOK_TWICE, came_up, somebody};
 

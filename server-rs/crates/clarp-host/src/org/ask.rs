@@ -90,6 +90,17 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 artifact: artifacts::called(app, artifact_id),
             },
         ),
+        Change::Removal {
+            org_id,
+            artifact_id,
+            title,
+        } => (
+            format!("have the artifact {artifact_id} removed from {org_id}"),
+            artifacts::removed(app, org_id, artifact_id).await,
+            Approved::Ending {
+                artifact: Some(title.clone()),
+            },
+        ),
         Change::Profile {
             org_id,
             display_name,

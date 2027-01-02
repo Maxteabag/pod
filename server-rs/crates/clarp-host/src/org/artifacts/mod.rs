@@ -23,6 +23,7 @@ mod outgoing;
 mod pull;
 mod put_back;
 mod refused;
+mod removal;
 mod routes;
 mod serve;
 mod settle;
@@ -53,6 +54,7 @@ pub(super) use changed::{Changed, in_words, is_among, meant, open_to, outside, s
 pub(super) use in_message::in_message;
 pub(super) use outgoing::words_there;
 pub(super) use refused::keeps_what_waits;
+pub(super) use removal::removed;
 pub(super) use routes::{published, routes};
 pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};

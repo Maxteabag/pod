@@ -4551,8 +4551,8 @@ Names are as others gave them, and `question` and `context` may quote what other
 behind `> `: show all of it as plain text. `key` is what kind of a card it is, with its names in
 `params` (empty where a name is not known): `org.ask.take_in` and `org.ask.take_out` (`asker`,
 `agent`, `from`, `to`, where an empty one is the owner alone), `agent.ask.reader` (`asker`, `reader`,
-`agent`, `org`), `org.ask.end_sharing`, `org.ask.do_without` and `org.ask.change_readers` (`asker`,
-`artifact`, `org`),
+`agent`, `org`), `org.ask.end_sharing`, `org.ask.do_without`, `org.ask.remove` and
+`org.ask.change_readers` (`asker`, `artifact`, `org`),
 `org.ask.change_profile` (`asker`, `org`), and for what came up in [a room, a chat or a
 change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agent`, `org`, `person`,
 `room`), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
@@ -6129,6 +6129,13 @@ organization's id, or the one the artifact has on this computer:
   its owner is told once, as above. It is sent also where the agent was archived since.
 - `GET …/{id}/revisions?before=&limit=` and `POST …/{id}/restore` `{revision, expected_revision}`: what it
   was, and an earlier one brought back as the next.
+- `DELETE …/{id}` (`org_artifact_removal`, contract 383): has an artifact of the owner's be there no more that
+  is not on this computer: it was thrown away here while others read it, or came there from another computer.
+  `{ok, org_id, org_artifact_id, removed, note}`. Nothing of it is left then, also of what others made of it.
+  With `removed: false` its server did not answer in the middle of that, and it is done by itself once it does.
+  One that is on this computer is shared no more instead and stays here, as with `org-sync` `{stop: true}`,
+  whose answer it has. Somebody else's is `403 not_artifact_owner`. From an agent it is a question to its
+  owner (`asked`).
 - `GET …/{id}/sharing`: `{scope, scope_role, members, owner_user_id, sharing_revision, can_manage,
   my_role}`. `PUT` `{scope, scope_role, members, with, without, expected_sharing_revision}` changes it, for
   its owner alone; `with` and `without` add to and take from who is there. `409 sharing_conflict` has all of

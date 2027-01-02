@@ -42,9 +42,12 @@ pub(super) fn read(verb: &str, rest: &[String], caller: &Caller<'_>) -> Result<A
         "share" => share(rest, caller),
         "unshare" => {
             let parsed = parse(rest, &["--org"], &[], &["artifact_id"])?;
-            let mut body = given(&parsed, &[("--org", "org_id")]);
-            body.insert("stop".to_owned(), json!(true));
-            Ok(synced(&parsed, body))
+            // One that is not on this computer is known by its organization alone.
+            if parsed.option("--org").is_some() {
+                return one(&parsed, caller).map(Ask::delete);
+            }
+            let stop = Map::from_iter([("stop".to_owned(), json!(true))]);
+            Ok(synced(&parsed, stop))
         }
         _ => sync(rest),
     }
@@ -321,14 +324,14 @@ fn synced(parsed: &Parsed, body: Map<String, Value>) -> Ask {
 }
 
 /// Whether what is shared is not as it was asked to be: it was not sent, waits for somebody to
-/// choose, or is shared still.
+/// choose, or is shared or there still.
 pub(super) fn fell_short(answer: &Value) -> bool {
     let sync = &answer["org_sync"];
     let waits = ["conflict", "stopping", "revoked"]
         .iter()
         .any(|state| sync["state"] == *state);
     // What an agent asked its owner for is with them.
-    answer["asked"].is_null() && (waits || !sync["failed"].is_null())
+    answer["asked"].is_null() && (waits || !sync["failed"].is_null() || answer["removed"] == false)
 }
 
 #[cfg(test)]

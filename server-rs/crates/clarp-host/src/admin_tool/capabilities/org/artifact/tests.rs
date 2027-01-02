@@ -309,4 +309,10 @@ fn an_artifact_of_ones_own_is_shared_and_kept_up_to_date() {
         "/artifacts/artifact-1/org-sync",
         json!({ "stop": true }),
     );
+    // One that is not here any more is the organization's to name.
+    let there = [&unshare[..], &["--org", "org-alpha"]].concat();
+    assert_eq!(
+        asks(&there).unwrap(),
+        Ask::delete("/orgs/org-alpha/artifacts/artifact-1")
+    );
 }

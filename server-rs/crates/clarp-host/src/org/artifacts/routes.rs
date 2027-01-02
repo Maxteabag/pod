@@ -20,7 +20,7 @@ use super::names::{sent_back, shown_here};
 use super::outgoing::over_what_was_read;
 use super::signed::{by_agent, name_there};
 use super::theirs::{self, Written};
-use super::{links, pull, serve, sharing};
+use super::{links, pull, removal, serve, sharing};
 use crate::bound_privacy::may_read;
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
@@ -36,7 +36,10 @@ const WORDS: [&str; 4] = ["title", "summary", "content", "version_label"];
 pub(in crate::org) fn routes() -> Router<App> {
     Router::new()
         .route("/orgs/{org_id}/artifacts", get(list).post(create))
-        .route("/orgs/{org_id}/artifacts/{id}", get(read).put(change))
+        .route(
+            "/orgs/{org_id}/artifacts/{id}",
+            get(read).put(change).delete(remove),
+        )
         .route("/orgs/{org_id}/artifacts/{id}/revisions", get(revisions))
         .route("/orgs/{org_id}/artifacts/{id}/restore", post(restore))
         .route(
@@ -467,6 +470,15 @@ async fn change(
     taken_out.and(&details);
     rooms.keep_to(&mut made);
     Ok(Json(done(made, &taken_out)))
+}
+
+/// `DELETE /orgs/{org_id}/artifacts/{id}`: has an artifact of the owner's be there no more.
+async fn remove(
+    State(app): State<App>,
+    Path((org_id, id)): Path<(String, String)>,
+    asker: Asker,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(removal::asked(&app, &asker, &org_id, &id).await?))
 }
 
 /// `POST /orgs/{org_id}/artifacts/{id}/restore` `{revision, expected_revision}`: brings one of its

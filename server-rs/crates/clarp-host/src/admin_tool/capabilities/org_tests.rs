@@ -395,7 +395,12 @@ fn what_is_not_as_it_should_be_is_no_success() {
                 "{command} {org_sync}"
             );
         }
+        for (removed, short) in [(true, false), (false, true)] {
+            let answer = json!({ "ok": true, "removed": removed });
+            assert_eq!(fell_short(command, &answer), short, "{command} {removed}");
+        }
         let mut asked = sync(json!({ "state": "conflict" }));
+        asked["removed"] = json!(false);
         asked["asked"] = json!({ "decision_id": "decision-1" });
         assert!(!fell_short(command, &asked), "its owner was asked");
     }

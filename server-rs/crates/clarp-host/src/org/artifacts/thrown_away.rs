@@ -160,6 +160,14 @@ impl Ends {
         }
     }
 
+    /// Its owner wants it gone whoever reads it.
+    pub(super) fn for_all() -> Self {
+        Self {
+            was_closed: false,
+            sent: None,
+        }
+    }
+
     /// Has it be there no more, where it is not on this computer, and forgets it.
     pub(super) async fn finish(
         self,

@@ -436,7 +436,10 @@ async fn apply(app: &App, asked: &Asked) {
     };
     match &asked.change {
         // It asks the organization's server: whoever answers the card does not wait for that.
-        Change::Sharing { .. } | Change::Unshare { .. } | Change::Profile { .. } => {
+        Change::Sharing { .. }
+        | Change::Unshare { .. }
+        | Change::Removal { .. }
+        | Change::Profile { .. } => {
             let (app, asked) = (app.clone(), asked.clone());
             tokio::spawn(async move { crate::org::ask::approved(&app, &asked).await });
         }

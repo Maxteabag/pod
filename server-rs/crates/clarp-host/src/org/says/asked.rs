@@ -327,6 +327,46 @@ pub(crate) fn does_without(asker: &str, artifact: &str, org: Option<&str>) -> Ca
     }
 }
 
+/// An artifact of the owner's that is on no computer of theirs that this one knows of is to be there
+/// no more.
+pub(crate) fn removes(asker: &str, artifact: &str, org: Option<&str>) -> CardSaid {
+    let asker = plain_name(asker);
+    let (plan, there) = (an_artifact(Some(artifact)), an_org(org));
+    let (yes_label, no_label) = labels(("Remove it", "Fjern den"), ("Keep it", "Behold den"));
+    CardSaid {
+        key: "org.ask.remove".to_owned(),
+        params: json!({ "asker": asker, "artifact": name(Some(artifact)), "org": name(org) }),
+        title: Said::new(
+            format!("Remove {} from {}?", plan.en, there.en),
+            format!("Fjerne {} fra {}?", plan.nb, there.nb),
+        ),
+        question: Said::new(
+            format!(
+                "{asker} asks that {} is removed from {}.",
+                plan.en, there.en
+            ),
+            format!(
+                "{asker} ber om at {} blir fjernet fra {}.",
+                plan.nb, there.nb
+            ),
+        ),
+        context: Said::new(
+            format!(
+                "It is not on this computer. Everybody who reads it there loses it at once, and \
+                 every version of it goes, also what others made of it. {}",
+                for_good().en
+            ),
+            format!(
+                "Den ligger ikke på denne datamaskinen. Alle som leser den der, mister den med en \
+                 gang, og alle versjoner blir borte, også det andre har gjort med den. {}",
+                for_good().nb
+            ),
+        ),
+        yes_label,
+        no_label,
+    }
+}
+
 /// Somebody at an organization, as its server tells of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Person {

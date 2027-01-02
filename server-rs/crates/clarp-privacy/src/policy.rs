@@ -67,6 +67,14 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         without: bool,
     },
+    /// Have an artifact of the owner's that is not on this computer be in an organization no more.
+    /// `title`: what the card called it.
+    Removal {
+        org_id: String,
+        artifact_id: String,
+        #[serde(default)]
+        title: String,
+    },
     /// Have the owner be called this in an organization, say this of themselves and be seen with
     /// this picture there. What is not named stays. `revision` is their profile as the card
     /// showed it.

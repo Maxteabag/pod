@@ -175,6 +175,22 @@ fn what_is_missing_is_done_without_in_both_languages() {
     );
 }
 
+#[test]
+fn what_is_not_here_any_more_is_removed_there_in_both_languages() {
+    let card = removes("Otto", "Plan", Some("Acme"));
+    let [[title, question, beside], [tittel, spor, ved]] = read(&card);
+    assert_eq!(title, "Remove “Plan” from Acme?");
+    assert_eq!(question, "Otto asks that “Plan” is removed from Acme.");
+    assert!(
+        beside.starts_with("It is not on this computer.") && beside.contains("every version"),
+        "{beside}"
+    );
+    assert_eq!(tittel, "Fjerne «Plan» fra Acme?");
+    assert_eq!(spor, "Otto ber om at «Plan» blir fjernet fra Acme.");
+    assert!(ved.contains("alle versjoner blir borte"), "{ved}");
+    assert_eq!(card.key, "org.ask.remove");
+}
+
 fn sharing(scope: &str, members: &[(&str, &str)]) -> Value {
     let members = members
         .iter()

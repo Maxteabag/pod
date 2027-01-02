@@ -78,6 +78,45 @@ pub(super) async fn ask_without(
     ends(app, asker, shared, link, (card, true)).await
 }
 
+/// Asks for an artifact of the owner's that is not on this computer to be removed there.
+pub(super) async fn ask_removal(
+    app: &App,
+    asker: &Asker,
+    org: &str,
+    id: &str,
+    title: &str,
+) -> Result<Value, OrgRefusal> {
+    let persona = asks(app, asker);
+    let told = ForAgent {
+        question: format!(
+            "{persona} asks that the artifact {id} is removed from the organization {org}."
+        ),
+        ..ForAgent::default()
+    };
+    let called = app.org.called(org);
+    let card = Ask {
+        by_host: true,
+        ..says::removes(&persona, title, called.as_deref()).ask(told)
+    };
+    let change = Change::Removal {
+        org_id: org.to_owned(),
+        artifact_id: id.to_owned(),
+        title: title.to_owned(),
+    };
+    let agent = asker.agent(app);
+    let of = agent.as_ref().map(|agent| &agent.record);
+    let of = of.ok_or_else(|| OrgRefusal::new(403, "owner_only", "Only the owner does this."))?;
+    let asked = asked(app, asker, of, change, card).await?;
+    Ok(json!({
+        "ok": true,
+        "org_id": org,
+        "org_artifact_id": id,
+        "removed": false,
+        "asked": asked,
+        "note": WAITS,
+    }))
+}
+
 async fn ends(
     app: &App,
     asker: &Asker,

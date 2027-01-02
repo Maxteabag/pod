@@ -17,7 +17,7 @@ impl Scene {
         }
     }
 
-    async fn is_thrown_away(&self, by: &str, id: &str) {
+    pub(super) async fn is_thrown_away(&self, by: &str, id: &str) {
         let seen = self.shown(id).await["updated_at"].clone();
         let said = done(self.throws_away(by, id, &seen).await);
         assert_eq!(said["changed"], true, "{said}");

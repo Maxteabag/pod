@@ -273,6 +273,7 @@ pod-admin org artifact sync ARTIFACT_ID --auto off       # changes from here wai
 pod-admin org artifact sharing ARTIFACT_ID               # who can read it (349)
 pod-admin org artifact sharing ARTIFACT_ID --with USER_ID:view --without USER_ID
 pod-admin org artifact unshare ARTIFACT_ID               # 349
+pod-admin org artifact unshare ORG_ARTIFACT_ID --org ORG # also one that is not here any more (383)
 ```
 
 Who else can read it, and that it is shared no more, is the user's to say: from you both are a card
@@ -292,6 +293,11 @@ Where something "could not be kept" this computer had no room for it: nothing is
 Make room, or ask the user to, and it goes on by itself or with the next `sync`.
 `still_shared` means that you wanted to throw an artifact away that an organization has too. Only the
 user does that. `unshare` it first.
+
+What the user threw away here while it was shared stays with those who read it there. `org artifact
+list` still names it, without a `local_id`. `unshare` with its id there and `--org` has it removed
+(383), which is a card for the user too: the organization has the only one there is, so nothing is left
+of it, also of what others made of it.
 
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the

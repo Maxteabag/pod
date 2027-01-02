@@ -4,6 +4,9 @@
 use super::Feature;
 
 pub(super) const TOLD: &[Feature] = &[
+    // `DELETE /orgs/{org_id}/artifacts/{id}`: the owner has something of theirs be at an
+    // organization no more that is not on this computer.
+    ("org_artifact_removal", 383),
     // A heartbeat names itself on live events. A settled turn names its closing log revision.
     ("live_turn_provenance", 369),
     // `said` on a line of the Host's own in a chat: what kind of thing it is, the names in it, and

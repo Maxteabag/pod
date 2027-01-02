@@ -23,6 +23,7 @@ mod older;
 mod readers;
 mod reading;
 mod refused;
+mod removal;
 mod theirs;
 mod thrown_away;
 mod together;

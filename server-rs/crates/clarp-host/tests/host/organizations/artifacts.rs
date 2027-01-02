@@ -589,6 +589,24 @@ fn what_an_archived_agent_shared_ends_after_a_restart_too() {
     assert_eq!(both.alice.text_of(&there[0].1), "By agent-alice.");
 }
 
+/// It is on this computer all the same where it is asked for by its name there: what others made of
+/// it is kept before it is gone there.
+#[test]
+fn what_an_archived_agent_shared_is_kept_here_when_it_is_removed_there() {
+    let mut both = Together::new("artifacts-closed");
+    let id = both.alice.writes("agent-alice", "One.");
+    let there = both.alice.shares("agent-alice", &id);
+    let archive = ["pod-admin", "agent", "archive", "--session", "agent-alice"];
+    both.alice.types(&archive).done();
+    both.alice.stops();
+    both.alpha.revise("usr-bob", &there, "Two, by bob.");
+    both.alice.starts();
+    let gone = ["artifact", "unshare", &there, "--org", ALPHA];
+    both.alice.org(&gone).done();
+    assert!(both.alpha.artifact(&there).is_none());
+    assert_eq!(both.alice.text_of(&id), "Two, by bob.");
+}
+
 #[test]
 fn what_is_not_shared_with_an_organization_is_named_to_it_in_no_request() {
     let (alpha, beta) = (OrgServer::start(ALPHA), OrgServer::start(BETA));
