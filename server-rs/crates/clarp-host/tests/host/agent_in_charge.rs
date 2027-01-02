@@ -206,6 +206,17 @@ fn a_device_an_agent_pairs_says_which_agent_and_is_revoked_by_one() {
     let decision = card["artifact"]["decision"]["decision_id"]
         .as_str()
         .unwrap();
+    let (status, reason) = at.host.ask_as(
+        device,
+        "POST",
+        &format!("/decisions/{decision}/resolve"),
+        Some(&json!({"choice":"accepted","expected_revision":1})),
+    );
+    assert_eq!(status, 403);
+    assert!(
+        reason.to_string().contains("An agent paired this device"),
+        "{reason}"
+    );
     let message = json!({"session":at.open,"text":"Try it","client_msg_id":"from-sim"});
     assert_eq!(
         at.host.ask_as(device, "POST", "/send", Some(&message)).0,

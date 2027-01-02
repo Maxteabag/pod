@@ -479,3 +479,25 @@ fn only_the_receiving_app_gets_the_invitation_and_the_terminal_row_no_longer_nee
     host.kill();
     absent(&kept_records(&place, "client-control-commands")[id]);
 }
+
+#[test]
+fn an_unacknowledged_prompt_after_a_wake_only_affects_its_own_chat() {
+    use super::super::agent_capabilities::scene;
+    let place = Place::new("app-chat-proof");
+    let at = scene(&place);
+    let host = &at.host;
+    let key = phone(host);
+    let other = host.new_agent("Birch");
+    let here = card(host, &at.open);
+    let there = card(host, &other);
+    let _id = dispatch(host, &at.tools, "agent.prompt", &at.open);
+    fetch_pending(host, &key);
+    fetch_pending(host, &key);
+    send_as_phone(host, &key, &at.open, "held", "One answer");
+    send_as_phone(host, &key, &other, "free", "Another answer");
+    let check = |path: &str, words: &str| {
+        at.ask("POST",path,&json!({"on_behalf_session":at.open,"expected_revision":1,"choice":"accepted","reason":words})).0
+    };
+    assert_eq!(check(&here, "One answer"), 403);
+    assert_eq!(check(&there, "Another answer"), 200);
+}

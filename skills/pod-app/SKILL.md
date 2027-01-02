@@ -11,6 +11,12 @@ Use on a Host advertising `client_control` (contract 274+) with an iOS, Android 
 
 Use `--device ID` for one app. `ios`, `android`, `desktop` and `all` include offline devices. Without a selector, device commands use the most recently seen app. Devices, schema and history default to the fleet. All commands accept `--json`. Add `--wait-ms 5000` to wait for receipts (default 0, maximum 15000). Check each command ID and status. **Pending means queued**, including after a timeout. Check `pod-app history --device ID --limit 20` before repeating any action. Pending commands expire after 24 hours. On failure inspect the error and current state.
 
+## Testing cards in a simulator
+
+Pair the simulator with a disposable test Host using a pairing code issued
+with that test Host’s own token and no turn header. Tap the card after the
+app has sent its receipt for any open `pod-app` command.
+
 ## Whose words reach the Host
 
 After delivery over events or a device fetch, the Host treats affected
