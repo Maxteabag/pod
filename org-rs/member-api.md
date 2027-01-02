@@ -79,8 +79,11 @@ is on, unless an owner puts `never` there.
 `DELETE /v1/devices/{id}` revokes a device of your own, or as an administrator
 anyone's. The Hosts it approved and the devices it let in stay signed in. With
 `?stolen=true` they end with it, and so does the managed Host credential it
-asked for. `revoked_host_ids` and `revoked_device_ids` in the response name them,
-and each has to be joined again. The device on which you say so stays in.
+asked for. `&also=dev_b,dev_c` ends other devices of the same member in the same
+step: `approved_by` in `GET /v1/me/devices` says which of them were allowed to
+read on the stolen one. `revoked_host_ids` and `revoked_device_ids` in the
+response name what ended, and each has to be joined again. The device on which
+you say so stays in.
 A Host approved before the device was recorded never goes along.
 `GET /v1/me/hosts` shows it with `"let_in_by":null`. A refresh token that turns
 up a second time (`refresh_token_reused`) revokes its device as a stolen one,

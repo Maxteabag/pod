@@ -167,6 +167,10 @@ pub async fn the_next_device_is_let_in(wire: &mut Wire) {
     let poll = "/v1/auth/device/join/poll";
     let tablet = wire.org.post(poll, &Person::nobody(), waits).await.is(200);
     wire.name("dev_alice_tablet", &text(&tablet["device_id"]));
+    // She is not sure of the laptop either, which was allowed to read on that phone.
+    let laptop = wire.org.again(&carol, "alice", "alice laptop", "app").await;
+    wire.org.approve(&alice, &laptop).await.is(200);
+    wire.name("dev_alice_laptop", &laptop.device);
     wire.exchange("me-device-stolen-with-others").await;
 }
 

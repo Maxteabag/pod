@@ -304,3 +304,58 @@ async fn a_stolen_device_takes_along_what_it_let_in() {
     copied.refused(401, "refresh_token_reused");
     assert!(!is_in(&org, &tablet).await);
 }
+
+/// Others were only allowed to read on it. The member is asked about those, and says which go.
+#[tokio::test]
+async fn a_stolen_device_takes_along_those_that_the_member_names() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let bob = org.join(&carol, "bob", json!({})).await;
+    let desktop = org.second(&carol, &alice, "alice").await;
+    let tablet = org.again(&carol, "alice", "alice tablet", "app").await;
+    let waits = devices::device(&org, &alice, &tablet.device).await;
+    assert_eq!(waits["approved_by"], Value::Null);
+    org.approve(&alice, &tablet).await.is(200);
+    let watch = lets_in(&org, &tablet, "alice watch").await;
+    let host = org.host(&tablet).await;
+    // Whoever holds it cannot hide on which one it was allowed to read.
+    org.approve(&tablet, &tablet).await.is(200);
+    let phone = json!({"device_id":alice.device,"name":"alice phone"});
+    for (device, by) in [
+        (&desktop, &phone),
+        (&tablet, &phone),
+        (&watch, &Value::Null),
+    ] {
+        let listed = devices::device(&org, &desktop, &device.device).await;
+        assert_eq!(listed["approved_by"], *by, "{listed}");
+    }
+
+    let stolen = |also: &[&Person]| {
+        let also: Vec<_> = also.iter().map(|one| one.device.as_str()).collect();
+        format!("?stolen=true&also={}", also.join(","))
+    };
+    // Nothing happens where one of them is not hers.
+    let path = format!("/v1/devices/{}{}", alice.device, stolen(&[&tablet, &bob]));
+    let refused = org.ask("DELETE", &path, &desktop).send("").await;
+    refused.refused(404, "device_not_found");
+    for who in [&alice, &tablet, &bob] {
+        assert!(is_in(&org, who).await);
+    }
+
+    // The one in her hand stays, whether she names it or not.
+    let out = stolen(&[&tablet, &desktop]);
+    let out = sign_out(&org, &desktop, &alice, &out).await;
+    let gone = json!([tablet.device, watch.device]);
+    assert_eq!(out["revoked_device_ids"], gone);
+    assert_eq!(out["revoked_host_ids"], json!([host.device]));
+    for (who, stays) in [
+        (&alice, false),
+        (&tablet, false),
+        (&watch, false),
+        (&host, false),
+        (&desktop, true),
+    ] {
+        assert_eq!(is_in(&org, who).await, stays, "{who:?}");
+    }
+}

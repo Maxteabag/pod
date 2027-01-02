@@ -236,28 +236,30 @@ struct SignOut {
     /// Somebody else has it, or may have it.
     #[serde(default)]
     stolen: bool,
+    /// Other devices of the same member, with commas between them, that go in the same step.
+    #[serde(default)]
+    also: String,
+}
+
+fn owner_of(conn: &Connection, device_id: &str) -> Result<String, ApiError> {
+    conn.query_row(
+        "SELECT user_id FROM devices WHERE id = ?1",
+        [device_id],
+        |row| row.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| ApiError::not_found("device_not_found", "device not found"))
 }
 
 async fn revoke_device(
     State(state): State<AppState>,
     session: Session,
     Path(device_id): Path<String>,
-    Query(SignOut { stolen }): Query<SignOut>,
+    Query(SignOut { stolen, also }): Query<SignOut>,
 ) -> Result<Json<Value>, ApiError> {
     let out = state.db.write(|conn| {
         let principal = session.human(conn)?;
-        let owner_user_id: Option<String> = conn
-            .query_row(
-                "SELECT user_id FROM devices WHERE id = ?1",
-                params![device_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-
-        let Some(owner_user_id) = owner_user_id else {
-            return Err(ApiError::not_found("device_not_found", "device not found"));
-        };
-
+        let owner_user_id = owner_of(conn, &device_id)?;
         let (target_role, _) = crate::members::account(conn, &owner_user_id)?;
         crate::members::protect_owner(&principal, &target_role)?;
         if owner_user_id != principal.user_id && !principal.is_org_admin() {
@@ -267,12 +269,25 @@ async fn revoke_device(
             ));
         }
 
-        let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
-            if !stolen {
-                return devices::sign_out(conn, &owner_user_id, &device_id);
+        // The one on which it is said is in the member's own hand.
+        let said_on = principal.device_id.as_deref();
+        let also = also.split(',').filter(|id| !id.is_empty());
+        let also: Vec<&str> = also.filter(|id| Some(*id) != said_on).collect();
+        for id in &also {
+            if owner_of(conn, id)? != owner_user_id {
+                return Err(ApiError::not_found("device_not_found", "device not found"));
             }
-            let said_on = principal.device_id.as_deref();
-            devices::sign_out_stolen(conn, &owner_user_id, &device_id, said_on)
+        }
+        let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
+            let sign_out = |id: &str| match stolen {
+                true => devices::sign_out_stolen(conn, &owner_user_id, id, said_on),
+                false => devices::sign_out(conn, &owner_user_id, id),
+            };
+            let mut out = sign_out(&device_id)?;
+            for id in &also {
+                out.add(id.to_string(), sign_out(id)?);
+            }
+            Ok(out)
         })?;
         record_audit(
             conn,

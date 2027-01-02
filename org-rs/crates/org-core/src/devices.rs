@@ -186,6 +186,15 @@ impl SignedOut {
     pub fn is_news(&self) -> bool {
         self.was_in || !self.hosts.is_empty() || !self.devices.is_empty()
     }
+
+    /// What ended with another device of the same member goes with this.
+    pub fn add(&mut self, device_id: String, other: Self) {
+        self.hosts.extend(other.hosts);
+        if other.was_in {
+            self.devices.push(device_id);
+        }
+        self.devices.extend(other.devices);
+    }
 }
 
 /// Signs a device out. One that it let in stays, and so does a Host that was approved on it: an old
@@ -220,10 +229,7 @@ pub fn sign_out_stolen(
     let mut out = end(conn, user_id, device_id, true)?;
     for device in others {
         let gone = end(conn, user_id, &device, true)?;
-        out.hosts.extend(gone.hosts);
-        if gone.was_in {
-            out.devices.push(device);
-        }
+        out.add(device, gone);
     }
     Ok(out)
 }
@@ -271,8 +277,10 @@ fn end(
 /// The devices of the caller that are signed in, the newest last.
 pub fn list(conn: &Connection, principal: &Principal) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT d.id, d.name, d.kind, d.private_from_ms, d.created_at, first.id, first.name
+        "SELECT d.id, d.name, d.kind, d.private_from_ms, d.created_at, first.id, first.name,
+                allowed.id, allowed.name
          FROM devices d LEFT JOIN devices first ON first.id = d.let_in_by
+         LEFT JOIN devices allowed ON allowed.id = d.approved_by
          WHERE d.user_id = ?1 AND d.revoked = 0
            AND EXISTS (SELECT 1 FROM tokens t WHERE t.device_id = d.id AND t.revoked = 0
                        AND t.expires_at > ?2)
@@ -282,9 +290,9 @@ pub fn list(conn: &Connection, principal: &Principal) -> Result<Vec<Value>, ApiE
         let id: String = row.get(0)?;
         let kind = DeviceKind::from_column(&row.get::<_, String>(2)?);
         let private_from_ms = kind.reads_from(row.get(3)?);
-        let let_in_by = match row.get::<_, Option<String>>(5)? {
-            Some(id) => json!({"device_id": id, "name": row.get::<_, String>(6)?}),
-            None => Value::Null,
+        let other = |at: usize| match row.get::<_, Option<String>>(at)? {
+            Some(id) => Ok(json!({"device_id": id, "name": row.get::<_, String>(at + 1)?})),
+            None => Ok::<_, rusqlite::Error>(Value::Null),
         };
         Ok(json!({
             "current": principal.device_id.as_ref() == Some(&id),
@@ -294,7 +302,8 @@ pub fn list(conn: &Connection, principal: &Principal) -> Result<Vec<Value>, ApiE
             "approved": private_from_ms.is_some(),
             "private_from_ms": private_from_ms,
             "created_at": row.get::<_, i64>(4)?,
-            "let_in_by": let_in_by,
+            "let_in_by": other(5)?,
+            "approved_by": other(7)?,
         }))
     })?;
     Ok(devices.collect::<Result<_, _>>()?)
@@ -334,9 +343,12 @@ pub fn approve(conn: &Connection, person: &Principal, id: &str) -> Result<Value,
             "a Host reads a conversation when one of its agents is let into it",
         ));
     }
+    // It is the first one that counts: any device of theirs may allow what it reads once more.
     conn.execute(
-        "UPDATE devices SET private_from_ms = min(coalesce(private_from_ms, ?2), ?2) WHERE id = ?1",
-        params![id, person.private_from_ms],
+        "UPDATE devices SET private_from_ms = min(coalesce(private_from_ms, ?2), ?2),
+             approved_by = CASE WHEN private_from_ms IS NULL THEN ?3 ELSE approved_by END
+         WHERE id = ?1",
+        params![id, person.private_from_ms, person.device_id],
     )?;
     trust_login(conn, &person.user_id, id)?;
     described(conn, person, id)
