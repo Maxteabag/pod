@@ -171,6 +171,12 @@ export component AppWindow inherits Window {
     in property <bool> error-copyable;
     in property <string> error-dismiss-key;
 
+    // Nothing lies over the page. A docked report or code viewer shares focus
+    // with it. Mirror the nonmodal case in commands::context.
+    property <bool> page-in-front: !root.switcher-open && !PlaybackBridge.fullscreen
+        && !(ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen)
+        && (root.overlay == "" || (ArtifactPanelBridge.open && (root.overlay == "block" || root.overlay == "report")));
+
     // ---- workspace & pane state
     in property <[PaneView]> panes;
     in property <int> pane-press;
@@ -588,12 +594,7 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             panes: root.panes;
                             pane-press: root.pane-press;
-                            // A docked report or code viewer shares focus with the chat.
-                            // Mirror the nonmodal case in commands::context.
-                            chats-active: self.visible && !root.switcher-open && !PlaybackBridge.fullscreen
-                                && !(ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen)
-                                && (root.overlay == "" || (ArtifactPanelBridge.open
-                                    && (root.overlay == "block" || root.overlay == "report")));
+                            chats-active: self.visible && root.page-in-front;
                             splits: root.splits;
                             workspaces: root.workspaces;
                             save-warning: root.save-warning;
@@ -838,7 +839,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 fills-window: true;
             }
-            CallLayer { x: (parent.width - self.width) / 2; y: Grid.u4; width: Math.min(Grid.u210, parent.width - Grid.u16); in-view: root.surface == "calls" && root.overlay == "" && !root.switcher-open && !PlaybackBridge.fullscreen && !(ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen); }
+            CallLayer { x: (parent.width - self.width) / 2; y: Grid.u4; width: Math.min(Grid.u210, parent.width - Grid.u16); in-view: root.surface == "calls" && root.page-in-front; }
         }
         // Draw last, outside every pane, scroll viewport, clip and modal.
         if TooltipState.text != "" && ChatLook.window-shown: TooltipOverlay {

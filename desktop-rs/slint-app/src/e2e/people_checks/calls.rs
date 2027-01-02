@@ -708,6 +708,7 @@ fn beside() -> Vec<Stage> {
         when("it is read beside the chat", |_, window| is_beside(window), |_, _| ctrl_alt("c")),
         when("bob is called from there", |_, window| is_on_stage(window) && bridge(window).get_status() == "Ringing…", |_, window| {
             check(is_open(window), "the plan stays beside the call");
+            check(drawn("call-bar-open").is_none(), "and nothing lies over the page of the call");
             ctrl_alt("k");
         }),
         when("the plan is there again", |_, window| window.get_surface() == "chats" && bridge(window).get_mode().is_empty() && is_open(window), |app, window| {
